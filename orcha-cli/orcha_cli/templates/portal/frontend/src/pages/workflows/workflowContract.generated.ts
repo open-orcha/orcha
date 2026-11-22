@@ -1,5 +1,5 @@
 // Generated from FastAPI OpenAPI slices. DO NOT EDIT.
-// Workflow source SHA-256: f2781e2cd7f317c634003b40a9276ea616af7db06afb3e7b785774a88a350c4b
+// Workflow source SHA-256: bcf1acc175ea2b40ba519babcd0b2ca00ea36efdb4701915acc90b920306d20c
 // Evidence GET source SHA-256: f2a794298f992bd3ff3955fa5d6aefc30a97e373794a3c1e9d03c8f46796853e
 // Regenerate with tools/generate-workflow-contract.mjs and both source files.
 
@@ -659,6 +659,8 @@ export type WatchSpec = {
   "timeout_h"?: number;
   "state_map"?: Record<string, string>;
   "terminal_states"?: Array<string>;
+  "owner_states"?: Array<string>;
+  "owner_hint"?: string | null;
   "dry_run_states"?: Array<string>;
 };
 
@@ -851,6 +853,7 @@ export type WorkflowTask = {
   "reported_outcome"?: ReportedOutcome | null;
   "step"?: StepSpec | null;
   "watch"?: Record<string, unknown> | null;
+  "history"?: Array<Record<string, unknown>> | null;
 };
 
 export type WorkflowTaskChoice = {
@@ -4461,6 +4464,25 @@ export const workflowSchemas = {
         "type": "array",
         "maxItems": 20
       },
+      "owner_states": {
+        "items": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "type": "array",
+        "maxItems": 20
+      },
+      "owner_hint": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 500
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "dry_run_states": {
         "items": {
           "type": "string",
@@ -5672,6 +5694,20 @@ export const workflowSchemas = {
           {
             "additionalProperties": true,
             "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "history": {
+        "anyOf": [
+          {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
           },
           {
             "type": "null"
