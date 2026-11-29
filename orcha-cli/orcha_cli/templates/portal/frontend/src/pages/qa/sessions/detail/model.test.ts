@@ -19,6 +19,7 @@ import {
   scoreNote,
   selectFace,
   splitCount,
+  topFindings,
   studyFeatures,
   type LiveState,
 } from "./model";
@@ -243,6 +244,32 @@ describe("findingsByLens", () => {
       ["Settings", 2],
     ]);
     expect(accessible.total).toBe(3);
+  });
+
+  it("groups the audit's per-element sentences under their check", () => {
+    const perElement = [
+      rf({ lens: "accessible", source: "measured", severity: "minor", title: '"Activity" has 1.0:1 contrast, below the 4.5:1 minimum.', screen: "Home", fingerprint: "h1" }),
+      rf({ lens: "accessible", source: "measured", severity: "minor", title: '"Agents" has 1.2:1 contrast, below the 4.5:1 minimum.', screen: "Home", fingerprint: "h2" }),
+      rf({ lens: "accessible", source: "measured", severity: "minor", title: '"Code" has 1.5:1 contrast, below the 4.5:1 minimum.', screen: "Tasks", fingerprint: "h3" }),
+      rf({ lens: "accessible", source: "measured", severity: "minor", title: "Projects is 75x22pt, below the 24pt minimum tap target.", screen: "Home", fingerprint: "h4" }),
+      // The audit's own kind wins over any wording.
+      rf({ lens: "accessible", source: "measured", severity: "minor", kind: "low_contrast", title: '"Nyumbani" measures 1.0:1, below 4.5:1, but sits over a photo.', screen: "Home", fingerprint: "h5" }),
+    ];
+    const [accessible] = findingsByLens(result(perElement), ["accessible"]);
+    expect(accessible.measured.map((m) => [m.label, m.count, m.screens.length])).toEqual([
+      ["Low contrast", 4, 2],
+      ["Tap target too small", 1, 1],
+    ]);
+  });
+
+  it("leads with what the agent judged, most severe first, and counts the measured checks apart", () => {
+    const { top, more, measured } = topFindings(findingsByLens(result(findings), ["works", "accessible"]), 2);
+    expect(top.map((t) => [t.finding.title, t.lens])).toEqual([
+      ["Save crashes", "works"],
+      ["Focus lost after dialog", "accessible"],
+    ]);
+    expect(more).toBe(1);
+    expect(measured.map((m) => m.label)).toEqual(["Low contrast", "Tap target too small"]);
   });
 
   it("reads counts out of titles in the shapes the backend writes", () => {

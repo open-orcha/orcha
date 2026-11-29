@@ -320,18 +320,26 @@ describe("Quality tab", () => {
     const page = await waitFor(() => { const el = document.querySelector<HTMLElement>("[data-exploration-detail]"); expect(el).not.toBeNull(); return el!; });
     await within(page).findByText("1 bug, 1 serious · 1 of 1 flow walked: 1 failed · 1 of 2 missions covered, 1 found a bug");
     expect(page.querySelector("[data-detail-goal]")).toHaveTextContent("Asked: Explore sign-up");
+    // the snapshot leads; the detail is one tab away
+    const openTab = (name: RegExp) => fireEvent.click(within(page).getByRole("tab", { name }));
+    expect(page.querySelector("[data-report-tab]")).toHaveAttribute("data-report-tab", "summary");
+    expect(page.querySelector("[data-top-finding='fd1']")).toHaveTextContent("Reset email never arrives");
+    expect(page.querySelector("[data-report-section='charter']")).toBeNull();
     // the briefing: readable fields only, nested objects are never dumped as JSON
-    expect(within(page).getByText("A notes app with sign-in")).toBeInTheDocument();
+    openTab(/^Background/);
+    expect(await within(page).findByText("A notes app with sign-in")).toBeInTheDocument();
     expect(within(page).getByText("Apple sign-in")).toBeInTheDocument();
     expect(page.textContent).not.toMatch(/[{}]/);
-    const charter = page.querySelector<HTMLElement>("[data-report-section='charter']")!;
+    openTab(/^Coverage/);
+    const charter = await waitFor(() => { const el = page.querySelector<HTMLElement>("[data-report-section='charter']"); expect(el).not.toBeNull(); return el!; });
     expect(within(charter).getByText("Reset a password")).toBeInTheDocument();
     expect(within(charter).getByText("The reset link never arrives")).toBeInTheDocument();
     expect(within(charter).getAllByText(/Bug found/).length).toBeGreaterThan(0);
     // the walk's name comes from the flow queue
     const walk = await waitFor(() => { const el = page.querySelector<HTMLElement>("[data-walk-outcome='failed']"); expect(el?.textContent).toMatch(/Reset a password/); return el!; });
     expect(walk.textContent).toMatch(/Failed at step 2 of 2: Get the email/);
-    const finding = page.querySelector<HTMLElement>("[data-report-finding='fd1']")!;
+    openTab(/^Findings/);
+    const finding = await waitFor(() => { const el = page.querySelector<HTMLElement>("[data-report-finding='fd1']"); expect(el).not.toBeNull(); return el!; });
     expect(within(finding).getByText("Reset email never arrives")).toBeInTheDocument();
     expect(within(finding).getByText("Major", { exact: false })).toBeInTheDocument();
     expect(within(finding).getByText("Nothing after 5 minutes")).toBeInTheDocument();
@@ -359,7 +367,7 @@ describe("Quality tab", () => {
   });
 
   it("web: page events on findings, the start URL app", async () => {
-    mount("/qa?view=sessions&platform=web&session=s7");
+    mount("/qa?view=sessions&platform=web&session=s7&part=findings");
     const sess = await waitFor(() => { const el = document.querySelector<HTMLElement>("[data-exploration-detail]"); expect(el).not.toBeNull(); return el!; });
     await within(sess).findByText("Desktop (1280×800)");
     const events = within(sess).getByRole("list", { name: "Page events" });

@@ -142,6 +142,8 @@ export interface ResultFinding {
   severity: ResultSeverity;
   title: string;
   source: "agent" | "measured";
+  /** A measured finding's check ("low_contrast"): one check is one row in the report. */
+  kind?: string;
   feature?: string;
   screen?: string;
   step_seq?: number;
