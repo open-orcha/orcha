@@ -185,7 +185,7 @@ describe("the other kinds", () => {
     const { set } = mount({ session: "s1" });
     const p = await page();
     fireEvent.click(within(p).getByRole("button", { name: "Run again" }));
-    await waitFor(() => expect(set).toHaveBeenCalledWith({ session: "s2" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith({ session: "s2", part: null }));
     expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/api/qa/sessions/s1/again"))).toBe(true);
   });
 
@@ -216,6 +216,6 @@ it("explains the time limit and continues with no limit", async () => {
   expect(screen.getByText(/Unfinished checks: Line 2: Receipt/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Time limit"), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await waitFor(() => expect(set).toHaveBeenCalledWith({ session: "s2" }));
+  await waitFor(() => expect(set).toHaveBeenCalledWith({ session: "s2", part: null }));
   expect(calls.find((c) => c.url.endsWith("/continue"))).toMatchObject({ method: "POST", body: { actor_agent_id: "h1", minutes: 0 } });
 });

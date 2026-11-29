@@ -102,7 +102,7 @@ export function ExplorationDetail({ cid, id, nav, auth }: { cid: string; id: str
   );
   const [renamed, setRenamed] = useState<{ from: string; to: string } | null>(null);
   const back = (
-    <button type="button" onClick={() => nav.goBack({ session: null })} className="qa-back" data-back-to-explorations data-qa-back>
+    <button type="button" onClick={() => nav.goBack({ session: null, part: null })} className="qa-back" data-back-to-explorations data-qa-back>
       <ArrowLeft className="size-3.5" /> {nav.get("from") != null ? "Back" : "All runs"}
     </button>
   );
@@ -132,7 +132,7 @@ export function ExplorationDetail({ cid, id, nav, auth }: { cid: string; id: str
     try {
       const next = await fn(session.id, actor);
       nav.refresh();
-      nav.set({ session: next.id });
+      nav.set({ session: next.id, part: null });
     } catch (e) {
       toast({ title: failTitle, description: errText(e), variant: "error" });
     } finally {
@@ -254,19 +254,55 @@ export function ExplorationDetail({ cid, id, nav, auth }: { cid: string; id: str
   const more = <CardMenu label="More actions" items={moreItems} />;
   const checks = detail.verdicts.length ? <CheckVerdicts verdicts={detail.verdicts} /> : null;
   const measured = <LegacyReport cid={cid} detail={detail} steps={steps} />;
-  const walked = (
-    <>
-      {measured}
-      {walkedMap}
-    </>
-  );
+  const hasMeasured = (detail.measured ?? []).length > 0;
   const open = live.findings.filter((f) => f.qa.status !== "dismissed");
   const dismissed = live.findings.filter((f) => f.qa.status === "dismissed");
   const full = session.report_md ? (
-    <details className="group" data-full-report>
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-sm font-medium text-fg-2 hover:text-fg">Full report</summary>
-      <Md className="wk-text wk-md qa-report" text={session.report_md} />
-    </details>
+    <WorkSection title="Full report" id="full-report">
+      <div data-full-report>
+        <Md className="wk-text wk-md qa-report" text={session.report_md} />
+      </div>
+    </WorkSection>
+  ) : null;
+  // A finished run's log, with the way to its replay: the Activity tab of the report.
+  const activity = (
+    <div className="flex flex-col gap-4">
+      <RunWatch sessionId={session.id}>
+        <ActivityPanel auth={auth} counters={counters} />
+      </RunWatch>
+      {e.run_id ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span>Every step is in the run.</span>
+          <Link href={runHref(e.run_id)} className="inline-flex items-center gap-0.5 text-fg-2 hover:text-fg">
+            Watch the replay <ArrowUpRight aria-hidden className="size-3.5" />
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+  const facts = (brief: boolean) => <ExplorationFacts exploration={e} kind={session.platform} session={session} agent={agent} brief={brief} />;
+  const hasReport = face === "report" || (ended && Boolean(e.result));
+  const report = hasReport ? (
+    <ExplorationReport
+      checked={session.kind === "check" ? checkTally(detail.verdicts) : null}
+      exploration={e}
+      runFindings={open}
+      repro={repro}
+      steps={live.steps}
+      actions={actions}
+      onRun={nav.runQa}
+      drafts={face === "report" ? drafts : undefined}
+      walks={workflows}
+      checks={checks}
+      walked={walkedMap}
+      measured={hasMeasured ? measured : undefined}
+      details={facts(false)}
+      activity={activity}
+      dismissed={dismissed}
+      full={face === "report" ? full : undefined}
+      tab={nav.get("part")}
+      onTab={(t) => nav.set({ part: t === "summary" ? null : t })}
+    />
   ) : null;
 
   let liveView: ReactNode = null;
@@ -331,7 +367,7 @@ export function ExplorationDetail({ cid, id, nav, auth }: { cid: string; id: str
             <QaTimeChoice value={extraMinutes} onChange={setExtraMinutes} disabled={!auth.can || busy === "continue"} />
             <Button disabled={!auth.can} loading={busy === "continue"} onClick={async () => {
               setBusy("continue");
-              try { const next = await continueSession(session.id, actor, extraMinutes); nav.refresh(); nav.set({ session: next.id }); }
+              try { const next = await continueSession(session.id, actor, extraMinutes); nav.refresh(); nav.set({ session: next.id, part: null }); }
               catch (e) { toast({ title: "Could not continue", description: errText(e), variant: "error" }); }
               finally { setBusy(null); }
             }}>Continue</Button>
@@ -348,54 +384,30 @@ export function ExplorationDetail({ cid, id, nav, auth }: { cid: string; id: str
           primary={faceRunning ? stopButton : againButton}
           openRun={openRun}
           more={more}
-          facts={<ExplorationFacts exploration={e} kind={session.platform} session={session} agent={agent} />}
+          facts={facts(hasReport)}
         >
           <ExplorationGoal goal={e.goal} />
         </WorkTitle>
 
-        {!ended ? <WorkPhaseBar phases={phases} exploreWord={e.recipe === "map" ? "Map" : e.recipe === "check" ? "Check" : undefined} current={explorationPhase(e.status)} caption={faceRunning ? caption : null} fraction={faceRunning ? clock.fraction : null} /> : null}
+        {/* A finished run has no phase left to show. */}
+        {faceRunning ? <WorkPhaseBar phases={phases} exploreWord={e.recipe === "map" ? "Map" : e.recipe === "check" ? "Check" : undefined} current={explorationPhase(e.status)} caption={faceRunning ? caption : null} fraction={faceRunning ? clock.fraction : null} /> : null}
 
         {workflowFirst ? workflows : null}
         {liveView}
         {faceRunning && !workflowFirst ? workflows : null}
-        {face === "report" ? (
-          <ExplorationReport
-            checked={session.kind === "check" ? checkTally(detail.verdicts) : null}
-            exploration={e}
-            runFindings={open}
-            repro={repro}
-            steps={live.steps}
-            actions={actions}
-            onRun={nav.runQa}
-            drafts={drafts}
-            walks={workflows}
-            checks={checks}
-            walked={walked}
-            dismissed={dismissed}
-            full={full}
-          />
-        ) : null}
+        {face === "report" ? report : null}
         {ended ? (
           <EndedFace exploration={e}>
             {drafts}
-            {e.result ? <ExplorationReport checked={session.kind === "check" ? checkTally(detail.verdicts) : null} exploration={e} runFindings={open} repro={repro} steps={live.steps} actions={actions} onRun={nav.runQa} walks={workflows} checks={checks} walked={walked} dismissed={dismissed} /> : workflows}
+            {report ?? workflows}
           </EndedFace>
         ) : null}
 
-        {faceRunning ? null : (
+        {faceRunning || hasReport ? null : (
           <RunWatch sessionId={session.id}>
             <ActivityPanel auth={auth} counters={counters} />
           </RunWatch>
         )}
-
-        {face === "report" && e.run_id ? (
-          <footer className="flex flex-wrap items-center gap-2 border-t border-border pt-4 text-sm text-muted">
-            <span>Every step is in the run.</span>
-            <Link href={runHref(e.run_id)} className="inline-flex items-center gap-0.5 text-fg-2 hover:text-fg">
-              Watch the replay <ArrowUpRight aria-hidden className="size-3.5" />
-            </Link>
-          </footer>
-        ) : null}
       </WorkPage>
     </FrameShapeProvider>
   );
