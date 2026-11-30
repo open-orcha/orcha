@@ -481,6 +481,35 @@ def test_kill_worker_also_stops_a_command_in_its_own_session():
         _kill(child)
 
 
+@pytest.mark.parametrize("detached", [False, True])
+def test_kill_worker_lists_a_command_in_the_worker_group_before_it_dies(detached):
+    """Review round 10: a tracked command in the worker's OWN process group (a plain
+    ``cmd &``) is listed as stopped, like one in its own session, not lost to the group kill.
+    A helper that ends with the worker (stdin closes, like an MCP server) is not reported."""
+    from orcha_cli.notifier_process import _kill_worker
+    code = ("import subprocess,sys;"
+            f"p=subprocess.Popen(['/bin/sleep','60'],start_new_session={detached!r});"
+            "h=subprocess.Popen([sys.executable,'-c','import sys;sys.stdin.read()'],"
+            "stdin=subprocess.PIPE);"
+            "print(p.pid,h.pid,flush=True);sys.stdin.read()")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    child, helper = (int(x) for x in proc.stdout.readline().split())
+    try:
+        own = bg.track({"proc": proc}, max_age=0)
+        assert child in own.owned and helper in own.owned
+        assert (os.getpgid(child) == proc.pid) is not detached
+        found, still = _kill_worker(proc, graceful=True, grace_secs=2)
+        assert proc.returncode is not None and _wait_gone(child) and _wait_gone(helper)
+        assert [row["pid"] for row in found] == [child] and still == []
+        assert proc._orcha_bg_cleanup == (found, still)
+    finally:
+        for pid in (child, helper):
+            _kill(pid)
+        proc.stdin.close()
+        proc.stdout.close()
+
+
 # ---- steps 1/2 wired into the ordinary exit path ------------------------------------------
 
 class _Services:
