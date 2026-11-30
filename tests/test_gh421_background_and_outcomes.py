@@ -43,13 +43,18 @@ def _alive(pid):
     return bool(out.strip()) and not out.strip().startswith("Z")
 
 
-def _worker_that_backgrounds(seconds=30):
-    """A fake worker: own session (like a real one), starts `sleep` with `&`, then exits."""
+def _worker_that_backgrounds(seconds=30, worker=None):
+    """A fake worker: own session (like a real one), starts `sleep` with `&`, is scanned once
+    while it lives (like a reaper tick), then exits. ``worker`` gets the tracked ownership."""
     proc = subprocess.Popen(
-        ["/bin/sh", "-c", f"sleep {seconds} >/dev/null 2>&1 & echo $!"],
-        stdout=subprocess.PIPE, text=True, start_new_session=True,
+        ["/bin/sh", "-c", f"sleep {seconds} >/dev/null 2>&1 & echo $!; read x; exit 0"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True,
     )
     child = int(proc.stdout.readline().strip())
+    worker = {} if worker is None else worker
+    worker["proc"] = proc
+    assert child in bg.track(worker, max_age=0).owned
+    proc.stdin.close()
     proc.wait(timeout=10)
     proc.stdout.close()
     return proc, child
@@ -65,7 +70,7 @@ def _row(pid, ppid, pgid, start="1.000001", name="sleep", uid=None, zombie=False
 def no_facts(monkeypatch):
     """Synthetic rows: no owner value and no supervisor in argv unless a test says so."""
     facts = {}
-    monkeypatch.setattr(bg, "_facts_for", lambda row: facts.get(row.pid, (None, False)))
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: facts.get(row.pid, (None, False)))
     return facts
 
 
@@ -178,18 +183,27 @@ def test_group_with_an_owned_member_keeps_authority_without_its_leader(no_facts)
     assert [r["pid"] for r in own.refresh(rows).live()] == [502, 503]
 
 
-def test_worker_group_after_exit_counts_only_members_started_before_the_exit(no_facts):
-    """The worker's own group: a reused id has members that all started after the worker
-    ended, so only members started no later than the observed exit are the worker's."""
-    own = bg.Ownership(10, None, root_start="5.0")
-    rows = {11: _row(11, 1, 10, "50.0", "sleep"), 12: _row(12, 1, 10, "150.0", "sleep")}
-    assert own.refresh(rows).live() == []  # exit not observed yet: no proof at all
-    bg.root_ended(own, at=100.0)
-    assert own.refresh(rows).live() == [{"pid": 11, "name": "sleep"}]
-    # a different live process now leads the id: nothing in that group is ours
-    rows[10] = _row(10, 1, 10, "120.0", "bash")
-    own2 = bg.root_ended(bg.Ownership(10, None, root_start="5.0"), at=100.0)
-    assert own2.refresh(rows).live() == []
+def test_worker_group_without_leader_or_owned_member_is_never_trusted(no_facts, monkeypatch):
+    """Review round 3: worker/group 500 started at 5 and was reaped at 10; its pid was reused
+    and the replacement leader left child 501 (started at 50) before cleanup looked. Nothing
+    owned is left in group 500, so 501 is never signalled, whenever cleanup looks."""
+    own = bg.Ownership(500, None, root_start="5.0")
+    rows = {501: _row(501, 1, 500, "50.0", "python3")}
+    monkeypatch.setattr(bg, "_rows", lambda max_age: rows)
+    monkeypatch.setattr(bg, "table", lambda: rows)
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    sent = []
+    monkeypatch.setattr(bg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
+    assert sent == [] and own.live() == []
+    # while the worker lives, its group is its own; an owned member keeps it after exit
+    rows = {500: _row(500, 1, 500, "5.0", "claude"), 502: _row(502, 500, 500, "6.0", "sleep"),
+            503: _row(503, 1, 500, "7.0", "sleep")}
+    own = bg.Ownership(500, None, root_start="5.0")
+    assert [r["pid"] for r in own.refresh(rows).live()] == [502, 503]
+    del rows[500]
+    rows[504] = _row(504, 1, 500, "8.0", "sleep")
+    assert [r["pid"] for r in own.refresh(rows).live()] == [502, 503, 504]
 
 
 def test_shared_daemon_children_are_skipped_even_with_the_owner_value(no_facts):
@@ -203,6 +217,79 @@ def test_shared_daemon_children_are_skipped_even_with_the_owner_value(no_facts):
     del rows[40]
     rows[41] = _row(41, 1, 40, "6.5", "python3")
     assert own.refresh(rows).live() == [{"pid": 42, "name": "node"}]
+
+
+def test_exclusion_is_read_fresh_before_signals_after_a_same_name_exec(monkeypatch):
+    """Review round 3: an owned Python helper (owner value readable, no marker) execs Python
+    as an orcha job supervisor. Pid, start and name stay; the cached reading said "not
+    excluded". The fresh reading before the signal must exclude it and its child."""
+    rows = {60: _row(60, 1, 60, "3.0", "python3"), 61: _row(61, 60, 60, "3.5", "python3")}
+    shown = {60: (["python3", "helper.py"], [f"{bg.OWNER_ENV}=abc"]),
+             61: (["python3", "child.py"], [f"{bg.OWNER_ENV}=abc"])}
+    monkeypatch.setattr(bg, "_args_env", lambda pid: shown.get(pid))
+    monkeypatch.setattr(bg, "_rows", lambda max_age: rows)
+    monkeypatch.setattr(bg, "table", lambda: rows)
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    bg._facts.clear()
+    own = bg.Ownership(10, "abc", root_start="1.0")
+    assert sorted(own.refresh(rows).owned) == [60, 61]
+    assert bg._facts_for(rows[60]) == ("abc", False)  # cached, still inside the window
+    shown[60] = (["python3", "-m", "orcha_cli.job_supervisor"], [f"{bg.OWNER_ENV}=abc"])
+    assert bg._facts_for(rows[60]) == ("abc", False)  # the cache has not expired yet
+    assert bg._facts_for(rows[60], fresh=True) == ("abc", True)
+    shown[60] = (["python3", "helper.py"], [f"{bg.OWNER_ENV}=abc"])
+    bg._facts.clear()
+    own = bg.Ownership(10, "abc", root_start="1.0")
+    own.refresh(rows)
+    shown[60] = (["python3", "-m", "orcha_cli.job_supervisor"], [f"{bg.OWNER_ENV}=abc"])
+    sent = []
+    monkeypatch.setattr(bg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
+    assert sent == [] and own.excluded == {60: "3.0", 61: "3.5"}
+
+
+def test_every_cached_reading_expires(monkeypatch):
+    """Also a reading with an owner value: exec can keep pid, start and name."""
+    shown = {"value": ([], [f"{bg.OWNER_ENV}=abc"])}
+    monkeypatch.setattr(bg, "_args_env", lambda pid: shown["value"])
+    bg._facts.clear()
+    row = _row(62, 1, 62, "3.0", "python3")
+    assert bg._facts_for(row) == ("abc", False)
+    shown["value"] = (["x", "org.gradle.launcher.daemon"], [])  # env not shown any more
+    monkeypatch.setattr(bg, "_RECHECK_SECS", 0.0)
+    assert bg._facts_for(row) == ("abc", True)  # owner value kept, exclusion read again
+
+
+@pytest.mark.skipif(not (sys.platform == "darwin" or sys.platform.startswith("linux")),
+                    reason="process table needs macOS or Linux")
+def test_real_python_that_execs_into_a_supervisor_is_never_signalled():
+    """Review round 3 probe with a real process: owned Python execs Python whose argv carries
+    the supervisor marker (simulated; no managed job runs). stop() must leave it alone."""
+    owner = bg.new_owner_value()
+    code = ("import os,sys;sys.stdin.readline();"
+            "os.execv(sys.executable,[sys.executable,'-c','import time; time.sleep(30)',"
+            "'-m','orcha_cli.'+'job_supervisor'])")  # marker only after the exec
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, text=True,
+                            env={**os.environ, bg.OWNER_ENV: owner}, start_new_session=True)
+    try:
+        time.sleep(0.3)
+        bg._facts.clear()
+        own = bg.Ownership(999999, owner, root_start=None)
+        assert proc.pid in own.refresh().owned
+        first = bg.process(proc.pid)
+        proc.stdin.write("\n")
+        proc.stdin.flush()
+        deadline = time.time() + 5
+        while time.time() < deadline and bg._args_env(proc.pid) and \
+                "orcha_cli.job_supervisor" not in " ".join(bg._args_env(proc.pid)[0]):
+            time.sleep(0.05)
+        now = bg.process(proc.pid)
+        assert (now.start, now.name) == (first.start, first.name)  # same key after exec
+        assert bg.stop(own, grace_secs=0.3, kill_secs=0.3, poll_secs=0.05) == []
+        assert proc.poll() is None and proc.pid in own.excluded
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 def test_facts_are_read_again_after_exec_and_negative_readings_retry(monkeypatch):
@@ -270,10 +357,11 @@ def test_real_argv_and_owner_value_are_read_for_skips():
 
 def test_native_background_command_outlives_its_worker_and_is_stopped():
     """The gap the plan names: `&` in a worker survives the worker's own exit, in its group."""
-    proc, child = _worker_that_backgrounds()
+    worker = {}
+    proc, child = _worker_that_backgrounds(worker=worker)
     try:
         assert proc.returncode == 0 and _alive(child)
-        found, still = comp._stray_background(proc, settle_secs=0.1)
+        found, still = comp._stray_background(proc, settle_secs=0.1, known=worker["bg_owner"])
         assert [r["pid"] for r in found] == [child] and still == []
         assert _wait_gone(child)
     finally:
@@ -441,10 +529,11 @@ def _notes(services):
 
 def test_exit_with_background_command_is_labelled_stopped_and_wakes_once(monkeypatch):
     monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
-    proc, child = _worker_that_backgrounds()
+    worker = _worker(None)
+    proc, child = _worker_that_backgrounds(worker=worker)
     try:
         services = _Services()
-        comp.handle_exited("http://x", "a1", _worker(proc), {}, {}, {}, 0, True, services)
+        comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 0, True, services)
         (args, kwargs), = services.finished
         assert args[2] == "exited"
         reason = json.loads(kwargs["kill_reason"])
@@ -460,9 +549,10 @@ def test_exit_with_background_command_is_labelled_stopped_and_wakes_once(monkeyp
         assert not _alive(child)                      # unsupervised survivor stopped
 
         # a second occurrence on the same task inside the window is a quiet notice, no wake
-        proc2, child2 = _worker_that_backgrounds()
+        worker2 = _worker(None)
+        proc2, child2 = _worker_that_backgrounds(worker=worker2)
         services2 = _Services()
-        comp.handle_exited("http://x", "a1", _worker(proc2), {}, {}, {}, 0, True, services2)
+        comp.handle_exited("http://x", "a1", worker2, {}, {}, {}, 0, True, services2)
         note2, = _notes(services2)
         assert note2["system_notice"] is True and note2["system_notice_key"]
     finally:

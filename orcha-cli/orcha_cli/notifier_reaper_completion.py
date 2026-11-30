@@ -54,7 +54,7 @@ def _stray_background(proc, settle_secs=2.0, known=None):
     if not isinstance(proc, subprocess.Popen) or proc.returncode is None:
         return [], []  # only a real, already-reaped worker leader
     try:
-        own = bg.root_ended(bg.ownership_for(proc, known))
+        own = bg.ownership_for(proc, known)
         if own is None:
             return [], []
         found = own.refresh().live()
