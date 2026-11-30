@@ -611,25 +611,32 @@ def test_exit_that_could_not_stop_a_command_says_so(monkeypatch):
     assert "still running" in note["body"] and "was stopped" not in note["body"]
 
 
-def _late_supervisor(monkeypatch, rows, late_pid, late_after):
+def _late_supervisor(monkeypatch, rows, late_pid, late_after, on_kill=None, on_mark=None):
     """Synthetic table where ``late_pid`` reads as a supervisor only from its
-    ``late_after``-th fresh reading on (an exec between two fresh checks). Signals are
-    recorded, never sent; a signalled process leaves the table."""
+    ``late_after``-th fresh reading on (an exec between two fresh checks). Every table read
+    is a copy, like a real scan. Signals are recorded, never sent; a signalled process
+    leaves the table. ``on_mark`` runs once, right after the first marked reading;
+    ``on_kill(pid)`` runs after each signal."""
     fresh_reads, sent = {"n": 0}, []
 
     def facts(row, fresh=False):
         if row.pid == late_pid and fresh:
             fresh_reads["n"] += 1
-            return (None, fresh_reads["n"] >= late_after)
+            marked = fresh_reads["n"] >= late_after
+            if marked and on_mark and fresh_reads["n"] == late_after:
+                on_mark()
+            return (None, marked)
         return (None, False)
 
     def kill(pid, sig):
         sent.append((pid, sig))
         rows.pop(pid, None)
+        if on_kill:
+            on_kill(pid)
 
     monkeypatch.setattr(bg, "_facts_for", facts)
-    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: rows)
-    monkeypatch.setattr(bg, "table", lambda: rows)
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
     monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
     monkeypatch.setattr(bg.os, "kill", kill)
     return sent
@@ -645,6 +652,47 @@ def test_child_of_a_parent_excluded_at_its_last_check_gets_no_signal(monkeypatch
     assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
     assert sent == []
     assert own.excluded == {60: "3.0", 61: "3.5"}
+
+
+@pytest.mark.parametrize("parent_first", [True, False])
+def test_child_stays_protected_when_its_excluded_parent_exits_before_the_next_scan(
+        monkeypatch, parent_first):
+    """Review round 5: the parent's last check finds a supervisor; before the next table
+    read the parent exits and child 61 is reparented to 1. 61 must still get no signal,
+    whichever order the owned map lists them in. Repeated three times."""
+    for _ in range(3):
+        rows = {60: _row(60, 1, 60, "3.0", "python3"), 61: _row(61, 60, 60, "3.5", "python3")}
+
+        def parent_exits(rows=rows):
+            rows.pop(60, None)
+            rows[61] = _row(61, 1, 60, "3.5", "python3")
+
+        sent = _late_supervisor(monkeypatch, rows, late_pid=60, late_after=2, on_mark=parent_exits)
+        own = bg.Ownership(10, None, root_start="1.0")
+        pair = [(60, ("3.0", "python3")), (61, ("3.5", "python3"))]
+        own.owned = dict(pair if parent_first else pair[::-1])
+        assert bg.stop(own) == []
+        assert sent == []
+        assert (61, "3.5") in own.protected and own.excluded.get(61) == "3.5"
+
+
+def test_protected_candidate_that_exits_during_cleanup_is_not_reported(monkeypatch):
+    """Review round 5: 60 is protected at its fresh check; while cleanup stops 70, 60 exits
+    on its own. Only 70 is reported stopped; the waking note does not name 60."""
+    rows = {60: _row(60, 1, 60, "3.0", "python3"), 70: _row(70, 1, 70, "4.0", "sleep")}
+    sent = _late_supervisor(monkeypatch, rows, late_pid=60, late_after=1,
+                            on_kill=lambda pid: rows.pop(60, None))
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {60: ("3.0", "python3"), 70: ("4.0", "sleep")}
+    found, still = comp._stray_background(proc, settle_secs=0.0, known=own)
+    assert sent == [(70, signal.SIGTERM)]
+    assert 60 not in own.excluded  # pruned: it exited
+    assert found == [{"pid": 70, "name": "sleep"}] and still == []
+    services = _Services()
+    assert bg.report("http://x", _worker(proc), found, services, now=1000.0) is True
+    note, = _notes(services)
+    assert "`sleep`" in note["body"] and "python3" not in note["body"]
 
 
 def _reaped():

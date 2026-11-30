@@ -296,7 +296,59 @@ class Ownership:
         self.root_start = root_start
         self.owned: dict = {}   # pid -> (start, name)
         self.excluded: dict = {}  # pid -> start: supervised or shared-daemon subtree
+        # Every (pid, start) ever excluded. Unlike ``excluded`` (live processes only), this
+        # is never pruned, so cleanup still knows a candidate was protected after it exited.
+        self.protected: set = set()
         self.groups: set = set()  # pgids with proven continuity
+        self._last_rows: dict = {}  # the table of the last refresh/recheck
+
+    def _exclude(self, pid, start):
+        self.excluded[pid] = start
+        self.protected.add((pid, start))
+        self.owned.pop(pid, None)
+
+    def exclude_subtree(self, pid, start, rows=None):
+        """Exclude ``pid`` and, at once, every descendant already seen under it. Uses the
+        tables read earlier (where the parent link is still visible) and a fresh one, so the
+        protection holds even when the parent exits and its children are reparented before
+        the next scan."""
+        self._exclude(pid, start)
+        tables = [t for t in (self._last_rows, rows) if t]
+        try:
+            tables.append(table())
+        except Exception:
+            pass
+        for rows_ in tables:
+            top = rows_.get(pid)
+            if top is None or top.start != start:
+                continue
+            children: dict = {}
+            for row in rows_.values():
+                children.setdefault(row.ppid, []).append(row)
+            stack, seen = list(children.get(pid, [])), set()
+            while stack:
+                row = stack.pop()
+                if row.pid in seen or row.pid in (pid, self.root):
+                    continue
+                seen.add(row.pid)
+                self._exclude(row.pid, row.start)
+                stack.extend(children.get(row.pid, []))
+
+    def ordered(self):
+        """Owned processes, parents before their children (by the last table), so a parent
+        found protected at its last check shields its subtree before a child is signalled."""
+        rows = self._last_rows
+
+        def depth(pid):
+            n, cur = 0, pid
+            while n < 512:
+                row = rows.get(cur)
+                if row is None or row.ppid not in self.owned:
+                    break
+                n, cur = n + 1, row.ppid
+            return n
+
+        return sorted(self.owned.items(), key=lambda item: (depth(item[0]), item[0]))
 
     def _root_row(self, rows):
         """The worker's own row while it lives; None after it exited."""
@@ -307,6 +359,7 @@ class Ownership:
 
     def refresh(self, rows=None, max_age=0.0):
         rows = _rows(max_age) if rows is None else rows
+        self._last_rows = rows
         me, uid = os.getpid(), os.getuid()
         for kept in (self.owned, self.excluded):
             for pid, value in list(kept.items()):
@@ -362,7 +415,7 @@ class Ownership:
         for pid, (start, _n) in list(self.owned.items()):
             row = rows.get(pid)
             if row is not None and row.start == start and row.uid == uid and _facts_for(row, fresh=True)[1]:
-                self.excluded[pid] = start
+                self.exclude_subtree(pid, start, rows)
         return rows
 
     def _is_excluded(self, pid, rows, memo):
@@ -386,7 +439,7 @@ class Ownership:
         for p in path:
             memo[p] = verdict
             if verdict:
-                self.excluded[p] = rows[p].start
+                self._exclude(p, rows[p].start)
         return verdict
 
     def _group_ok(self, pgid, rows, owned_pgids):
@@ -452,8 +505,9 @@ def _signal_verified(pid, start, sig, own=None):
         return False
     if row.uid == os.getuid() and _facts_for(row, fresh=True)[1]:
         if own is not None:
-            own.excluded[pid] = start
-            own.owned.pop(pid, None)
+            # Its already-seen children are protected now, before any other signal, even
+            # if this parent exits before the next scan.
+            own.exclude_subtree(pid, start)
         return False
     try:
         os.kill(pid, sig)
@@ -477,7 +531,7 @@ def stop(own, grace_secs=3.0, kill_secs=3.0, poll_secs=0.1):
             if not own.owned:
                 return []
             newly_excluded = False
-            for pid, (start, _n) in list(own.owned.items()):
+            for pid, (start, _n) in own.ordered():
                 if (pid, start) not in sent and pid in own.owned:
                     sent.add((pid, start))
                     before = len(own.excluded)
@@ -506,9 +560,10 @@ def cleanup(own, found, **kwargs):
     stopped (and no one must be told to run it again)."""
     starts = {pid: start for pid, (start, _n) in own.owned.items()}
     still_running = stop(own, **kwargs)
+    # ``own.protected`` keeps exclusions of processes that exited meanwhile too.
     acted = [
         row for row in found
-        if not (row["pid"] in starts and own.excluded.get(row["pid"]) == starts[row["pid"]])
+        if not (row["pid"] in starts and (row["pid"], starts[row["pid"]]) in own.protected)
     ]
     return acted, still_running
 
