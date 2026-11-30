@@ -117,6 +117,7 @@ def snapshot(worker, now=None) -> None:
     worker["bg_snapshot_at"] = now
     try:
         worker["bg_snapshot"] = descendants(pid)
+        proc._orcha_bg_snapshot = worker["bg_snapshot"]  # read by notifier_process._kill_worker
     except Exception:
         pass
 

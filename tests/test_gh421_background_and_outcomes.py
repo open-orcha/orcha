@@ -137,6 +137,30 @@ def test_background_command_in_its_own_session_is_found_from_the_snapshot():
             pass
 
 
+def test_kill_worker_also_stops_a_snapshot_command_in_its_own_session():
+    """Stop / rollover / watchdog kills signal the worker group; an escaped command must die too."""
+    from orcha_cli.notifier_process import _kill_worker
+    code = ("import subprocess,sys,time;"
+            "p=subprocess.Popen(['sleep','30'],start_new_session=True);"
+            "print(p.pid,flush=True);time.sleep(60)")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    child = int(proc.stdout.readline().strip())
+    try:
+        bg.snapshot({"proc": proc}, now=1000.0)
+        _kill_worker(proc, graceful=True, grace_secs=2)
+        proc.stdout.close()
+        deadline = time.time() + 6
+        while _alive(child) and time.time() < deadline:
+            time.sleep(0.1)
+        assert proc.returncode is not None and not _alive(child)
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 # ---- steps 1/2 wired into the ordinary exit path ------------------------------------------
 
 class _Services:

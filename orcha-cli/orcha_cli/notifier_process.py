@@ -9,6 +9,25 @@ import signal
 import time
 
 def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0) -> None:
+    """Kill the worker's process group, then (GH #421) any background command it started in
+    its own session that the reaper's descendant snapshot still finds running."""
+    _kill_group(proc, graceful=graceful, grace_secs=grace_secs)
+    known = getattr(proc, "_orcha_bg_snapshot", None)
+    if not known:
+        return
+    try:
+        from . import notifier_background_survivors as bg
+        escaped = bg.find_known(known, pgid=getattr(proc, "pid", None))
+        if escaped:
+            time.sleep(1.0)  # the runtime may still be stopping its own shells
+            escaped = bg.find_known(known, pgid=getattr(proc, "pid", None))
+        if escaped:
+            bg.stop_known(escaped)
+    except Exception:
+        pass
+
+
+def _kill_group(proc, graceful: bool = False, grace_secs: float = 10.0) -> None:
     """Kill a worker's whole process GROUP, then reap the leader.
 
     Workers are spawned with start_new_session=True, so each is its own session +
