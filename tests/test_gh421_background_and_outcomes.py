@@ -609,6 +609,58 @@ def test_exit_that_could_not_stop_a_command_says_so(monkeypatch):
     assert reason["background_commands_still_running"] == ["sleep"]
     note, = _notes(services)
     assert "still running" in note["body"] and "was stopped" not in note["body"]
+    assert "Do not start it again while it runs" in note["body"]
+    assert "process 9 (`sleep`)" in note["body"]
+
+
+def test_exit_with_unstoppable_command_never_tells_the_successor_to_rerun_it(monkeypatch):
+    """Review round 6: the full exit path with default settle and stop timing. Synthetic
+    rows; SIGTERM and SIGKILL both raise PermissionError. The command stays owned and still
+    running, so the waking note must say to confirm it ended first, never "run it again"
+    as the next step. No unrelated process is signalled."""
+    monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
+    rows = {500: _row(500, 1, 500, "7.0", "python3"), 600: _row(600, 1, 600, "2.0", "unrelated")}
+    sent = []
+
+    def kill(pid, sig):
+        sent.append((pid, sig))
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: (None, False))
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", kill)
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {500: ("7.0", "python3")}
+    worker = _worker(proc)
+    worker["bg_owner"] = own
+    services = _Services()
+    comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 0, True, services)
+    assert sent == [(500, signal.SIGTERM), (500, signal.SIGKILL)]
+    assert 500 in own.owned
+    (args, kwargs), = services.finished
+    reason = json.loads(kwargs["kill_reason"])
+    assert reason["background_commands_still_running"] == ["python3"]
+    note, = _notes(services)
+    body = note["body"]
+    assert "system_notice" not in note                      # it still wakes the task once
+    assert "is still running" in body and "was stopped" not in body
+    assert "Do not start it again while it runs" in body
+    assert "process 500 (`python3`)" in body
+    # a rerun is mentioned only after the confirmation step, never as the next action
+    assert "Check what the command was for, then run it again" not in body
+    assert body.index("confirm it has ended") < body.index("orcha job start")
+    assert "unrelated" not in body
+
+    # a repeat inside the wake window is quiet, and still says not to start it again
+    services2 = _Services()
+    assert bg.report("http://x", worker, [{"pid": 500, "name": "python3"}], services2,
+                     still_running=[{"pid": 500, "name": "python3"}]) is False
+    quiet, = _notes(services2)
+    assert quiet["system_notice"] is True
+    assert "Do not start it again while it runs" in quiet["body"]
 
 
 def _late_supervisor(monkeypatch, rows, late_pid, late_after, on_kill=None, on_mark=None):

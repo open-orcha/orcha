@@ -579,6 +579,11 @@ def names(found):
     return shown + (" and more" if len(seen) > _MAX_NAMES else "")
 
 
+def _pids(rows):
+    shown = ", ".join(f"process {r['pid']} (`{r['name']}`)" for r in rows[:_MAX_NAMES])
+    return shown + (" and more" if len(rows) > _MAX_NAMES else "")
+
+
 def kill_reason(found, base=None, still_running=None) -> dict:
     """The run-history label for a run that left stray background commands."""
     reason = dict(base or {})
@@ -592,8 +597,10 @@ def kill_reason(found, base=None, still_running=None) -> dict:
 def report(api_base, worker, found, services, *, wake=True, now=None, still_running=None):
     """Post one plain note on the task thread; wake the task at most once per window.
 
-    The note wakes the task (an ordinary NULL-author post reaches every assignee). The next
-    worker reads it and runs the command again with ``orcha job start``. Repeats inside
+    The note wakes the task (an ordinary NULL-author post reaches every assignee). When
+    cleanup stopped the command, the next worker runs it again with ``orcha job start``. When
+    a command is ``still_running``, no managed record fences it, so the note never tells
+    anyone to start it again: the next worker must first confirm it has ended. Repeats inside
     ``WAKE_WINDOW_SECS`` are quiet system notices, so a worker that keeps doing this cannot
     wake itself in a loop. Returns True when the note was a waking one."""
     task_id = (worker.get("respawn_ctx") or {}).get("task_id")
@@ -614,15 +621,26 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
             f"({names(found)}). Orcha did not supervise that command, so it was stopped with the "
             f"worker and no result was saved."
         )
-    if waking:
-        text += (
-            " This note wakes the task one time: check what the command was for, then run it "
-            "again with `orcha job start` so that Orcha saves its result and wakes the task when it ends."
+    if still_running:
+        # Review round 6: the survivor is unsupervised, so nothing would stop a second launch
+        # from running beside it (two writers or builds on the same files).
+        advice = (
+            f" Do not start it again while it runs. First check {_pids(still_running)} and "
+            "wait for it to end, or ask a person to stop it. Only after you confirm it has "
+            "ended, run it again with `orcha job start` when the usual rule allows a rerun: one "
+            "automatic rerun only for a read-only check (tests, build, lint); for any other "
+            "command, ask the task owner first."
         )
-        body = {"body": text}
+    else:
+        advice = (
+            " Check what the command was for, then run it again with `orcha job start` so "
+            "that Orcha saves its result and wakes the task when it ends."
+        )
+    if waking:
+        body = {"body": text + " This note wakes the task one time." + advice}
     else:
         body = {
-            "body": text + " Run long commands with `orcha job start`.",
+            "body": text + (advice if still_running else " Run long commands with `orcha job start`."),
             "system_notice": True,
             "system_notice_key": str(uuid.uuid5(uuid.NAMESPACE_URL, f"orcha-bg:{worker.get('run_id')}")),
         }
