@@ -39,7 +39,7 @@ def reap_workers(
                 services,
             )
             continue
-        bg.snapshot(worker, now)  # GH #421: remember descendants for exit-time survivors
+        bg.track(worker)  # GH #421: keep proof of the processes this worker owns
         notifier_managed_limits.publish_limits(api_base, worker, services)
         renewal = {"lease_ttl": services.WAKE_LEASE_TTL_SECS, "lane": lane}
         if worker.get("run_id"):

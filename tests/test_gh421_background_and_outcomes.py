@@ -55,89 +55,232 @@ def _worker_that_backgrounds(seconds=30):
     return proc, child
 
 
-# ---- step 1: detection (pure) -------------------------------------------------------------
+# ---- step 1: ownership and stopping ---------------------------------------------------------
 
-def test_find_lists_only_the_exited_leaders_group_by_executable_name():
-    rows = [(500, 400, "/bin/sleep"), (501, 400, "/usr/bin/python3"), (600, 600, "/bin/zsh"),
-            (700, 1, "launchd")]
-    assert bg.find(400, rows=rows) == [{"pid": 500, "name": "sleep"}, {"pid": 501, "name": "python3"}]
-    assert bg.names(bg.find(400, rows=rows)) == "`sleep`, `python3`"
+def _row(pid, ppid, pgid, start="1.000001", name="sleep", uid=None, zombie=False):
+    return bg.Proc(pid, ppid, pgid, start, os.getuid() if uid is None else uid, name, zombie)
 
 
-def test_find_refuses_a_group_whose_leader_is_alive():
-    """Leader alive = still running worker, or a reused pid: never report or stop it."""
-    rows = [(400, 400, "/bin/zsh"), (500, 400, "/bin/sleep")]
-    assert bg.find(400, rows=rows) == []
-    assert bg.find(1, rows=[(5, 1, "x")]) == [] and bg.find(None) == []
+@pytest.fixture
+def no_facts(monkeypatch):
+    """Synthetic rows: no owner value and no supervisor in argv unless a test says so."""
+    facts = {}
+    monkeypatch.setattr(bg, "_facts_for", lambda row: facts.get(row.pid, (None, False)))
+    return facts
 
 
-def test_native_background_command_outlives_its_worker_unsupervised():
+def _kill(pid):
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except (ProcessLookupError, TypeError):
+        pass
+
+
+def _wait_gone(pid, secs=6):
+    deadline = time.time() + secs
+    while _alive(pid) and time.time() < deadline:
+        time.sleep(0.1)
+    return not _alive(pid)
+
+
+def test_descendants_are_owned_and_kept_after_reparenting(no_facts):
+    own = bg.Ownership(10, None, root_start="5.0")
+    rows = {10: _row(10, 1, 10, "5.0", "claude"), 11: _row(11, 10, 11, "6.0", "zsh"),
+            12: _row(12, 11, 11, "7.0", "sleep"), 20: _row(20, 1, 20, "1.0", "unrelated")}
+    own.refresh(rows)
+    assert own.live() == [{"pid": 11, "name": "zsh"}, {"pid": 12, "name": "sleep"}]
+    # the shell exits, sleep is reparented to launchd, the worker exits: still owned
+    rows = {12: _row(12, 1, 11, "7.0", "sleep"), 20: _row(20, 1, 20, "1.0", "unrelated")}
+    assert own.refresh(rows).live() == [{"pid": 12, "name": "sleep"}]
+
+
+def test_reused_pid_with_the_same_name_is_never_owned_or_signalled(no_facts, monkeypatch):
+    """PID + executable name is no proof: the start time must match the owned lifetime."""
+    own = bg.Ownership(10, None, root_start=None)
+    own.owned = {500: ("7.000001", "python3")}
+    own.groups = {500}
+    replacement = {500: _row(500, 1, 500, "9.000002", "python3"),
+                   501: _row(501, 500, 500, "9.5", "python3")}
+    assert own.refresh(replacement).live() == []
+    assert own.groups == set()  # its group is a new group of the replacement, not ours
+    sent = []
+    monkeypatch.setattr(bg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    monkeypatch.setattr(bg.os, "killpg", lambda *a: pytest.fail("never signal a whole group"))
+    monkeypatch.setattr(bg, "_rows", lambda max_age: replacement)
+    assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
+    assert sent == []
+
+
+def test_replacement_during_the_grace_period_gets_no_sigkill(no_facts, monkeypatch):
+    own = bg.Ownership(10, None)
+    own.owned = {500: ("7.0", "python3")}
+    tables = iter([{500: _row(500, 1, 500, "7.0", "python3")}]
+                  + [{500: _row(500, 1, 500, "8.0", "python3")}] * 100)
+    current = {}
+
+    def rows(max_age):
+        current.clear()
+        current.update(next(tables))
+        return current
+
+    monkeypatch.setattr(bg, "_rows", rows)
+    monkeypatch.setattr(bg, "process", lambda pid: current.get(pid))
+    sent = []
+    monkeypatch.setattr(bg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
+    assert sent == [(500, signal.SIGTERM)]  # the reused pid 500 never gets SIGKILL
+
+
+def test_orcha_job_supervisor_subtrees_and_other_users_are_skipped(no_facts):
+    no_facts[13] = (None, True)
+    own = bg.Ownership(10, None, root_start="5.0")
+    rows = {10: _row(10, 1, 10, "5.0", "claude"), 11: _row(11, 10, 11, "6.0", "zsh"),
+            13: _row(13, 10, 13, "6.1", "python3"), 14: _row(14, 13, 14, "6.2", "pytest"),
+            15: _row(15, 10, 15, "6.3", "sudo", uid=0)}
+    assert own.refresh(rows).live() == [{"pid": 11, "name": "zsh"}]
+
+
+def test_owner_value_proves_a_process_started_between_scans(no_facts):
+    no_facts[30] = ("abc", False)
+    no_facts[31] = ("other-worker", False)
+    own = bg.Ownership(10, "abc", root_start=None)  # worker already gone, never scanned
+    rows = {30: _row(30, 1, 30, "8.0", "node"), 31: _row(31, 1, 31, "8.1", "node")}
+    assert own.refresh(rows).live() == [{"pid": 30, "name": "node"}]
+
+
+def test_reused_worker_pid_is_not_a_root(no_facts):
+    """After the worker was reaped, another process may get its pid: not ours, nor its group."""
+    own = bg.Ownership(10, None, root_start=None)
+    rows = {10: _row(10, 1, 10, "9.0", "bash"), 11: _row(11, 10, 10, "9.1", "sleep")}
+    assert own.refresh(rows).live() == []
+
+
+def test_real_argv_and_owner_value_are_read_for_skips():
+    """Reads argv/env of a real process: owner value found; supervisor/daemon/CLI skipped."""
+    owner = bg.new_owner_value()
+    env = {**os.environ, bg.OWNER_ENV: owner}
+    procs = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", *extra], env=env)
+             for extra in ([], ["org.gradle.launcher.daemon"], ["-m", "orcha_cli.job_supervisor"])]
+    try:
+        time.sleep(0.3)
+        facts = [bg._facts_for(bg.process(p.pid)) for p in procs]
+        assert facts == [(owner, False), (owner, True), (owner, True)]
+        assert bg._is_job_cli(["/x/python", "/x/bin/orcha", "job", "--task", "t", "wait"])
+        assert not bg._is_job_cli(["/x/bin/orcha", "jobs"])
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+
+
+def test_native_background_command_outlives_its_worker_and_is_stopped():
     """The gap the plan names: `&` in a worker survives the worker's own exit, in its group."""
     proc, child = _worker_that_backgrounds()
     try:
-        assert proc.returncode == 0
-        assert _alive(child)
-        assert [r["pid"] for r in bg.find(proc.pid)] == [child]
-        bg.stop_group(proc.pid, grace_secs=2)
-        deadline = time.time() + 5
-        while _alive(child) and time.time() < deadline:
-            time.sleep(0.1)
-        assert not _alive(child)
-        assert bg.find(proc.pid) == []
+        assert proc.returncode == 0 and _alive(child)
+        found, still = comp._stray_background(proc, settle_secs=0.1)
+        assert [r["pid"] for r in found] == [child] and still == []
+        assert _wait_gone(child)
     finally:
-        try:
-            os.kill(child, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        _kill(child)
 
 
-def test_tree_walk_skips_orcha_job_supervisor_subtrees():
-    tree = [(10, 1, "claude -p"), (11, 10, "/bin/zsh -c x"), (12, 11, "sleep 300"),
-            (13, 10, "python -m orcha_cli.job_supervisor"), (14, 13, "pytest -q"),
-            (20, 1, "unrelated")]
-    names = [(11, 11, "/bin/zsh"), (12, 11, "/bin/sleep"), (13, 13, "/usr/bin/python3"),
-             (14, 14, "/usr/bin/pytest"), (20, 20, "x")]
-    assert bg.descendants(10, tree_rows=tree, name_rows=names) == {11: "zsh", 12: "sleep"}
+_HELPER = ("import subprocess,sys;"
+           "p=subprocess.Popen(sys.argv[1:],start_new_session=True,"
+           "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);print(p.pid,flush=True)")
 
 
-def test_find_known_needs_same_name_and_skips_the_worker_group():
-    known = {11: "zsh", 12: "sleep", 13: "sleep"}
-    rows = [(11, 11, "/bin/zsh"), (12, 11, "/usr/bin/python3"), (13, 400, "/bin/sleep")]
-    # 12 reused by another program; 13 is in the worker group (find() reports it)
-    assert bg.find_known(known, pgid=400, rows=rows) == [{"pid": 11, "name": "zsh", "pgid": 11}]
-    assert bg.find_known({}, pgid=400, rows=rows) == []
-
-
-def test_background_command_in_its_own_session_is_found_from_the_snapshot():
-    """Claude Code runs its Bash shells in a NEW session: the group check alone misses them."""
+def test_command_kept_after_its_helper_exits_and_stopped_at_worker_exit():
+    """Reviewer case: helper starts `sleep` in a new session, scan sees it, helper exits,
+    the next scan must still own it, and the worker exit stops it."""
+    helper = _HELPER + ";sys.stdin.readline()"  # stays until told to exit
     code = ("import subprocess,sys;"
-            "p=subprocess.Popen(['sleep','30'],start_new_session=True);"
-            "print(p.pid,flush=True);sys.stdin.readline()")
+            f"h=subprocess.Popen([sys.executable,'-c',{helper!r},'sleep','60'],"
+            "stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True);"
+            "print(h.stdout.readline().strip(),flush=True);sys.stdin.readline();"
+            "h.stdin.close();h.wait();print('helper-gone',flush=True);sys.stdin.readline()")
     proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, start_new_session=True)
     child = int(proc.stdout.readline().strip())
     try:
         worker = {"proc": proc}
-        bg.snapshot(worker, now=1000.0)
-        assert worker["bg_snapshot"].get(child) == "sleep"
+        own = bg.track(worker, max_age=0)
+        assert child in own.owned
+        proc.stdin.write("\n")
+        proc.stdin.flush()
+        assert proc.stdout.readline().strip() == "helper-gone"  # sleep is reparented now
+        own = bg.track(worker, max_age=0)
+        assert child in own.owned and bg.process(child).ppid != proc.pid
         proc.stdin.close()
         proc.wait(timeout=10)
         proc.stdout.close()
-        assert _alive(child) and bg.find(proc.pid) == []  # escaped the worker group
-        found = comp._stray_background(proc, settle_secs=0.1, known=worker["bg_snapshot"])
-        assert [(r["pid"], r["name"]) for r in found] == [(child, "sleep")]
-        deadline = time.time() + 5
-        while _alive(child) and time.time() < deadline:
-            time.sleep(0.1)
-        assert not _alive(child)
+        found, still = comp._stray_background(proc, settle_secs=0.1, known=worker["bg_owner"])
+        assert [(r["pid"], r["name"]) for r in found] == [(child, "sleep")] and still == []
+        assert _wait_gone(child)
     finally:
-        try:
-            os.kill(child, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        _kill(child)
 
 
-def test_kill_worker_also_stops_a_snapshot_command_in_its_own_session():
+def test_command_started_and_left_between_scans_is_found_by_owner_value():
+    """Reviewer case: launched after the last scan and orphaned before the next one."""
+    owner = bg.new_owner_value()
+    sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]  # env visible to the owner
+    code = ("import subprocess,sys;"
+            f"h=subprocess.run([sys.executable,'-c',{_HELPER!r}]+{sleeper!r},capture_output=True,text=True);"
+            "print(h.stdout.strip(),flush=True)")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                            start_new_session=True, env={**os.environ, bg.OWNER_ENV: owner})
+    proc._orcha_bg_owner = owner
+    child = int(proc.stdout.readline().strip())
+    try:
+        proc.wait(timeout=10)
+        proc.stdout.close()
+        assert _alive(child)
+        found, still = comp._stray_background(proc, settle_secs=0.1)  # no scan ever ran
+        assert [r["pid"] for r in found] == [child] and still == []
+        assert _wait_gone(child)
+    finally:
+        _kill(child)
+
+
+def test_unrecorded_child_that_ignores_sigterm_is_killed_and_confirmed():
+    """Reviewer case: only the group leader is recorded; a child ignores SIGTERM; a waiter
+    reaps the leader. Stopping must not report success until the child is gone too."""
+    import threading
+    code = ("import os,signal,subprocess,sys,time;"
+            "c=subprocess.Popen([sys.executable,'-c','import signal,time;"
+            "signal.signal(signal.SIGTERM,signal.SIG_IGN);print(1,flush=True);time.sleep(60)'],"
+            "stdout=subprocess.PIPE,text=True);c.stdout.readline();"
+            "print(c.pid,flush=True);time.sleep(60)")
+    leader = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                              start_new_session=True)
+    child = int(leader.stdout.readline().strip())
+    threading.Thread(target=leader.wait, daemon=True).start()
+    try:
+        row = bg.process(leader.pid)
+        own = bg.Ownership(999999, None)
+        own.owned = {leader.pid: (row.start, row.name)}
+        t0 = time.monotonic()
+        assert bg.stop(own, grace_secs=0.5, kill_secs=3.0) == []
+        assert time.monotonic() - t0 >= 0.5  # it waited for the SIGTERM-ignoring child
+        assert _wait_gone(child, secs=2)
+    finally:
+        _kill(child)
+        _kill(leader.pid)
+        leader.stdout.close()
+
+
+def test_stop_reports_what_it_could_not_stop(monkeypatch, no_facts):
+    own = bg.Ownership(10, None)
+    own.owned = {500: ("7.0", "stubborn")}
+    rows = {500: _row(500, 1, 500, "7.0", "stubborn")}
+    monkeypatch.setattr(bg, "_rows", lambda max_age: rows)
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", lambda pid, sig: None)  # signals have no effect
+    assert bg.stop(own, grace_secs=0.1, kill_secs=0.1, poll_secs=0.05) == [{"pid": 500, "name": "stubborn"}]
+
+
+def test_kill_worker_also_stops_a_command_in_its_own_session():
     """Stop / rollover / watchdog kills signal the worker group; an escaped command must die too."""
     from orcha_cli.notifier_process import _kill_worker
     code = ("import subprocess,sys,time;"
@@ -147,18 +290,12 @@ def test_kill_worker_also_stops_a_snapshot_command_in_its_own_session():
                             start_new_session=True)
     child = int(proc.stdout.readline().strip())
     try:
-        bg.snapshot({"proc": proc}, now=1000.0)
+        bg.track({"proc": proc}, max_age=0)
         _kill_worker(proc, graceful=True, grace_secs=2)
         proc.stdout.close()
-        deadline = time.time() + 6
-        while _alive(child) and time.time() < deadline:
-            time.sleep(0.1)
-        assert proc.returncode is not None and not _alive(child)
+        assert proc.returncode is not None and _wait_gone(child)
     finally:
-        try:
-            os.kill(child, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        _kill(child)
 
 
 # ---- steps 1/2 wired into the ordinary exit path ------------------------------------------
@@ -263,14 +400,30 @@ def test_clean_exit_has_no_label_and_no_note(monkeypatch):
 
 
 def test_fake_process_objects_are_never_inspected(monkeypatch):
-    """Only a real reaped Popen leader owns a group; a stand-in pid is never signalled."""
-    monkeypatch.setattr(bg, "find", lambda *a, **k: pytest.fail("must not scan"))
+    """Only a real reaped Popen leader is a root; a stand-in pid is never scanned or signalled."""
+    monkeypatch.setattr(bg, "table", lambda: pytest.fail("must not scan"))
 
     class Proc:
         returncode = 0
         pid = os.getpid()
 
-    assert comp._stray_background(Proc()) == []
+    assert comp._stray_background(Proc()) == ([], [])
+    assert bg.track({"proc": Proc()}) is None
+
+
+def test_exit_that_could_not_stop_a_command_says_so(monkeypatch):
+    monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
+    monkeypatch.setattr(comp, "_stray_background", lambda proc, known=None: (
+        [{"pid": 9, "name": "sleep"}], [{"pid": 9, "name": "sleep"}]))
+    proc = subprocess.Popen(["/bin/sh", "-c", "exit 0"], start_new_session=True)
+    proc.wait(timeout=10)
+    services = _Services()
+    comp.handle_exited("http://x", "a1", _worker(proc), {}, {}, {}, 0, True, services)
+    (args, kwargs), = services.finished
+    reason = json.loads(kwargs["kill_reason"])
+    assert reason["background_commands_still_running"] == ["sleep"]
+    note, = _notes(services)
+    assert "still running" in note["body"] and "was stopped" not in note["body"]
 
 
 # ---- step 4: waiting exit ------------------------------------------------------------------
