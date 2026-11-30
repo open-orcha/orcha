@@ -8,6 +8,7 @@ import time
 from . import notifier_managed_limits, notifier_managed_jobs
 from . import notifier_reaper_completion as completion
 from . import notifier_reaper_watchdog as watchdog
+from . import notifier_background_survivors as bg
 
 
 def reap_workers(
@@ -38,6 +39,7 @@ def reap_workers(
                 services,
             )
             continue
+        bg.snapshot(worker, now)  # GH #421: remember descendants for exit-time survivors
         notifier_managed_limits.publish_limits(api_base, worker, services)
         renewal = {"lease_ttl": services.WAKE_LEASE_TTL_SECS, "lane": lane}
         if worker.get("run_id"):

@@ -149,6 +149,10 @@ async def test_completion_selects_original_task_and_locked_claim_once(client,man
     assert c['should_wake'] and c['completion']
     assert c['context_task_id'] == managed['tid']
     assert c['completion']['job_id'] == job['job_id']
+    # GH #421: the wake carries the saved outcome type so the worker gets matching options.
+    outcome = db.execute('SELECT state FROM managed_job_outcomes')[0]['state']
+    assert c['completion']['outcome_state'] == outcome
+    assert c['completion']['outcome_attempt'] == 1
     claim_url = f"/api/agents/{managed['aid']}/wake-claim"
     data = {'completion':c['completion']}
     db.execute('UPDATE tasks SET start_hold=true WHERE id=%s',(managed['tid'],))

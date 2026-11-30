@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import time
 
 from . import notifier_deliverables
 from . import notifier_worktree_gc
 from . import notifier_workflow
 from . import notifier_managed_jobs
+from . import notifier_background_survivors as bg
 
 
 def _save_task_result(api_base, aid, worker, diff, failed_drains, services):
@@ -41,6 +44,56 @@ def _release_worker(api_base, aid, worker, lane, kind, services, *, task=False):
     )
 
 
+def _stray_background(proc, settle_secs=2.0, known=None):
+    """GH #421: background commands the worker left behind (they outlive it).
+
+    Two sources: the worker's own process group, and descendants from the reaper's last
+    tree snapshot (``known``) that escaped into their own session. Re-checked after
+    ``settle_secs`` so helpers the runtime is still shutting down (for example MCP
+    servers) are not reported. Survivors are stopped: nothing supervises them."""
+    if not isinstance(proc, subprocess.Popen) or proc.returncode is None:
+        return []  # only a real, already-reaped worker leader owns its group
+    try:
+        def scan():
+            return bg.find(proc.pid), bg.find_known(known, pgid=proc.pid)
+        grouped, escaped = scan()
+        if grouped or escaped:
+            time.sleep(settle_secs)
+            grouped, escaped = scan()
+        if grouped:
+            bg.stop_group(proc.pid)
+        if escaped:
+            bg.stop_known(escaped)
+        return grouped + [{"pid": r["pid"], "name": r["name"]} for r in escaped]
+    except Exception:
+        return []
+
+
+def _exit_reason(api_base, worker, stray, services):
+    """Run-history label for an ordinary exit; None when there is nothing to say."""
+    reason = None
+    if stray:
+        reason = bg.kill_reason(stray, {"run_id": str(worker.get("run_id"))})
+    elif _waiting_for_command(api_base, worker, services):
+        reason = {"run_id": str(worker.get("run_id")), "cause": WAITING_FOR_COMMAND}
+    return json.dumps(reason) if reason else None
+
+
+WAITING_FOR_COMMAND = "waiting_for_command"
+
+
+def _waiting_for_command(api_base, worker, services):
+    """True when the worker yielded (`orcha job yield`) to wait for a running command."""
+    getter = getattr(services, "_get_json", None)
+    if not (getter and worker.get("run_id")):
+        return False
+    try:
+        wait = getter(f"{api_base}/api/runs/{worker.get('run_id')}/job-wait")
+    except Exception:
+        return False
+    return bool(wait and wait.get("waiting"))
+
+
 def handle_exited(
     api_base,
     aid,
@@ -56,6 +109,8 @@ def handle_exited(
     proc = worker["proc"]
     lane = worker.get("lane", "work")
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_exited', stop=True)
+    stray = _stray_background(proc, known=worker.get("bg_snapshot"))
+    exit_reason = _exit_reason(api_base, worker, stray, services)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
@@ -95,9 +150,12 @@ def handle_exited(
         proc.returncode,
         worker.get("log_path"),
         diff,
+        **({"kill_reason": exit_reason} if exit_reason else {}),
     ):
         services._reap_sandbox_artifacts(worker)  # I4: clean completion — reap once stamped
         notifier_workflow.confirm_exit(api_base, aid, worker)
+    if stray and is_task_bound:
+        bg.report(api_base, worker, stray, services)
     if is_task_bound:
         # Non-code deliverables: upload <cwd>/.orcha/outputs/* to the task (no-op when the
         # folder is absent; best-effort, never raises; before the checkpoint commit).
