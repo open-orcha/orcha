@@ -63,7 +63,10 @@ def _stray_background(proc, settle_secs=2.0, known=None):
             found = own.refresh().live()
         if not found:
             return [], []
-        return found, bg.stop(own)
+        acted, still_running = bg.cleanup(own, found)
+        if not acted and not still_running:
+            return [], []  # every candidate was protected: nothing was stopped, nothing to say
+        return acted or still_running, still_running
     except Exception:
         return [], []
 

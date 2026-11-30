@@ -476,15 +476,41 @@ def stop(own, grace_secs=3.0, kill_secs=3.0, poll_secs=0.1):
             own.refresh(own.recheck())
             if not own.owned:
                 return []
+            newly_excluded = False
             for pid, (start, _n) in list(own.owned.items()):
                 if (pid, start) not in sent and pid in own.owned:
                     sent.add((pid, start))
+                    before = len(own.excluded)
                     _signal_verified(pid, start, sig, own)
+                    if len(own.excluded) > before:
+                        # A process turned out to be supervised or shared just now. Its
+                        # children are protected too: refresh drops the whole subtree
+                        # before any other process gets a signal.
+                        newly_excluded = True
+                        break
+            if newly_excluded:
+                continue
             if time.monotonic() >= deadline:
                 break
             time.sleep(poll_secs)
     own.refresh()
     return own.live()
+
+
+def cleanup(own, found, **kwargs):
+    """Stop the owned processes and say what really happened to ``found``.
+
+    Returns ``(acted, still_running)``. ``acted`` leaves out every candidate that the
+    fresh checks inside ``stop()`` reclassified as supervised or shared: Orcha sent it no
+    signal and it is still running under its supervisor, so it must not be reported as
+    stopped (and no one must be told to run it again)."""
+    starts = {pid: start for pid, (start, _n) in own.owned.items()}
+    still_running = stop(own, **kwargs)
+    acted = [
+        row for row in found
+        if not (row["pid"] in starts and own.excluded.get(row["pid"]) == starts[row["pid"]])
+    ]
+    return acted, still_running
 
 
 # ---- report ------------------------------------------------------------------------------

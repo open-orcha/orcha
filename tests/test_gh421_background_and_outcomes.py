@@ -611,6 +611,85 @@ def test_exit_that_could_not_stop_a_command_says_so(monkeypatch):
     assert "still running" in note["body"] and "was stopped" not in note["body"]
 
 
+def _late_supervisor(monkeypatch, rows, late_pid, late_after):
+    """Synthetic table where ``late_pid`` reads as a supervisor only from its
+    ``late_after``-th fresh reading on (an exec between two fresh checks). Signals are
+    recorded, never sent; a signalled process leaves the table."""
+    fresh_reads, sent = {"n": 0}, []
+
+    def facts(row, fresh=False):
+        if row.pid == late_pid and fresh:
+            fresh_reads["n"] += 1
+            return (None, fresh_reads["n"] >= late_after)
+        return (None, False)
+
+    def kill(pid, sig):
+        sent.append((pid, sig))
+        rows.pop(pid, None)
+
+    monkeypatch.setattr(bg, "_facts_for", facts)
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: rows)
+    monkeypatch.setattr(bg, "table", lambda: rows)
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", kill)
+    return sent
+
+
+def test_child_of_a_parent_excluded_at_its_last_check_gets_no_signal(monkeypatch):
+    """Review round 4: parent 60 precedes child 61. Both are unmarked at the round-wide
+    recheck; 60 execs a supervisor before its own last check. 61 must get no signal."""
+    rows = {60: _row(60, 1, 60, "3.0", "python3"), 61: _row(61, 60, 60, "3.5", "python3")}
+    sent = _late_supervisor(monkeypatch, rows, late_pid=60, late_after=2)
+    own = bg.Ownership(10, None, root_start="1.0")
+    own.owned = {60: ("3.0", "python3"), 61: ("3.5", "python3")}  # parent first
+    assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
+    assert sent == []
+    assert own.excluded == {60: "3.0", 61: "3.5"}
+
+
+def _reaped():
+    proc = subprocess.Popen(["/bin/sh", "-c", "exit 0"], start_new_session=True)
+    proc.wait(timeout=10)
+    return proc
+
+
+def test_candidates_protected_during_cleanup_are_not_reported_stopped(monkeypatch):
+    """Review round 4: both pre-stop scans count 60 and 61 (cached readings), then the
+    fresh check in stop() excludes them. No signal, no label, no waking note."""
+    monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
+    rows = {60: _row(60, 1, 60, "3.0", "python3"), 61: _row(61, 60, 60, "3.5", "python3")}
+    sent = _late_supervisor(monkeypatch, rows, late_pid=60, late_after=1)
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {60: ("3.0", "python3"), 61: ("3.5", "python3")}
+    worker = _worker(proc)
+    worker["bg_owner"] = own
+    monkeypatch.setattr(comp.time, "sleep", lambda s: None)
+    services = _Services()
+    comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 0, True, services)
+    assert sent == []
+    (args, kwargs), = services.finished
+    assert "kill_reason" not in kwargs
+    assert _notes(services) == []
+
+
+def test_mixed_cleanup_reports_only_what_was_stopped(monkeypatch):
+    """One protected candidate (60) and one really stopped (70): only 70 is reported."""
+    rows = {60: _row(60, 1, 60, "3.0", "python3"), 70: _row(70, 1, 70, "4.0", "sleep")}
+    sent = _late_supervisor(monkeypatch, rows, late_pid=60, late_after=1)
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {60: ("3.0", "python3"), 70: ("4.0", "sleep")}
+    found, still = comp._stray_background(proc, settle_secs=0.0, known=own)
+    assert sent == [(70, signal.SIGTERM)]
+    assert found == [{"pid": 70, "name": "sleep"}] and still == []
+    worker = _worker(proc)
+    services = _Services()
+    assert bg.report("http://x", worker, found, services, now=1000.0) is True
+    note, = _notes(services)
+    assert "`sleep`" in note["body"] and "python3" not in note["body"]
+
+
 # ---- step 4: waiting exit ------------------------------------------------------------------
 
 def test_exit_after_yield_is_labelled_waiting_for_command(monkeypatch):
