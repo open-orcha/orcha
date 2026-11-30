@@ -319,7 +319,11 @@ def test_off_leaves_env_exactly_as_before(tmp_path, monkeypatch, popen, runtime)
     notifier_agent_keys.reset()
     notifier._remember_agent_keys("CID-AGENTKEYS", {"candidates": []})
     notifier.spawn_headless(str(proj), "x", None, False, runtime=runtime)
-    assert popen.calls[-1]["env"] == off_env
+    # GH #421: each worker gets its own random owner value; everything else is identical
+    on_env = dict(popen.calls[-1]["env"])
+    off_env = dict(off_env)
+    assert on_env.pop("ORCHA_BG_OWNER") != off_env.pop("ORCHA_BG_OWNER")
+    assert on_env == off_env
     assert off_env["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-subscription"
     assert off_env["CODEX_ACCESS_TOKEN"] == "chatgpt-access"
     for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"):
