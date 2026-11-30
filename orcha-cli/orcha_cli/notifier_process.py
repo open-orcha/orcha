@@ -8,9 +8,14 @@ import pathlib
 import signal
 import time
 
-def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0) -> None:
+def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0):
     """Kill the worker's process group, then (GH #421) every background command the worker
-    provably owns that is still running (for example one in its own session)."""
+    provably owns that is still running (for example one in its own session).
+
+    Returns cleanup's evidence ``(found, still_running)`` (see
+    ``notifier_background_survivors.sweep``), also kept on ``proc._orcha_bg_cleanup`` for
+    the caller that finalizes the run. ``None`` when the worker was never tracked or the
+    result is unknown; an unknown result is never reported as a successful stop."""
     own = getattr(proc, "_orcha_bg_ownership", None)
     if own is not None:
         try:
@@ -19,12 +24,22 @@ def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0) -> None
             pass
     _kill_group(proc, graceful=graceful, grace_secs=grace_secs)
     if own is None:
-        return
+        return None
+    result = None
     try:
         from . import notifier_background_survivors as bg
-        bg.stop(own)
+        result = bg.sweep(own)
+    except Exception:
+        try:
+            alive = own.refresh().live()
+            result = (alive, alive) if alive else None
+        except Exception:
+            result = None
+    try:
+        proc._orcha_bg_cleanup = result
     except Exception:
         pass
+    return result
 
 
 def _kill_group(proc, graceful: bool = False, grace_secs: float = 10.0) -> None:

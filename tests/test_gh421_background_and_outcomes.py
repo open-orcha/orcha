@@ -813,6 +813,149 @@ def test_failed_codex_exit_keeps_background_evidence_and_advice(monkeypatch, sta
         assert body.index("confirm it has ended") < body.index("orcha job start")
 
 
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
+@pytest.mark.parametrize("stoppable", [True, False])
+def test_lingering_worker_reap_keeps_background_evidence_and_advice(monkeypatch, outcome, stoppable):
+    """Review round 9: a worker that printed its final result but did not exit is reaped by
+    handle_terminal_result through the real _kill_worker. Cleanup's evidence (stopped, or
+    still running when signals are denied) reaches run history and the task thread, for a
+    successful result and for a failed one (real drain_task_failure), and the worker's own
+    status, wake-ack kind and retirement are unchanged."""
+    import functools
+
+    from orcha_cli import notifier_process
+    from orcha_cli import notifier_reaper_watchdog as watchdog
+    from orcha_cli import notifier_worker_results as results
+
+    rows = {500: _row(500, 1, 500, "7.0", "python3"), 600: _row(600, 1, 600, "2.0", "unrelated")}
+    sent = []
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if pid not in rows and pid != 600:
+            return real_kill(pid, sig)   # the real worker process (Popen.wait/kill)
+        sent.append((pid, sig))
+        if not stoppable:
+            raise PermissionError(1, "Operation not permitted")
+        rows.pop(pid, None)
+
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: (None, False))
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", kill)
+    monkeypatch.setattr(bg, "sweep", functools.partial(
+        bg.sweep, settle_secs=0.05, grace_secs=0.3, kill_secs=0.3))
+    bg._last_wake.pop("t1", None)
+
+    class Services(_Services):
+        GRACEFUL_EXIT_SECS = 10.0
+        FAILED_DRAIN_MAX = 3
+        _kill_worker = staticmethod(notifier_process._kill_worker)
+
+        def __init__(self):
+            super().__init__()
+            self.saved_notes = []
+
+        @staticmethod
+        def _terminal_status(log_path, runtime=None):
+            return "success" if outcome == "completed" else "error"
+
+        @staticmethod
+        def _codex_exit_status(log_path, returncode):
+            return "exited" if outcome == "completed" else "failed"
+
+        def _record_task_saved_ref(self, api_base, worker, saved_ref, human):
+            self.saved_notes.append(human)
+
+        def _drain_task_failure(self, api_base, worker, aid, task_id, status, returncode, diff,
+                                *, w_lane, **kwargs):
+            results.drain_task_failure(api_base, worker, aid, task_id, status, returncode, diff,
+                                       lane=w_lane, services=self, **kwargs)
+
+    # A real worker that lingers after its result (own session, like a real one).
+    proc = subprocess.Popen(["/bin/sh", "-c", "read x"], stdin=subprocess.PIPE,
+                            start_new_session=True)
+    try:
+        own = bg.Ownership(proc.pid, None, root_start="1.0")
+        own.owned = {500: ("7.0", "python3")}
+        proc._orcha_bg_ownership = own
+        worker = _worker(proc)
+        worker.update(bg_owner=own, result_seen_ts=1.0)
+        worker["respawn_ctx"]["model_runtime"] = "codex"
+        services = Services()
+        assert watchdog.handle_terminal_result(
+            "http://x", "a1", worker, {}, {}, {}, 1000.0, True, "codex", services)
+        assert proc.poll() is not None                        # the lingering worker is gone
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        if proc.stdin:
+            proc.stdin.close()
+
+    assert proc._orcha_bg_cleanup is not None                 # evidence, not an empty guess
+    (args, kwargs), = services.finished
+    reason = json.loads(kwargs["kill_reason"])
+    assert reason["background_commands"] == ["python3"]
+    kinds = [body.get("kind") for url, body in services.posts if url.endswith("/wake-ack")]
+    if outcome == "completed":
+        assert args[2] == "exited" and args[3] == 0           # the worker's own status is kept
+        assert reason["cause"] == bg.CAUSE
+        assert kinds == ["worker_completed_reaped"]
+    else:
+        assert args[2] == "failed" and reason["cause"] == "failed"
+        assert kinds == ["worker_drain_failed"]
+        assert services.saved_notes
+
+    note, = _notes(services)
+    body = note["body"]
+    assert "system_notice" not in note                       # it wakes the task once
+    assert "`python3`" in body and "unrelated" not in body
+    assert bg.RERUN_RULE in body
+    assert all(pid == 500 for pid, _sig in sent)             # only the owned command
+    if stoppable:
+        assert sent == [(500, signal.SIGTERM)]
+        assert "background_commands_still_running" not in reason
+        assert "was stopped" in body
+    else:
+        assert sent == [(500, signal.SIGTERM), (500, signal.SIGKILL)]
+        assert reason["background_commands_still_running"] == ["python3"]
+        assert "is still running" in body and "was stopped" not in body
+        assert "Do not start it again while it runs" in body
+        assert body.index("confirm it has ended") < body.index("orcha job start")
+
+
+def test_kill_worker_reports_unknown_cleanup_as_unknown(monkeypatch):
+    """Review round 9: when cleanup itself fails, _kill_worker never returns an empty
+    (= success-looking) result: it returns what is still running, or None."""
+    from orcha_cli import notifier_process
+
+    rows = {500: _row(500, 1, 500, "7.0", "python3")}
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: (None, False))
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+
+    def broken(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(bg, "sweep", broken)
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {500: ("7.0", "python3")}
+    proc._orcha_bg_ownership = own
+    found, still = notifier_process._kill_worker(proc, graceful=True)
+    assert found == still == [{"pid": 500, "name": "python3"}]
+    rows.clear()
+    proc2 = _reaped()
+    own2 = bg.Ownership(proc2.pid, None, root_start="1.0")
+    own2.owned = {500: ("7.0", "python3")}
+    proc2._orcha_bg_ownership = own2
+    assert notifier_process._kill_worker(proc2, graceful=True) is None
+    assert notifier_process._kill_worker(_reaped(), graceful=True) is None  # never tracked
+
+
 def _late_supervisor(monkeypatch, rows, late_pid, late_after, on_kill=None, on_mark=None):
     """Synthetic table where ``late_pid`` reads as a supervisor only from its
     ``late_after``-th fresh reading on (an exec between two fresh checks). Every table read

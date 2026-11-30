@@ -570,6 +570,28 @@ def cleanup(own, found, **kwargs):
     return acted, still_running
 
 
+def sweep(own, settle_secs=2.0, **kwargs):
+    """Find what outlived the worker, stop it, and say what really happened.
+
+    Returns ``(found, still_running)``: ``found`` lists what cleanup acted on (or, when it
+    could not act, what is still running); ``still_running`` what is still running after
+    the stop. Candidates are collected BEFORE any signal, so a stopped command is still
+    reported after it has gone. Re-checked after ``settle_secs`` so helpers the runtime is
+    still shutting down (for example MCP servers) are not reported."""
+    if own is None:
+        return [], []
+    found = own.refresh().live()
+    if found and settle_secs:
+        time.sleep(settle_secs)
+        found = own.refresh().live()
+    if not found:
+        return [], []
+    acted, still_running = cleanup(own, found, **kwargs)
+    if not acted and not still_running:
+        return [], []  # every candidate was protected: nothing was stopped, nothing to say
+    return acted or still_running, still_running
+
+
 # ---- report ------------------------------------------------------------------------------
 
 def names(found):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from .notifier_reaper_completion import _save_task_result
+from . import notifier_background_survivors as bg
 from . import notifier_managed_jobs
 
 
@@ -37,7 +38,10 @@ def handle_terminal_result(
     if now - seen <= services.GRACEFUL_EXIT_SECS:
         return True
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_completed', stop=True)
-    services._kill_worker(proc, graceful=True)
+    # Review round 9: cleanup's evidence (what it stopped, what still runs) is carried to the
+    # run history and the task thread, as for an ordinary exit (handle_exited).
+    cleaned = services._kill_worker(proc, graceful=True)
+    stray, still_running = cleaned if cleaned else ([], [])
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
@@ -67,9 +71,17 @@ def handle_terminal_result(
             live_workers=live_workers,
             pid=proc.pid,
             drain_desc="completed-but-lingered, drained",
+            **({"background": bg.kill_reason(stray, None, still_running)} if stray else {}),
         )
+        if stray:
+            bg.report(api_base, worker, stray, services, still_running=still_running)
         return True
     exit_code = 0 if status == "success" else proc.returncode
+    background = (
+        {"kill_reason": json.dumps(bg.kill_reason(
+            stray, {"run_id": str(worker.get("run_id"))}, still_running))}
+        if stray else {}
+    )
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -77,10 +89,13 @@ def handle_terminal_result(
         exit_code,
         worker.get("log_path"),
         diff,
+        **background,
     ):
         services._reap_sandbox_artifacts(worker)  # I4: completed (lingering) — reap once stamped
         from .notifier_workflow import confirm_exit
         confirm_exit(api_base, aid, worker)
+    if stray and is_task_bound:
+        bg.report(api_base, worker, stray, services, still_running=still_running)
     if worker.get("task_worktree"):
         _save_task_result(api_base, aid, worker, diff, failed_drains, services)
     elif worker.get("worktree"):
