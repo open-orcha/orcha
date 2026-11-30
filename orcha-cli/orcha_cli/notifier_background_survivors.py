@@ -17,8 +17,10 @@ one of these is true:
   exact identity (pid + start time, microseconds on macOS, clock ticks on Linux) is kept
   after its parent exits, and is dropped as soon as that pid is gone or has another start
   time. A bare pid is never kept or trusted.
-* It is in a process group that an owned process leads (or the worker's own group), while
-  that group stays occupied. A group id cannot be reused while the group has members.
+* It is in a process group whose id provably never changed hands: the group's leader is
+  still the same owned lifetime (or the live worker), or an owned process is still a
+  member. A group id cannot be reused while the group has members, so a leaderless group
+  with no owned member left is never trusted.
 
 Every signal goes to one process at a time (never a whole group), and only after its pid
 and start time were read again just before the signal. When nothing proves ownership, the
@@ -27,8 +29,11 @@ only process Orcha cannot prove is a macOS platform program that a helper starts
 session and leaves, with all its helpers gone, inside one scan interval.
 
 ``orcha job`` supervisors (and the ``orcha job`` CLI) are skipped with their subtree: Orcha
-already supervises them. Shared build daemons (Gradle, Kotlin, git fsmonitor) are skipped too. Raw command lines are never posted (they can hold secrets); the
-task note names executables only.
+already supervises them. Shared build daemons (Gradle, Kotlin, git fsmonitor) and their
+subtrees are skipped too, also when a child carries the owner value, and the exclusion is
+kept by identity after reparenting. Process facts (owner value, markers) are read again
+after an ``exec`` and a negative reading is retried. Raw command lines are never posted
+(they can hold secrets); the task note names executables only.
 """
 
 from __future__ import annotations
@@ -158,6 +163,21 @@ def process(pid) -> Optional[Proc]:
     return None
 
 
+def start_wall(start) -> Optional[float]:
+    """A process start time as wall-clock seconds (for ordering against an exit time)."""
+    try:
+        if sys.platform == "darwin":
+            return float(start)
+        if sys.platform.startswith("linux"):
+            if "btime" not in _libs:
+                with open("/proc/stat") as f:
+                    _libs["btime"] = next(int(l.split()[1]) for l in f if l.startswith("btime "))
+            return _libs["btime"] + float(start) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, StopIteration, TypeError):
+        return None
+    return None
+
+
 def table() -> dict:
     """``{pid: Proc}`` for every process this user can see."""
     if sys.platform == "darwin":
@@ -220,27 +240,41 @@ def _args_env(pid):
         return None
 
 
-# Per process lifetime: (owner value or None, is an orcha job supervisor/CLI).
+# Per process image: (owner value or None, is an orcha job supervisor/CLI or shared daemon).
+# Keyed by pid + start time + executable name, so an ``exec`` into another program is read
+# again. A negative or unreadable reading is retried after ``_RECHECK_SECS`` (an exec can
+# keep the name, and macOS shows the environment only once a non-platform program runs).
 _facts: dict = {}
+_RECHECK_SECS = 5.0
+
+
+def _facts_key(row: Proc):
+    return (row.pid, row.start, row.name)
 
 
 def _facts_for(row: Proc):
-    key = (row.pid, row.start)
-    if key not in _facts:
-        shown = _args_env(row.pid)
-        owner, skip = None, False
-        if shown is not None:
-            argv, env = shown
-            prefix = OWNER_ENV + "="
-            for entry in env:
-                if entry.startswith(prefix):
-                    owner = entry[len(prefix):]
-                    break
-            joined = " ".join(argv)
-            skip = (any(m in joined for m in _SUPERVISOR_MARKERS + _TOOL_DAEMON_MARKERS)
-                    or _is_job_cli(argv))
-        _facts[key] = (owner, skip)
-    return _facts[key]
+    key = _facts_key(row)
+    now = time.monotonic()
+    cached = _facts.get(key)
+    if cached is not None:
+        owner, skip, read_at, complete = cached
+        if complete or now - read_at < _RECHECK_SECS:
+            return owner, skip
+    shown = _args_env(row.pid)
+    owner, skip = None, False
+    if shown is not None:
+        argv, env = shown
+        prefix = OWNER_ENV + "="
+        for entry in env:
+            if entry.startswith(prefix):
+                owner = entry[len(prefix):]
+                break
+        joined = " ".join(argv)
+        skip = (any(m in joined for m in _SUPERVISOR_MARKERS + _TOOL_DAEMON_MARKERS)
+                or _is_job_cli(argv))
+    # Only a reading that found both an owner value and a definite answer is final.
+    _facts[key] = (owner, skip, now, shown is not None and (owner is not None or skip))
+    return owner, skip
 
 
 def _is_job_cli(argv):
@@ -258,7 +292,7 @@ def _rows(max_age):
     if max_age <= 0 or now - _cache["at"] > max_age:
         _cache["rows"] = table()
         _cache["at"] = now
-        live = {(r.pid, r.start) for r in _cache["rows"].values()}
+        live = {_facts_key(r) for r in _cache["rows"].values()}
         for key in [k for k in _facts if k not in live]:
             del _facts[key]
     return _cache["rows"]
@@ -273,8 +307,12 @@ class Ownership:
         self.root = int(root)
         self.owner_value = owner_value or None
         self.root_start = root_start
+        # Wall time when Orcha saw the worker gone. Until then the live worker's row proves
+        # its own group; afterwards see _group_ok.
+        self.root_ended_at: Optional[float] = None
         self.owned: dict = {}   # pid -> (start, name)
-        self.groups: set = set()  # pgids led by an owned process, seen occupied
+        self.excluded: dict = {}  # pid -> start: supervised or shared-daemon subtree
+        self.groups: set = set()  # pgids with proven continuity
 
     def _root_row(self, rows):
         """The worker's own row while it lives; None after it exited."""
@@ -283,21 +321,24 @@ class Ownership:
             return row
         return None
 
-    def _root_reused(self, rows):
-        row = rows.get(self.root)
-        return bool(row and not row.zombie and row.start != self.root_start)
-
     def refresh(self, rows=None, max_age=0.0):
         rows = _rows(max_age) if rows is None else rows
-        me = os.getpid()
-        for pid, (start, _n) in list(self.owned.items()):
-            row = rows.get(pid)
-            if row is None or row.zombie or row.start != start:
-                del self.owned[pid]
+        me, uid = os.getpid(), os.getuid()
+        for kept in (self.owned, self.excluded):
+            for pid, value in list(kept.items()):
+                start = value[0] if isinstance(value, tuple) else value
+                row = rows.get(pid)
+                if row is None or row.zombie or row.start != start:
+                    del kept[pid]
+        # Groups: only one whose id provably never changed hands keeps its authority.
+        owned_pgids = {rows[pid].pgid for pid in self.owned}
         occupied = {r.pgid for r in rows.values() if not r.zombie}
-        groups = {g for g in self.groups if g in occupied and self._group_ok(g, rows)}
-        if not self._root_reused(rows) and self.root in occupied:
-            groups.add(self.root)  # worker's own session group (start_new_session)
+        groups = {}  # pgid -> latest member start (wall time) it proves, None = any
+        for g in self.groups | {self.root}:
+            if g in occupied:
+                ok, bound = self._group_ok(g, rows, owned_pgids)
+                if ok:
+                    groups[g] = bound
         children: dict = {}
         for row in rows.values():
             children.setdefault(row.ppid, []).append(row.pid)
@@ -305,39 +346,82 @@ class Ownership:
         if self._root_row(rows):
             stack.extend(children.get(self.root, []))
         for row in rows.values():
-            if row.zombie or row.pid in (me, self.root):
+            if row.zombie or row.pid in (me, self.root) or row.pid in self.owned:
                 continue
             if row.pgid in groups:
-                stack.append(row.pid)
-            elif self.owner_value and row.uid == os.getuid() and row.pid not in self.owned:
-                if _facts_for(row)[0] == self.owner_value:
+                bound = groups[row.pgid]
+                started = start_wall(row.start) if bound is not None else None
+                if bound is None or (started is not None and started <= bound):
                     stack.append(row.pid)
-        seen = set()
+            elif self.owner_value and row.uid == uid and _facts_for(row)[0] == self.owner_value:
+                stack.append(row.pid)
+        seen, memo = set(), {}
         while stack:
             pid = stack.pop()
             row = rows.get(pid)
             if pid in seen or row is None or row.zombie or pid in (me, self.root):
                 continue
             seen.add(pid)
+            # Supervised commands and shared daemons are skipped with their whole subtree,
+            # however the process was found (tree, group or owner value).
+            if row.uid != uid or self._is_excluded(pid, rows, memo):
+                self.owned.pop(pid, None)
+                continue
             if pid not in self.owned:
-                if row.uid != os.getuid() or _facts_for(row)[1]:
-                    continue  # another user's process, or an orcha job supervisor subtree
                 self.owned[pid] = (row.start, os.path.basename(row.name) or "process")
             stack.extend(children.get(pid, []))
-        for pid, (start, _n) in self.owned.items():
+        for pid in self.owned:
             if rows[pid].pgid == pid:
-                groups.add(pid)
-        self.groups = groups
+                groups.setdefault(pid, None)
+        self.groups = set(groups)
         return self
 
-    def _group_ok(self, pgid, rows):
-        """A remembered group stays trusted only while its leader is gone or still ours."""
+    def _is_excluded(self, pid, rows, memo):
+        """True when the process or an ancestor is an orcha job supervisor/CLI or a shared
+        daemon. Every process on that path is remembered by identity, so the exclusion
+        holds after reparenting too."""
+        me, uid = os.getpid(), os.getuid()
+        path, cur, verdict = [], pid, False
+        while len(path) < 512:
+            if cur in memo:
+                verdict = memo[cur]
+                break
+            row = rows.get(cur)
+            if row is None or cur <= 1 or cur in (me, self.root):
+                break
+            path.append(cur)
+            if self.excluded.get(cur) == row.start or (row.uid == uid and _facts_for(row)[1]):
+                verdict = True
+                break
+            cur = row.ppid
+        for p in path:
+            memo[p] = verdict
+            if verdict:
+                self.excluded[p] = rows[p].start
+        return verdict
+
+    def _group_ok(self, pgid, rows, owned_pgids):
+        """``(trusted, bound)`` for a group. A group keeps its authority only with proof that
+        its id never changed hands: its leader is still the same owned lifetime (or the live
+        worker), or an owned process is still a member (a group id cannot be reused while it
+        has members). ``bound`` None means any member counts.
+
+        The worker's own group after the worker is gone and no owned member is left: a
+        reused group id needs a new leader started after the old group emptied, so its
+        members all start after the worker ended. Members that started no later than the
+        moment Orcha saw the worker gone are therefore the worker's; later ones are not."""
         leader = rows.get(pgid)
-        if leader is None or leader.zombie:
-            return True
-        if pgid == self.root:
-            return not self._root_reused(rows)
-        return self.owned.get(pgid, (None,))[0] == leader.start
+        if leader is not None:
+            expected = self.root_start if pgid == self.root else self.owned.get(pgid, (None,))[0]
+            if expected and leader.start == expected:
+                return True, None
+            if not leader.zombie:
+                return False, None  # a different process now leads this id
+        if pgid in owned_pgids:
+            return True, None
+        if pgid == self.root and self.root_ended_at is not None:
+            return True, self.root_ended_at
+        return False, None
 
     def live(self):
         return [{"pid": pid, "name": name} for pid, (_s, name) in sorted(self.owned.items())]
@@ -356,7 +440,10 @@ def track(worker, max_age=1.0):
             row = _rows(max_age).get(pid)
             if row is None or row.zombie:
                 return None
-            own = Ownership(pid, getattr(proc, "_orcha_bg_owner", None), row.start)
+            root_start = getattr(proc, "_orcha_bg_root_start", None) or row.start
+            if root_start != row.start:
+                return None  # the pid is no longer the worker we started
+            own = Ownership(pid, getattr(proc, "_orcha_bg_owner", None), root_start)
             worker["bg_owner"] = own
             proc._orcha_bg_ownership = own  # read by notifier_process._kill_worker
         own.refresh(max_age=max_age)
@@ -372,7 +459,15 @@ def ownership_for(proc, known=None):
     pid = getattr(proc, "pid", None)
     if not isinstance(proc, subprocess.Popen) or not isinstance(pid, int):
         return None
-    return Ownership(pid, getattr(proc, "_orcha_bg_owner", None), None)
+    return Ownership(pid, getattr(proc, "_orcha_bg_owner", None),
+                     getattr(proc, "_orcha_bg_root_start", None))
+
+
+def root_ended(own, at=None):
+    """Record when Orcha saw the worker gone (first observation wins)."""
+    if own is not None and own.root_ended_at is None:
+        own.root_ended_at = time.time() if at is None else at
+    return own
 
 
 def _signal_verified(pid, start, sig):

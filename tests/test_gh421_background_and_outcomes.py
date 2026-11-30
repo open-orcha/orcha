@@ -155,6 +155,101 @@ def test_reused_worker_pid_is_not_a_root(no_facts):
     assert own.refresh(rows).live() == []
 
 
+def test_leaderless_reused_group_never_inherits_authority(no_facts, monkeypatch):
+    """Review round 2: owned group 500 emptied, its id was reused by a new leader that
+    exited leaving child 501. Nothing proves continuity, so 501 is never signalled."""
+    own = bg.Ownership(10, None, root_start="5.0")
+    own.owned = {500: ("7.0", "python3")}
+    own.groups = {500}
+    reused = {501: _row(501, 1, 500, "9.0", "python3")}
+    monkeypatch.setattr(bg, "_rows", lambda max_age: reused)
+    monkeypatch.setattr(bg, "process", lambda pid: reused.get(pid))
+    sent = []
+    monkeypatch.setattr(bg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    assert bg.stop(own, grace_secs=0.2, kill_secs=0.2, poll_secs=0.05) == []
+    assert sent == [] and own.groups == set()
+
+
+def test_group_with_an_owned_member_keeps_authority_without_its_leader(no_facts):
+    own = bg.Ownership(10, None, root_start="5.0")
+    own.owned = {502: ("7.5", "sleep")}
+    own.groups = {500}
+    rows = {502: _row(502, 1, 500, "7.5", "sleep"), 503: _row(503, 1, 500, "9.0", "sleep")}
+    assert [r["pid"] for r in own.refresh(rows).live()] == [502, 503]
+
+
+def test_worker_group_after_exit_counts_only_members_started_before_the_exit(no_facts):
+    """The worker's own group: a reused id has members that all started after the worker
+    ended, so only members started no later than the observed exit are the worker's."""
+    own = bg.Ownership(10, None, root_start="5.0")
+    rows = {11: _row(11, 1, 10, "50.0", "sleep"), 12: _row(12, 1, 10, "150.0", "sleep")}
+    assert own.refresh(rows).live() == []  # exit not observed yet: no proof at all
+    bg.root_ended(own, at=100.0)
+    assert own.refresh(rows).live() == [{"pid": 11, "name": "sleep"}]
+    # a different live process now leads the id: nothing in that group is ours
+    rows[10] = _row(10, 1, 10, "120.0", "bash")
+    own2 = bg.root_ended(bg.Ownership(10, None, root_start="5.0"), at=100.0)
+    assert own2.refresh(rows).live() == []
+
+
+def test_shared_daemon_children_are_skipped_even_with_the_owner_value(no_facts):
+    """Review round 2: the daemon's children inherit the owner value; they stay excluded,
+    also after the daemon exits and they are reparented."""
+    no_facts.update({40: ("abc", True), 41: ("abc", False), 42: ("abc", False)})
+    own = bg.Ownership(10, "abc", root_start="5.0")
+    rows = {10: _row(10, 1, 10, "5.0", "claude"), 40: _row(40, 1, 40, "6.0", "java"),
+            41: _row(41, 40, 40, "6.5", "python3"), 42: _row(42, 10, 42, "6.6", "node")}
+    assert own.refresh(rows).live() == [{"pid": 42, "name": "node"}]
+    del rows[40]
+    rows[41] = _row(41, 1, 40, "6.5", "python3")
+    assert own.refresh(rows).live() == [{"pid": 42, "name": "node"}]
+
+
+def test_facts_are_read_again_after_exec_and_negative_readings_retry(monkeypatch):
+    shown = {"value": None}
+    monkeypatch.setattr(bg, "_args_env", lambda pid: shown["value"])
+    bg._facts.clear()
+    sh = _row(70, 1, 70, "3.0", "sh")
+    assert bg._facts_for(sh) == (None, False)  # hidden environment (macOS platform shell)
+    shown["value"] = (["python3"], [f"{bg.OWNER_ENV}=abc"])
+    py = _row(70, 1, 70, "3.0", "python3.11")  # same lifetime after exec: new name
+    assert bg._facts_for(py) == ("abc", False)
+    shown["value"] = (["node"], [f"{bg.OWNER_ENV}=abc"])  # exec keeps the name
+    node = _row(71, 1, 71, "4.0", "node")
+    shown_before, shown["value"] = shown["value"], None
+    assert bg._facts_for(node) == (None, False)
+    shown["value"] = shown_before
+    monkeypatch.setattr(bg, "_RECHECK_SECS", 0.0)
+    assert bg._facts_for(node) == ("abc", False)
+
+
+@pytest.mark.skipif(not (sys.platform == "darwin" or sys.platform.startswith("linux")),
+                    reason="process table needs macOS or Linux")
+def test_real_shell_that_execs_python_is_owned_by_the_owner_value():
+    """Review round 2 probe: a detached shell is scanned (env hidden on macOS), then execs
+    Python with the owner value readable. The next scan owns it."""
+    owner = bg.new_owner_value()
+    env = {**os.environ, bg.OWNER_ENV: owner}
+    proc = subprocess.Popen(
+        ["/bin/sh", "-c", f'read x; exec "{sys.executable}" -c "import time; time.sleep(30)"'],
+        stdin=subprocess.PIPE, env=env, start_new_session=True, text=True)
+    try:
+        time.sleep(0.3)
+        own = bg.Ownership(999999, owner, root_start=None)
+        own.refresh()
+        first = bg.process(proc.pid)
+        proc.stdin.write("\n")
+        proc.stdin.flush()
+        deadline = time.time() + 5
+        while time.time() < deadline and bg.process(proc.pid).name == first.name:
+            time.sleep(0.05)
+        assert bg.process(proc.pid).start == first.start  # same lifetime, new image
+        assert proc.pid in own.refresh().owned
+    finally:
+        proc.kill()
+        proc.wait()
+
+
 def test_real_argv_and_owner_value_are_read_for_skips():
     """Reads argv/env of a real process: owner value found; supervisor/daemon/CLI skipped."""
     owner = bg.new_owner_value()

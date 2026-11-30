@@ -22,7 +22,7 @@ def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0) -> None
         return
     try:
         from . import notifier_background_survivors as bg
-        bg.stop(own)
+        bg.stop(bg.root_ended(own))
     except Exception:
         pass
 

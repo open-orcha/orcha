@@ -334,6 +334,9 @@ def spawn_headless(
         )
         try:
             proc._orcha_bg_owner = owner_value
+            from . import notifier_background_survivors as _bg
+            _row = _bg.process(proc.pid)  # exact identity of the worker we started
+            proc._orcha_bg_root_start = _row.start if _row is not None else None
         except Exception:
             pass
         if workflow_launch:
