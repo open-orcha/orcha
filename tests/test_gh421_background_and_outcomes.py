@@ -1039,6 +1039,86 @@ def test_every_forced_stop_keeps_cleanup_evidence(monkeypatch, path, survives):
         proc.stdout.close()
 
 
+@pytest.mark.parametrize("survives", [False, True])
+def test_checkpoint_evidence_survives_a_failed_history_write(monkeypatch, survives):
+    """Review round 12: when the API is briefly down during a workflow checkpoint, neither
+    the run-history write nor the quiet note lands. The cleanup evidence stays pending, so
+    the next exit pass saves it under the checkpoint's own cause and delivers the quiet note
+    once. Real worker and command processes, real ownership scans and the real
+    _kill_worker."""
+    from orcha_cli import notifier_checkpoint as checkpoint
+    from orcha_cli import notifier_process
+
+    code = ("import subprocess,sys;p=subprocess.Popen(['/bin/sleep','120'],"
+            f"start_new_session={survives!r});print(p.pid,flush=True);sys.stdin.read()")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    child = int(proc.stdout.readline())
+
+    class Services(_Services):
+        HARD_CAP_RESPAWN_MAX = 3
+        _kill_worker = staticmethod(notifier_process._kill_worker)
+        offline = True
+        delivered = []
+
+        def _finish_run(self, *args, **kwargs):
+            self.finished.append((args, kwargs))
+            return not self.offline
+
+        def _post_json(self, url, body, *a, **k):
+            self.posts.append((url, body))
+            if self.offline:
+                return None
+            self.delivered.append(body)
+            return {"message_id": "m1"}
+
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if pid == child and survives:
+            raise PermissionError(1, "Operation not permitted")
+        return real_kill(pid, sig)
+
+    try:
+        worker = _worker(proc)
+        worker["workflow"] = True
+        assert child in bg.track(worker, max_age=0).owned
+        services = Services()
+        Services.delivered = []
+        bg._last_wake.clear()
+        monkeypatch.setattr(os, "kill", kill)
+        monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker",
+                            lambda *a, **k: None)
+        checkpoint.checkpoint_and_respawn("http://x", "a1", worker, {}, True, services)
+        assert proc.returncode is not None
+        assert not worker.get("workflow_checkpoint_finished")
+        assert not worker.get("bg_reported_pids")            # the POST failed: not reported
+        services.offline = False
+        comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 100, True, services)
+
+        (_a1, failed), (_a2, kept) = services.finished
+        reason = json.loads(kept["kill_reason"])
+        assert reason["cause"] == "managed_checkpoint"       # the stop's own cause is kept
+        assert reason["background_commands"] == ["sleep"]
+        if survives:
+            assert reason["background_commands_still_running"] == ["sleep"]
+        else:
+            assert "background_commands_still_running" not in reason
+        notes = [b for b in services.delivered if "system_notice" in b or "body" in b]
+        notes = [b for b in notes if "background command" in b.get("body", "")]
+        assert len(notes) == 1 and notes[0]["system_notice"] is True
+        assert child in worker["bg_reported_pids"]
+        assert bg.take_cleanup(proc) == ([], [])              # saved now
+    finally:
+        monkeypatch.setattr(os, "kill", real_kill)
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=5)
+        _kill(child)
+        proc.stdin.close()
+        proc.stdout.close()
+
+
 def test_exit_sweep_joins_earlier_kill_evidence(monkeypatch):
     """Review round 11: the exit sweep keeps what an earlier kill stopped, keeps a command
     the earlier kill could not stop while it is alive, and reads that evidence only once."""
@@ -1053,8 +1133,38 @@ def test_exit_sweep_joins_earlier_kill_evidence(monkeypatch):
         _orcha_bg_cleanup = ([stopped], [])
     proc = P()
     assert bg.take_cleanup(proc) == ([stopped], [])
-    assert bg.take_cleanup(proc) == ([], [])                 # never reported twice
+    # Review round 12: reading does not consume it; only a saved run history does.
+    assert bg.take_cleanup(proc) == ([stopped], [])
+    worker = {"bg_pending_reason": {"cause": "managed_checkpoint"}}
+    bg.saved(worker, proc)
+    assert bg.take_cleanup(proc) == ([], [])                 # never saved twice
+    assert "bg_pending_reason" not in worker
     assert proc._orcha_bg_cleanup == ([stopped], [])         # the evidence itself stays
+
+
+@pytest.mark.parametrize("response, delivered", [
+    (None, False), ({"message_id": None}, False), ({"message_id": "m1"}, True),
+    ({"message_id": "m1", "deduplicated": True}, True),
+    ({"message_id": None, "suppressed": True}, True)])
+def test_commands_count_as_reported_only_when_the_note_is_acknowledged(response, delivered):
+    """Review round 12: a failed POST never marks commands reported, and a retried quiet note
+    reuses its key (the server deduplicates it), while another command set gets a new key."""
+    class S:
+        posts = []
+
+        def _post_json(self, url, body):
+            self.posts.append(body)
+            return response
+    services, worker = S(), _worker(None)
+    found = [{"pid": 5, "name": "sleep"}]
+    bg.report("http://x", worker, found, services, wake=False)
+    bg.report("http://x", worker, found, services, wake=False)
+    bg.report("http://x", worker, found + [{"pid": 6, "name": "node"}], services, wake=False)
+    assert (worker.get("bg_reported_pids") is not None) == delivered
+    if delivered:
+        assert worker["bg_reported_pids"] == [5, 6]
+    first, again, other = (b["system_notice_key"] for b in services.posts)
+    assert first == again and other != first
 
 
 def test_kill_worker_reports_unknown_cleanup_as_unknown(monkeypatch):

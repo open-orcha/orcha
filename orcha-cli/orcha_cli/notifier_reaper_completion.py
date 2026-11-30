@@ -63,7 +63,11 @@ def _exit_reason(api_base, worker, stray, services, still_running=None):
     """Run-history label for an ordinary exit; None when there is nothing to say."""
     reason = None
     if stray:
-        reason = bg.kill_reason(stray, {"run_id": str(worker.get("run_id"))}, still_running)
+        # Review round 12: a forced stop whose run-history write failed left its own cause
+        # (a checkpoint, for example); the history saved now keeps it.
+        base = dict(worker.get("bg_pending_reason") or {})
+        base["run_id"] = str(worker.get("run_id"))
+        reason = bg.kill_reason(stray, base, still_running)
     elif _waiting_for_command(api_base, worker, services):
         reason = {"run_id": str(worker.get("run_id")), "cause": WAITING_FOR_COMMAND}
     return json.dumps(reason) if reason else None
@@ -157,6 +161,7 @@ def handle_exited(
         diff,
         **({"kill_reason": exit_reason} if exit_reason else {}),
     ):
+        bg.saved(worker, proc)  # review round 12
         services._reap_sandbox_artifacts(worker)  # I4: clean completion — reap once stamped
         notifier_workflow.confirm_exit(api_base, aid, worker)
     if new_stray and is_task_bound:
@@ -246,6 +251,7 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
         diff,
         kill_reason=json.dumps(diag),
     ):
+        bg.saved(worker, proc)  # review round 12: evidence pending until history is saved
         # I4 (force-rm: takes a still-stopping container down with it, post-stamp)
         services._reap_sandbox_artifacts(worker)
         notifier_workflow.confirm_exit(api_base, aid, worker)

@@ -91,6 +91,7 @@ def handle_terminal_result(
         diff,
         **background,
     ):
+        bg.saved(worker, proc)  # review round 12
         services._reap_sandbox_artifacts(worker)  # I4: completed (lingering) — reap once stamped
         from .notifier_workflow import confirm_exit
         confirm_exit(api_base, aid, worker)
@@ -171,6 +172,7 @@ def kill_stalled(
         diff,
         kill_reason=json.dumps(diag),
     ):
+        bg.saved(worker, proc)  # review round 12: evidence pending until history is saved
         # I4 (force-rm: takes a still-stopping container down with it, post-stamp)
         services._reap_sandbox_artifacts(worker)
         from .notifier_workflow import confirm_exit

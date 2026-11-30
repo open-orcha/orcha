@@ -30,7 +30,10 @@ def checkpoint_and_continue(api_base, aid, worker, live_workers, quiet, services
             api_base, worker['run_id'], 'killed', worker['proc'].returncode,
             worker.get('log_path'), diff,
             kill_reason=json.dumps(reason)):
+        # GH #421 review round 12: the evidence stays pending; the next exit pass saves it
+        # under this stop's cause and retries the quiet note idempotently.
         return
+    bg.saved(worker, worker['proc'])
     worker['workflow_checkpoint_finished'] = True
     # Confirmation schedules eligible work through the same holds, approval,
     # pending-request and durable attempt limits as other automatic continuation.

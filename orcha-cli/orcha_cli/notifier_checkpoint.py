@@ -66,6 +66,7 @@ def checkpoint_and_respawn(
         diff,
         **({"kill_reason": json.dumps(background)} if background.get("background_commands") else {}),
     ):
+        bg.saved(worker, process)  # review round 12: evidence pending until history is saved
         # I4: the OLD wake's container, once stamped
         services._reap_sandbox_artifacts(worker)
         from .notifier_workflow import confirm_exit

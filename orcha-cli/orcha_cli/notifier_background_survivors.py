@@ -597,21 +597,30 @@ def take_cleanup(proc, returned=None):
     for the path that finalizes this run (review round 11). Every finalization path reads it
     through here: a forced stop (watchdog, human stop, lost authority, checkpoint) uses it
     directly, and the later ordinary-exit sweep reads what an earlier kill already stopped,
-    which it cannot rediscover. It is handed out at most once per worker, so the same
-    commands are never reported twice; the evidence itself stays on the process."""
+    which it cannot rediscover.
+
+    Review round 12: reading does not consume it. It stays available until a run-history
+    write that carries it is acknowledged (``saved``), so a finalizer that fails to save
+    (the API was briefly down) leaves it for the next pass."""
     try:
-        if getattr(proc, "_orcha_bg_cleanup_used", False) is True:
+        if getattr(proc, "_orcha_bg_cleanup_saved", False) is True:
             return [], []
         result = returned if returned else getattr(proc, "_orcha_bg_cleanup", None)
-        try:
-            proc._orcha_bg_cleanup_used = True
-        except Exception:
-            pass
         if not result:
             return [], []
         return list(result[0] or []), list(result[1] or [])
     except Exception:
         return [], []
+
+
+def saved(worker, proc):
+    """Record that run history now holds this worker's cleanup evidence (review round 12).
+    Later finalizers then report only what they find themselves."""
+    try:
+        proc._orcha_bg_cleanup_saved = True
+    except Exception:
+        pass
+    worker.pop("bg_pending_reason", None)
 
 
 def merge(earlier, later):
@@ -641,11 +650,16 @@ def forced_stop(api_base, worker, proc, services, reason, returned=None):
     cause kept and the background-command fields added. A task-bound worker also gets a
     QUIET note with the same recovery advice: a forced stop keeps its own restart policy, so
     the note never wakes the task (a human stop never restarts it; the watchdog and
-    checkpoints keep their rollover limits)."""
+    checkpoints keep their rollover limits).
+
+    Review round 12: the caller calls ``saved`` only after its run-history write succeeds.
+    Until then the evidence stays pending, and ``worker["bg_pending_reason"]`` keeps this
+    stop's own cause for a later finalizer. ``report`` marks commands reported only when
+    the note is acknowledged; the quiet note has a stable key, so a retry is idempotent."""
     found, still_running = take_cleanup(proc, returned)
     if not found:
         return reason
-    worker["bg_reported_pids"] = sorted({row["pid"] for row in found})
+    worker["bg_pending_reason"] = dict(reason or {})
     if worker.get("task_bound", bool(worker.get("task_worktree"))):
         try:
             report(api_base, worker, found, services, wake=False, still_running=still_running)
@@ -663,6 +677,10 @@ def names(found):
             seen.append(row["name"])
     shown = ", ".join(f"`{n}`" for n in seen[:_MAX_NAMES])
     return shown + (" and more" if len(seen) > _MAX_NAMES else "")
+
+
+def _pid_set(rows):
+    return {row["pid"] for row in rows or ()}
 
 
 def _pids(rows):
@@ -738,9 +756,17 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
             # Review round 11: a quiet note keeps the same recovery restrictions.
             "body": text + advice,
             "system_notice": True,
-            "system_notice_key": str(uuid.uuid5(uuid.NAMESPACE_URL, f"orcha-bg:{worker.get('run_id')}")),
+            # Review round 12: one key per run and command set. A retry of the same note
+            # after a lost reply is deduplicated; a changed command set is a new note.
+            "system_notice_key": str(uuid.uuid5(uuid.NAMESPACE_URL, "orcha-bg:{}:{}:{}".format(
+                worker.get("run_id"), sorted(_pid_set(found)), sorted(_pid_set(still_running))))),
         }
     response = services._post_json(f"{api_base}/api/tasks/{task_id}/messages", body)
+    if response and (response.get("message_id") or response.get("suppressed")):
+        # Review round 12: commands count as reported only once the server acknowledged the
+        # note (or deliberately suppressed it on a closed task), never on a mere attempt.
+        worker["bg_reported_pids"] = sorted(
+            set(worker.get("bg_reported_pids") or ()) | _pid_set(found))
     if waking and response and response.get("message_id"):
         _last_wake[str(task_id)] = now
         return True
