@@ -3,7 +3,9 @@
 A command the worker puts in the background by itself (Claude "run in background", a Codex
 background terminal, ``&``, ``nohup``, a detached helper) is not supervised by Orcha: no
 saved result and no wake when it ends. When the worker ends, such a command is stopped and
-the task gets one plain note, so the next worker runs it again with ``orcha job start``.
+the task gets one plain note. The next worker may run it again with ``orcha job start`` only
+under the approved rerun rule (one automatic rerun only for a read-only check; ask the task
+owner first for any other command; partial work is never a pass).
 
 Ownership must be provable before Orcha sends any signal. A process belongs to a worker when
 one of these is true:
@@ -594,11 +596,20 @@ def kill_reason(found, base=None, still_running=None) -> dict:
     return reason
 
 
+# The rerun rule Kedar approved on the GH #421 plan (same rule as job_outcome_options).
+RERUN_RULE = (
+    "Run it again with `orcha job start` automatically one time only when it is a read-only "
+    "check (tests, build, lint) and the cause is understood. For any other command, ask the "
+    "task owner before any rerun. Partial work never counts as a pass."
+)
+
+
 def report(api_base, worker, found, services, *, wake=True, now=None, still_running=None):
     """Post one plain note on the task thread; wake the task at most once per window.
 
     The note wakes the task (an ordinary NULL-author post reaches every assignee). When
-    cleanup stopped the command, the next worker runs it again with ``orcha job start``. When
+    cleanup stopped the command, the next worker may run it again with ``orcha job start`` only
+    under ``RERUN_RULE``: the stop does not undo work the command already did. When
     a command is ``still_running``, no managed record fences it, so the note never tells
     anyone to start it again: the next worker must first confirm it has ended. Repeats inside
     ``WAKE_WINDOW_SECS`` are quiet system notices, so a worker that keeps doing this cannot
@@ -627,14 +638,14 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
         advice = (
             f" Do not start it again while it runs. First check {_pids(still_running)} and "
             "wait for it to end, or ask a person to stop it. Only after you confirm it has "
-            "ended, run it again with `orcha job start` when the usual rule allows a rerun: one "
-            "automatic rerun only for a read-only check (tests, build, lint); for any other "
-            "command, ask the task owner first."
+            "ended, apply the rerun rule. " + RERUN_RULE
         )
     else:
+        # Review round 7: stopping the command does not undo what it already did, and no
+        # saved result or managed record proves a replay is safe, so the same rule applies.
         advice = (
-            " Check what the command was for, then run it again with `orcha job start` so "
-            "that Orcha saves its result and wakes the task when it ends."
+            " It may have done part of its work before it was stopped. Check what the command "
+            "was for, then apply the rerun rule. " + RERUN_RULE
         )
     if waking:
         body = {"body": text + " This note wakes the task one time." + advice}

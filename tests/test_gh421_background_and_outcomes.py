@@ -663,6 +663,61 @@ def test_exit_with_unstoppable_command_never_tells_the_successor_to_rerun_it(mon
     assert "Do not start it again while it runs" in quiet["body"]
 
 
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_exit_with_stopped_command_applies_the_approved_rerun_rule(monkeypatch, runtime):
+    """Review round 7: the full exit path with default settle and stop timing. Synthetic
+    rows; SIGTERM ends the owned command. Stopping it does not undo what it already did, so
+    the waking note must give the approved rerun rule (one automatic rerun only for a
+    read-only check, owner first for any other command, partial work never a pass), never
+    an unconditional "run it again". Same note for Claude and Codex workers."""
+    monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
+    rows = {500: _row(500, 1, 500, "7.0", "python3"), 600: _row(600, 1, 600, "2.0", "unrelated")}
+    sent = []
+
+    def kill(pid, sig):
+        sent.append((pid, sig))
+        rows.pop(pid, None)
+
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: (None, False))
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", kill)
+
+    class Services(_Services):
+        @staticmethod
+        def _normalize_runtime(r):
+            return r
+
+        @staticmethod
+        def _codex_exit_status(log_path, returncode):
+            return "exited"
+
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {500: ("7.0", "python3")}
+    worker = _worker(proc)
+    worker["respawn_ctx"]["model_runtime"] = runtime
+    worker["bg_owner"] = own
+    services = Services()
+    comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 0, True, services)
+    assert sent == [(500, signal.SIGTERM)]
+    (args, kwargs), = services.finished
+    reason = json.loads(kwargs["kill_reason"])
+    assert reason["background_commands"] == ["python3"]
+    assert "background_commands_still_running" not in reason
+    note, = _notes(services)
+    body = note["body"]
+    assert "system_notice" not in note                      # it still wakes the task once
+    assert "was stopped" in body and "`python3`" in body
+    assert "then run it again with `orcha job start` so" not in body
+    assert bg.RERUN_RULE in body
+    assert "one time only when it is a read-only check" in body
+    assert "ask the task owner before any rerun" in body
+    assert "Partial work never counts as a pass" in body
+    assert "unrelated" not in body
+
+
 def _late_supervisor(monkeypatch, rows, late_pid, late_after, on_kill=None, on_mark=None):
     """Synthetic table where ``late_pid`` reads as a supervisor only from its
     ``late_after``-th fresh reading on (an exec between two fresh checks). Every table read
