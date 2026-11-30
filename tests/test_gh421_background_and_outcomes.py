@@ -718,6 +718,101 @@ def test_exit_with_stopped_command_applies_the_approved_rerun_rule(monkeypatch, 
     assert "unrelated" not in body
 
 
+@pytest.mark.parametrize("status", ["failed", "rate_limited"])
+@pytest.mark.parametrize("stoppable", [True, False])
+def test_failed_codex_exit_keeps_background_evidence_and_advice(monkeypatch, status, stoppable):
+    """Review round 8: a task-bound Codex exit classified failed or rate_limited returns
+    through the failure drain. The real drain_task_failure keeps its own cause and cooldown,
+    and the background commands cleanup found stay in run history and on the task thread,
+    with the same recovery advice as an ordinary exit (stopped or still running)."""
+    from orcha_cli import notifier_worker_results as results
+
+    monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
+    rows = {500: _row(500, 1, 500, "7.0", "python3"), 600: _row(600, 1, 600, "2.0", "unrelated")}
+    sent = []
+
+    def kill(pid, sig):
+        sent.append((pid, sig))
+        if not stoppable:
+            raise PermissionError(1, "Operation not permitted")
+        rows.pop(pid, None)
+
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: (None, False))
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", kill)
+    bg._last_wake.pop("t1", None)
+
+    class Services(_Services):
+        FAILED_DRAIN_MAX = 3
+        RATE_LIMIT_DEFAULT_BACKOFF_SECS = 60.0
+
+        def __init__(self):
+            super().__init__()
+            self.saved_notes = []
+
+        @staticmethod
+        def _normalize_runtime(r):
+            return "codex"
+
+        @staticmethod
+        def _codex_exit_status(log_path, returncode):
+            return status
+
+        @staticmethod
+        def _parse_rate_limit_reset(log_path):
+            return 120.0
+
+        def _record_task_saved_ref(self, api_base, worker, saved_ref, human):
+            self.saved_notes.append(human)
+
+        def _drain_task_failure(self, api_base, worker, aid, task_id, status, returncode, diff,
+                                *, w_lane, **kwargs):
+            results.drain_task_failure(api_base, worker, aid, task_id, status, returncode, diff,
+                                       lane=w_lane, services=self, **kwargs)
+
+    proc = _reaped()
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {500: ("7.0", "python3")}
+    worker = _worker(proc)
+    worker["respawn_ctx"]["model_runtime"] = "codex"
+    worker["bg_owner"] = own
+    services = Services()
+    holds = {}
+    comp.handle_exited("http://x", "a1", worker, {}, {}, holds, 1000.0, True, services)
+
+    (args, kwargs), = services.finished
+    assert args[2] == status                                 # the failure status is kept
+    reason = json.loads(kwargs["kill_reason"])
+    assert reason["cause"] == status
+    assert reason["background_commands"] == ["python3"]
+    assert ("rate limit" in services.saved_notes[0]) == (status == "rate_limited")
+    if status == "rate_limited":
+        assert holds["a1"] == 1000.0 + 120.0                 # the cooldown is kept
+    else:
+        assert "a1" not in holds
+    kinds = [body.get("kind") for url, body in services.posts if url.endswith("/wake-ack")]
+    assert kinds == ["worker_rate_limited" if status == "rate_limited" else "worker_drain_failed"]
+
+    note, = _notes(services)
+    body = note["body"]
+    assert "system_notice" not in note                       # it wakes the task once
+    assert "`python3`" in body and "unrelated" not in body
+    assert bg.RERUN_RULE in body
+    if stoppable:
+        assert sent == [(500, signal.SIGTERM)]
+        assert "background_commands_still_running" not in reason
+        assert "was stopped" in body
+    else:
+        assert sent == [(500, signal.SIGTERM), (500, signal.SIGKILL)]
+        assert reason["background_commands_still_running"] == ["python3"]
+        assert "is still running" in body and "was stopped" not in body
+        assert "Do not start it again while it runs" in body
+        assert "process 500 (`python3`)" in body
+        assert body.index("confirm it has ended") < body.index("orcha job start")
+
+
 def _late_supervisor(monkeypatch, rows, late_pid, late_after, on_kill=None, on_mark=None):
     """Synthetic table where ``late_pid`` reads as a supervisor only from its
     ``late_after``-th fresh reading on (an exec between two fresh checks). Every table read

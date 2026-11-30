@@ -126,6 +126,10 @@ def handle_exited(
     is_task_bound = bool(worker.get("task_bound", is_task_worktree))
     task_id = (worker.get("respawn_ctx") or {}).get("task_id")
     if is_task_bound and status in ("rate_limited", "failed"):
+        # Review round 8: a failed or rate-limited exit keeps its own cause and cooldown, but
+        # the background commands cleanup found (and any still running) stay in run history
+        # and on the task thread, with the same recovery advice as an ordinary exit.
+        extra = {"background": bg.kill_reason(stray, None, still_running)} if stray else {}
         services._drain_task_failure(
             api_base,
             worker,
@@ -142,7 +146,10 @@ def handle_exited(
             live_workers=live_workers,
             pid=proc.pid,
             drain_desc="drained",
+            **extra,
         )
+        if stray:
+            bg.report(api_base, worker, stray, services, still_running=still_running)
         notifier_workflow.confirm_exit(api_base, aid, worker)
         return
     if worker.get('workflow_checkpoint_finished') or services._finish_run(
