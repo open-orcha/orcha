@@ -592,6 +592,68 @@ def sweep(own, settle_secs=2.0, **kwargs):
     return acted or still_running, still_running
 
 
+def take_cleanup(proc, returned=None):
+    """Cleanup evidence ``(found, still_running)`` that ``notifier_process._kill_worker`` left
+    for the path that finalizes this run (review round 11). Every finalization path reads it
+    through here: a forced stop (watchdog, human stop, lost authority, checkpoint) uses it
+    directly, and the later ordinary-exit sweep reads what an earlier kill already stopped,
+    which it cannot rediscover. It is handed out at most once per worker, so the same
+    commands are never reported twice; the evidence itself stays on the process."""
+    try:
+        if getattr(proc, "_orcha_bg_cleanup_used", False) is True:
+            return [], []
+        result = returned if returned else getattr(proc, "_orcha_bg_cleanup", None)
+        try:
+            proc._orcha_bg_cleanup_used = True
+        except Exception:
+            pass
+        if not result:
+            return [], []
+        return list(result[0] or []), list(result[1] or [])
+    except Exception:
+        return [], []
+
+
+def merge(earlier, later):
+    """Join the evidence of an earlier kill with a later exit sweep (review round 11).
+
+    ``found`` keeps every command either one acted on. ``still_running`` is the later sweep's
+    answer, plus any command the earlier kill could not stop that is still alive (a command
+    that may still run is never reported as stopped)."""
+    (found_a, left_a), (found_b, left_b) = earlier, later
+    found, seen = [], set()
+    for row in list(found_a) + list(found_b):
+        if row["pid"] not in seen:
+            seen.add(row["pid"])
+            found.append(row)
+    still, seen = list(left_b), {row["pid"] for row in left_b}
+    for row in left_a:
+        alive = process(row["pid"])
+        if row["pid"] not in seen and alive is not None and not alive.zombie:
+            seen.add(row["pid"])
+            still.append(row)
+    return found, still
+
+
+def forced_stop(api_base, worker, proc, services, reason, returned=None):
+    """Carry cleanup evidence through a forced stop (review round 11): the watchdog, a human
+    stop, lost authority and checkpoints. Returns the run-history ``reason`` with its own
+    cause kept and the background-command fields added. A task-bound worker also gets a
+    QUIET note with the same recovery advice: a forced stop keeps its own restart policy, so
+    the note never wakes the task (a human stop never restarts it; the watchdog and
+    checkpoints keep their rollover limits)."""
+    found, still_running = take_cleanup(proc, returned)
+    if not found:
+        return reason
+    worker["bg_reported_pids"] = sorted({row["pid"] for row in found})
+    if worker.get("task_bound", bool(worker.get("task_worktree"))):
+        try:
+            report(api_base, worker, found, services, wake=False, still_running=still_running)
+        except Exception:
+            pass
+    return kill_reason(found, reason, still_running)
+
+
 # ---- report ------------------------------------------------------------------------------
 
 def names(found):
@@ -673,7 +735,8 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
         body = {"body": text + " This note wakes the task one time." + advice}
     else:
         body = {
-            "body": text + (advice if still_running else " Run long commands with `orcha job start`."),
+            # Review round 11: a quiet note keeps the same recovery restrictions.
+            "body": text + advice,
             "system_notice": True,
             "system_notice_key": str(uuid.uuid5(uuid.NAMESPACE_URL, f"orcha-bg:{worker.get('run_id')}")),
         }

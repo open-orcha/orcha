@@ -41,7 +41,7 @@ def handle_terminal_result(
     # Review round 9: cleanup's evidence (what it stopped, what still runs) is carried to the
     # run history and the task thread, as for an ordinary exit (handle_exited).
     cleaned = services._kill_worker(proc, graceful=True)
-    stray, still_running = cleaned if cleaned else ([], [])
+    stray, still_running = bg.take_cleanup(proc, cleaned)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
@@ -155,10 +155,13 @@ def kill_stalled(
         "last_event_type": services._last_event_type(log_path),
     }
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_watchdog', stop=True)
-    services._kill_worker(proc, graceful=True)
+    cleaned = services._kill_worker(proc, graceful=True)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
+    # Review round 11: keep cleanup's evidence; the note is quiet, so the rollover limits
+    # of a stalled or capped worker are unchanged.
+    diag = bg.forced_stop(api_base, worker, proc, services, diag, cleaned)
     if services._finish_run(
         api_base,
         worker.get("run_id"),

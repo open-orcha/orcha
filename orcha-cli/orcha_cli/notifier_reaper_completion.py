@@ -99,7 +99,14 @@ def handle_exited(
     proc = worker["proc"]
     lane = worker.get("lane", "work")
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_exited', stop=True)
-    stray, still_running = _stray_background(proc, known=worker.get("bg_owner"))
+    # Review round 11: what an earlier kill (a checkpoint, for example) already stopped
+    # cannot be rediscovered here, so its evidence is joined with this sweep.
+    stray, still_running = bg.merge(
+        bg.take_cleanup(proc), _stray_background(proc, known=worker.get("bg_owner")))
+    quiet_note = bool(worker.get("bg_note_quiet"))
+    # A forced stop that already reported these commands (a workflow checkpoint) is not
+    # repeated on the thread.
+    new_stray = [row for row in stray if row["pid"] not in set(worker.get("bg_reported_pids") or ())]
     exit_reason = _exit_reason(api_base, worker, stray, services, still_running)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
@@ -136,8 +143,9 @@ def handle_exited(
             drain_desc="drained",
             **extra,
         )
-        if stray:
-            bg.report(api_base, worker, stray, services, still_running=still_running)
+        if new_stray:
+            bg.report(api_base, worker, stray, services, still_running=still_running,
+                      wake=not quiet_note)
         notifier_workflow.confirm_exit(api_base, aid, worker)
         return
     if worker.get('workflow_checkpoint_finished') or services._finish_run(
@@ -151,8 +159,9 @@ def handle_exited(
     ):
         services._reap_sandbox_artifacts(worker)  # I4: clean completion — reap once stamped
         notifier_workflow.confirm_exit(api_base, aid, worker)
-    if stray and is_task_bound:
-        bg.report(api_base, worker, stray, services, still_running=still_running)
+    if new_stray and is_task_bound:
+        bg.report(api_base, worker, stray, services, still_running=still_running,
+                      wake=not quiet_note)
     if is_task_bound:
         # Non-code deliverables: upload <cwd>/.orcha/outputs/* to the task (no-op when the
         # folder is absent; best-effort, never raises; before the checkpoint commit).
@@ -215,7 +224,7 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
     proc = worker["proc"]
     lane = worker.get("lane", "work")
     notifier_managed_jobs.prepare(api_base, worker, services, reason=cause, stop=True)
-    services._kill_worker(proc, graceful=True)
+    cleaned = services._kill_worker(proc, graceful=True)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
@@ -225,6 +234,9 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
         "cause": cause,
         "by": actor,
     }
+    # Review round 11: cleanup's evidence stays in run history and on the thread, as a quiet
+    # note (a human stop or lost authority never restarts the task).
+    diag = bg.forced_stop(api_base, worker, proc, services, diag, cleaned)
     if services._finish_run(
         api_base,
         worker.get("run_id"),

@@ -955,6 +955,108 @@ def test_lingering_worker_reap_keeps_background_evidence_and_advice(monkeypatch,
         assert body.index("confirm it has ended") < body.index("orcha job start")
 
 
+@pytest.mark.parametrize("path", ["watchdog", "authority_loss", "human_stop", "checkpoint_wait",
+                                  "workflow_checkpoint"])
+@pytest.mark.parametrize("survives", [False, True])
+def test_every_forced_stop_keeps_cleanup_evidence(monkeypatch, path, survives):
+    """Review round 11: the watchdog, a human stop, lost authority and both checkpoint paths
+    keep what cleanup stopped (or could not stop) in run history, beside their own cause, and
+    post a QUIET note with the same recovery advice (a forced stop keeps its own restart
+    policy). Real worker and command processes, real ownership scans and the real
+    _kill_worker; only API bookkeeping and, for survivors, the child signal permission are
+    substituted."""
+    from orcha_cli import notifier_checkpoint as checkpoint
+    from orcha_cli import notifier_process
+    from orcha_cli import notifier_reaper_watchdog as watchdog
+    from orcha_cli import notifier_workflow_checkpoint as workflow_checkpoint
+
+    code = ("import subprocess,sys;p=subprocess.Popen(['/bin/sleep','120'],"
+            f"start_new_session={survives!r});print(p.pid,flush=True);sys.stdin.read()")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    child = int(proc.stdout.readline())
+
+    class Services(_Services):
+        HARD_CAP_RESPAWN_MAX = 3
+        _kill_worker = staticmethod(notifier_process._kill_worker)
+        _last_event_type = staticmethod(lambda path: "tool_start")
+
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if pid == child and survives:
+            raise PermissionError(1, "Operation not permitted")
+        return real_kill(pid, sig)
+
+    try:
+        worker = _worker(proc)
+        worker["last_progress_ts"] = 1.0
+        if path == "workflow_checkpoint":
+            worker["workflow"] = True
+        assert child in bg.track(worker, max_age=0).owned
+        services = Services(waiting=path == "checkpoint_wait")
+        bg._last_wake.clear()
+        monkeypatch.setattr(os, "kill", kill)
+        if path == "watchdog":
+            watchdog.kill_stalled("http://x", "a1", worker, {}, 30, 100, True, False, False,
+                                  "codex", services)
+            cause = "stalled"
+        elif path in ("human_stop", "authority_loss"):
+            cause = "human_stop" if path == "human_stop" else "managed_authority_lost"
+            comp.stop_worker("http://x", "a1", worker, {}, True, services, cause=cause)
+        else:
+            monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker",
+                                lambda *a, **k: None)
+            checkpoint.checkpoint_and_respawn("http://x", "a1", worker, {}, True, services)
+            comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 100, True, services)
+            cause = "managed_checkpoint" if path == "workflow_checkpoint" else bg.CAUSE
+        assert proc.returncode is not None
+        row = bg.process(child)
+        assert bool(row is not None and not row.zombie) == survives
+
+        (args, kwargs), = services.finished                  # finalized exactly once
+        reason = json.loads(kwargs["kill_reason"])
+        assert reason["cause"] == cause                      # the path's own cause is kept
+        assert reason["background_commands"] == ["sleep"]
+        notes = _notes(services)
+        assert len(notes) == 1                               # reported once, never twice
+        note = notes[0]
+        assert note["system_notice"] is True                 # quiet: no restart from the note
+        if survives:
+            assert reason["background_commands_still_running"] == ["sleep"]
+            assert "Do not start it again while it runs" in note["body"]
+            assert "was stopped" not in note["body"]
+        else:
+            assert "background_commands_still_running" not in reason
+            assert bg.RERUN_RULE in note["body"]
+    finally:
+        monkeypatch.setattr(os, "kill", real_kill)
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=5)
+        _kill(child)
+        proc.stdin.close()
+        proc.stdout.close()
+
+
+def test_exit_sweep_joins_earlier_kill_evidence(monkeypatch):
+    """Review round 11: the exit sweep keeps what an earlier kill stopped, keeps a command
+    the earlier kill could not stop while it is alive, and reads that evidence only once."""
+    alive = {7: _row(7, 1, 7, "1.0", "python3")}
+    monkeypatch.setattr(bg, "process", lambda pid: alive.get(pid))
+    stopped, left = {"pid": 5, "name": "sleep"}, {"pid": 7, "name": "python3"}
+    gone = {"pid": 8, "name": "node"}
+    found, still = bg.merge(([stopped, left, gone], [left, gone]), ([], []))
+    assert found == [stopped, left, gone] and still == [left]
+
+    class P:
+        _orcha_bg_cleanup = ([stopped], [])
+    proc = P()
+    assert bg.take_cleanup(proc) == ([stopped], [])
+    assert bg.take_cleanup(proc) == ([], [])                 # never reported twice
+    assert proc._orcha_bg_cleanup == ([stopped], [])         # the evidence itself stays
+
+
 def test_kill_worker_reports_unknown_cleanup_as_unknown(monkeypatch):
     """Review round 9: when cleanup itself fails, _kill_worker never returns an empty
     (= success-looking) result: it returns what is still running, or None."""

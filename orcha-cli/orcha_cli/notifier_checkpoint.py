@@ -3,7 +3,10 @@
 from __future__ import annotations
 from uuid import uuid4
 
+import json
+
 from . import notifier_managed_limits, notifier_managed_jobs
+from . import notifier_background_survivors as bg
 from .llm_catalog import RETIRED_MODEL_IDS
 
 
@@ -27,6 +30,9 @@ def checkpoint_and_respawn(
     if worker.get('completion') or worker.get('wake_event') == 'managed_command_completion' or (wait and wait.get('waiting')):
         # Reaper records exit and releases the lane. Only the scheduler may
         # spend another durable completion attempt; waiting spends none.
+        # Review round 11: the reaper's exit sweep reads cleanup's evidence; its note is
+        # quiet, so it never wakes the task outside the completion schedule.
+        worker["bg_note_quiet"] = True
         services._kill_worker(process, graceful=True)
         return
     context = worker.get("respawn_ctx") or {}
@@ -37,6 +43,7 @@ def checkpoint_and_respawn(
     cap = worker.get("cap", services.HARD_CAP_MIN_SECS)
 
     jobs_stopped = notifier_managed_jobs.prepare_replacement(api_base, worker, services)
+    worker["bg_note_quiet"] = True  # review round 11: if the exit path finalizes, stay quiet
     services._kill_worker(process, graceful=True)
     if not jobs_stopped or process.poll() is None:
         # Never replace a worker while a detached command's disposition is
@@ -46,6 +53,10 @@ def checkpoint_and_respawn(
     source_cwd = worktree or base_cwd
     diff = services._capture_diff(source_cwd)
     exit_confirmed = False
+    # Review round 11: the replaced run keeps cleanup's evidence (quiet note: the
+    # replacement is already being launched).
+    background = bg.forced_stop(
+        api_base, worker, process, services, {"run_id": str(worker.get("run_id"))})
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -53,6 +64,7 @@ def checkpoint_and_respawn(
         0,
         worker.get("log_path"),
         diff,
+        **({"kill_reason": json.dumps(background)} if background.get("background_commands") else {}),
     ):
         # I4: the OLD wake's container, once stamped
         services._reap_sandbox_artifacts(worker)
