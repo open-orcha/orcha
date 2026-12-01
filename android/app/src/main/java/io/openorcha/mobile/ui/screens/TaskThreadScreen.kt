@@ -5,6 +5,7 @@ package io.openorcha.mobile.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.domain.ActivityCopy
+import io.openorcha.mobile.domain.CommentAttachments
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.components.Banner
@@ -70,6 +72,7 @@ fun TaskThreadScreen(
     // a send that errored keeps its text as an unsent bubble with a retry chip
     val unsent = if (state.error != null) pendingSend else null
     val listState = rememberLazyListState()
+    val loadAttachment = rememberAttachmentLoader(state.selectedContainer?.baseUrl)
     val imeVisible = WindowInsets.isImeVisible
     // issue 2: keep the newest messages in view when the keyboard opens or a message lands.
     // Keyed on the NEWEST message's identity (same expression as the item keys), not the list
@@ -128,7 +131,7 @@ fun TaskThreadScreen(
                 }
             }
             items(state.taskMessages, key = { it.messageId ?: "${it.createdAt}-${it.body.hashCode()}" }) { msg ->
-                ThreadBubble(msg, state.selectedContainer?.humanAgentId, state.snapshot?.tasks.orEmpty(), onOpenTask)
+                ThreadBubble(msg, state.selectedContainer?.humanAgentId, state.snapshot?.tasks.orEmpty(), onOpenTask, loadAttachment)
             }
             unsent?.let { text ->
                 item {
@@ -152,17 +155,31 @@ fun TaskThreadScreen(
 }
 
 @Composable
-private fun ThreadBubble(msg: TaskMessageDto, humanId: String?, tasks: List<TaskDto>, onOpenTask: (String) -> Unit) {
+private fun ThreadBubble(
+    msg: TaskMessageDto,
+    humanId: String?,
+    tasks: List<TaskDto>,
+    onOpenTask: (String) -> Unit,
+    loadAttachment: AttachmentLoader,
+) {
     val mine = msg.authorId != null && msg.authorId == humanId
     val system = msg.authorId == null && !msg.isHuman
+    // GH #423: the comment's files and images, inside its bubble under the text.
+    val attachments = remember(msg.attachments) { CommentAttachments.parse(msg.attachments) }
+    val trailing: (@Composable ColumnScope.() -> Unit)? =
+        if (attachments.isEmpty()) null
+        else { { CommentAttachmentList(attachments, loadAttachment, Modifier.padding(top = 4.dp)) } }
     when {
-        system -> Bubble(BubbleKind.System, ActivityCopy.humanize(msg.body), tasks = tasks, onOpenTask = onOpenTask)
-        mine -> Bubble(BubbleKind.Mine, ActivityCopy.humanize(msg.body), time = MobileUx.agoLabel(msg.createdAt), tasks = tasks, onOpenTask = onOpenTask)
+        system && attachments.isEmpty() -> Bubble(BubbleKind.System, ActivityCopy.humanize(msg.body), tasks = tasks, onOpenTask = onOpenTask)
+        mine -> Bubble(
+            BubbleKind.Mine, ActivityCopy.humanize(msg.body), time = MobileUx.agoLabel(msg.createdAt),
+            tasks = tasks, onOpenTask = onOpenTask, trailingContent = trailing,
+        )
         else -> Bubble(
             BubbleKind.Theirs, ActivityCopy.humanize(msg.body),
-            author = msg.authorAlias ?: if (msg.isHuman) "human" else "agent",
+            author = msg.authorAlias ?: if (msg.isHuman) "human" else if (system) "system" else "agent",
             time = MobileUx.agoLabel(msg.createdAt),
-            tasks = tasks, onOpenTask = onOpenTask,
+            tasks = tasks, onOpenTask = onOpenTask, trailingContent = trailing,
         )
     }
 }
