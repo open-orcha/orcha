@@ -86,12 +86,15 @@ enum CommentAttachments {
     /// Characters the phone renders from a text attachment (the server allows files up to 10 MiB).
     static let maxPreviewChars = 200_000
 
-    /// UTF-8 text for the in-app viewer, capped at `maxPreviewChars`.
+    /// UTF-8 text for the in-app viewer, capped at `maxPreviewChars`. Runs once per open, off
+    /// the main actor (`PreparedAttachment.prepare`).
     static func previewText(_ data: Data) -> (text: String, truncated: Bool) {
         var all = String(decoding: data, as: UTF8.self)
         if all.hasPrefix("\u{FEFF}") { all.removeFirst() }
-        guard all.count > maxPreviewChars else { return (all, false) }
-        return (String(all.prefix(maxPreviewChars)), true)
+        // O(cap), not O(file): stop walking Characters at the cap.
+        guard let end = all.index(all.startIndex, offsetBy: maxPreviewChars, limitedBy: all.endIndex),
+              end < all.endIndex else { return (all, false) }
+        return (String(all[..<end]), true)
     }
 
     /// A file name that is safe as one path segment in the phone's temp folder (Share hand-off).

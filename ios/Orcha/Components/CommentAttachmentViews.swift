@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -51,7 +52,7 @@ private struct AttachmentThumb: View {
         .task(id: attachment.url) {
             do {
                 guard let data = try await model.fetchTaskAttachment(attachment.url) else { failed = true; return }
-                image = CommentAttachmentImages.thumbnail(data)
+                image = await CommentAttachmentImages.decode(data, maxEdge: CommentAttachmentImages.thumbMaxEdge)
                 failed = image == nil
             } catch is CancellationError {
             } catch { failed = true }
@@ -83,13 +84,67 @@ private struct AttachmentChip: View {
 }
 
 enum CommentAttachmentImages {
-    /// Decodes and down-samples so a huge screenshot doesn't blow the memory budget.
-    static func thumbnail(_ data: Data, maxEdge: CGFloat = 1024) -> UIImage? {
-        guard let image = UIImage(data: data) else { return nil }
-        let longest = max(image.size.width, image.size.height)
-        guard longest > maxEdge else { return image }
-        let scale = maxEdge / longest
-        return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
+    /// Longest edge, in pixels, of a comment-list preview.
+    static let thumbMaxEdge = 1024
+    /// Longest edge, in pixels, in the viewer (Android `RawImagePreview` parity).
+    static let viewerMaxEdge = 2048
+
+    /// Decodes straight to a down-sampled bitmap with ImageIO, so a 12 MP photo or a 5K
+    /// screenshot (the server allows 10 MiB) never decodes at full size. Keeps the EXIF
+    /// orientation and never scales up. Nil when the bytes are not an image.
+    static func downsample(_ data: Data, maxEdge: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) > 0 else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+
+    /// `downsample` off the main actor (a View's `.task` runs on it), so scrolling a thread
+    /// with several screenshots doesn't stall.
+    static func decode(_ data: Data, maxEdge: Int) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { downsample(data, maxEdge: maxEdge) }.value
+    }
+}
+
+/// What the viewer shows, prepared once off the main actor when the bytes arrive (not in `body`).
+struct PreparedAttachment {
+    let data: Data
+    /// `.image` only: the down-sampled bitmap (nil when the bytes don't decode).
+    let image: UIImage?
+    /// Text kinds only: the capped preview.
+    let text: (text: String, truncated: Bool)?
+    /// The Share hand-off copy (nil when it couldn't be written).
+    let fileURL: URL?
+
+    static func prepare(_ a: CommentAttachments.Attachment, _ bytes: Data) async -> PreparedAttachment {
+        await Task.detached(priority: .userInitiated) {
+            let kind = CommentAttachments.preview(a)
+            return PreparedAttachment(
+                data: bytes,
+                image: kind == .image ? CommentAttachmentImages.downsample(bytes, maxEdge: CommentAttachmentImages.viewerMaxEdge) : nil,
+                text: [CommentAttachments.Preview.markdown, .csv, .json, .text].contains(kind) ? CommentAttachments.previewText(bytes) : nil,
+                fileURL: try? writeForSharing(a, bytes)
+            )
+        }.value
+    }
+
+    /// tmp/attachments/<id>/<name>, so the receiving app sees the person's file name. Only one
+    /// viewer is open at a time, so the previous copy is removed first: at most one file stays.
+    static func writeForSharing(_ a: CommentAttachments.Attachment, _ bytes: Data) throws -> URL {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("attachments", isDirectory: true)
+        try? fm.removeItem(at: root)
+        let dir = root.appendingPathComponent(CommentAttachments.cacheFileName(a.id), isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(CommentAttachments.cacheFileName(a.name))
+        try bytes.write(to: url, options: .atomic)
+        return url
     }
 }
 
@@ -99,8 +154,7 @@ struct AttachmentViewer: View {
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
     let attachment: CommentAttachments.Attachment
-    @State private var data: Data?
-    @State private var fileURL: URL?
+    @State private var loaded: PreparedAttachment?
     @State private var error: String?
 
     private static let cantPreview = "This file can't be previewed on the phone. Use Share to open it in another app."
@@ -111,8 +165,8 @@ struct AttachmentViewer: View {
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     if let error {
                         Banner(kind: .danger, text: error)
-                    } else if let data {
-                        content(data)
+                    } else if let loaded {
+                        content(loaded)
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                             .accessibilityLabel("Loading \(attachment.name)")
@@ -128,7 +182,7 @@ struct AttachmentViewer: View {
                     Button("Close") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if let fileURL {
+                    if let fileURL = loaded?.fileURL {
                         ShareLink(item: fileURL) { Image(systemName: "square.and.arrow.up") }
                             .accessibilityLabel("Share \(attachment.name)")
                     }
@@ -139,10 +193,10 @@ struct AttachmentViewer: View {
     }
 
     @ViewBuilder
-    private func content(_ data: Data) -> some View {
+    private func content(_ loaded: PreparedAttachment) -> some View {
         switch CommentAttachments.preview(attachment) {
         case .image:
-            if let image = UIImage(data: data) {
+            if let image = loaded.image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel(attachment.name)
@@ -150,14 +204,14 @@ struct AttachmentViewer: View {
                 Text(Self.cantPreview).ltype(.meta).foregroundStyle(p.faint)
             }
         case .pdf:
-            PDFDocumentView(data: data)
+            PDFDocumentView(data: loaded.data)
                 .frame(height: 560)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel("PDF preview of \(attachment.name)")
         case .none:
             Text(Self.cantPreview).ltype(.meta).foregroundStyle(p.faint)
         case .markdown, .csv, .json, .text:
-            let t = CommentAttachments.previewText(data)
+            let t = loaded.text ?? (text: "", truncated: false)
             if t.truncated {
                 Text("Showing the first part of this file. Use Share to see all of it.")
                     .ltype(.meta).foregroundStyle(p.faint)
@@ -185,22 +239,12 @@ struct AttachmentViewer: View {
                 error = "Couldn't load \(attachment.name)."
                 return
             }
-            data = bytes
-            fileURL = try? Self.writeForSharing(attachment, bytes)
+            let prepared = await PreparedAttachment.prepare(attachment, bytes)
+            try Task.checkCancellation()
+            loaded = prepared
         } catch is CancellationError {
         } catch {
             self.error = "Couldn't load \(attachment.name). " + model.friendly(error)
         }
-    }
-
-    /// tmp/attachments/<id>/<name>, so the receiving app sees the person's file name.
-    private static func writeForSharing(_ a: CommentAttachments.Attachment, _ bytes: Data) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("attachments", isDirectory: true)
-            .appendingPathComponent(CommentAttachments.cacheFileName(a.id), isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent(CommentAttachments.cacheFileName(a.name))
-        try bytes.write(to: url, options: .atomic)
-        return url
     }
 }

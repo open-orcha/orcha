@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Orcha
 
 /// GH #423: comment attachments as the server sends them (`attachment_ref_for`), decoded and
@@ -109,6 +110,61 @@ struct CommentAttachmentsTests {
         let big = CommentAttachments.previewText(Data(repeating: UInt8(ascii: "a"), count: CommentAttachments.maxPreviewChars + 10))
         #expect(big.text.count == CommentAttachments.maxPreviewChars)
         #expect(big.truncated)
+        let exact = CommentAttachments.previewText(Data(repeating: UInt8(ascii: "b"), count: CommentAttachments.maxPreviewChars))
+        #expect(exact.text.count == CommentAttachments.maxPreviewChars)
+        #expect(!exact.truncated)
+    }
+
+    private func png(width: Int, height: Int) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format)
+            .pngData { ctx in UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height)) }
+    }
+
+    /// Review (Ethan, PR #451): a big image is down-sampled at decode time, never kept at full size.
+    @Test func imagesDecodeDownSampledAndNeverScaleUp() async throws {
+        let big = try #require(CommentAttachmentImages.downsample(png(width: 3000, height: 1500), maxEdge: 1024))
+        #expect(big.cgImage?.width == 1024)
+        #expect(big.cgImage?.height == 512)
+        let small = try #require(await CommentAttachmentImages.decode(png(width: 40, height: 20), maxEdge: 2048))
+        #expect(small.cgImage?.width == 40)
+        #expect(small.cgImage?.height == 20)
+        #expect(CommentAttachmentImages.downsample(Data("not an image".utf8), maxEdge: 1024) == nil)
+    }
+
+    @Test func viewerPreparesOnceAndKeepsOneShareCopy() async throws {
+        let img = try #require(CommentAttachments.parse([
+            TaskAttachmentDto(id: "u1_shot.png", name: "shot.png", kind: "image", url: "/api/tasks/t1/attachments/u1_shot.png"),
+        ]).first)
+        let a = await PreparedAttachment.prepare(img, png(width: 4000, height: 1000))
+        #expect(a.image?.cgImage?.width == CommentAttachmentImages.viewerMaxEdge)
+        #expect(a.text == nil)
+        let first = try #require(a.fileURL)
+        #expect(first.lastPathComponent == "shot.png")
+
+        let txt = try #require(CommentAttachments.parse([
+            TaskAttachmentDto(id: "u2_notes.txt", name: "notes.txt", kind: "file", url: "/api/tasks/t1/attachments/u2_notes.txt"),
+        ]).first)
+        let b = await PreparedAttachment.prepare(txt, Data("hi".utf8))
+        #expect(b.image == nil)
+        #expect(b.text?.text == "hi")
+        let second = try #require(b.fileURL)
+        #expect(FileManager.default.fileExists(atPath: second.path))
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+    }
+
+    /// Review (Ethan, PR #451): thread rows key on the message id, so a reload keeps state in place.
+    @Test func threadRowsKeyOnMessageId() {
+        let rows = MobileUx.threadRows([
+            TaskMessageDto(body: "a", messageId: "m1"),
+            TaskMessageDto(body: "b"),
+            TaskMessageDto(body: "c", messageId: "m1"),
+            TaskMessageDto(body: "d", messageId: "m2"),
+        ])
+        #expect(rows.map(\.id) == ["m:m1", "i:1", "i:2", "m:m2"])
+        let shifted = MobileUx.threadRows([TaskMessageDto(body: "z", messageId: "m0"), TaskMessageDto(body: "d", messageId: "m2")])
+        #expect(shifted.last?.id == "m:m2")
     }
 
     @Test func cacheFileNamesStayInOneFolder() {

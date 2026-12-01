@@ -947,8 +947,10 @@ struct TaskThreadScreen: View {
                                 .foregroundStyle(p.muted)
                         }
                     }
-                    ForEach(Array(model.taskMessages.enumerated()), id: \.offset) { _, msg in
-                        threadBubble(msg)
+                    // Keyed by message id, not position: a reload or "Load earlier" must not move
+                    // a bubble's state (an open attachment viewer) to another message.
+                    ForEach(MobileUx.threadRows(model.taskMessages)) { row in
+                        threadBubble(row.message)
                     }
                     if let unsent = pendingSend {
                         VStack(alignment: .trailing, spacing: 2) {
@@ -1026,7 +1028,8 @@ struct TaskThreadScreen: View {
         } else if msg.authorId != nil, msg.authorId == model.humanId {
             Bubble(
                 .mine, msg.body, time: MobileUx.agoLabel(msg.createdAt), tasks: tasks, onTapTask: { linkedTaskId = $0 },
-                portalBase: model.portalBase, onTapPortal: openPortal
+                portalBase: model.portalBase, onTapPortal: openPortal,
+                hasAttachments: !attachments.isEmpty
             ) {
                 CommentAttachmentList(attachments: attachments)
             }
@@ -1036,7 +1039,8 @@ struct TaskThreadScreen: View {
                 author: msg.authorAlias ?? (msg.isHuman ? "human" : msg.authorId == nil ? "system" : "agent"),
                 time: MobileUx.agoLabel(msg.createdAt),
                 tasks: tasks, onTapTask: { linkedTaskId = $0 },
-                portalBase: model.portalBase, onTapPortal: openPortal
+                portalBase: model.portalBase, onTapPortal: openPortal,
+                hasAttachments: !attachments.isEmpty
             ) {
                 CommentAttachmentList(attachments: attachments)
             }
