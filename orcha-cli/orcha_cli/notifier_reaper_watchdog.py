@@ -95,6 +95,10 @@ def handle_terminal_result(
         services._reap_sandbox_artifacts(worker)  # I4: completed (lingering) — reap once stamped
         from .notifier_workflow import confirm_exit
         confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, drain_status, exit_code, diff,
+                          background.get("kill_reason"))
     if stray and is_task_bound:
         bg.report(api_base, worker, stray, services, still_running=still_running)
     if worker.get("task_worktree"):
@@ -177,6 +181,10 @@ def kill_stalled(
         services._reap_sandbox_artifacts(worker)
         from .notifier_workflow import confirm_exit
         confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, "killed", proc.returncode, diff,
+                          json.dumps(diag))
     disposition = services._safe_teardown_worktree(
         worker.get("base_cwd"), worker.get("worktree"), worker.get("branch")
     )

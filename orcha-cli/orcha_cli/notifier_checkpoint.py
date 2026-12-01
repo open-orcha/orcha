@@ -56,7 +56,10 @@ def checkpoint_and_respawn(
     # Review round 11: the replaced run keeps cleanup's evidence (quiet note: the
     # replacement is already being launched).
     background = bg.forced_stop(
-        api_base, worker, process, services, {"run_id": str(worker.get("run_id"))})
+        api_base, worker, process, services, {"run_id": str(worker.get("run_id"))},
+        status="exited")
+    background_reason = (
+        json.dumps(background) if background.get("background_commands") else None)
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -64,13 +67,17 @@ def checkpoint_and_respawn(
         0,
         worker.get("log_path"),
         diff,
-        **({"kill_reason": json.dumps(background)} if background.get("background_commands") else {}),
+        **({"kill_reason": background_reason} if background_reason else {}),
     ):
         bg.saved(worker, process)  # review round 12: evidence pending until history is saved
         # I4: the OLD wake's container, once stamped
         services._reap_sandbox_artifacts(worker)
         from .notifier_workflow import confirm_exit
         exit_confirmed = confirm_exit(api_base, agent_id, worker)
+    else:
+        # Review round 13: below, this record is either retired or reused for the
+        # replacement run, so the outbox retries the old run's history.
+        bg.retain_history(api_base, worker, services, "exited", 0, diff, background_reason)
     if worker.get('managed_transfers') and not exit_confirmed:
         notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_exit_unconfirmed', stop=True)
         worker['respawns'] = services.HARD_CAP_RESPAWN_MAX

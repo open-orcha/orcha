@@ -615,12 +615,80 @@ def take_cleanup(proc, returned=None):
 
 def saved(worker, proc):
     """Record that run history now holds this worker's cleanup evidence (review round 12).
-    Later finalizers then report only what they find themselves."""
+    Later finalizers then report only what they find themselves. The task-thread note is
+    tracked apart from this (review round 13): an undelivered note stays in the outbox."""
     try:
         proc._orcha_bg_cleanup_saved = True
     except Exception:
         pass
     worker.pop("bg_pending_reason", None)
+    worker.pop("bg_pending_status", None)
+    _outbox.pop(("history", str(worker.get("run_id"))), None)
+
+
+# ---- pending writes (review round 13) ------------------------------------------------------
+#
+# A run-history write or a task-thread note that carries background-command evidence and
+# failed (the API was briefly down) is kept here, apart from the worker record, so it is
+# retried after the worker is retired or replaced. ``flush`` runs on every reaper pass.
+# History and note are separate entries: one succeeding never drops the other. The outbox
+# lives in the notifier process; a notifier restart loses it (the run then keeps the
+# history the server already has).
+
+_outbox: dict = {}
+OUTBOX_MAX_AGE_SECS = 6 * 3600.0
+
+
+def retain_history(api_base, worker, services, status, exit_code, diff, kill_reason):
+    """Keep a failed run-history write for retry when it carries background-command
+    evidence. Call it only from a finalizer that retires or replaces the worker; a
+    finalizer that keeps the worker leaves the retry to the next exit pass."""
+    run_id = worker.get("run_id")
+    if not (run_id and kill_reason and "background_commands" in str(kill_reason)):
+        return False
+    now = time.time()
+    _outbox[("history", str(run_id))] = {
+        "kind": "history", "api_base": api_base, "services": services, "created": now,
+        "run_id": run_id, "status": status, "exit_code": exit_code,
+        "log_path": worker.get("log_path"), "diff": diff, "kill_reason": kill_reason,
+    }
+    return True
+
+
+def _retain_note(api_base, services, task_id, body, key):
+    now = time.time()
+    _outbox[("note", key)] = {
+        "kind": "note", "api_base": api_base, "services": services, "created": now,
+        "url": f"{api_base}/api/tasks/{task_id}/messages", "body": body,
+    }
+
+
+def _acknowledged(response):
+    return bool(response and (response.get("message_id") or response.get("suppressed")))
+
+
+def flush(services, now=None):
+    """Retry, on every reaper pass, the pending history and note writes queued by this
+    notifier (``services``). An entry goes once the server acknowledges it, or after
+    ``OUTBOX_MAX_AGE_SECS``."""
+    now = time.time() if now is None else now
+    for key, item in list(_outbox.items()):
+        if item.get("services") is not services:
+            continue
+        if now - item["created"] > OUTBOX_MAX_AGE_SECS:
+            _outbox.pop(key, None)
+            continue
+        try:
+            if item["kind"] == "history":
+                done = services._finish_run(
+                    item["api_base"], item["run_id"], item["status"], item["exit_code"],
+                    item["log_path"], item["diff"], kill_reason=item["kill_reason"])
+            else:
+                done = _acknowledged(services._post_json(item["url"], item["body"]))
+        except Exception:
+            done = False
+        if done:
+            _outbox.pop(key, None)
 
 
 def merge(earlier, later):
@@ -644,7 +712,7 @@ def merge(earlier, later):
     return found, still
 
 
-def forced_stop(api_base, worker, proc, services, reason, returned=None):
+def forced_stop(api_base, worker, proc, services, reason, returned=None, status="killed"):
     """Carry cleanup evidence through a forced stop (review round 11): the watchdog, a human
     stop, lost authority and checkpoints. Returns the run-history ``reason`` with its own
     cause kept and the background-command fields added. A task-bound worker also gets a
@@ -655,11 +723,15 @@ def forced_stop(api_base, worker, proc, services, reason, returned=None):
     Review round 12: the caller calls ``saved`` only after its run-history write succeeds.
     Until then the evidence stays pending, and ``worker["bg_pending_reason"]`` keeps this
     stop's own cause for a later finalizer. ``report`` marks commands reported only when
-    the note is acknowledged; the quiet note has a stable key, so a retry is idempotent."""
+    the note is acknowledged; the quiet note has a stable key, so a retry is idempotent.
+
+    Review round 13: ``worker["bg_pending_status"]`` keeps this stop's run status too, so a
+    later exit pass finalizes it as this stop (never as an unexpected Codex failure)."""
     found, still_running = take_cleanup(proc, returned)
     if not found:
         return reason
     worker["bg_pending_reason"] = dict(reason or {})
+    worker["bg_pending_status"] = status
     if worker.get("task_bound", bool(worker.get("task_worktree"))):
         try:
             report(api_base, worker, found, services, wake=False, still_running=still_running)
@@ -749,6 +821,8 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
             " It may have done part of its work before it was stopped. Check what the command "
             "was for, then apply the rerun rule. " + RERUN_RULE
         )
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, "orcha-bg:{}:{}:{}".format(
+        worker.get("run_id"), sorted(_pid_set(found)), sorted(_pid_set(still_running)))))
     if waking:
         body = {"body": text + " This note wakes the task one time." + advice}
     else:
@@ -758,15 +832,19 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
             "system_notice": True,
             # Review round 12: one key per run and command set. A retry of the same note
             # after a lost reply is deduplicated; a changed command set is a new note.
-            "system_notice_key": str(uuid.uuid5(uuid.NAMESPACE_URL, "orcha-bg:{}:{}:{}".format(
-                worker.get("run_id"), sorted(_pid_set(found)), sorted(_pid_set(still_running))))),
+            "system_notice_key": key,
         }
     response = services._post_json(f"{api_base}/api/tasks/{task_id}/messages", body)
-    if response and (response.get("message_id") or response.get("suppressed")):
-        # Review round 12: commands count as reported only once the server acknowledged the
-        # note (or deliberately suppressed it on a closed task), never on a mere attempt.
-        worker["bg_reported_pids"] = sorted(
-            set(worker.get("bg_reported_pids") or ()) | _pid_set(found))
+    acknowledged = _acknowledged(response)
+    if not acknowledged:
+        # Review round 13: an undelivered note goes to the outbox, which retries the same
+        # note (same body, same quiet key) after this worker is retired or replaced, and
+        # whether or not run history was saved meanwhile.
+        _retain_note(api_base, services, task_id, body, key)
+    # Review round 12/13: commands count as reported once the server acknowledged the note
+    # (or deliberately suppressed it on a closed task), or once the outbox owns its retry.
+    worker["bg_reported_pids"] = sorted(
+        set(worker.get("bg_reported_pids") or ()) | _pid_set(found))
     if waking and response and response.get("message_id"):
         _last_wake[str(task_id)] = now
         return True

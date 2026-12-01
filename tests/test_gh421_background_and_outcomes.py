@@ -29,8 +29,10 @@ from orcha_cli.notifier_wake_prompts import build_wake_prompt
 @pytest.fixture(autouse=True)
 def _fresh_wake_window():
     bg._last_wake.clear()
+    bg._outbox.clear()
     yield
     bg._last_wake.clear()
+    bg._outbox.clear()
 
 
 def _alive(pid):
@@ -1092,9 +1094,12 @@ def test_checkpoint_evidence_survives_a_failed_history_write(monkeypatch, surviv
         checkpoint.checkpoint_and_respawn("http://x", "a1", worker, {}, True, services)
         assert proc.returncode is not None
         assert not worker.get("workflow_checkpoint_finished")
-        assert not worker.get("bg_reported_pids")            # the POST failed: not reported
+        # Review round 13: the failed note is owned by the outbox, which retries it.
+        assert [k[0] for k in bg._outbox] == ["note"]
         services.offline = False
         comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 100, True, services)
+        bg.flush(services)
+        assert not bg._outbox
 
         (_a1, failed), (_a2, kept) = services.finished
         reason = json.loads(kept["kill_reason"])
@@ -1146,25 +1151,49 @@ def test_exit_sweep_joins_earlier_kill_evidence(monkeypatch):
     (None, False), ({"message_id": None}, False), ({"message_id": "m1"}, True),
     ({"message_id": "m1", "deduplicated": True}, True),
     ({"message_id": None, "suppressed": True}, True)])
-def test_commands_count_as_reported_only_when_the_note_is_acknowledged(response, delivered):
-    """Review round 12: a failed POST never marks commands reported, and a retried quiet note
-    reuses its key (the server deduplicates it), while another command set gets a new key."""
+@pytest.mark.parametrize("wake", [False, True])
+def test_an_unacknowledged_note_is_retried_until_acknowledged(response, delivered, wake):
+    """Review rounds 12-13: a note counts as delivered only on an acknowledged (or
+    deliberately suppressed) reply. Otherwise the outbox keeps the exact same note (same
+    body, same quiet key: the server deduplicates a retry whose first reply was lost) and
+    retries it until it is acknowledged, independent of the worker record. A changed command
+    set is a new note."""
     class S:
-        posts = []
+        def __init__(self):
+            self.posts, self.reply = [], response
 
         def _post_json(self, url, body):
             self.posts.append(body)
-            return response
+            return self.reply
     services, worker = S(), _worker(None)
     found = [{"pid": 5, "name": "sleep"}]
-    bg.report("http://x", worker, found, services, wake=False)
-    bg.report("http://x", worker, found, services, wake=False)
-    bg.report("http://x", worker, found + [{"pid": 6, "name": "node"}], services, wake=False)
-    assert (worker.get("bg_reported_pids") is not None) == delivered
+    bg.report("http://x", worker, found, services, wake=wake)
+    assert worker["bg_reported_pids"] == [5]                # delivered, or owned by the outbox
+    assert bool(bg._outbox) != delivered
+    if not wake:
+        bg.report("http://x", worker, found, services, wake=False)
+        bg.report("http://x", worker, found + [{"pid": 6, "name": "node"}], services, wake=False)
+        first, again, other = (b["system_notice_key"] for b in services.posts)
+        assert first == again and other != first
     if delivered:
-        assert worker["bg_reported_pids"] == [5, 6]
-    first, again, other = (b["system_notice_key"] for b in services.posts)
-    assert first == again and other != first
+        return
+    sent = list(services.posts)
+    bg.flush(object())                                      # another notifier never sends it
+    assert services.posts == sent
+    bg.flush(services)                                      # still down: kept for next pass
+    assert len(bg._outbox) == (1 if wake else 2)
+    retried = services.posts[len(sent):]
+    services.reply = {"message_id": "m2"}
+    bg.flush(services)
+    assert not bg._outbox                                   # acknowledged: gone
+    assert services.posts[len(sent) + len(retried):] == retried
+    assert retried == [sent[0]] + ([sent[2]] if not wake else [])   # the same notes
+    bg.flush(services)
+    assert len(services.posts) == len(sent) + 2 * len(retried)     # never sent again
+    bg._outbox[("note", "old")] = {"kind": "note", "services": services, "created": 0.0,
+                                   "url": "u", "body": {}, "api_base": "http://x"}
+    bg.flush(services)
+    assert not bg._outbox                                   # expired entries are dropped
 
 
 def test_kill_worker_reports_unknown_cleanup_as_unknown(monkeypatch):
@@ -1412,3 +1441,178 @@ def test_wake_prompt_carries_options_only_for_a_saved_result():
     assert "[saved command result] Command j1 ended with outcome 'exhausted'." in woken
     assert "wake attempt 3 of 3" in woken
     assert woken.startswith(plain.split("[orcha wake]")[0][:200])  # stable cached prefix
+
+
+def _worker_with_command(survives):
+    code = ("import subprocess,sys;p=subprocess.Popen(['/bin/sleep','120'],"
+            f"start_new_session={survives!r});print(p.pid,flush=True);sys.stdin.read()")
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
+    return proc, int(proc.stdout.readline())
+
+
+def _end(proc, child):
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+    _kill(child)
+    proc.stdin.close()
+    proc.stdout.close()
+
+
+class _Outage(_Services):
+    """API bookkeeping whose history and note writes can fail independently."""
+    HARD_CAP_RESPAWN_MAX = 3
+    _last_event_type = staticmethod(lambda path: "tool_start")
+
+    def __init__(self, history_down=True, notes_down=True, **kw):
+        super().__init__(**kw)
+        from orcha_cli import notifier_process
+        self._kill_worker = notifier_process._kill_worker
+        self.history_down, self.notes_down = history_down, notes_down
+        self.delivered, self.drains = [], []
+
+    def _finish_run(self, *args, **kwargs):
+        self.finished.append((args, kwargs))
+        return not self.history_down
+
+    def _post_json(self, url, body, *a, **k):
+        self.posts.append((url, body))
+        if "/messages" in url:
+            if self.notes_down:
+                return None
+            self.delivered.append(body)
+        return {"message_id": "m1"}
+
+    def _drain_task_failure(self, *args, **kwargs):
+        self.drains.append((args, kwargs))
+
+
+def _bg_notes(bodies):
+    return [b for b in bodies if "background command" in b.get("body", "")]
+
+
+@pytest.mark.parametrize("survives", [False, True])
+def test_note_is_retried_after_history_was_saved(monkeypatch, survives):
+    """Review round 13 (1): a workflow checkpoint saves run history but its note POST fails.
+    The note stays pending in the outbox (saving history does not drop it), the later exit
+    pass adds nothing, and the next reaper pass delivers the same quiet note once. Real
+    worker and command processes, real ownership scans and the real _kill_worker."""
+    from orcha_cli import notifier_checkpoint as checkpoint
+    proc, child = _worker_with_command(survives)
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if pid == child and survives:
+            raise PermissionError(1, "Operation not permitted")
+        return real_kill(pid, sig)
+    try:
+        worker = _worker(proc)
+        worker["workflow"] = True
+        assert child in bg.track(worker, max_age=0).owned
+        services = _Outage(history_down=False, notes_down=True)
+        monkeypatch.setattr(os, "kill", kill)
+        monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker",
+                            lambda *a, **k: None)
+        checkpoint.checkpoint_and_respawn("http://x", "a1", worker, {}, True, services)
+        assert worker.get("workflow_checkpoint_finished")
+        (_a, kept), = services.finished
+        assert json.loads(kept["kill_reason"])["cause"] == "managed_checkpoint"
+        services.notes_down = False
+        comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 100, True, services)
+        assert _bg_notes(services.delivered) == []
+        bg.flush(services)
+        notes = _bg_notes(services.delivered)
+        assert len(notes) == 1 and notes[0]["system_notice"] is True
+        assert ("Do not start it again while it runs" in notes[0]["body"]) == survives
+        assert not bg._outbox
+    finally:
+        monkeypatch.setattr(os, "kill", real_kill)
+        _end(proc, child)
+
+
+@pytest.mark.parametrize("path", ["human_stop", "authority_loss", "watchdog"])
+@pytest.mark.parametrize("survives", [False, True])
+def test_pending_writes_outlive_a_retired_worker(monkeypatch, path, survives):
+    """Review round 13 (2): a human stop, lost authority and the watchdog retire the worker
+    even when the API is down. The history and the quiet note stay in the outbox, so the
+    next reaper pass saves both under the stop's own cause, once. The note stays quiet (it
+    never restarts the task). Real processes, ownership scans, signals and retirement."""
+    from orcha_cli import notifier_reaper_watchdog as watchdog
+    from orcha_cli.notifier_worktree_facade import _retire_headless
+    proc, child = _worker_with_command(survives)
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if pid == child and survives:
+            raise PermissionError(1, "Operation not permitted")
+        return real_kill(pid, sig)
+    try:
+        worker = _worker(proc)
+        worker["last_progress_ts"] = 1.0
+        live = {"a1": worker}
+        assert child in bg.track(worker, max_age=0).owned
+        services = _Outage()
+        services._retire_headless = lambda api, lw, aid: lw.pop(aid, None)
+        monkeypatch.setattr(os, "kill", kill)
+        if path == "watchdog":
+            watchdog.kill_stalled("http://x", "a1", worker, live, 30, 100, True, False, False,
+                                  "codex", services)
+            cause = "stalled"
+        else:
+            cause = "human_stop" if path == "human_stop" else "managed_authority_lost"
+            comp.stop_worker("http://x", "a1", worker, live, True, services, cause=cause)
+        assert live == {}                                    # retired despite the outage
+        assert sorted(k[0] for k in bg._outbox) == ["history", "note"]
+        services.history_down = services.notes_down = False
+        bg.flush(services)
+        assert not bg._outbox
+        (_a1, failed), (_a2, kept) = services.finished
+        assert failed == kept                                # the same history, retried
+        reason = json.loads(kept["kill_reason"])
+        assert reason["cause"] == cause
+        assert reason["background_commands"] == ["sleep"]
+        assert ("background_commands_still_running" in reason) == survives
+        notes = _bg_notes(services.delivered)
+        assert len(notes) == 1 and notes[0]["system_notice"] is True
+        bg.flush(services)
+        assert len(services.finished) == 2 and len(_bg_notes(services.delivered)) == 1
+        assert _retire_headless is not None
+    finally:
+        monkeypatch.setattr(os, "kill", real_kill)
+        _end(proc, child)
+
+
+@pytest.mark.parametrize("runtime", ["codex", "claude"])
+def test_pending_checkpoint_keeps_its_cause_on_a_codex_retry(monkeypatch, runtime):
+    """Review round 13 (3): a workflow checkpoint stops a Codex worker and its history write
+    fails. The next exit pass finalizes it as the checkpoint (status killed, cause
+    managed_checkpoint, quiet note), never as an unexpected Codex failure (no failure drain,
+    no failure note). Real worker and command processes and the real _kill_worker."""
+    from orcha_cli import notifier_checkpoint as checkpoint
+    proc, child = _worker_with_command(False)
+    try:
+        worker = _worker(proc)
+        worker["workflow"] = True
+        worker["respawn_ctx"]["model_runtime"] = runtime
+        assert child in bg.track(worker, max_age=0).owned
+        services = _Outage(history_down=True, notes_down=False)
+        services._normalize_runtime = lambda r: r
+        services._codex_exit_status = lambda log, rc: "failed"   # a signal exit, no result
+        monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker",
+                            lambda *a, **k: None)
+        checkpoint.checkpoint_and_respawn("http://x", "a1", worker, {}, True, services)
+        assert not worker.get("workflow_checkpoint_finished")
+        services.history_down = False
+        comp.handle_exited("http://x", "a1", worker, {}, {}, {}, 100, True, services)
+        assert services.drains == []                         # never the failure drain
+        (_a1, _f), (args, kept) = services.finished
+        assert args[2] == "killed"
+        reason = json.loads(kept["kill_reason"])
+        assert reason["cause"] == "managed_checkpoint"
+        assert reason["background_commands"] == ["sleep"]
+        notes = _bg_notes(services.delivered)
+        assert len(notes) == 1 and notes[0]["system_notice"] is True
+        assert "bg_pending_status" not in worker and "bg_pending_reason" not in worker
+    finally:
+        _end(proc, child)

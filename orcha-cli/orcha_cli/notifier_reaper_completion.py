@@ -118,8 +118,13 @@ def handle_exited(
     runtime = services._normalize_runtime(
         (worker.get("respawn_ctx") or {}).get("model_runtime")
     )
-    status = "exited"
-    if runtime == services.RUNTIME_CODEX and not worker.get('workflow_checkpoint_finished'):
+    # Review round 13: a forced stop (a checkpoint, for example) whose run-history write
+    # failed is finalized here as that stop, under its own status and cause. Its signal exit
+    # is not an unexpected Codex failure, so it never takes the failure drain.
+    pending_status = worker.get("bg_pending_status") if worker.get("bg_pending_reason") else None
+    status = pending_status or "exited"
+    if (pending_status is None and runtime == services.RUNTIME_CODEX
+            and not worker.get('workflow_checkpoint_finished')):
         status = services._codex_exit_status(worker.get("log_path"), proc.returncode)
     is_task_worktree = bool(worker.get("task_worktree"))
     is_task_bound = bool(worker.get("task_bound", is_task_worktree))
@@ -164,6 +169,9 @@ def handle_exited(
         bg.saved(worker, proc)  # review round 12
         services._reap_sandbox_artifacts(worker)  # I4: clean completion — reap once stamped
         notifier_workflow.confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, status, proc.returncode, diff, exit_reason)
     if new_stray and is_task_bound:
         bg.report(api_base, worker, stray, services, still_running=still_running,
                       wake=not quiet_note)
@@ -255,6 +263,10 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
         # I4 (force-rm: takes a still-stopping container down with it, post-stamp)
         services._reap_sandbox_artifacts(worker)
         notifier_workflow.confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, "killed", proc.returncode, diff,
+                          json.dumps(diag))
     services._safe_teardown_worktree(
         worker.get("base_cwd"), worker.get("worktree"), worker.get("branch")
     )

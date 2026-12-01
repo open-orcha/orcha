@@ -22,6 +22,7 @@ def reap_workers(
 ):
     """Reap completed workers and intervene only when progress has stopped."""
     now = time.time()
+    bg.flush(services, now)  # GH #421 review round 13: retry pending history and notes
     for aid, worker in list(live_workers.items()):
         proc = worker["proc"]
         lane = worker.get("lane", "work")
