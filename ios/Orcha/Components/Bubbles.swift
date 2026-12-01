@@ -25,6 +25,9 @@ struct Bubble<Trailing: View>: View {
     /// Portal-link chips: portal links open in the app via this handler (nil = plain text).
     var portalBase: String?
     var onTapPortal: ((PortalLink) -> Void)?
+    /// GH #423: the message carries attachments (shown in `trailing`), so a blank body
+    /// draws no empty text line.
+    var hasAttachments = false
     @ViewBuilder var trailing: Trailing
 
     init(
@@ -37,6 +40,7 @@ struct Bubble<Trailing: View>: View {
         markdown: Bool = false,
         portalBase: String? = nil,
         onTapPortal: ((PortalLink) -> Void)? = nil,
+        hasAttachments: Bool = false,
         @ViewBuilder trailing: () -> Trailing = { EmptyView() }
     ) {
         self.kind = kind
@@ -48,6 +52,7 @@ struct Bubble<Trailing: View>: View {
         self.markdown = markdown
         self.portalBase = portalBase
         self.onTapPortal = onTapPortal
+        self.hasAttachments = hasAttachments
         self.trailing = trailing()
     }
 
@@ -122,7 +127,7 @@ struct Bubble<Trailing: View>: View {
     @ViewBuilder
     private var messageText: some View {
         // GH #423: an attachment-only comment has no text line, just its files.
-        if body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !(trailing is EmptyView) {
+        if hasAttachments, body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             EmptyView()
         } else if let onTapTask {
             LinkedMessageText(text: body_, tasks: tasks, onTapTask: onTapTask, portalBase: portalBase, onTapPortal: onTapPortal)
