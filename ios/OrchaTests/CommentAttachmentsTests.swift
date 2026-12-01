@@ -134,7 +134,7 @@ struct CommentAttachmentsTests {
         #expect(CommentAttachmentImages.downsample(Data("not an image".utf8), maxEdge: 1024) == nil)
     }
 
-    @Test func viewerPreparesOnceAndKeepsOneShareCopy() async throws {
+    @Test func viewerPreparesOnceIntoItsOwnShareCopy() async throws {
         let img = try #require(CommentAttachments.parse([
             TaskAttachmentDto(id: "u1_shot.png", name: "shot.png", kind: "image", url: "/api/tasks/t1/attachments/u1_shot.png"),
         ]).first)
@@ -152,7 +152,35 @@ struct CommentAttachmentsTests {
         #expect(b.text?.text == "hi")
         let second = try #require(b.fileURL)
         #expect(FileManager.default.fileExists(atPath: second.path))
-        #expect(!FileManager.default.fileExists(atPath: first.path))
+        AttachmentShareFiles.remove(first)
+        AttachmentShareFiles.remove(second)
+        #expect(!FileManager.default.fileExists(atPath: first.deletingLastPathComponent().path))
+        #expect(!FileManager.default.fileExists(atPath: second.deletingLastPathComponent().path))
+    }
+
+    /// Code Reviewer, PR #451 round 2: a viewer closed while preparing finishes late and cleans
+    /// up; that must never delete the Share file of the viewer that is open now.
+    @Test func lateCleanupNeverDeletesAnotherViewersShareFile() throws {
+        let txt = try #require(CommentAttachments.parse([
+            TaskAttachmentDto(id: "u3_notes.txt", name: "notes.txt", kind: "file", url: "/api/tasks/t1/attachments/u3_notes.txt"),
+        ]).first)
+        let closed = try AttachmentShareFiles.write(txt, Data("old".utf8))
+        let open = try AttachmentShareFiles.write(txt, Data("new".utf8))
+        #expect(closed != open)
+        #expect(open.lastPathComponent == "notes.txt")
+
+        AttachmentShareFiles.remove(closed)
+        #expect(!FileManager.default.fileExists(atPath: closed.path))
+        #expect(try Data(contentsOf: open) == Data("new".utf8))
+
+        // Only a folder `write` made is ever removed.
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("keep-\(UUID().uuidString)")
+        try Data("x".utf8).write(to: outside)
+        AttachmentShareFiles.remove(outside)
+        #expect(FileManager.default.fileExists(atPath: outside.path))
+        try? FileManager.default.removeItem(at: outside)
+        AttachmentShareFiles.remove(open)
+        #expect(!FileManager.default.fileExists(atPath: open.path))
     }
 
     /// Review (Ethan, PR #451): thread rows key on the message id, so a reload keeps state in place.
