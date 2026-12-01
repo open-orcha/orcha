@@ -85,6 +85,7 @@ import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.domain.MarkdownLite
 import io.openorcha.mobile.domain.ActivityCopy
+import io.openorcha.mobile.domain.CommentAttachments
 import io.openorcha.mobile.domain.CommentExpansion
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.ui.OrchaUiState
@@ -412,6 +413,7 @@ fun TaskDetailScreen(
                 TaskDetailPanes(
                     task = task,
                     messages = state.taskMessages,
+                    loadAttachment = rememberAttachmentLoader(container?.baseUrl),
                     runs = state.taskRuns,
                     agents = agents,
                     tasks = state.snapshot?.tasks.orEmpty(),
@@ -836,6 +838,8 @@ private data class ActivityEntry(
     val glyph: String?,
     val text: String,
     val isMessage: Boolean,
+    /** GH #423: files and images posted with the comment, shown under its text. */
+    val attachments: List<CommentAttachments.Attachment> = emptyList(),
 )
 
 /** Rows the Activity pane lists (lifecycle + the latest [ACTIVITY_MESSAGE_LIMIT] messages); the tab count uses the same list. */
@@ -850,7 +854,13 @@ private fun activityEntries(task: TaskDto, messages: List<TaskMessageDto>): List
     }
     messages.takeLast(ACTIVITY_MESSAGE_LIMIT).forEachIndexed { i, m ->
         val author = m.authorAlias ?: if (m.isHuman) "you" else "system"
-        add(ActivityEntry(m.messageId ?: "m$i", m.createdAt ?: "", MobileUx.agoLabel(m.createdAt), author, !m.isHuman && m.authorId != null, null, ActivityCopy.humanize(m.body), true))
+        add(
+            ActivityEntry(
+                m.messageId ?: "m$i", m.createdAt ?: "", MobileUx.agoLabel(m.createdAt), author,
+                !m.isHuman && m.authorId != null, null, ActivityCopy.humanize(m.body), true,
+                attachments = CommentAttachments.parse(m.attachments),
+            ),
+        )
     }
 }.sortedBy { it.sortKey }
 
@@ -862,6 +872,7 @@ private fun activityEntries(task: TaskDto, messages: List<TaskMessageDto>): List
 internal fun TaskDetailPanes(
     task: TaskDto,
     messages: List<TaskMessageDto>,
+    loadAttachment: AttachmentLoader = NoAttachmentLoader,
     runs: List<RunDto>,
     agents: List<AgentDto>,
     tasks: List<TaskDto>,
@@ -884,7 +895,7 @@ internal fun TaskDetailPanes(
         AnimatedContent(pane, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pane") { current ->
             when (current) {
                 DetailPane.Activity -> ActivityTimeline(
-                    task, messages, agents, tasks,
+                    task, messages, agents, tasks, loadAttachment,
                     expandedIds = expandedIds,
                     onToggle = { id -> expandedIds = CommentExpansion.toggled(expandedIds.toSet(), id).toList() },
                     onOpenThread = onOpenThread,
@@ -902,6 +913,7 @@ private fun ActivityTimeline(
     messages: List<TaskMessageDto>,
     agents: List<AgentDto>,
     tasks: List<TaskDto>,
+    loadAttachment: AttachmentLoader,
     expandedIds: List<String>,
     onToggle: (String) -> Unit,
     onOpenThread: () -> Unit,
@@ -940,6 +952,8 @@ private fun ActivityTimeline(
                             onExpandedChange = { onToggle(e.id) },
                             reveal = reveal,
                         )
+                        // GH #423 / #378 design: outside the collapse, so a collapsed comment still shows them.
+                        CommentAttachmentList(e.attachments, loadAttachment, Modifier.padding(top = 4.dp))
                     }
                 }
             }

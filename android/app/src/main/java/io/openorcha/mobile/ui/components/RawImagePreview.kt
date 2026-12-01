@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,8 @@ fun RawImagePreview(
     key: Any,
     description: String,
     modifier: Modifier = Modifier,
+    maxHeight: Dp = 420.dp,
+    failedText: String = "Couldn't load this version of the image.",
     load: suspend () -> ByteArray,
 ) {
     val p = Orcha.palette
@@ -57,7 +60,7 @@ fun RawImagePreview(
                     ?.let { PreviewState.Ready(it) }
                     ?: PreviewState.Failed("This image can't be previewed on the phone.")
             },
-            onFailure = { PreviewState.Failed("Couldn't load this version of the image.") },
+            onFailure = { PreviewState.Failed(failedText) },
         )
     }
     val shape = RoundedCornerShape(8.dp)
@@ -76,7 +79,7 @@ fun RawImagePreview(
                 bitmap = s.bitmap.asImageBitmap(),
                 contentDescription = description,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(8.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight).padding(8.dp),
             )
         }
     }

@@ -42,6 +42,19 @@
                     android:path="/callback" />
             </intent-filter>
         </activity>
+        <!--
+            GH #423: hands a downloaded comment attachment to another app (Share) as a
+            read-only content:// URI. Only the cache sub-folder in xml/attachment_paths is exposed.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.attachments"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/attachment_paths" />
+        </provider>
     </application>
 </manifest>
 
