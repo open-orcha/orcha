@@ -65,21 +65,42 @@ private struct AttachmentChip: View {
     let attachment: CommentAttachments.Attachment
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "doc").font(.system(size: 15)).foregroundStyle(p.text2)
-            Text(attachment.name).ltype(.meta).foregroundStyle(p.text)
-                .lineLimit(1).truncationMode(.middle)
-            if let size = CommentAttachments.sizeLabel(attachment) {
-                Text(size).ltype(.micro).foregroundStyle(p.faint)
+        CappedWidth(limit: 320) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc").font(.system(size: 15)).foregroundStyle(p.text2)
+                    .fixedSize()
+                Text(attachment.name).ltype(.meta).foregroundStyle(p.text)
+                    .lineLimit(1).truncationMode(.middle)
+                if let size = CommentAttachments.sizeLabel(attachment) {
+                    Text(size).ltype(.micro).foregroundStyle(p.faint)
+                        .fixedSize()
+                }
             }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(p.surface2, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1).allowsHitTesting(false))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 44)
-        .frame(maxWidth: 320, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: false)
-        .background(p.surface2, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1).allowsHitTesting(false))
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Hugs its content but never grows past `limit` or the width it is offered, so a chip with a
+/// long file name truncates inside a narrow column or an own-message bubble instead of pushing
+/// past it (Code Reviewer, PR #451).
+struct CappedWidth: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: capped(ProposedViewSize(bounds.size)))
+    }
+
+    private func capped(_ p: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(p.width ?? limit, limit), height: p.height)
     }
 }
 

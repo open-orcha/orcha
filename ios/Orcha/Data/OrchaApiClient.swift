@@ -392,6 +392,27 @@ struct OrchaApiClient {
         return (data, http)
     }
 
+    /// GH #423: an authenticated file download (comment attachments). Unlike `raw`, the body is
+    /// never sniffed: a .txt that holds HTML source is a valid file, not a sign-in page. Auth
+    /// failures still surface: a 401, or a page served as text/html (the attachment routes never
+    /// serve HTML; see the server's `ATTACHMENT_TYPES`).
+    func download(_ base: String, _ path: String) async throws -> Data {
+        let (data, response) = try await session.data(for: makeRequest(base, path))
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return try Self.acceptDownload(http, data)
+    }
+
+    /// The `download` response check: status and Content-Type only, never the body.
+    static func acceptDownload(_ http: HTTPURLResponse, _ data: Data) throws -> Data {
+        if perimeterIntercepted(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), body: Data()) {
+            throw OrchaAuthRequiredError()
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw OrchaApiError(status: http.statusCode, body: String(decoding: data.prefix(300), as: UTF8.self))
+        }
+        return data
+    }
+
     // `internal` (not `private`): the per-feature `OrchaApiClient+*` extensions live in
     // their own files and reach these two plumbing helpers to add endpoints (github hub).
     func get<T: Decodable>(_ base: String, _ path: String) async throws -> T {
