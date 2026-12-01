@@ -283,16 +283,61 @@ struct MessageSummaryDto: Decodable {
     var last: TaskMessageDto?
 }
 
+/// GH #423: one comment attachment. `/openapi.json` types the item only as a free-form
+/// object, so the keys follow the server's `attachment_ref_for`
+/// (`portal_backend/attachment_references.py`). Every field is optional and a wrong type
+/// reads as nil; `CommentAttachments.parse` decides what is usable.
+struct TaskAttachmentDto: Decodable, Equatable {
+    var id: String?
+    var name: String?
+    var size: Int?
+    var contentType: String?
+    var kind: String?
+    var url: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, size, kind, url
+        case contentType = "content_type"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+        size = try? c.decodeIfPresent(Int.self, forKey: .size)
+        contentType = try? c.decodeIfPresent(String.self, forKey: .contentType)
+        kind = try? c.decodeIfPresent(String.self, forKey: .kind)
+        url = try? c.decodeIfPresent(String.self, forKey: .url)
+    }
+
+    init(id: String?, name: String? = nil, size: Int? = nil, contentType: String? = nil, kind: String? = nil, url: String?) {
+        self.id = id
+        self.name = name
+        self.size = size
+        self.contentType = contentType
+        self.kind = kind
+        self.url = url
+    }
+}
+
+/// Decodes one array item without ever failing the array (a non-object item becomes nil).
+private struct LossyAttachment: Decodable {
+    let value: TaskAttachmentDto?
+    init(from decoder: Decoder) throws { value = try? TaskAttachmentDto(from: decoder) }
+}
+
 struct TaskMessageDto: Decodable {
     var messageId: String?
     var authorId: String?
     var authorAlias: String?
     var isHuman: Bool = false
     var body: String = ""
+    /// GH #423: files and images posted with the comment (`TaskThreadMessage.attachments`).
+    var attachments: [TaskAttachmentDto] = []
     var createdAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case body
+        case body, attachments
         case messageId = "message_id"
         case authorId = "author_id"
         case authorAlias = "author_alias"
@@ -307,11 +352,14 @@ struct TaskMessageDto: Decodable {
         authorAlias = try c.decodeIfPresent(String.self, forKey: .authorAlias)
         isHuman = try c.decodeIfPresent(Bool.self, forKey: .isHuman) ?? false
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+        // Lenient: a malformed attachment is dropped; it never breaks the comment it rides on.
+        attachments = (try? c.decodeIfPresent([LossyAttachment].self, forKey: .attachments))?.compactMap(\.value) ?? []
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
     }
 
-    init(body: String, messageId: String? = nil, authorAlias: String? = nil, authorId: String? = nil, isHuman: Bool = false, createdAt: String? = nil) {
+    init(body: String, messageId: String? = nil, authorAlias: String? = nil, authorId: String? = nil, isHuman: Bool = false, createdAt: String? = nil, attachments: [TaskAttachmentDto] = []) {
         self.body = body
+        self.attachments = attachments
         self.messageId = messageId
         self.authorAlias = authorAlias
         self.authorId = authorId

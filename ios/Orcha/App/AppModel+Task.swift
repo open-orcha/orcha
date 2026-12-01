@@ -125,6 +125,17 @@ extension AppModel {
         return try await api.deliverableRaw(t.base, taskId, did, version: version)
     }
 
+    /// GH #423: the bytes of one comment attachment. `url` is the ref's server-relative `url`;
+    /// anything that is not a path on the paired server is refused so the token never leaves it.
+    func fetchTaskAttachment(_ url: String) async throws -> Data? {
+        guard let t = taskSliceTarget, CommentAttachments.isServerPath(url) else { return nil }
+        let key = (t.base + url) as NSString
+        if let hit = CommentAttachmentCache.shared.object(forKey: key) { return hit as Data }
+        let data = try await api.raw(t.base, url).0
+        if data.count <= 4 * 1024 * 1024 { CommentAttachmentCache.shared.setObject(data as NSData, forKey: key, cost: data.count) }
+        return data
+    }
+
     func fetchDeliverableDiff(_ taskId: String, _ did: String, from: Int, to: Int) async throws -> DeliverableDiffDto? {
         guard let t = taskSliceTarget else { return nil }
         return try await api.deliverableDiff(t.base, taskId, did, from: from, to: to)
@@ -161,4 +172,13 @@ extension AppModel {
         toast = DeliverableUx.uploadToast(added: added, unchanged: unchanged)
         return true
     }
+}
+
+/// GH #423: attachment bytes per process, so scrolling a thread or reopening a file doesn't refetch.
+enum CommentAttachmentCache {
+    static let shared: NSCache<NSString, NSData> = {
+        let c = NSCache<NSString, NSData>()
+        c.totalCostLimit = 8 * 1024 * 1024
+        return c
+    }()
 }
