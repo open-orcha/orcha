@@ -121,7 +121,10 @@ struct Bubble<Trailing: View>: View {
 
     @ViewBuilder
     private var messageText: some View {
-        if let onTapTask {
+        // GH #423: an attachment-only comment has no text line, just its files.
+        if body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !(trailing is EmptyView) {
+            EmptyView()
+        } else if let onTapTask {
             LinkedMessageText(text: body_, tasks: tasks, onTapTask: onTapTask, portalBase: portalBase, onTapPortal: onTapPortal)
         } else {
             Text(body_)
