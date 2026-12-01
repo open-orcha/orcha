@@ -131,7 +131,8 @@ extension AppModel {
         guard let t = taskSliceTarget, CommentAttachments.isServerPath(url) else { return nil }
         let key = (t.base + url) as NSString
         if let hit = CommentAttachmentCache.shared.object(forKey: key) { return hit as Data }
-        let data = try await api.raw(t.base, url).0
+        // `download`, not `raw`: file contents are never mistaken for a sign-in page.
+        let data = try await api.download(t.base, url)
         if data.count <= 4 * 1024 * 1024 { CommentAttachmentCache.shared.setObject(data as NSData, forKey: key, cost: data.count) }
         return data
     }

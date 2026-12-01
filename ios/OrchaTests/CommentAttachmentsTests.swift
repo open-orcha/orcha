@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import Orcha
@@ -172,5 +173,50 @@ struct CommentAttachmentsTests {
         #expect(CommentAttachments.cacheFileName("../../etc/passwd") == "passwd")
         #expect(CommentAttachments.cacheFileName("..") == "file")
         #expect(CommentAttachments.cacheFileName("my file(1).txt") == "my_file_1_.txt")
+    }
+}
+
+/// Code Reviewer, PR #451: a file chip must fit its column, and a downloaded file is never
+/// mistaken for a sign-in page because of what it contains.
+@MainActor struct CommentAttachmentReviewTests {
+    private func chip(_ name: String) -> CommentAttachments.Attachment {
+        CommentAttachments.parse([
+            TaskAttachmentDto(id: "u_" + name, name: name, size: 2048, kind: "file", url: "/api/tasks/t1/attachments/u_" + name),
+        ])[0]
+    }
+
+    private let longName = "Project_specification_2026_12_01_review_and_acceptance_notes.pdf"
+
+    @Test func fileChipFitsANarrowActivityColumn() {
+        let host = UIHostingController(rootView: CommentAttachmentList(attachments: [chip(longName)]).environment(AppModel()))
+        #expect(host.sizeThatFits(in: CGSize(width: 240, height: 800)).width <= 240)
+    }
+
+    @Test func ownBubbleWithAFileFitsASmallPhone() {
+        let host = UIHostingController(rootView: Bubble(.mine, "Attached file", hasAttachments: true) {
+            CommentAttachmentList(attachments: [chip(longName)])
+        }.environment(AppModel()))
+        #expect(host.sizeThatFits(in: CGSize(width: 343, height: 800)).width <= 343)
+    }
+
+    @Test func shortFileChipHugsItsName() {
+        let host = UIHostingController(rootView: CommentAttachmentList(attachments: [chip("a.txt")]).environment(AppModel()))
+        #expect(host.sizeThatFits(in: CGSize(width: 600, height: 800)).width < 200)
+    }
+
+    private func response(_ status: Int, _ contentType: String) -> HTTPURLResponse {
+        HTTPURLResponse(url: URL(string: "http://127.0.0.1/api/tasks/t1/attachments/u_a.txt")!, statusCode: status,
+                        httpVersion: "HTTP/1.1", headerFields: ["Content-Type": contentType])!
+    }
+
+    @Test func htmlSourceInATextFileDownloads() throws {
+        let body = Data("<!DOCTYPE html>\n<html>source saved as plain text</html>\n".utf8)
+        #expect(try OrchaApiClient.acceptDownload(response(200, "text/plain; charset=utf-8"), body) == body)
+    }
+
+    @Test func downloadStillSurfacesAuthAndHttpErrors() {
+        #expect(throws: OrchaAuthRequiredError.self) { try OrchaApiClient.acceptDownload(response(401, "application/json"), Data()) }
+        #expect(throws: OrchaAuthRequiredError.self) { try OrchaApiClient.acceptDownload(response(200, "text/html; charset=utf-8"), Data("<html>".utf8)) }
+        #expect(throws: OrchaApiError.self) { try OrchaApiClient.acceptDownload(response(404, "application/json"), Data("{}".utf8)) }
     }
 }
