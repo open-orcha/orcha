@@ -655,11 +655,12 @@ def retain_history(api_base, worker, services, status, exit_code, diff, kill_rea
     return True
 
 
-def _retain_note(api_base, services, task_id, body, key):
+def _retain_note(api_base, services, task_id, body, key, waking=False):
     now = time.time()
     _outbox[("note", key)] = {
         "kind": "note", "api_base": api_base, "services": services, "created": now,
         "url": f"{api_base}/api/tasks/{task_id}/messages", "body": body,
+        "task_id": str(task_id), "waking": bool(waking),
     }
 
 
@@ -684,7 +685,13 @@ def flush(services, now=None):
                     item["api_base"], item["run_id"], item["status"], item["exit_code"],
                     item["log_path"], item["diff"], kill_reason=item["kill_reason"])
             else:
-                done = _acknowledged(services._post_json(item["url"], item["body"]))
+                response = services._post_json(item["url"], item["body"])
+                done = _acknowledged(response)
+                if done and item.get("waking") and response.get("message_id"):
+                    # Review round 14: a late delivery may have woken the task just now, so
+                    # the wake window runs from here (never shorter than one already open).
+                    task = item["task_id"]
+                    _last_wake[task] = max(_last_wake.get(task, now), now)
         except Exception:
             done = False
         if done:
@@ -821,10 +828,16 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
             " It may have done part of its work before it was stopped. Check what the command "
             "was for, then apply the rerun rule. " + RERUN_RULE
         )
-    key = str(uuid.uuid5(uuid.NAMESPACE_URL, "orcha-bg:{}:{}:{}".format(
-        worker.get("run_id"), sorted(_pid_set(found)), sorted(_pid_set(still_running)))))
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, "orcha-bg:{}:{}:{}{}".format(
+        worker.get("run_id"), sorted(_pid_set(found)), sorted(_pid_set(still_running)),
+        ":wake" if waking else "")))
     if waking:
-        body = {"body": text + " This note wakes the task one time." + advice}
+        body = {
+            "body": text + " This note wakes the task one time." + advice,
+            # Review round 14: one key per run and command set, as for the quiet note. A retry
+            # after a lost reply returns the first message and wakes nobody again.
+            "wake_notice_key": key,
+        }
     else:
         body = {
             # Review round 11: a quiet note keeps the same recovery restrictions.
@@ -834,18 +847,20 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
             # after a lost reply is deduplicated; a changed command set is a new note.
             "system_notice_key": key,
         }
+    if waking:
+        # Review round 14: the window starts with the attempt. A waking note whose reply was
+        # lost may already have woken the task, and the outbox may deliver it later; either
+        # way, other notes for this task inside the window are quiet.
+        _last_wake[str(task_id)] = now
     response = services._post_json(f"{api_base}/api/tasks/{task_id}/messages", body)
     acknowledged = _acknowledged(response)
     if not acknowledged:
         # Review round 13: an undelivered note goes to the outbox, which retries the same
-        # note (same body, same quiet key) after this worker is retired or replaced, and
+        # note (same body, same key) after this worker is retired or replaced, and
         # whether or not run history was saved meanwhile.
-        _retain_note(api_base, services, task_id, body, key)
+        _retain_note(api_base, services, task_id, body, key, waking=waking)
     # Review round 12/13: commands count as reported once the server acknowledged the note
     # (or deliberately suppressed it on a closed task), or once the outbox owns its retry.
     worker["bg_reported_pids"] = sorted(
         set(worker.get("bg_reported_pids") or ()) | _pid_set(found))
-    if waking and response and response.get("message_id"):
-        _last_wake[str(task_id)] = now
-        return True
-    return False
+    return bool(waking and response and response.get("message_id"))

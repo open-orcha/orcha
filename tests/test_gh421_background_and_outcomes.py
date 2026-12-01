@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 
 import pytest
 
@@ -1616,3 +1617,210 @@ def test_pending_checkpoint_keeps_its_cause_on_a_codex_retry(monkeypatch, runtim
         assert "bg_pending_status" not in worker and "bg_pending_reason" not in worker
     finally:
         _end(proc, child)
+
+
+# ---- review round 14 -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("status, lingering", [
+    ("failed", False), ("rate_limited", False), ("failed", True)])
+def test_failed_codex_exit_retries_its_history_without_a_second_drain(monkeypatch, status,
+                                                                     lingering):
+    """Review round 14 (3): a task-bound Codex exit classified failed or rate_limited takes
+    the real failure drain, which retires the worker. When its run-history write fails, the
+    outbox keeps that exact write; the next reaper pass saves it once, and never drains or
+    counts the failure again. Covers the ordinary exit and the lingering-worker reap."""
+    from orcha_cli import notifier_reaper_watchdog as watchdog
+    from orcha_cli import notifier_process
+    from orcha_cli import notifier_worker_results as results
+
+    monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
+    monkeypatch.setattr(results.notifier_managed_jobs, "prepare", lambda *a, **k: None)
+    rows = {500: _row(500, 1, 500, "7.0", "python3")}
+
+    real_kill = os.kill
+
+    def kill(pid, sig):
+        if pid not in rows:
+            return real_kill(pid, sig)   # the real worker process
+        rows.pop(pid, None)
+
+    monkeypatch.setattr(bg, "_facts_for", lambda row, fresh=False: (None, False))
+    monkeypatch.setattr(bg, "_rows", lambda max_age=0.0: dict(rows))
+    monkeypatch.setattr(bg, "table", lambda: dict(rows))
+    monkeypatch.setattr(bg, "process", lambda pid: rows.get(pid))
+    monkeypatch.setattr(bg.os, "kill", kill)
+    real_sweep = bg.sweep
+    monkeypatch.setattr(bg, "sweep", lambda own, settle_secs=0.05, **kw: real_sweep(
+        own, 0.05, grace_secs=0.3, kill_secs=0.3))
+
+    class Services(_Services):
+        FAILED_DRAIN_MAX = 3
+        RATE_LIMIT_DEFAULT_BACKOFF_SECS = 60.0
+        RUNTIME_CODEX = "codex"
+        history_down = True
+        drains = 0
+
+        def _finish_run(self, *args, **kwargs):
+            self.finished.append((args, kwargs))
+            return not self.history_down
+
+        @staticmethod
+        def _normalize_runtime(r):
+            return "codex"
+
+        @staticmethod
+        def _codex_exit_status(log_path, returncode):
+            return status
+
+        @staticmethod
+        def _parse_rate_limit_reset(log_path):
+            return 120.0
+
+        GRACEFUL_EXIT_SECS = 0
+        _kill_worker = staticmethod(notifier_process._kill_worker)
+
+        @staticmethod
+        def _terminal_status(log_path, runtime=None):
+            return "error"
+
+        def _drain_task_failure(self, api_base, worker, aid, task_id, status, returncode, diff,
+                                *, w_lane, **kwargs):
+            self.drains += 1
+            results.drain_task_failure(api_base, worker, aid, task_id, status, returncode, diff,
+                                       lane=w_lane, services=self, **kwargs)
+
+    # A lingering worker is still running when it is reaped; an ordinary one has exited.
+    proc = (subprocess.Popen(["/bin/sh", "-c", "read x"], stdin=subprocess.PIPE,
+                             start_new_session=True) if lingering else _reaped())
+    own = bg.Ownership(proc.pid, None, root_start="1.0")
+    own.owned = {500: ("7.0", "python3")}
+    proc._orcha_bg_ownership = own
+    worker = _worker(proc)
+    worker["respawn_ctx"]["model_runtime"] = "codex"
+    worker["bg_owner"] = own
+    services = Services()
+    failed_drains, live = {}, {"a1": worker}
+    retired = []
+    services._retire_headless = lambda api, lw, aid: retired.append(lw.pop(aid, None))
+    if lingering:
+        worker["result_seen_ts"] = 0.0
+        try:
+            assert watchdog.handle_terminal_result("http://x", "a1", worker, live,
+                                                   failed_drains, {}, 1000.0, True, "codex",
+                                                   services)
+            assert proc.poll() is not None
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            proc.stdin.close()
+    else:
+        comp.handle_exited("http://x", "a1", worker, live, failed_drains, {}, 1000.0, True,
+                           services)
+    assert retired and live == {}                            # retired despite the outage
+    assert services.drains == 1 and failed_drains == {("a1", "t1"): 1}
+    assert [k[0] for k in bg._outbox] == ["history"]
+    services.history_down = False
+    bg.flush(services)
+    bg.flush(services)
+    (a1, first), (a2, retried) = services.finished           # the same write, once more
+    assert (a1, first) == (a2, retried) and a2[2] == status
+    reason = json.loads(retried["kill_reason"])
+    assert reason["cause"] == status and reason["background_commands"] == ["python3"]
+    assert services.drains == 1 and failed_drains == {("a1", "t1"): 1}
+    assert not bg._outbox
+
+
+class _ApiTransport:
+    """The notifier's note transport against the real task-message API. ``losses`` replies
+    are lost: ``before`` the request reaches the API, or ``after`` it was committed."""
+
+    def __init__(self, mode="ok", losses=1):
+        from fastapi.testclient import TestClient
+        from portal_backend.application import app
+        self.client, self.mode, self.losses = TestClient(app), mode, losses
+
+    def _post_json(self, url, body):
+        drop = self.losses > 0
+        self.losses -= int(drop)
+        if drop and self.mode == "before":
+            return None
+        response = self.client.post(url, json=body)
+        assert response.status_code == 201, response.text
+        return None if drop and self.mode == "after" else response.json()
+
+
+def _messages_and_wakes(db, tid, aid):
+    return (len(db.execute("SELECT id FROM task_messages WHERE task_id=%s", (tid,))),
+            len(db.execute("SELECT id FROM agent_events WHERE event_key=%s "
+                           "AND event_name='task_message'", (aid,))))
+
+
+async def _assigned_task(make_agent, make_task):
+    aid = (await make_agent("Worker"))["agent_id"]
+    tid = (await make_task("Background note target", "done", assignee_alias="Worker"))["id"]
+    return aid, tid
+
+
+def _run(tid):
+    return {"run_id": str(uuid.uuid4()), "respawn_ctx": {"task_id": tid}}
+
+
+@pytest.mark.parametrize("wake", [False, True])
+@pytest.mark.parametrize("mode", ["before", "after"])
+async def test_a_lost_reply_never_repeats_a_note_or_a_wake(make_agent, make_task, db, wake,
+                                                           mode):
+    """Review round 14 (1), adapted from the reviewer's probe: two replies are lost, before
+    the API or after it committed the note. The waking note carries a server-recognized
+    wake_notice_key, so the retries return the first message: one note, and one wake only
+    when the note was a waking one."""
+    aid, tid = await _assigned_task(make_agent, make_task)
+    transport = _ApiTransport(mode, losses=2)
+    bg.report("http://test", _run(tid), [{"pid": 500, "name": "sleep"}], transport, wake=wake)
+    for _ in range(3):
+        bg.flush(transport)
+    assert _messages_and_wakes(db, tid, aid) == (1, int(wake))
+    assert not bg._outbox
+
+
+@pytest.mark.parametrize("mode", ["ok", "before"])
+async def test_a_delayed_waking_note_keeps_the_wake_window(make_agent, make_task, db, mode):
+    """Review round 14 (2): a waking note delivered late by the outbox still opens the wake
+    window, so another worker's note for the task right after it is quiet."""
+    aid, tid = await _assigned_task(make_agent, make_task)
+    transport = _ApiTransport(mode)
+    bg.report("http://test", _run(tid), [{"pid": 500, "name": "sleep"}], transport)
+    bg.flush(transport)
+    bg.report("http://test", _run(tid), [{"pid": 501, "name": "sleep"}], transport)
+    assert _messages_and_wakes(db, tid, aid) == (2, 1)
+
+
+@pytest.mark.parametrize("queued", [1, 2])
+async def test_notes_queued_in_an_outage_wake_the_task_once(make_agent, make_task, db, queued):
+    """Review round 14 (2): notes queued for one task during an outage are delivered in one
+    flush and wake the task once; the first keeps its identity, later ones are quiet."""
+    aid, tid = await _assigned_task(make_agent, make_task)
+    transport = _ApiTransport("before", losses=queued)
+    for n in range(queued):
+        bg.report("http://test", _run(tid), [{"pid": 500 + n, "name": "sleep"}], transport)
+    bg.flush(transport)
+    assert _messages_and_wakes(db, tid, aid) == (queued, 1)
+
+
+async def test_wake_notice_key_contract(client, make_agent, make_task, db):
+    """Review round 14 (1): the key is in the generated contract; it needs an anonymous waking
+    note without attachments, and one key never stands for different content."""
+    schema = (await client.get("/openapi.json")).json()
+    field = schema["components"]["schemas"]["TaskMessage"]["properties"]["wake_notice_key"]
+    assert any(part.get("format") == "uuid" for part in field["anyOf"])
+    aid, tid = await _assigned_task(make_agent, make_task)
+    url = f"/api/tasks/{tid}/messages"
+    body = {"body": "A background command was stopped.", "wake_notice_key": str(uuid.uuid4())}
+    first = await client.post(url, json=body)
+    again = await client.post(url, json=body)
+    assert first.status_code == 201 and again.json()["deduplicated"]
+    assert again.json()["message_id"] == first.json()["message_id"]
+    assert _messages_and_wakes(db, tid, aid) == (1, 1)
+    assert (await client.post(url, json={**body, "body": "Changed"})).status_code == 409
+    assert (await client.post(url, json={**body, "system_notice": True})).status_code == 422
+    assert (await client.post(url, json={**body, "author_agent_id": aid})).status_code == 422

@@ -7,6 +7,7 @@ import os
 import re
 
 from . import notifier_managed_jobs
+from . import notifier_background_survivors as bg
 
 
 def codex_tail_is_rate_limited(log_path, services) -> bool:
@@ -115,6 +116,14 @@ def drain_task_failure(
         kill_reason=json.dumps(reason),
     ):
         services._reap_sandbox_artifacts(worker)  # I4: reap the wake's container once stamped
+        if background:
+            bg.saved(worker, worker.get("proc"))
+    elif background:
+        # GH #421 review round 14: this worker is retired below. The outbox retries this exact
+        # run-history write on later reaper passes; the retry only writes history, so the
+        # failure is never drained or counted twice.
+        bg.retain_history(api_base, worker, services, status, returncode, diff,
+                          json.dumps(reason))
     key = (agent_id, task_id)
     failed_drains[key] = failed_drains.get(key, 0) + 1
     attempts = failed_drains[key]
