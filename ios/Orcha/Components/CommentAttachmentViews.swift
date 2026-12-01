@@ -150,22 +150,40 @@ struct PreparedAttachment {
                 data: bytes,
                 image: kind == .image ? CommentAttachmentImages.downsample(bytes, maxEdge: CommentAttachmentImages.viewerMaxEdge) : nil,
                 text: [CommentAttachments.Preview.markdown, .csv, .json, .text].contains(kind) ? CommentAttachments.previewText(bytes) : nil,
-                fileURL: try? writeForSharing(a, bytes)
+                fileURL: try? AttachmentShareFiles.write(a, bytes)
             )
         }.value
     }
+}
 
-    /// tmp/attachments/<id>/<name>, so the receiving app sees the person's file name. Only one
-    /// viewer is open at a time, so the previous copy is removed first: at most one file stays.
-    static func writeForSharing(_ a: CommentAttachments.Attachment, _ bytes: Data) throws -> URL {
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("attachments", isDirectory: true)
-        try? fm.removeItem(at: root)
-        let dir = root.appendingPathComponent(CommentAttachments.cacheFileName(a.id), isDirectory: true)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+/// The viewer's Share hand-off copies. Each open writes its own folder,
+/// tmp/attachments/<random>/<name> (the receiving app sees the person's file name), and removes
+/// only that folder when it closes, so one viewer, or a cancelled preparation finishing late,
+/// never deletes another viewer's file. The first write of a launch clears copies an earlier
+/// launch left behind (a crash or kill skips the close).
+enum AttachmentShareFiles {
+    static var root: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("attachments", isDirectory: true)
+    }
+
+    /// Runs once per launch (a lazy static), before any viewer of this launch has written.
+    private static let clearEarlierLaunches: Void = { try? FileManager.default.removeItem(at: root) }()
+
+    static func write(_ a: CommentAttachments.Attachment, _ bytes: Data) throws -> URL {
+        _ = clearEarlierLaunches
+        let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(CommentAttachments.cacheFileName(a.name))
         try bytes.write(to: url, options: .atomic)
         return url
+    }
+
+    /// Removes the folder `write` made for `url`, and nothing outside it.
+    static func remove(_ url: URL?) {
+        guard let url else { return }
+        let dir = url.deletingLastPathComponent()
+        guard dir.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path else { return }
+        try? FileManager.default.removeItem(at: dir)
     }
 }
 
@@ -210,7 +228,16 @@ struct AttachmentViewer: View {
                 }
             }
         }
-        .task(id: attachment.url) { await load() }
+        .task(id: attachment.url) {
+            // This open owns its Share copy: keep it while the viewer is open, remove it on close.
+            let shared = await load()
+            await Self.untilCancelled()
+            AttachmentShareFiles.remove(shared)
+        }
+    }
+
+    private static func untilCancelled() async {
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
     }
 
     @ViewBuilder
@@ -254,18 +281,28 @@ struct AttachmentViewer: View {
         }
     }
 
-    private func load() async {
+    /// Returns the Share copy this open now owns (nil when none was shown).
+    private func load() async -> URL? {
+        loaded = nil
+        error = nil
         do {
             guard let bytes = try await model.fetchTaskAttachment(attachment.url) else {
                 error = "Couldn't load \(attachment.name)."
-                return
+                return nil
             }
             let prepared = await PreparedAttachment.prepare(attachment, bytes)
-            try Task.checkCancellation()
+            guard !Task.isCancelled else {
+                // Closed while preparing: the copy it wrote is this open's alone, so remove it.
+                AttachmentShareFiles.remove(prepared.fileURL)
+                return nil
+            }
             loaded = prepared
+            return prepared.fileURL
         } catch is CancellationError {
+            return nil
         } catch {
             self.error = "Couldn't load \(attachment.name). " + model.friendly(error)
+            return nil
         }
     }
 }
