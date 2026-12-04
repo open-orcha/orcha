@@ -210,6 +210,9 @@ export function useToast(): ToastFn {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [t, setT] = useState<{ msg: string; kind: string; show: boolean; sticky: boolean; action: ToastOptions["action"] | null } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A pending auto-hide must not outlive the provider (a late setState after
+  // unmount — in tests it fires after jsdom is torn down: "window is not defined").
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const toast: ToastFn = (msg, kind = "", opts) => {
     if (timer.current) clearTimeout(timer.current);
     const sticky = !!opts?.sticky;
