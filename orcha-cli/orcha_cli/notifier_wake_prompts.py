@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from .job_outcome_options import completion_guidance
+
 
 def build_wake_prompt(cand: dict) -> str:
     """The short directive injected into the agent's session. Pure (testable).
@@ -193,6 +195,7 @@ def build_wake_prompt(cand: dict) -> str:
         f"unrelated work. With no task context, never self-certify: stop at "
         f"needs_verification; with a task, follow only its ON/OFF autonomy authority. "
         f"{authority} [orcha wake] {alias}: {what}.{manifest}{directed}"
+        f"{completion_guidance(cand.get('completion'))}"
     )
 
 

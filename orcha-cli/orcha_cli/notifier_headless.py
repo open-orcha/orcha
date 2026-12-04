@@ -293,6 +293,11 @@ def spawn_headless(
         env.pop("ORCHA_CONVERSATION_WORKER", None)
     env["ORCHA_AGENT_RUNTIME"] = runtime
     env["ORCHA_HEADLESS_WORKER"] = "1"
+    # GH #421: a random owner value every descendant inherits; it proves which leftover
+    # background processes belong to this worker (notifier_background_survivors).
+    from . import notifier_background_survivors as _bg
+    owner_value = _bg.new_owner_value()
+    env[_bg.OWNER_ENV] = owner_value
     # Agent runs on an API key (migration 071): when this project opted its provider key in, the
     # key goes into THIS child env only (opened in memory; sandbox mode forwards it with `-e`).
     # Off → env untouched (subscription). Never in argv, the repr, or any log line.
@@ -327,6 +332,13 @@ def spawn_headless(
             stdin=services.subprocess.PIPE if workflow_launch else services.subprocess.DEVNULL,
             start_new_session=True,
         )
+        try:
+            proc._orcha_bg_owner = owner_value
+            from . import notifier_background_survivors as _bg
+            _row = _bg.process(proc.pid)  # exact identity of the worker we started
+            proc._orcha_bg_root_start = _row.start if _row is not None else None
+        except Exception:
+            pass
         if workflow_launch:
             proc.stdin.write(json.dumps(configuration).encode())
             proc.stdin.close()

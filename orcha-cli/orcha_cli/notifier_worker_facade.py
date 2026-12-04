@@ -120,6 +120,7 @@ def _drain_task_failure(
     live_workers: dict,
     pid,
     drain_desc: str = "drained",
+    background: dict | None = None,
 ) -> None:
     _worker_results.drain_task_failure(
         api_base,
@@ -138,6 +139,7 @@ def _drain_task_failure(
         pid=pid,
         drain_desc=drain_desc,
         services=_compat(),
+        background=background,
     )
 
 

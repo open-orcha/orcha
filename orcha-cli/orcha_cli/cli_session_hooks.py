@@ -97,17 +97,45 @@ def poll_inbox(args, services) -> None:
     )
 
 
+BACKGROUND_DENY_REASON = (
+    "Headless Orcha workers may not start commands in the background (GH #421). Orcha does "
+    "not supervise them: when this worker ends they are stopped, no result is saved and the "
+    "task is not woken. Run long commands with `orcha job --task <task-id> start --key "
+    "<stable-operation-name> --purpose <brief-description> -- <command>` instead: it survives "
+    "this worker, saves the result and wakes the task when it ends. Run short commands in the "
+    "foreground."
+)
+
+
+def _background_denial(tool_name, tool_input):
+    """GH #421: a headless worker's Bash call with run_in_background=true is denied."""
+    if os.environ.get("ORCHA_HEADLESS_WORKER") != "1":
+        return None
+    if tool_name == "Bash" and tool_input.get("run_in_background") in (True, "true", "True", 1):
+        words = str(tool_input.get("command") or "").split()
+        if words[:2] == ["orcha", "job"]:
+            return None  # its supervisor has its own session and outlives this worker
+        return BACKGROUND_DENY_REASON
+    return None
+
+
 def conversation_guard(services) -> None:
-    """Deny work-lane mutations from a conversation embodiment."""
-    if os.environ.get("ORCHA_CONVERSATION_WORKER") != "1":
+    """Deny work-lane mutations from a conversation embodiment.
+
+    GH #421: also denies background Bash commands in any headless worker (this hook is
+    already registered on every tool call, so no hook migration is needed)."""
+    conversation = os.environ.get("ORCHA_CONVERSATION_WORKER") == "1"
+    if not conversation and os.environ.get("ORCHA_HEADLESS_WORKER") != "1":
         return
     payload = services._read_hook_stdin()
     tool_name = payload.get("tool_name") or ""
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         tool_input = {}
-    reason = None
-    if tool_name in services._CONV_INTERNAL_AGENT_TOOLS:
+    reason = _background_denial(tool_name, tool_input)
+    if reason is not None or not conversation:
+        pass
+    elif tool_name in services._CONV_INTERNAL_AGENT_TOOLS:
         reason = (
             f"{tool_name} creates an internal sub-agent thread, not a visible Orcha task or "
             "task request. A conversation embodiment must hand off real work through the local "

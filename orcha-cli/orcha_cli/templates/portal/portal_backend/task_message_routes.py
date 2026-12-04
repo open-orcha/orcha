@@ -79,6 +79,19 @@ def post_message(tid: str, body: TaskMessage, request: Request):
         if body.system_notice_key and not body.system_notice:
             raise HTTPException(422, 'A system notice key requires an anonymous system notice')
         notice_digest = hashlib.sha256(body.body.encode()).hexdigest()
+        if body.wake_notice_key:
+            # GH #421: a waking daemon note (background-command evidence) is retried after a
+            # lost reply. Its key makes the retry return the first message, so the task's
+            # assignees are woken once.
+            if body.system_notice or body.author_agent_id or body.attachments:
+                raise HTTPException(422, 'A wake notice key requires an anonymous waking note without attachments')
+            cur.execute('SELECT message_id,body_digest FROM system_notice_receipts '
+                        'WHERE task_id=%s AND notice_key=%s', (tid, str(body.wake_notice_key)))
+            receipt = cur.fetchone()
+            if receipt:
+                if receipt['body_digest'] != notice_digest:
+                    raise HTTPException(409, 'Wake notice key was already used for different content')
+                return {'task_id': tid, 'message_id': str(receipt['message_id']), 'deduplicated': True}
         if body.system_notice:
             if body.author_agent_id or body.attachments:
                 raise HTTPException(403, "System status must be anonymous and have no attachments")
@@ -108,9 +121,10 @@ def post_message(tid: str, body: TaskMessage, request: Request):
             (tid, body.author_agent_id, body.body, json.dumps(attachments)),
         )
         mid = str(cur.fetchone()["id"])
-        if body.system_notice_key:
+        receipt_key = body.system_notice_key or body.wake_notice_key
+        if receipt_key:
             cur.execute('INSERT INTO system_notice_receipts(task_id,notice_key,message_id,body_digest) '
-                        'VALUES (%s,%s,%s,%s)', (tid, str(body.system_notice_key), mid, notice_digest))
+                        'VALUES (%s,%s,%s,%s)', (tid, str(receipt_key), mid, notice_digest))
         if body.author_agent_id:
             bump_agent(cur, body.author_agent_id)
         # #271 (harden AI-actor enforcement): the audit actor_type is DERIVED from the resolved
