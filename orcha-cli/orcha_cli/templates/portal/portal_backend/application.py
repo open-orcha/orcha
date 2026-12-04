@@ -27,8 +27,8 @@ async def no_store_dynamic_responses(request: Request, call_next):
     silently skins a newer dist — partial, baffling breakage (unstyled
     components whose classes postdate the cached CSS). `no-cache` keeps them
     cacheable but forces the cheap ETag 304 round-trip. The Vite bundle under
-    dist/assets/ is content-hashed, so it stays on the default (cache-friendly)
-    policy.
+    dist/assets/ (or dist-local/assets/, a source install's own build) is
+    content-hashed, so it stays on the default (cache-friendly) policy.
     """
     response = await call_next(request)
     content_type = response.headers.get("content-type", "")
@@ -39,6 +39,7 @@ async def no_store_dynamic_responses(request: Request, call_next):
         path.startswith("/assets/")
         and path.endswith(".css")
         and "/dist/" not in path
+        and "/dist-local/" not in path
     ):
         response.headers["Cache-Control"] = "no-cache"
     return response
