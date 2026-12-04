@@ -622,6 +622,8 @@ private struct ActivityTimeline: View {
         let glyph: String?
         let text: String
         let isMessage: Bool
+        /// GH #423: files and images posted with the comment, shown under its text.
+        var attachments: [CommentAttachments.Attachment] = []
     }
 
     private var entries: [Entry] { Self.entries(task: task, messages: messages) }
@@ -646,7 +648,8 @@ private struct ActivityTimeline: View {
             let author = m.authorAlias ?? (m.isHuman ? "you" : "system")
             out.append(Entry(id: m.messageId ?? "m\(i)", date: MobileUx.parseInstant(m.createdAt),
                              time: MobileUx.agoLabel(m.createdAt), actor: author,
-                             isAI: !m.isHuman && m.authorId != nil, glyph: nil, text: ActivityCopy.humanize(m.body), isMessage: true))
+                             isAI: !m.isHuman && m.authorId != nil, glyph: nil, text: ActivityCopy.humanize(m.body), isMessage: true,
+                             attachments: CommentAttachments.parse(m.attachments)))
         }
         return out.sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
     }
@@ -685,16 +688,20 @@ private struct ActivityTimeline: View {
             }
             .frame(width: 20, height: 20)
             if entry.isMessage {
-                // GH #378: long comments collapse with Show more / Show less instead of a fixed cut.
-                ExpandableComment(expanded: expandedIds.contains(entry.id),
-                                  onToggle: { expandedIds = CommentExpansion.toggled(expandedIds, entry.id) },
-                                  onCollapsedOffscreen: { revealComment?(CommentExpansion.rowAnchor(entry.id)) }) {
-                    header(entry)
-                } content: {
-                    ChatInlineText(text: entry.text, tasks: tasks, onTapTask: onTapTask,
-                                   portalBase: portalBase, onTapPortal: onTapPortal)
-                        .ltype(.body)
-                        .foregroundStyle(p.text2)
+                VStack(alignment: .leading, spacing: 0) {
+                    // GH #378: long comments collapse with Show more / Show less instead of a fixed cut.
+                    ExpandableComment(expanded: expandedIds.contains(entry.id),
+                                      onToggle: { expandedIds = CommentExpansion.toggled(expandedIds, entry.id) },
+                                      onCollapsedOffscreen: { revealComment?(CommentExpansion.rowAnchor(entry.id)) }) {
+                        header(entry)
+                    } content: {
+                        ChatInlineText(text: entry.text, tasks: tasks, onTapTask: onTapTask,
+                                       portalBase: portalBase, onTapPortal: onTapPortal)
+                            .ltype(.body)
+                            .foregroundStyle(p.text2)
+                    }
+                    // GH #423 / #378 design: outside the collapse, so a collapsed comment still shows them.
+                    CommentAttachmentList(attachments: entry.attachments)
                 }
             } else {
                 header(entry)
@@ -940,8 +947,10 @@ struct TaskThreadScreen: View {
                                 .foregroundStyle(p.muted)
                         }
                     }
-                    ForEach(Array(model.taskMessages.enumerated()), id: \.offset) { _, msg in
-                        threadBubble(msg)
+                    // Keyed by message id, not position: a reload or "Load earlier" must not move
+                    // a bubble's state (an open attachment viewer) to another message.
+                    ForEach(MobileUx.threadRows(model.taskMessages)) { row in
+                        threadBubble(row.message)
                     }
                     if let unsent = pendingSend {
                         VStack(alignment: .trailing, spacing: 2) {
@@ -1009,7 +1018,9 @@ struct TaskThreadScreen: View {
     @ViewBuilder
     private func threadBubble(_ msg: TaskMessageDto) -> some View {
         let tasks = model.snapshot?.tasks ?? []
-        if msg.authorId == nil, !msg.isHuman {
+        // GH #423: the comment's files and images, inside its bubble under the text.
+        let attachments = CommentAttachments.parse(msg.attachments)
+        if msg.authorId == nil, !msg.isHuman, attachments.isEmpty {
             Bubble(
                 .system, ActivityCopy.humanize(msg.body), tasks: tasks, onTapTask: { linkedTaskId = $0 },
                 portalBase: model.portalBase, onTapPortal: openPortal
@@ -1017,16 +1028,22 @@ struct TaskThreadScreen: View {
         } else if msg.authorId != nil, msg.authorId == model.humanId {
             Bubble(
                 .mine, msg.body, time: MobileUx.agoLabel(msg.createdAt), tasks: tasks, onTapTask: { linkedTaskId = $0 },
-                portalBase: model.portalBase, onTapPortal: openPortal
-            )
+                portalBase: model.portalBase, onTapPortal: openPortal,
+                hasAttachments: !attachments.isEmpty
+            ) {
+                CommentAttachmentList(attachments: attachments)
+            }
         } else {
             Bubble(
                 .theirs, msg.body,
-                author: msg.authorAlias ?? (msg.isHuman ? "human" : "agent"),
+                author: msg.authorAlias ?? (msg.isHuman ? "human" : msg.authorId == nil ? "system" : "agent"),
                 time: MobileUx.agoLabel(msg.createdAt),
                 tasks: tasks, onTapTask: { linkedTaskId = $0 },
-                portalBase: model.portalBase, onTapPortal: openPortal
-            )
+                portalBase: model.portalBase, onTapPortal: openPortal,
+                hasAttachments: !attachments.isEmpty
+            ) {
+                CommentAttachmentList(attachments: attachments)
+            }
         }
     }
 
