@@ -116,4 +116,10 @@ object CommentAttachments {
     fun accessibilityLabel(a: Attachment): String =
         (if (a.kind == Kind.Image) "Image attachment " else "File attachment ") + a.name +
             (sizeLabel(a)?.let { ", $it" } ?: "")
+
+    /**
+     * Screen-reader label for an image the phone can't show (it won't decode, or the download
+     * failed): the same name and size as a working thumbnail, then the reason.
+     */
+    fun failedImageLabel(a: Attachment, message: String): String = accessibilityLabel(a) + ". " + message
 }

@@ -77,6 +77,7 @@ internal typealias AttachmentLoader = suspend (url: String) -> ByteArray
 internal val NoAttachmentLoader: AttachmentLoader = { throw IllegalStateException("Not connected to a server.") }
 
 internal const val COMMENT_ATTACHMENTS_TAG = "comment-attachments"
+internal const val FAILED_IMAGE_TAG = "comment-attachment-failed-image"
 
 /** Bytes per process, so scrolling a thread or reopening the viewer doesn't refetch. */
 private object AttachmentBytesCache {
@@ -121,6 +122,7 @@ internal fun CommentAttachmentList(
                         .clickable(onClickLabel = "Open image", role = Role.Button) { open = a },
                     maxHeight = 200.dp,
                     failedText = "Couldn't load this image.",
+                    failedContent = { message -> FailedImageTile(a, message) },
                 ) { load(a.url) }
                 CommentAttachments.Kind.File -> AttachmentChip(a) { open = a }
             }
@@ -155,6 +157,37 @@ private fun AttachmentChip(a: Attachment, onClick: () -> Unit) {
             modifier = Modifier.weight(1f, fill = false),
         )
         CommentAttachments.sizeLabel(a)?.let { Text(it, style = ltype(LType.Micro), color = p.faint) }
+    }
+}
+
+/**
+ * An image the phone can't show (it won't decode, or the download failed) keeps its name and size,
+ * like a file chip, with the reason under them. The label rides the surrounding "Open image"
+ * button, so a screen reader still hears which file it is.
+ */
+@Composable
+private fun FailedImageTile(a: Attachment, message: String) {
+    val p = Orcha.palette
+    val label = CommentAttachments.failedImageLabel(a, message)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .testTag(FAILED_IMAGE_TAG)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(OrchaIcons.File, contentDescription = null, tint = p.text2, modifier = Modifier.size(18.dp))
+            Text(
+                a.name,
+                style = ltype(LType.Meta), color = p.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            CommentAttachments.sizeLabel(a)?.let { Text(it, style = ltype(LType.Micro), color = p.faint) }
+        }
+        Text(message, style = ltype(LType.Meta), color = p.faint)
     }
 }
 

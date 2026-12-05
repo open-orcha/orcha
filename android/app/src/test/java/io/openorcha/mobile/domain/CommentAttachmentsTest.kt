@@ -120,6 +120,22 @@ class CommentAttachmentsTest {
     }
 
     @Test
+    fun failedImageLabelKeepsNameAndSizeThenTheReason() {
+        val img = CommentAttachments.parse(
+            listOf(buildJsonObject { put("id", "u_l.png"); put("name", "l.png"); put("url", "/api/x/u_l.png"); put("size", 32); put("kind", "image") }),
+        ).single()
+        assertEquals(
+            "Image attachment l.png, 32 B. This image can't be previewed on the phone.",
+            CommentAttachments.failedImageLabel(img, "This image can't be previewed on the phone."),
+        )
+        // no size on the ref: the label still names the file and never says "0 B"
+        val noSize = CommentAttachments.parse(
+            listOf(buildJsonObject { put("id", "u_n.png"); put("name", "n.png"); put("url", "/api/x/u_n.png"); put("kind", "image") }),
+        ).single()
+        assertEquals("Image attachment n.png. Couldn't load this image.", CommentAttachments.failedImageLabel(noSize, "Couldn't load this image."))
+    }
+
+    @Test
     fun previewTextIsCappedAndBomStripped() {
         val small = CommentAttachments.previewText("﻿hello".toByteArray())
         assertEquals("hello", small.text)

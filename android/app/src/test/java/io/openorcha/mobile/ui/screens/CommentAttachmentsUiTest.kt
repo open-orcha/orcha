@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -68,6 +69,43 @@ class CommentAttachmentsUiTest {
         // the image preview asked the authenticated loader for the server path, and failed gracefully
         assertEquals(listOf("/api/tasks/t1/attachments/0a1b_screen.png"), asked)
         rule.onNodeWithText("Couldn't load this image.", useUnmergedTree = true).assertExists()
+        // …and the failed image still says which file it is, on screen and to a screen reader
+        rule.onNodeWithText("screen.png", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("2.0 KB", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Image attachment screen.png, 2.0 KB. Couldn't load this image.").assertHasClickAction()
+    }
+
+    @Test fun imageThatWontDecodeKeepsItsNameSizeAndLabel() {
+        // The exact 32 bytes QA posted as incomplete-comment-layout.png: the PNG signature and a cut-off header.
+        val broken = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x0a, 0x3c, 0x00, 0x00, 0x06, 0xb8.toByte(), 0x08, 0x02, 0x00, 0x00, 0x00, 0xb1.toByte(), 0xc0.toByte(), 0x75,
+        )
+        assertEquals(32, broken.size)
+        val ref = buildJsonObject {
+            put("id", "ae6a_incomplete-comment-layout.png"); put("name", "incomplete-comment-layout.png"); put("size", 32)
+            put("content_type", "image/png"); put("kind", "image"); put("url", "/api/tasks/t1/attachments/ae6a_incomplete-comment-layout.png")
+        }
+        val atts = CommentAttachments.parse(listOf(ref))
+        rule.setContent {
+            OrchaTheme {
+                Bubble(BubbleKind.Theirs, "", author = "QA", trailingContent = { CommentAttachmentList(atts, { broken }) })
+            }
+        }
+        rule.waitForIdle()
+        val cant = "This image can't be previewed on the phone."
+        rule.onNodeWithTag(FAILED_IMAGE_TAG, useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("incomplete-comment-layout.png", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("32 B", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(cant, useUnmergedTree = true).assertExists()
+        // the "Open image" button a screen reader lands on names the file, its size and the reason
+        rule.onNodeWithContentDescription("Image attachment incomplete-comment-layout.png, 32 B. $cant")
+            .assertHasClickAction()
+            .performClick()
+        rule.waitForIdle()
+        // the viewer's own failure text keeps the file name too
+        rule.onNodeWithContentDescription("Share incomplete-comment-layout.png").assertExists()
+        rule.onNodeWithContentDescription("incomplete-comment-layout.png. $cant").assertExists()
     }
 
     @Test fun commentWithoutAttachmentsShowsNoAttachmentRow() {
