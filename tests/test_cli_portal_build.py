@@ -4,6 +4,8 @@ The build step (orcha_cli/cli_portal_build.py) is tested against a fake orcha-cl
 and a fake npm: no test here starts Node. What is proven:
   * a packaged, Homebrew or desktop-app install never looks for Node and changes nothing,
   * a source install builds into the git-ignored `static/dist-local`, never `static/dist`,
+  * every build gets its own folder and the stamp is switched in one step, so a page that
+    is still open keeps its files and an interrupted run loses nothing that was served,
   * packages are installed first when `node_modules` is missing or older than the lock file,
   * Node missing, a failed install or a failed build: a plain warning, the previous bundle
     stays, the update goes on, and no half-written folder is left to serve,
@@ -15,8 +17,12 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 
 import pytest
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
 
 from orcha_cli import __main__ as cli
 from orcha_cli import cli_portal_build as build
@@ -113,6 +119,19 @@ def _static(source) -> pathlib.Path:
     return build.portal_dir(source) / "static"
 
 
+def _stamp(source) -> dict:
+    return json.loads((_static(source) / "dist-local" / build.STAMP_NAME).read_text())
+
+
+def _current(source) -> pathlib.Path:
+    """The folder of the local build the stamp names."""
+    return _static(source) / "dist-local" / _stamp(source)["build"]
+
+
+def _change_source(source, text: str) -> None:
+    (build.portal_dir(source) / "frontend" / "src" / "main.tsx").write_text(text)
+
+
 def _tree(folder: pathlib.Path) -> dict:
     return {p.relative_to(folder).as_posix(): p.read_bytes()
             for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -150,10 +169,13 @@ def test_source_install_builds_into_the_ignored_folder(npm, tmp_path, capsys):
     assert _run(source) == "built"
 
     assert npm.commands == [["run", "build"]]                # packages were current: no install
-    assert npm.envs[0][build.BASE_ENV] == "/assets/dist-local/"
+    stamp = _stamp(source)
+    name = stamp["build"]
+    assert npm.envs[0][build.BASE_ENV] == f"/assets/dist-local/{name}/"   # its own URL prefix
     local = static / "dist-local"
-    assert "/assets/dist-local/assets/index-NEW.js" in (local / "index.html").read_text()
-    stamp = json.loads((local / build.STAMP_NAME).read_text())
+    assert sorted(p.name for p in local.iterdir()) == [build.STAMP_NAME, name]
+    assert f"/assets/dist-local/{name}/assets/index-NEW.js" in (local / name / "index.html").read_text()
+    assert stamp["kept"] == []
     assert stamp["source_sha256"] == build.source_hash(build.portal_dir(source) / "frontend")
     assert stamp["base_index_sha256"] == hashlib.sha256(SHIPPED_HTML.encode()).hexdigest()
     assert (static / "dist" / "index.html").read_text() == SHIPPED_HTML   # tracked bundle untouched
@@ -198,13 +220,17 @@ def test_second_update_without_a_source_change_does_not_build(npm, tmp_path, cap
 def test_source_change_rebuilds(npm, tmp_path):
     source = _checkout(tmp_path)
     assert _run(source) == "built"
-    main = build.portal_dir(source) / "frontend" / "src" / "main.tsx"
-    main.write_text("export const tabs = ['summary', 'findings'];\n")
+    first = _current(source)
+    _change_source(source, "export const tabs = ['summary', 'findings'];\n")
     npm.entry = "index-NEWER.js"
     assert _run(source) == "built"
-    shell = (_static(source) / "dist-local" / "index.html").read_text()
-    assert "index-NEWER.js" in shell and "index-NEW.js" not in shell
-    assert not (_static(source) / "dist-local" / "assets" / "index-NEW.js").exists()
+    second = _current(source)
+    shell = (second / "index.html").read_text()
+    assert second != first and "index-NEWER.js" in shell and "index-NEW.js" not in shell
+    assert not (second / "assets" / "index-NEW.js").exists()
+    # The build before it is kept, unchanged, for pages that are still open.
+    assert (first / "assets" / "index-NEW.js").is_file()
+    assert _stamp(source)["kept"] == [first.name]
 
 
 def test_installed_packages_do_not_count_as_source(npm, tmp_path):
@@ -221,9 +247,11 @@ def test_new_shipped_bundle_with_the_same_source_restamps_without_a_build(npm, t
     shipped = _static(source) / "dist" / "index.html"
     shipped.write_text(SHIPPED_HTML.replace("OLD", "PULLED"))
     npm.commands.clear()
+    before = _stamp(source)
     assert _run(source, which=_no_tools) == "current"
-    stamp = json.loads((_static(source) / "dist-local" / build.STAMP_NAME).read_text())
+    stamp = _stamp(source)
     assert stamp["base_index_sha256"] == hashlib.sha256(shipped.read_bytes()).hexdigest()
+    assert stamp == {**before, "base_index_sha256": stamp["base_index_sha256"]}   # same build
     assert npm.commands == []
 
 
@@ -243,7 +271,7 @@ def _built_once(npm, tmp_path):
     """A checkout with a working local build, then a source change that needs a rebuild."""
     source = _checkout(tmp_path)
     assert _run(source) == "built"
-    (build.portal_dir(source) / "frontend" / "src" / "main.tsx").write_text("changed\n")
+    _change_source(source, "changed\n")
     npm.commands.clear()
     return source, _tree(_static(source))
 
@@ -310,12 +338,149 @@ def test_npm_that_cannot_start_is_a_warning_not_a_crash(tmp_path, monkeypatch, c
     assert sorted(p.name for p in _static(source).iterdir()) == ["dist"]
 
 
-def test_leftover_folders_from_an_interrupted_run_are_removed(npm, tmp_path):
+def test_half_built_folder_from_an_interrupted_run_is_removed(npm, tmp_path):
     source = _checkout(tmp_path)
-    for name in ("dist-local.tmp-999", "dist-local.old-999"):
-        (_static(source) / name).mkdir()
+    (_static(source) / "dist-local.tmp-999").mkdir()
     assert _run(source) == "built"
     assert sorted(p.name for p in _static(source).iterdir()) == ["dist", "dist-local"]
+
+
+# --- pages that are open, and runs that stop half way --------------------------------------
+
+@pytest.fixture
+def portal(npm, tmp_path, monkeypatch):
+    """A checkout with one local build and a small portal that serves its static folder."""
+    source = _checkout(tmp_path)
+    npm.entry = "index-ONE.js"
+    assert _run(source) == "built"
+    static = _static(source)
+    monkeypatch.setattr(static_pages, "STATIC_DIR", static)
+    monkeypatch.setattr(static_pages, "_HTML_CACHE", {})
+    monkeypatch.setattr(static_pages, "_LOCAL_BUILD_CACHE", {})
+    app = FastAPI()
+    app.mount("/assets", StaticFiles(directory=str(static)), name="assets")
+    app.get("/")(lambda: static_pages.serve_page(static_pages.SHELL_PAGE))
+    return source, TestClient(app)
+
+
+def _entry(client) -> str:
+    """The script the served shell points the browser at."""
+    return re.search(r'src="([^"]+)"', client.get("/").text).group(1)
+
+
+def _rebuild(npm, source, entry: str) -> None:
+    _change_source(source, f"// {entry}\n")
+    npm.entry = entry
+    assert _run(source) == "built"
+
+
+def test_page_opened_before_a_rebuild_can_still_load_its_files(npm, portal):
+    source, client = portal
+    old_entry = _entry(client)                               # a browser gets the old shell
+    assert "index-ONE.js" in old_entry and client.get(old_entry).status_code == 200
+
+    _rebuild(npm, source, "index-TWO.js")
+
+    assert client.get(old_entry).status_code == 200          # ... and loads its script afterwards
+    new_entry = _entry(client)                               # a new page gets the new build
+    assert "index-TWO.js" in new_entry and new_entry != old_entry
+    assert client.get(new_entry).status_code == 200
+
+
+def test_shell_is_served_at_every_step_of_a_publish(npm, portal, monkeypatch):
+    """No request can land between two steps and find no build: each step keeps one served."""
+    source, client = portal
+    seen = []
+    steps = {"rename": pathlib.Path.rename, "replace": build.os.replace, "rmtree": build.shutil.rmtree}
+
+    def probe(step):
+        def wrapped(*args, **kwargs):
+            before = client.get("/")
+            result = steps[step](*args, **kwargs)
+            after = client.get("/")
+            for response in (before, after):
+                seen.append((step, response.status_code, client.get(_entry(client)).status_code))
+            return result
+        return wrapped
+
+    monkeypatch.setattr(pathlib.Path, "rename", probe("rename"))
+    monkeypatch.setattr(build.os, "replace", probe("replace"))
+    monkeypatch.setattr(build.shutil, "rmtree", probe("rmtree"))
+    _rebuild(npm, source, "index-TWO.js")
+    assert {step for step, _, _ in seen} == {"rename", "replace", "rmtree"}
+    assert {(shell, script) for _, shell, script in seen} == {(200, 200)}
+
+
+def test_only_the_newest_builds_are_kept(npm, portal):
+    source, client = portal
+    entries = [_entry(client)]
+    for number in ("TWO", "THREE", "FOUR"):
+        _rebuild(npm, source, f"index-{number}.js")
+        entries.append(_entry(client))
+    local = _static(source) / "dist-local"
+    folders = sorted(p.name for p in local.iterdir() if p.is_dir())
+    stamp = _stamp(source)
+    assert len(folders) == 1 + build.KEPT_BUILDS == 3
+    assert folders == sorted([stamp["build"], *stamp["kept"]])
+    assert [client.get(e).status_code for e in entries] == [404, 200, 200, 200]   # oldest is gone
+
+
+def test_interrupted_publish_then_a_failed_install_keeps_the_previous_build(npm, portal, capsys):
+    """A run that stopped after its build folder was in place, before the stamp switch."""
+    source, client = portal
+    old_entry = _entry(client)
+    static = _static(source)
+    orphan = static / "dist-local" / "deadbeef-00000000"     # finished, but no stamp names it
+    (orphan / "assets").mkdir(parents=True)
+    (orphan / "index.html").write_text("<script src='/assets/dist-local/deadbeef-00000000/assets/x.js'>")
+    (static / "dist-local.tmp-999" / "assets").mkdir(parents=True)   # and a half-built one
+    stamp_before = _stamp(source)
+
+    _change_source(source, "changed after the interruption\n")
+    hidden = build.portal_dir(source) / "frontend" / "node_modules" / ".package-lock.json"
+    hidden.write_text(json.dumps(INSTALLED_OLD))
+    npm.ci_code = 1
+    capsys.readouterr()
+    assert _run(source) == "failed"
+
+    assert "keeps showing the screens it had before" in capsys.readouterr().err
+    assert _stamp(source) == stamp_before
+    assert _entry(client) == old_entry and client.get(old_entry).status_code == 200   # still served
+
+    npm.ci_code = 0                                          # the next good run tidies up
+    npm.entry = "index-TWO.js"
+    assert _run(source) == "built"
+    assert not orphan.exists() and not (static / "dist-local.tmp-999").exists()
+    assert client.get(old_entry).status_code == 200          # the build before it is kept
+
+
+def test_failed_stamp_switch_keeps_the_previous_build_and_leaves_no_folder(npm, portal, monkeypatch, capsys):
+    source, client = portal
+    old_entry = _entry(client)
+    before = _tree(_static(source))
+    _change_source(source, "changed\n")
+
+    def full_disk(*a, **k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(build, "write_stamp", full_disk)
+    capsys.readouterr()
+    assert _run(source) == "failed"
+    assert "the portal screens were NOT rebuilt" in capsys.readouterr().err
+    assert _tree(_static(source)) == before
+    assert _entry(client) == old_entry and client.get(old_entry).status_code == 200
+
+
+def test_stamp_that_names_a_missing_or_unsafe_build_is_ignored(npm, portal):
+    source, client = portal
+    local = _static(source) / "dist-local"
+    good = _stamp(source)
+    for name in ("../dist", "gone-00000000", "", 7):
+        build.write_stamp(local, {**good, "build": name})
+        assert build.read_stamp(local) is None
+        assert "index-OLD.js" in client.get("/").text        # the shipped bundle is served
+    build.write_stamp(local, good)
+    assert "index-ONE.js" in client.get("/").text
 
 
 # --- the update command -------------------------------------------------------------------
@@ -349,7 +514,7 @@ def test_update_builds_the_screens_before_the_project_upgrade(npm, update, tmp_p
                         lambda *a, **k: (update.append("build"), real(*a, **k))[1])
     cli.cmd_update(argparse.Namespace(no_self=True, no_bridge=False, no_build=False))
     assert update == ["build", "upgrade", "daemon", "bridge"]
-    assert (_static(source) / "dist-local" / build.STAMP_NAME).is_file()
+    assert (_current(source) / "index.html").is_file()
 
 
 def test_update_finishes_when_node_is_missing(npm, update, tmp_path, monkeypatch, capsys):
@@ -412,13 +577,15 @@ def served(tmp_path, monkeypatch):
     return tmp_path, lambda: static_pages.serve_page("dist/index.html").body.decode()
 
 
-def _local_build(static: pathlib.Path, *, stamp=True, base=None, entry="index-NEW.js"):
+def _local_build(static: pathlib.Path, *, stamp=True, base=None, entry="index-NEW.js", name="b1"):
     local = static / "dist-local"
-    local.mkdir(exist_ok=True)
-    (local / "index.html").write_text(f'<script src="/assets/dist-local/assets/{entry}"></script>')
+    (local / name).mkdir(parents=True, exist_ok=True)
+    (local / name / "index.html").write_text(
+        f'<script src="/assets/dist-local/{name}/assets/{entry}"></script>')
     if stamp:
         base = base or hashlib.sha256((static / "dist" / "index.html").read_bytes()).hexdigest()
-        build.write_stamp(local, "source-hash", base)
+        build.write_stamp(local, {"build": name, "kept": [], "source_sha256": "source-hash",
+                                  "base_index_sha256": base, "built_at": "2026-12-05T00:00:00+00:00"})
     return local
 
 
@@ -431,7 +598,7 @@ def test_portal_serves_a_complete_local_build(served):
     static, shell = served
     assert "index-OLD.js" in shell()
     _local_build(static)
-    assert "/assets/dist-local/assets/index-NEW.js" in shell()   # picked up with no restart
+    assert "/assets/dist-local/b1/assets/index-NEW.js" in shell()   # picked up with no restart
 
 
 def test_portal_ignores_a_local_build_without_its_stamp(served):
@@ -453,7 +620,7 @@ def test_newer_shipped_bundle_wins_until_the_next_update(served):
     assert "index-NEW.js" in shell()
     (static / "dist" / "index.html").write_text(SHIPPED_HTML.replace("OLD", "PULLED-LATER"))
     assert "index-PULLED-LATER.js" in shell()                # a pull brought another bundle
-    _local_build(static, entry="index-REBUILT.js")           # `orcha update` builds again
+    _local_build(static, entry="index-REBUILT.js", name="b2")   # `orcha update` builds again
     assert "index-REBUILT.js" in shell()
 
 
@@ -461,7 +628,7 @@ def test_portal_goes_back_to_the_shipped_bundle_when_the_local_build_is_removed(
     static, shell = served
     local = _local_build(static)
     assert "index-NEW.js" in shell()
-    (local / "index.html").unlink()
+    (local / "b1" / "index.html").unlink()
     assert "index-OLD.js" in shell()
 
 
@@ -471,19 +638,19 @@ def test_built_stamp_is_the_one_the_portal_accepts(npm, served, tmp_path, monkey
     assert _run(source) == "built"
     monkeypatch.setattr(static_pages, "STATIC_DIR", _static(source))
     body = static_pages.serve_page("dist/index.html").body.decode()
-    assert "/assets/dist-local/assets/index-NEW.js" in body
+    assert f"/assets/dist-local/{_stamp(source)['build']}/assets/index-NEW.js" in body
 
 
 @pytest.mark.asyncio
 async def test_local_bundle_files_are_served_and_stay_cacheable(client):
     """The /assets mount covers the whole static folder, so dist-local needs no new route."""
-    local = static_pages.STATIC_DIR / "dist-local" / "assets"
+    local = static_pages.STATIC_DIR / "dist-local" / "b1" / "assets"
     if (static_pages.STATIC_DIR / "dist-local").exists():
         pytest.skip("this checkout has a real local build")
     try:
         local.mkdir(parents=True)
         (local / "probe-test.css").write_text("body{}")
-        response = await client.get("/assets/dist-local/assets/probe-test.css")
+        response = await client.get("/assets/dist-local/b1/assets/probe-test.css")
         assert response.status_code == 200 and response.text == "body{}"
         assert response.headers.get("cache-control") != "no-cache"   # hashed: default policy
     finally:

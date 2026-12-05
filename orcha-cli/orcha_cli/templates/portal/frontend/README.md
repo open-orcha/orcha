@@ -34,10 +34,15 @@ When the CLI runs from a source checkout, `orcha update` builds this app for
 you whenever the files in this folder changed since its last build (it runs
 `npm ci` first when `node_modules` is missing or older than
 `package-lock.json`). That build does **not** touch `../static/dist`: it goes
-to `../static/dist-local/`, which git ignores and no package includes. The
-portal serves `dist-local` only while it is complete and was built on top of
-the `dist` bundle that is in the checkout now; after a pull that brings
-another `dist`, the shipped one is served until the next `orcha update`.
+to `../static/dist-local/`, which git ignores and no package includes. Each
+build gets its own folder there (`dist-local/<build>/`, served at
+`/assets/dist-local/<build>/`), and the file `dist-local/.orcha-build.json`
+names the one in use. A new build is switched in with one step, and the two
+builds before it are kept, so a portal page that is still open keeps working
+and shows its "updated, reload" notice. The portal serves a local build only
+while it is complete and was built on top of the `dist` bundle that is in the
+checkout now; after a pull that brings another `dist`, the shipped one is
+served until the next `orcha update`.
 
 - Skip it with `orcha update --no-build` (or `ORCHA_UPDATE_NO_BUILD=1`).
 - No Node.js, a failed `npm ci` or a failed build: `orcha update` prints a

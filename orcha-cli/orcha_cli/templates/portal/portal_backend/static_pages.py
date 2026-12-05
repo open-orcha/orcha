@@ -3,63 +3,79 @@
 import hashlib
 import json
 import pathlib
+import re
 
 from fastapi.responses import HTMLResponse
 
 STATIC_DIR = pathlib.Path(__file__).parent.parent / "static"
 # The React shell every page route serves, and the folder `orcha update` builds the
 # screens into on a source install (orcha_cli/cli_portal_build.py; git ignores it).
+# Each build has its own folder there; the stamp file names the one in use.
 SHELL_PAGE = "dist/index.html"
 LOCAL_DIST = "dist-local"
 BUILD_STAMP = ".orcha-build.json"
-# ((stamp, local shell, shipped shell) file signatures) -> is the local build in use.
-_LOCAL_BUILD_CACHE: dict[str, tuple[tuple, bool]] = {}
+_BUILD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+# (stamp signature, shipped shell signature) -> shell of the local build, or None.
+_LOCAL_BUILD_CACHE: dict[str, tuple[tuple, str | None]] = {}
 # name -> ((st_mtime_ns, st_size), html). The signature lets a rebuilt page (a pulled
 # update, `npm run build`) replace the cached copy without a restart. Serving the old
 # copy would point browsers at a hashed script the rebuild deleted: a blank page (#297).
 _HTML_CACHE: dict[str, tuple[tuple[int, int], str]] = {}
 
 
-def _signature(path: pathlib.Path) -> tuple[int, int] | None:
+def _signature(path: pathlib.Path) -> tuple[int, int, int] | None:
     try:
         stat = path.stat()
     except OSError:
         return None
-    return (stat.st_mtime_ns, stat.st_size)
+    # The stamp is replaced by a new file each time, so the inode changes even when a
+    # coarse file-system clock gives two stamps the same time.
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
-def local_build_active() -> bool:
-    """True when a complete local build exists and was made on top of the shipped bundle.
+def _read_local_shell(stamp_path: pathlib.Path, shipped: pathlib.Path) -> str | None:
+    try:
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    name = stamp.get("build") if isinstance(stamp, dict) else None
+    if not isinstance(name, str) or not _BUILD_NAME.match(name):
+        return None
+    try:
+        shipped_sha256 = hashlib.sha256(shipped.read_bytes()).hexdigest()
+    except OSError:
+        shipped_sha256 = None
+    if shipped_sha256 is not None and stamp.get("base_index_sha256") != shipped_sha256:
+        return None
+    return f"{LOCAL_DIST}/{name}/index.html"
 
-    The stamp is the last file a build writes, so a folder without it is half-written and
-    ignored. It records the hash of the shipped `dist/index.html` at build time: when a
-    pull brings another shipped bundle, that one wins until `orcha update` runs again.
+
+def local_shell() -> str | None:
+    """Return the shell of the local build in use (a path under static/), or None.
+
+    A build is in use when the stamp names it, its folder is complete and it was made on
+    top of the shipped bundle. The stamp is replaced in one step after the build folder
+    is in place, so a half-written build is never named. It records the hash of the
+    shipped `dist/index.html` at build time: when a pull brings another shipped bundle,
+    that one wins until `orcha update` runs again.
     """
-    local = STATIC_DIR / LOCAL_DIST
-    stamp_path = local / BUILD_STAMP
+    stamp_path = STATIC_DIR / LOCAL_DIST / BUILD_STAMP
     shipped = STATIC_DIR / SHELL_PAGE
-    key = (_signature(stamp_path), _signature(local / "index.html"), _signature(shipped))
+    key = (_signature(stamp_path), _signature(shipped))
     cached = _LOCAL_BUILD_CACHE.get("state")
-    if cached is not None and cached[0] == key:
-        return cached[1]
-    active = False
-    if key[0] is not None and key[1] is not None:
-        try:
-            stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-            if isinstance(stamp, dict):
-                active = key[2] is None or (
-                    stamp.get("base_index_sha256")
-                    == hashlib.sha256(shipped.read_bytes()).hexdigest()
-                )
-        except (OSError, ValueError):
-            active = False
-    _LOCAL_BUILD_CACHE["state"] = (key, active)
-    return active
+    if cached is None or cached[0] != key:
+        shell = _read_local_shell(stamp_path, shipped) if key[0] is not None else None
+        cached = (key, shell)
+        _LOCAL_BUILD_CACHE["state"] = cached
+    shell = cached[1]
+    if shell is None or not (STATIC_DIR / shell).is_file():
+        return None
+    return shell
 
 
 def serve_page(name: str) -> HTMLResponse:
-    if name == SHELL_PAGE and local_build_active():
-        name = f"{LOCAL_DIST}/index.html"
+    if name == SHELL_PAGE:
+        name = local_shell() or name
     path = STATIC_DIR / name
     if not path.is_file():
         _HTML_CACHE.pop(name, None)
