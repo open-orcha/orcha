@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +34,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CommentAttachmentsUiTest {
+    private companion object {
+        /** Upper bound for the off-main-thread decode; waitUntil returns as soon as the result shows. */
+        const val DECODE_WAIT_MS = 5_000L
+    }
+
     @get:Rule val rule = createComposeRule()
 
     private val task = TaskDto(id = "9f8e7d6c-0000-4000-8000-000000000002", title = "This task")
@@ -92,8 +98,11 @@ class CommentAttachmentsUiTest {
                 Bubble(BubbleKind.Theirs, "", author = "QA", trailingContent = { CommentAttachmentList(atts, { broken }) })
             }
         }
-        rule.waitForIdle()
         val cant = "This image can't be previewed on the phone."
+        // decoding runs on Dispatchers.Default, which waitForIdle doesn't track: wait for the result itself
+        rule.waitUntil(DECODE_WAIT_MS) {
+            rule.onAllNodesWithTag(FAILED_IMAGE_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag(FAILED_IMAGE_TAG, useUnmergedTree = true).assertExists()
         rule.onNodeWithText("incomplete-comment-layout.png", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("32 B", useUnmergedTree = true).assertExists()
@@ -105,6 +114,9 @@ class CommentAttachmentsUiTest {
         rule.waitForIdle()
         // the viewer's own failure text keeps the file name too
         rule.onNodeWithContentDescription("Share incomplete-comment-layout.png").assertExists()
+        rule.waitUntil(DECODE_WAIT_MS) {
+            rule.onAllNodesWithContentDescription("incomplete-comment-layout.png. $cant").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithContentDescription("incomplete-comment-layout.png. $cant").assertExists()
     }
 
