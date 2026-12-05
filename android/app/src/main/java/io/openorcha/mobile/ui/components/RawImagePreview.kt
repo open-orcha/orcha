@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.ui.theme.Orcha
@@ -40,7 +42,10 @@ private sealed interface PreviewState {
 
 /**
  * Fetches [load] once per [key], decodes it off the main thread with down-sampling and
- * shows it fitted to the width. [description] is the image's accessibility label.
+ * shows it fitted to the width. [description] is the image's accessibility label; when the
+ * image can't be shown, the failure text keeps it too, so the file stays identifiable.
+ * [failedContent], when given, replaces that failure text with the caller's own view of the
+ * failure message (e.g. a tile with the file's name and size).
  */
 @Composable
 fun RawImagePreview(
@@ -49,6 +54,7 @@ fun RawImagePreview(
     modifier: Modifier = Modifier,
     maxHeight: Dp = 420.dp,
     failedText: String = "Couldn't load this version of the image.",
+    failedContent: (@Composable (message: String) -> Unit)? = null,
     load: suspend () -> ByteArray,
 ) {
     val p = Orcha.palette
@@ -74,7 +80,14 @@ fun RawImagePreview(
     ) {
         when (val s = state) {
             PreviewState.Loading -> Text("Loading preview…", style = ltype(LType.Meta), color = p.faint, modifier = Modifier.padding(16.dp))
-            is PreviewState.Failed -> Text(s.message, style = ltype(LType.Meta), color = p.faint, modifier = Modifier.padding(16.dp))
+            is PreviewState.Failed -> if (failedContent != null) failedContent(s.message) else Text(
+                s.message,
+                style = ltype(LType.Meta),
+                color = p.faint,
+                modifier = Modifier
+                    .semantics { contentDescription = failedImageLabel(description, s.message) }
+                    .padding(16.dp),
+            )
             is PreviewState.Ready -> Image(
                 bitmap = s.bitmap.asImageBitmap(),
                 contentDescription = description,
@@ -84,6 +97,10 @@ fun RawImagePreview(
         }
     }
 }
+
+/** Screen-reader label for an image that can't be shown: what it is, then why. */
+internal fun failedImageLabel(description: String, message: String): String =
+    if (description.isBlank()) message else "$description. $message"
 
 internal fun decodeSampled(bytes: ByteArray): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
