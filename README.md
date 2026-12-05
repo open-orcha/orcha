@@ -276,8 +276,14 @@ Lifecycle (host shell):
   **without** a data wipe: refreshes its skills and hooks and restarts Orcha on
   the new code (pending migrations apply on startup). Refuses to downgrade a
   project whose database is newer than the CLI, unless `--allow-downgrade`
-- `orcha update` — update the CLI itself (an editable or Homebrew install);
-  inside the Mac app it tells you to update the app instead
+- `orcha update` — one command to bring a project up to date: updates the CLI
+  itself (an editable or Homebrew install), then upgrades the project and
+  restarts Orcha. Inside the Mac app it tells you to update the app instead.
+  When the CLI runs from a source checkout it also rebuilds the portal screens
+  from that source if they changed (needs Node.js; `--no-build` skips it). The
+  build goes to a git-ignored folder, so the checkout stays clean. Without
+  Node.js, or when the build fails, the update still finishes and the portal
+  keeps the screens it had. It does not fetch new code: `git pull` first
 - `orcha backup` / `orcha restore <file>` — snapshot the project's database
   (safe while running) / put a snapshot back
 - `orcha service install|uninstall|status` — the macOS login service that keeps
