@@ -197,7 +197,7 @@ As the owner, I want to see a finding's screenshots full screen so I can judge i
 **S5. Decide on a finding** — covers #13, #14.
 As the owner, I want to file, dismiss, reopen or mark "not a bug" from the phone.
 - AC1. File asks for an optional title and assignee, then shows the new task as a link.
-- AC2. Dismiss and Reopen are one tap with undo-free confirmation text.
+- AC2. Dismiss and Reopen are one tap. Then a line says what changed (for example "Finding dismissed"). There is no undo.
 - AC3. Not a bug requires a reason; the button stays disabled until the reason is not empty.
 - AC4. The new status shows on the finding and in the run's counts after the action.
 
@@ -265,7 +265,7 @@ As the owner, I want to be told when Quality needs me and land on the right scre
 | G5 | **Frame route contract**: declare `image/jpeg` for `GET /api/qa/frames/{fid}`, `GET /api/qa/reports/{rid}/frames/{fid}` and `GET .../live/frame` in OpenAPI (they say `application/json` but return JPEG). Optional `?max=<px>` thumbnail size. | Generated clients and reviewers read the spec as the contract. Thumbnails save data. | S4 (contract fix; apps can work around it) |
 | W1 | **Web: `/qa` links as chips**: add `qa` to `PORTAL_PATH_RE` in `web/lib/format.ts`, and write down the link shapes in section 7.2. | `/qa?...` links in threads are plain text on the web today, and the apps copy the web's link rules. | S10 AC3 |
 
-Not a gap, but a pre-existing risk: see section 9, R1.
+Not a gap, but a pre-existing risk: see section 9, K1.
 
 ## 7. Notifications and deep links
 
@@ -352,19 +352,19 @@ Both engineers sized "answer a QA agent's question" before it moved to row #43; 
 
 | Id | Risk | Mitigation |
 |---|---|---|
-| R1 | **Person-only checks trust the caller on a laptop pairing.** The laptop pairing token is not checked (`server/container_pairing_routes.py`; follow-up in `docs/mobile-pairing-auth-follow-up.md`), so "only a person can" rests on the actor the client claims. Mobile v1 adds many person-only actions. | Open question Q3. Do not widen to agents; reuse the existing pairing follow-up. |
-| R2 | **Older laptop versions.** A phone may talk to a laptop running an older Orcha (for example without `/continue` or `/time-limit`). | Rule R5: hide actions on 404. |
-| R3 | **Data use on remote links.** Screenshots are up to 4 MB each (`server/qa_store.py`); runs can have hundreds. | Thumbnails first (G5 optional), cache by frame id, load full size on open. |
-| R4 | **Best-effort alerts.** L2/L3 run at the OS's discretion (often 15+ minutes). | Say so in settings copy; real push (L4) later. |
-| R5 | **Web and phone drift.** The web Quality page changes often (for example GH #445 moved run detail into sub-tabs). | Phones follow the web's link shapes (7.2) and status words; W1 writes the shapes down. |
-| R6 | **Android notification base is a large, separate piece.** | Its own task (AND-0) that also serves non-QA alerts. |
+| K1 | **Person-only checks trust the caller on a laptop pairing.** The laptop pairing token is not checked (`server/container_pairing_routes.py`; follow-up in `docs/mobile-pairing-auth-follow-up.md`), so "only a person can" rests on the actor the client claims. Mobile v1 adds many person-only actions. | Open question Q3. Do not widen to agents; reuse the existing pairing follow-up. |
+| K2 | **Older laptop versions.** A phone may talk to a laptop running an older Orcha (for example without `/continue` or `/time-limit`). | Rule R5: hide actions on 404. |
+| K3 | **Data use on remote links.** Screenshots are up to 4 MB each (`server/qa_store.py`); runs can have hundreds. | Thumbnails first (G5 optional), cache by frame id, load full size on open. |
+| K4 | **Best-effort alerts.** L2/L3 run at the OS's discretion (often 15+ minutes). | Say so in settings copy; real push (L4) later. |
+| K5 | **Web and phone drift.** The web Quality page changes often (for example GH #445 moved run detail into sub-tabs). | Phones follow the web's link shapes (7.2) and status words; W1 writes the shapes down. |
+| K6 | **Android notification base is a large, separate piece.** | Its own task (AND-0) that also serves non-QA alerts. |
 
 ## 10. Open questions for Kedar
 
 - Q1. Finding decisions in v1: file, dismiss, reopen and not-a-bug are in. Should change severity be in v1 too?
   Recommendation: later.
 - Q2. Notifications in v1: L1 only, or L1 + L2 + L3? Recommendation: L1 + L2 + L3 (Android base is size L).
-- Q3. Person-only approvals from a phone on a laptop pairing that does not check its token (R1): ship v1 as is, or
+- Q3. Person-only approvals from a phone on a laptop pairing that does not check its token (K1): ship v1 as is, or
   wait for the pairing auth follow-up? Recommendation: ship; the same is true of plan approvals the apps already allow.
 - Q4. Bulk validate drafts on the phone? Recommendation: later; one by one in v1.
 - Q5. Send a task to QA from the phone? Recommendation: later; it has many options.
