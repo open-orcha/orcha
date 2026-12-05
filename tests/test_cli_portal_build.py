@@ -10,14 +10,21 @@ and a fake npm: no test here starts Node. What is proven:
   * Node missing, a failed install or a failed build: a plain warning, the previous bundle
     stays, the update goes on, and no half-written folder is left to serve,
   * a second run with no source change does not build,
+  * two updates of one checkout at the same time take turns (two real processes): the
+    second waits, builds nothing twice, and no build that was served is removed,
   * the portal serves the local build only while it is complete and built on top of the
     bundle shipped in `static/dist`.
 """
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 import pathlib
 import re
+import subprocess
+import sys
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -173,7 +180,7 @@ def test_source_install_builds_into_the_ignored_folder(npm, tmp_path, capsys):
     name = stamp["build"]
     assert npm.envs[0][build.BASE_ENV] == f"/assets/dist-local/{name}/"   # its own URL prefix
     local = static / "dist-local"
-    assert sorted(p.name for p in local.iterdir()) == [build.STAMP_NAME, name]
+    assert sorted(p.name for p in local.iterdir()) == [build.STAMP_NAME, build.LOCK_NAME, name]
     assert f"/assets/dist-local/{name}/assets/index-NEW.js" in (local / name / "index.html").read_text()
     assert stamp["kept"] == []
     assert stamp["source_sha256"] == build.source_hash(build.portal_dir(source) / "frontend")
@@ -291,7 +298,8 @@ def test_node_missing_on_a_first_build_leaves_the_shipped_bundle_alone(npm, tmp_
     source = _checkout(tmp_path)
     before = _tree(_static(source))
     assert _run(source, which=lambda name: None) == "failed"
-    assert _tree(_static(source)) == before                  # no dist-local folder at all
+    # Nothing new but the empty lock file: no build folder, no stamp.
+    assert _tree(_static(source)) == {**before, f"dist-local/{build.LOCK_NAME}": b""}
 
 
 def test_failed_build_keeps_the_previous_bundle_and_leaves_no_half_build(npm, tmp_path, capsys):
@@ -335,7 +343,8 @@ def test_npm_that_cannot_start_is_a_warning_not_a_crash(tmp_path, monkeypatch, c
     monkeypatch.setattr(build.subprocess, "run", boom)
     assert _run(source) == "failed"
     assert "the portal screens were NOT rebuilt" in capsys.readouterr().err
-    assert sorted(p.name for p in _static(source).iterdir()) == ["dist"]
+    assert sorted(p.name for p in _static(source).iterdir()) == ["dist", "dist-local"]
+    assert [p.name for p in (_static(source) / "dist-local").iterdir()] == [build.LOCK_NAME]
 
 
 def test_half_built_folder_from_an_interrupted_run_is_removed(npm, tmp_path):
@@ -422,6 +431,7 @@ def test_only_the_newest_builds_are_kept(npm, portal):
     stamp = _stamp(source)
     assert len(folders) == 1 + build.KEPT_BUILDS == 3
     assert folders == sorted([stamp["build"], *stamp["kept"]])
+    assert (local / build.LOCK_NAME).is_file()               # the lock file is never removed
     assert [client.get(e).status_code for e in entries] == [404, 200, 200, 200]   # oldest is gone
 
 
@@ -481,6 +491,215 @@ def test_stamp_that_names_a_missing_or_unsafe_build_is_ignored(npm, portal):
         assert "index-OLD.js" in client.get("/").text        # the shipped bundle is served
     build.write_stamp(local, good)
     assert "index-ONE.js" in client.get("/").text
+
+
+# --- two updates of one checkout at the same time ------------------------------------------
+
+# A second process that runs the real build step. Only npm is a stand-in, as everywhere
+# in this file: its "build" writes half a bundle, says it has started, and finishes the
+# bundle when the test tells it to.
+_UPDATE_PROCESS = r"""
+import argparse, pathlib, sys, time
+from orcha_cli import cli_portal_build as build
+
+source, entry, marks = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
+
+def npm(command, cwd=None, env=None, timeout=None, **_):
+    if command[1:] == ["run", "build"]:
+        out = pathlib.Path(env[build.OUT_DIR_ENV])
+        (out / "assets").mkdir(parents=True)
+        (out / "assets" / entry).write_text("console.log(1)")
+        (marks / f"{entry}.building").write_text("")
+        give_up = time.monotonic() + 60
+        while not (marks / f"{entry}.go").exists() and time.monotonic() < give_up:
+            time.sleep(0.01)
+        (out / "index.html").write_text(
+            f'<!doctype html><script src="{env[build.BASE_ENV]}assets/{entry}"></script>')
+    return argparse.Namespace(returncode=0)
+
+build.subprocess.run = npm
+result = build.build_for_update(
+    argparse.Namespace(no_build=False), source_root=lambda: source,
+    which=lambda name: f"/fake/bin/{name}")
+(marks / f"{entry}.result").write_text(result)
+"""
+
+
+@pytest.fixture
+def updates(portal, tmp_path):
+    """Start the build step of `orcha update` in separate processes, on the portal's checkout."""
+    source, _ = portal
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in (build.SKIP_ENV, "ORCHA_SIDECAR")}
+    env["PYTHONPATH"] = os.pathsep.join(entry for entry in sys.path if entry)
+    started = []
+
+    def start(entry: str) -> subprocess.Popen:
+        log = (marks / f"{entry}.log").open("w")
+        process = subprocess.Popen(
+            [sys.executable, "-c", _UPDATE_PROCESS, str(source), entry, str(marks)],
+            env=env, stdout=log, stderr=subprocess.STDOUT)
+        started.append((process, log))
+        return process
+
+    yield start, marks
+    for process, log in started:
+        if process.poll() is None:
+            process.kill()
+        process.wait(10)
+        log.close()
+
+
+def _until(check, what: str, seconds: float = 30) -> None:
+    give_up = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() > give_up:
+            pytest.fail(f"timed out waiting for {what}")
+        time.sleep(0.01)
+
+
+def _build_of(entry: str) -> str:
+    """The build folder in a script address like /assets/dist-local/<build>/assets/x.js."""
+    return entry.split("/")[3]
+
+
+def _waits(marks: pathlib.Path, entry: str):
+    return lambda: "waiting for it to finish" in (marks / f"{entry}.log").read_text()
+
+
+def test_second_update_waits_for_the_first_and_builds_nothing_twice(portal, updates):
+    """Two projects that run from one checkout are updated at the same moment."""
+    source, client = portal
+    start, marks = updates
+    one = _entry(client)
+    _change_source(source, "// both updates see this source\n")
+
+    first = start("index-A.js")
+    _until((marks / "index-A.js.building").exists, "the first update to start its build")
+    second = start("index-B.js")
+    _until(_waits(marks, "index-B.js"), "the second update to wait for the first")
+    assert not (marks / "index-B.js.building").exists()      # no build of its own meanwhile
+    assert _entry(client) == one                             # the screens in use are untouched
+
+    (marks / "index-A.js.go").write_text("")
+    assert first.wait(30) == 0 and second.wait(30) == 0
+    assert (marks / "index-A.js.result").read_text() == "built"
+    assert (marks / "index-B.js.result").read_text() == "current"
+    assert not (marks / "index-B.js.building").exists()      # it found the first one's build
+    new = _entry(client)
+    stamp = _stamp(source)
+    assert "index-A.js" in new and stamp["build"] == _build_of(new)
+    assert stamp["kept"] == [_build_of(one)]
+    assert [client.get(entry).status_code for entry in (one, new)] == [200, 200]
+    assert sorted(p.name for p in _static(source).iterdir()) == ["dist", "dist-local"]
+
+
+def test_overlapping_updates_keep_every_build_that_was_served(portal, updates):
+    """The source changes while one update builds, and a second update starts."""
+    source, client = portal
+    start, marks = updates
+    one = _entry(client)
+    _change_source(source, "// first change\n")
+    first = start("index-A.js")
+    _until((marks / "index-A.js.building").exists, "the first update to start its build")
+    _change_source(source, "// second change, made while the first update builds\n")
+    second = start("index-B.js")
+    _until(_waits(marks, "index-B.js"), "the second update to wait for the first")
+    assert not (marks / "index-B.js.building").exists()      # the first one's temp folder is safe
+
+    (marks / "index-A.js.go").write_text("")
+    _until((marks / "index-B.js.building").exists, "the second update to get its turn")
+    assert first.wait(30) == 0
+    a = _entry(client)                                       # a page opened now gets the first build
+    assert "index-A.js" in a and client.get(a).status_code == 200
+
+    (marks / "index-B.js.go").write_text("")
+    assert second.wait(30) == 0
+    assert (marks / "index-A.js.result").read_text() == "built"
+    assert (marks / "index-B.js.result").read_text() == "built"
+    b = _entry(client)
+    stamp = _stamp(source)
+    assert "index-B.js" in b and stamp["build"] == _build_of(b)
+    assert stamp["kept"] == [_build_of(a), _build_of(one)]   # the first build is in the history
+    assert [client.get(entry).status_code for entry in (one, a, b)] == [200, 200, 200]
+    assert sorted(p.name for p in _static(source).iterdir()) == ["dist", "dist-local"]
+
+
+def test_update_that_was_killed_does_not_block_the_next_one(npm, portal, updates):
+    source, client = portal
+    start, marks = updates
+    one = _entry(client)
+    _change_source(source, "// changed\n")
+    first = start("index-A.js")
+    _until((marks / "index-A.js.building").exists, "the first update to start its build")
+    first.kill()                                             # it held the lock, with half a build
+    first.wait(10)
+    assert list(_static(source).glob("dist-local.tmp-*"))
+
+    npm.entry = "index-TWO.js"
+    assert _run(source) == "built"                           # no wait: the lock went with the process
+    assert "index-TWO.js" in _entry(client) and client.get(one).status_code == 200
+    assert sorted(p.name for p in _static(source).iterdir()) == ["dist", "dist-local"]
+
+
+def test_update_stops_waiting_for_one_that_never_finishes(npm, tmp_path, monkeypatch, capsys):
+    source, before = _built_once(npm, tmp_path)
+    monkeypatch.setattr(build, "LOCK_WAIT_SECONDS", 0.3)
+    other = os.open(_static(source) / "dist-local" / build.LOCK_NAME, os.O_RDWR)
+    fcntl.flock(other, fcntl.LOCK_EX)                        # another update holds the lock
+    try:
+        capsys.readouterr()
+        assert _run(source) == "failed"
+    finally:
+        os.close(other)
+    said = capsys.readouterr()
+    assert "waiting for it to finish" in said.out
+    assert "another `orcha update` is still building" in said.err
+    assert "keeps showing the screens it had before" in said.err and "orcha update" in said.err
+    assert npm.commands == [] and _tree(_static(source)) == before
+    assert _run(source) == "built"                           # the lock is free again
+
+
+def _ready(static: pathlib.Path, name: str, entry: str) -> pathlib.Path:
+    """A finished build that waits to be put in place."""
+    folder = static / f"dist-local.tmp-{name}"
+    (folder / "assets").mkdir(parents=True)
+    (folder / "assets" / entry).write_text("console.log(1)")
+    (folder / "index.html").write_text(
+        f'<!doctype html><script src="{build.asset_base(name)}assets/{entry}"></script>')
+    return folder
+
+
+def test_old_builds_are_removed_by_what_the_stamp_says_at_that_moment(npm, portal, monkeypatch):
+    """The stamp is switched again between one switch and its clean-up (no lock in the way).
+
+    The clean-up must read the stamp on disk: with a list made before the other switch
+    it would remove the build that is now in use.
+    """
+    source, client = portal
+    one = _entry(client)
+    static = _static(source)
+    local = static / "dist-local"
+    base = _stamp(source)["base_index_sha256"]
+    a_ready = _ready(static, "aaaaaaaa-1", "index-A.js")
+    b_ready = _ready(static, "bbbbbbbb-2", "index-B.js")
+    prune = build._prune
+
+    def another_switch_comes_first(folder):
+        monkeypatch.setattr(build, "_prune", prune)
+        build._publish(b_ready, local, {"build": "bbbbbbbb-2", "base_index_sha256": base})
+        prune(folder)
+
+    monkeypatch.setattr(build, "_prune", another_switch_comes_first)
+    build._publish(a_ready, local, {"build": "aaaaaaaa-1", "base_index_sha256": base})
+
+    stamp = _stamp(source)
+    assert stamp["build"] == "bbbbbbbb-2" and stamp["kept"] == ["aaaaaaaa-1", _build_of(one)]
+    b = _entry(client)
+    assert "index-B.js" in b
+    a = f"{build.asset_base('aaaaaaaa-1')}assets/index-A.js"
+    assert [client.get(entry).status_code for entry in (one, a, b)] == [200, 200, 200]
 
 
 # --- the update command -------------------------------------------------------------------

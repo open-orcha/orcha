@@ -47,6 +47,9 @@ served until the next `orcha update`.
 - Skip it with `orcha update --no-build` (or `ORCHA_UPDATE_NO_BUILD=1`).
 - No Node.js, a failed `npm ci` or a failed build: `orcha update` prints a
   warning, keeps the previous screens and finishes.
+- Two `orcha update` runs on one checkout at the same time (two projects that
+  use the same source install) take turns: the second waits for the first,
+  then finds the screens already built.
 - To go back to the shipped bundle, delete `../static/dist-local/`.
 - A release still ships `../static/dist`, so a change to the screens must
   still commit the output of `npm run build`.

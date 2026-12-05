@@ -16,12 +16,18 @@ is replaced in one step. So a half-written build is never served and there is no
 without a working one. The builds before it stay for a while, because a page that is
 still open keeps loading files from the build it started with. Any failure leaves the
 stamp and the earlier builds alone and lets the update go on.
+
+Every project that runs from one checkout shares that folder. So the whole step holds
+one lock per checkout (``static/dist-local/.orcha-build.lock``): a second ``orcha update``
+that starts meanwhile waits, then finds the screens already built.
 """
 # ruff: noqa: BLE001, PLW1510
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -31,11 +37,13 @@ import secrets
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from typing import Any
 
 LOCAL_DIST = "dist-local"
 STAMP_NAME = ".orcha-build.json"
+LOCK_NAME = ".orcha-build.lock"
 LOCAL_BASE = f"/assets/{LOCAL_DIST}/"
 # Earlier builds kept next to the one in use, so open pages can still load their files.
 KEPT_BUILDS = 2
@@ -45,6 +53,9 @@ BASE_ENV = "ORCHA_PORTAL_BASE"
 # Bump when the way the bundle is built changes, so every existing local build is redone.
 BUILD_FORMAT = "2"
 STEP_TIMEOUT_SECONDS = 1800
+# How long an update waits for another update that is building the same checkout.
+LOCK_WAIT_SECONDS = 600
+_LOCK_POLL_SECONDS = 0.2
 _PRUNED_DIRS = frozenset({"node_modules", ".vite", "coverage", "dist"})
 _IGNORED_FILES = frozenset({".DS_Store"})
 _BUILD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -153,6 +164,44 @@ def packages_current(frontend: pathlib.Path) -> bool:
     return True
 
 
+class _BuildBusy(Exception):
+    """Another update still held the build lock when the wait ran out."""
+
+
+@contextlib.contextmanager
+def build_lock(local: pathlib.Path) -> Iterator[None]:
+    """Hold the one build lock of a checkout; wait while another update holds it.
+
+    Two updates that ran at the same time would build, switch the stamp and remove old
+    builds on top of each other. The operating system frees the lock when the process
+    that holds it ends, however it ends, so a crashed update never blocks the next one.
+    The lock file itself is never deleted: a new file would be a second, separate lock.
+    """
+    local.mkdir(parents=True, exist_ok=True)
+    handle = os.open(local / LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        told = False
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise _BuildBusy from None
+            if not told:
+                print(
+                    "[orcha] another `orcha update` is building the portal screens of this"
+                    " checkout — waiting for it to finish ...",
+                    flush=True,
+                )
+                told = True
+            time.sleep(_LOCK_POLL_SECONDS)
+        yield
+    finally:
+        os.close(handle)  # closing the file frees the lock
+
+
 def _warn(reason: str, fix: str) -> None:
     print(
         f"[orcha] warn: the portal screens were NOT rebuilt: {reason} {_KEPT} {fix}",
@@ -175,21 +224,31 @@ def _run(command: list[str], cwd: pathlib.Path, env: dict[str, str] | None = Non
 def _remove_leftovers(static: pathlib.Path) -> None:
     """Delete half-built folders an interrupted earlier run left behind.
 
-    Only temporary build folders: the portal never served a file from one. A finished
-    build is removed in one place only, ``_prune``, after a newer one is in use.
+    Only temporary build folders: the portal never served a file from one. The caller
+    holds the build lock, so none of them belongs to an update that is still running.
+    A finished build is removed in one place only, ``_prune``, after a newer one is in use.
     """
     for leftover in static.glob(f"{LOCAL_DIST}.tmp-*"):
         shutil.rmtree(leftover, ignore_errors=True)
 
 
-def _prune(local: pathlib.Path, keep: set[str]) -> None:
-    """Remove everything in the local folder that the new stamp does not name."""
+def _prune(local: pathlib.Path) -> None:
+    """Remove everything in the local folder that the stamp on disk does not name.
+
+    What to keep is read from the stamp file at this moment, never from a value read
+    earlier. So the build in use is never removed, whatever happened in between, and
+    nothing is removed while no valid stamp exists.
+    """
+    stamp = read_stamp(local)
+    if stamp is None:
+        return
+    keep = {stamp["build"], *kept_builds(stamp), STAMP_NAME, LOCK_NAME}
     try:
         children = list(local.iterdir())
     except OSError:
         return
     for child in children:
-        if child.name in keep or child.name == STAMP_NAME:
+        if child.name in keep:
             continue
         if child.is_dir() and not child.is_symlink():
             shutil.rmtree(child, ignore_errors=True)
@@ -200,13 +259,11 @@ def _prune(local: pathlib.Path, keep: set[str]) -> None:
                 pass
 
 
-def _publish(
-    built: pathlib.Path,
-    local: pathlib.Path,
-    previous: dict[str, Any] | None,
-    stamp: dict[str, Any],
-) -> None:
+def _publish(built: pathlib.Path, local: pathlib.Path, stamp: dict[str, Any]) -> None:
     """Put a finished build next to the earlier ones, then point the portal at it.
+
+    The caller holds the build lock. The earlier builds to keep are read from the stamp
+    on disk here, not passed in: a value read before the build started can be out of date.
 
     Nothing that is being served is moved or deleted before the stamp names the new
     build: the folder gets a new name and the stamp is replaced in one step. A run
@@ -215,8 +272,13 @@ def _publish(
     removed.
     """
     name = stamp["build"]
+    previous = read_stamp(local)
     earlier = [previous["build"], *kept_builds(previous)] if previous else []
-    kept = [old for old in dict.fromkeys(earlier) if (local / old / "index.html").is_file()]
+    kept = [
+        old
+        for old in dict.fromkeys(earlier)
+        if old != name and (local / old / "index.html").is_file()
+    ]
     stamp = {**stamp, "kept": kept[:KEPT_BUILDS]}
     local.mkdir(exist_ok=True)
     target = local / name
@@ -228,7 +290,7 @@ def _publish(
         # that is interrupted here leaves the folder; the next good build removes it.)
         shutil.rmtree(target, ignore_errors=True)
         raise
-    _prune(local, {name, *stamp["kept"]})
+    _prune(local)
 
 
 def _build(npm: str, frontend: pathlib.Path, out_dir: pathlib.Path, base: str) -> bool:
@@ -304,6 +366,21 @@ def _bring_up_to_date(
     portal: pathlib.Path, frontend: pathlib.Path, which: Callable[[str], str | None]
 ) -> str:
     static = portal / "static"
+    try:
+        # Everything from reading the stamp to removing old builds is one turn.
+        with build_lock(static / LOCAL_DIST):
+            return _bring_up_to_date_locked(static, frontend, which)
+    except _BuildBusy:
+        _warn(
+            "another `orcha update` is still building them for this checkout.",
+            f"Wait for it to finish, {_RETRY}",
+        )
+        return "failed"
+
+
+def _bring_up_to_date_locked(
+    static: pathlib.Path, frontend: pathlib.Path, which: Callable[[str], str | None]
+) -> str:
     local = static / LOCAL_DIST
     wanted = source_hash(frontend)
     base = file_sha256(static / "dist" / "index.html")
@@ -334,7 +411,7 @@ def _bring_up_to_date(
             "base_index_sha256": base,
             "built_at": _now(),
         }
-        _publish(out_dir, local, stamp, new_stamp)
+        _publish(out_dir, local, new_stamp)
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
     print("[orcha] ✓ portal screens rebuilt from source — reload the portal page to see them.")
