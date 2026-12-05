@@ -20,6 +20,11 @@ stamp and the earlier builds alone and lets the update go on.
 Every project that runs from one checkout shares that folder. So the whole step holds
 one lock per checkout (``static/dist-local/.orcha-build.lock``): a second ``orcha update``
 that starts meanwhile waits, then finds the screens already built.
+
+``npm`` never runs on its own. A small guard process (``cli_portal_build_guard.py``) starts
+it, holds the same lock, and stops ``npm`` and everything ``npm`` started when this update
+ends in any way. So the lock is free only when nothing of this update still works in the
+checkout.
 """
 # ruff: noqa: BLE001, PLW1510
 
@@ -53,6 +58,9 @@ BASE_ENV = "ORCHA_PORTAL_BASE"
 # Bump when the way the bundle is built changes, so every existing local build is redone.
 BUILD_FORMAT = "2"
 STEP_TIMEOUT_SECONDS = 1800
+# How long the guard may take to stop a command and everything the command started.
+GUARD_STOP_SECONDS = 30
+_GUARD = pathlib.Path(__file__).with_name("cli_portal_build_guard.py")
 # How long an update waits for another update that is building the same checkout.
 LOCK_WAIT_SECONDS = 600
 _LOCK_POLL_SECONDS = 0.2
@@ -169,12 +177,16 @@ class _BuildBusy(Exception):
 
 
 @contextlib.contextmanager
-def build_lock(local: pathlib.Path) -> Iterator[None]:
+def build_lock(local: pathlib.Path) -> Iterator[int]:
     """Hold the one build lock of a checkout; wait while another update holds it.
 
+    Gives the open lock handle, to hand to the guard of every command (``_guarded``).
+
     Two updates that ran at the same time would build, switch the stamp and remove old
-    builds on top of each other. The operating system frees the lock when the process
-    that holds it ends, however it ends, so a crashed update never blocks the next one.
+    builds on top of each other. The operating system frees the lock when the last
+    process that holds the handle ends, however it ends: this update, or the guard of a
+    command that is still being stopped. So a crashed update never blocks the next one,
+    and the next one never starts while a command of the crashed one still runs.
     The lock file itself is never deleted: a new file would be a second, separate lock.
     """
     local.mkdir(parents=True, exist_ok=True)
@@ -197,9 +209,9 @@ def build_lock(local: pathlib.Path) -> Iterator[None]:
                 )
                 told = True
             time.sleep(_LOCK_POLL_SECONDS)
-        yield
+        yield handle
     finally:
-        os.close(handle)  # closing the file frees the lock
+        os.close(handle)  # frees the lock once no guard holds the handle either
 
 
 def _warn(reason: str, fix: str) -> None:
@@ -209,16 +221,47 @@ def _warn(reason: str, fix: str) -> None:
     )
 
 
-def _run(command: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> bool:
+def _guarded(command: list[str], cwd: pathlib.Path, env: dict[str, str] | None, lock: int) -> int:
+    """Run one command under the guard and return its exit code.
+
+    The guard (``cli_portal_build_guard.py``) gets the lock handle and a pipe that this
+    process keeps open. The pipe ends when this process closes it or ends in any way,
+    ``kill -9`` included. The guard then stops the command and everything the command
+    started, and only after that lets go of the lock.
+    """
+    guard = subprocess.Popen(
+        [sys.executable, "-I", str(_GUARD), str(lock), *command],
+        cwd=str(cwd),
+        env=env,
+        stdin=subprocess.PIPE,
+        start_new_session=True,  # a signal sent to this update's group must not end the guard
+        pass_fds=(lock,),
+    )
+    try:
+        return guard.wait(timeout=STEP_TIMEOUT_SECONDS)
+    finally:
+        # Also on a time limit or Ctrl-C: end the pipe, then wait until the guard has
+        # stopped everything. Nothing of the command runs on after this function returns.
+        with contextlib.suppress(OSError):
+            guard.stdin.close()
+        try:
+            guard.wait(timeout=GUARD_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            guard.kill()
+            guard.wait()
+
+
+def _run(
+    command: list[str], cwd: pathlib.Path, lock: int, env: dict[str, str] | None = None
+) -> bool:
     # Flush first: when the output goes to a file or a pipe, Python holds its own lines back
     # and the command's output would appear ahead of the lines that announce it.
     print(f"        $ {' '.join(command)}", flush=True)
     try:
-        done = subprocess.run(command, cwd=str(cwd), env=env, timeout=STEP_TIMEOUT_SECONDS)
+        return _guarded(command, cwd, env, lock) == 0
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"[orcha] warn: `{' '.join(command)}` did not finish ({exc})", file=sys.stderr)
         return False
-    return done.returncode == 0
 
 
 def _remove_leftovers(static: pathlib.Path) -> None:
@@ -293,13 +336,16 @@ def _publish(built: pathlib.Path, local: pathlib.Path, stamp: dict[str, Any]) ->
     _prune(local)
 
 
-def _build(npm: str, frontend: pathlib.Path, out_dir: pathlib.Path, base: str) -> bool:
+def _build(npm: str, frontend: pathlib.Path, out_dir: pathlib.Path, base: str, lock: int) -> bool:
     shutil.rmtree(out_dir, ignore_errors=True)
     env = {**os.environ, OUT_DIR_ENV: str(out_dir), BASE_ENV: base}
-    return _run([npm, "run", "build"], frontend, env) and (out_dir / "index.html").is_file()
+    built = _run([npm, "run", "build"], frontend, lock, env)
+    return built and (out_dir / "index.html").is_file()
 
 
-def _install_and_build(npm: str, frontend: pathlib.Path, out_dir: pathlib.Path, base: str) -> bool:
+def _install_and_build(
+    npm: str, frontend: pathlib.Path, out_dir: pathlib.Path, base: str, lock: int
+) -> bool:
     """Install packages when needed, then build. Warn and return False on failure."""
     install_failed = (
         "installing the screen packages failed (`npm ci`, see the output above).",
@@ -308,20 +354,20 @@ def _install_and_build(npm: str, frontend: pathlib.Path, out_dir: pathlib.Path, 
     installed = False
     if not packages_current(frontend):
         print("[orcha] installing the screen packages (they changed since the last install) ...")
-        if not _run([npm, "ci"], frontend):
+        if not _run([npm, "ci"], frontend, lock):
             _warn(*install_failed)
             return False
         installed = True
     print("[orcha] building the portal screens from source ...")
-    if _build(npm, frontend, out_dir, base):
+    if _build(npm, frontend, out_dir, base, lock):
         return True
     if not installed:
         # The package check is a comparison of two lock files; a damaged install passes it.
         print("[orcha] the build failed — reinstalling the screen packages and trying once more ...")
-        if not _run([npm, "ci"], frontend):
+        if not _run([npm, "ci"], frontend, lock):
             _warn(*install_failed)
             return False
-        if _build(npm, frontend, out_dir, base):
+        if _build(npm, frontend, out_dir, base, lock):
             return True
     _warn(
         "the build failed (see the output above).",
@@ -368,8 +414,8 @@ def _bring_up_to_date(
     static = portal / "static"
     try:
         # Everything from reading the stamp to removing old builds is one turn.
-        with build_lock(static / LOCAL_DIST):
-            return _bring_up_to_date_locked(static, frontend, which)
+        with build_lock(static / LOCAL_DIST) as lock:
+            return _bring_up_to_date_locked(static, frontend, which, lock)
     except _BuildBusy:
         _warn(
             "another `orcha update` is still building them for this checkout.",
@@ -379,7 +425,7 @@ def _bring_up_to_date(
 
 
 def _bring_up_to_date_locked(
-    static: pathlib.Path, frontend: pathlib.Path, which: Callable[[str], str | None]
+    static: pathlib.Path, frontend: pathlib.Path, which: Callable[[str], str | None], lock: int
 ) -> str:
     local = static / LOCAL_DIST
     wanted = source_hash(frontend)
@@ -403,7 +449,7 @@ def _bring_up_to_date_locked(
     name = f"{wanted[:8]}-{secrets.token_hex(4)}"
     out_dir = static / f"{LOCAL_DIST}.tmp-{os.getpid()}"
     try:
-        if not _install_and_build(npm, frontend, out_dir, asset_base(name)):
+        if not _install_and_build(npm, frontend, out_dir, asset_base(name), lock):
             return "failed"
         new_stamp = {
             "build": name,

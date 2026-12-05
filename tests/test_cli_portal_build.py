@@ -72,7 +72,9 @@ def _checkout(tmp_path: pathlib.Path, installed=INSTALLED_ALL) -> pathlib.Path:
 
 
 class FakeNpm:
-    """Stands in for subprocess.run: records commands and writes a bundle on `run build`."""
+    """Stands in for one guarded npm command (``build._guarded``): records the command and
+    writes a bundle on `run build`. The tests at "a command that outlives its update" run
+    the real guard with a real separate process instead."""
 
     def __init__(self, build_codes=(0,), ci_code=0, entry="index-NEW.js"):
         self.commands: list[list[str]] = []
@@ -81,14 +83,14 @@ class FakeNpm:
         self.ci_code = ci_code
         self.entry = entry
 
-    def __call__(self, command, cwd=None, env=None, timeout=None, **_):
+    def __call__(self, command, cwd, env, lock):
         self.commands.append(list(command[1:]))
         self.envs.append(env or {})
         if command[1:] == ["ci"]:
             modules = pathlib.Path(cwd) / "node_modules"
             modules.mkdir(exist_ok=True)
             (modules / ".package-lock.json").write_text(json.dumps(INSTALLED_ALL))
-            return argparse.Namespace(returncode=self.ci_code)
+            return self.ci_code
         code = self.build_codes.pop(0) if self.build_codes else 0
         out = pathlib.Path(env[build.OUT_DIR_ENV])
         (out / "assets").mkdir(parents=True)
@@ -96,7 +98,7 @@ class FakeNpm:
         if code == 0:   # a failed build stops before the shell is written
             (out / "index.html").write_text(
                 f'<!doctype html><script src="{env[build.BASE_ENV]}assets/{self.entry}"></script>')
-        return argparse.Namespace(returncode=code)
+        return code
 
 
 @pytest.fixture
@@ -104,7 +106,7 @@ def npm(monkeypatch):
     monkeypatch.delenv(build.SKIP_ENV, raising=False)
     monkeypatch.delenv("ORCHA_SIDECAR", raising=False)
     fake = FakeNpm()
-    monkeypatch.setattr(build.subprocess, "run", fake)
+    monkeypatch.setattr(build, "_guarded", fake)
     return fake
 
 
@@ -340,7 +342,7 @@ def test_npm_that_cannot_start_is_a_warning_not_a_crash(tmp_path, monkeypatch, c
     def boom(*a, **k):
         raise OSError("npm: bad interpreter")
 
-    monkeypatch.setattr(build.subprocess, "run", boom)
+    monkeypatch.setattr(build, "_guarded", boom)
     assert _run(source) == "failed"
     assert "the portal screens were NOT rebuilt" in capsys.readouterr().err
     assert sorted(p.name for p in _static(source).iterdir()) == ["dist", "dist-local"]
@@ -504,7 +506,7 @@ from orcha_cli import cli_portal_build as build
 
 source, entry, marks = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
 
-def npm(command, cwd=None, env=None, timeout=None, **_):
+def npm(command, cwd, env, lock):
     if command[1:] == ["run", "build"]:
         out = pathlib.Path(env[build.OUT_DIR_ENV])
         (out / "assets").mkdir(parents=True)
@@ -515,9 +517,9 @@ def npm(command, cwd=None, env=None, timeout=None, **_):
             time.sleep(0.01)
         (out / "index.html").write_text(
             f'<!doctype html><script src="{env[build.BASE_ENV]}assets/{entry}"></script>')
-    return argparse.Namespace(returncode=0)
+    return 0
 
-build.subprocess.run = npm
+build._guarded = npm
 result = build.build_for_update(
     argparse.Namespace(no_build=False), source_root=lambda: source,
     which=lambda name: f"/fake/bin/{name}")
@@ -702,6 +704,173 @@ def test_old_builds_are_removed_by_what_the_stamp_says_at_that_moment(npm, porta
     assert [client.get(entry).status_code for entry in (one, a, b)] == [200, 200, 200]
 
 
+# --- a command that outlives its update ---------------------------------------------------
+
+# A real `npm` stand-in: a separate program, started by the real guard. `ci` starts a helper
+# of its own (as npm starts install scripts), then waits for a file that never comes unless
+# the test writes it. `run build` writes the bundle. It records which earlier processes
+# were still alive when it started.
+_REAL_NPM = r"""#!{python}
+import json, os, pathlib, signal, subprocess, sys, time
+
+marks, tag = pathlib.Path(os.environ["FAKE_NPM_MARKS"]), os.environ["FAKE_NPM_TAG"]
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+if sys.argv[1:] == ["helper"]:
+    if os.environ.get("FAKE_NPM_DEAF") == "1":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)      # only a forced stop ends it
+    (marks / f"{{tag}}.helper.pid").write_text(str(os.getpid()))
+    while True:
+        time.sleep(0.05)
+
+earlier = [int(f.read_text()) for f in marks.glob("*.pid") if not f.name.startswith(tag + ".")]
+if sys.argv[1:] == ["ci"]:
+    (marks / f"{{tag}}.ci.saw").write_text(json.dumps([pid for pid in earlier if alive(pid)]))
+    if os.environ.get("FAKE_NPM_HANG") == "1":
+        helper = subprocess.Popen([sys.executable, __file__, "helper"])
+        (marks / f"{{tag}}.npm.pid").write_text(str(os.getpid()))
+        while not (marks / f"{{tag}}.go").exists():
+            time.sleep(0.02)
+    modules = pathlib.Path("node_modules")
+    modules.mkdir(exist_ok=True)
+    (modules / ".package-lock.json").write_text(os.environ["FAKE_NPM_INSTALLED"])
+    (marks / f"{{tag}}.ci.done").write_text("")
+    sys.exit(int(os.environ.get("FAKE_NPM_CI_CODE", "0")))
+if sys.argv[1:] == ["run", "build"]:
+    out = pathlib.Path(os.environ["{out_env}"])
+    (out / "assets").mkdir(parents=True)
+    (out / "assets" / f"index-{{tag}}.js").write_text("console.log(1)")
+    (out / "index.html").write_text(
+        f'<!doctype html><script src="{{os.environ["{base_env}"]}}assets/index-{{tag}}.js"></script>')
+    sys.exit(0)
+sys.exit(2)
+"""
+
+# The real build step in a second process, with the real guard and the stand-in above.
+_REAL_UPDATE_PROCESS = r"""
+import argparse, pathlib, sys
+from orcha_cli import cli_portal_build as build
+
+source, bin_dir, result = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
+outcome = build.build_for_update(
+    argparse.Namespace(no_build=False), source_root=lambda: source,
+    which=lambda name: f"{bin_dir}/{name}")
+result.write_text(outcome)
+"""
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@pytest.fixture
+def real_npm(tmp_path, monkeypatch):
+    """A checkout that needs `npm ci`, a real `npm` stand-in on disk, and its marks folder."""
+    monkeypatch.delenv(build.SKIP_ENV, raising=False)
+    monkeypatch.delenv("ORCHA_SIDECAR", raising=False)
+    source = _checkout(tmp_path, installed=None)
+    marks, bin_dir = tmp_path / "marks", tmp_path / "bin"
+    marks.mkdir()
+    bin_dir.mkdir()
+    program = bin_dir / "npm"
+    program.write_text(_REAL_NPM.format(
+        python=sys.executable, out_env=build.OUT_DIR_ENV, base_env=build.BASE_ENV))
+    program.chmod(0o755)
+    monkeypatch.setenv("FAKE_NPM_MARKS", str(marks))
+    monkeypatch.setenv("FAKE_NPM_TAG", "ONE")
+    monkeypatch.setenv("FAKE_NPM_INSTALLED", json.dumps(INSTALLED_ALL))
+    started: list[int] = []
+    yield source, marks, (lambda name: str(bin_dir / name)), started
+    for mark in marks.glob("*.pid"):
+        started.append(int(mark.read_text()))
+    for pid in started:                                      # never leave a process behind
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
+def test_real_guard_runs_npm_and_reports_how_it_ended(real_npm, monkeypatch, capsys):
+    source, marks, which, _ = real_npm
+    assert _run(source, which=which) == "built"              # real guard, real second program
+    assert (marks / "ONE.ci.done").exists()
+    assert "index-ONE.js" in (_current(source) / "index.html").read_text()
+
+    _change_source(source, "// changed\n")
+    (build.portal_dir(source) / "frontend" / "node_modules" / ".package-lock.json").unlink()
+    monkeypatch.setenv("FAKE_NPM_CI_CODE", "3")
+    assert _run(source, which=which) == "failed"             # the command's own exit code counts
+    assert "`npm ci`" in capsys.readouterr().err
+    assert "index-ONE.js" in (_current(source) / "index.html").read_text()
+
+
+def test_npm_that_is_not_there_is_a_warning_through_the_real_guard(real_npm, capsys):
+    source, _, _, _ = real_npm
+    assert _run(source, which=lambda name: f"/nowhere/bin/{name}") == "failed"
+    assert "the portal screens were NOT rebuilt" in capsys.readouterr().err
+
+
+def test_killed_update_takes_npm_and_its_helpers_with_it_before_the_next_one_starts(
+        real_npm, tmp_path, monkeypatch):
+    """Kill only the update process while `npm ci` runs: the retry must never work in the
+    checkout next to what the killed update left running (round 3 review)."""
+    source, marks, which, started = real_npm
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(e for e in sys.path if e),
+           "FAKE_NPM_HANG": "1", "FAKE_NPM_DEAF": "1"}
+    log = (marks / "first.log").open("w")
+    first = subprocess.Popen(
+        [sys.executable, "-c", _REAL_UPDATE_PROCESS, str(source), str(tmp_path / "bin"),
+         str(marks / "first.result")], env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        _until(lambda: (marks / "ONE.npm.pid").exists() and (marks / "ONE.helper.pid").exists(),
+               "npm ci and its helper to run")
+        left = [int((marks / f"ONE.{who}.pid").read_text()) for who in ("npm", "helper")]
+        started.extend(left)
+        assert all(_alive(pid) for pid in left)
+        first.kill()                                         # the update only, as `kill -9` does
+        first.wait(10)
+    finally:
+        if first.poll() is None:
+            first.kill()
+        log.close()
+
+    monkeypatch.setenv("FAKE_NPM_TAG", "TWO")
+    assert _run(source, which=which) == "built"              # the retry, started at once
+    assert json.loads((marks / "TWO.ci.saw").read_text()) == []   # nothing was left by then
+    assert not any(_alive(pid) for pid in left)
+    assert not (marks / "ONE.ci.done").exists()              # the first npm never went on
+    assert not (marks / "first.result").exists()
+    assert "index-TWO.js" in (_current(source) / "index.html").read_text()
+
+
+def test_time_limit_stops_npm_and_its_helpers_before_the_lock_is_free(
+        real_npm, monkeypatch, capsys):
+    source, marks, which, started = real_npm
+    monkeypatch.setenv("FAKE_NPM_HANG", "1")
+    monkeypatch.setattr(build, "STEP_TIMEOUT_SECONDS", 1.5)
+    assert _run(source, which=which) == "failed"
+    left = [int((marks / f"ONE.{who}.pid").read_text()) for who in ("npm", "helper")]
+    started.extend(left)
+    assert not any(_alive(pid) for pid in left)              # gone when the step returns
+    assert "did not finish" in capsys.readouterr().err
+    assert not (marks / "ONE.ci.done").exists()
+
+    monkeypatch.delenv("FAKE_NPM_HANG")
+    monkeypatch.setenv("FAKE_NPM_TAG", "TWO")
+    assert _run(source, which=which) == "built"              # and the next update just works
+    assert json.loads((marks / "TWO.ci.saw").read_text()) == []
+
+
 # --- the update command -------------------------------------------------------------------
 
 def _project(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -729,7 +898,7 @@ def test_update_builds_the_screens_before_the_project_upgrade(npm, update, tmp_p
     source = _checkout(tmp_path)
     monkeypatch.setattr(cli, "_cli_source_root", lambda: source)
     real = npm.__call__
-    monkeypatch.setattr(build.subprocess, "run",
+    monkeypatch.setattr(build, "_guarded",
                         lambda *a, **k: (update.append("build"), real(*a, **k))[1])
     cli.cmd_update(argparse.Namespace(no_self=True, no_bridge=False, no_build=False))
     assert update == ["build", "upgrade", "daemon", "bridge"]
