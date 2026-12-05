@@ -133,7 +133,9 @@ def _warn(reason: str, fix: str) -> None:
 
 
 def _run(command: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> bool:
-    print(f"        $ {' '.join(command)}")
+    # Flush first: when the output goes to a file or a pipe, Python holds its own lines back
+    # and the command's output would appear ahead of the lines that announce it.
+    print(f"        $ {' '.join(command)}", flush=True)
     try:
         done = subprocess.run(command, cwd=str(cwd), env=env, timeout=STEP_TIMEOUT_SECONDS)
     except (OSError, subprocess.SubprocessError) as exc:
