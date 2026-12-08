@@ -8,7 +8,78 @@ import pathlib
 import signal
 import time
 
-def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0) -> None:
+def _kill_worker(proc, graceful: bool = False, grace_secs: float = 10.0):
+    """Stop a worker and (GH #421) every background command it provably owns.
+
+    An untracked worker keeps the plain group kill. A tracked one is stopped in three steps
+    (review round 10), so a command in the worker's OWN process group is not killed before
+    cleanup has listed it: (1) signal only the worker process and let it shut down its own
+    helpers, as on a normal exit; (2) ``notifier_background_survivors.sweep`` lists, stops and
+    verifies what outlived it (in its own session or in the worker's group); (3) kill what is
+    left in the worker's group, then reap the worker. The worker stays unreaped until step 3,
+    so its group id cannot pass to another process meanwhile.
+
+    Returns cleanup's evidence ``(found, still_running)`` (see ``sweep``), also kept on
+    ``proc._orcha_bg_cleanup`` for the caller that finalizes the run. ``None`` when the worker
+    was never tracked or the result is unknown; an unknown result is never reported as a
+    successful stop."""
+    own = getattr(proc, "_orcha_bg_ownership", None)
+    if own is None:
+        _kill_group(proc, graceful=graceful, grace_secs=grace_secs)
+        return None
+    try:
+        own.refresh()  # last look at the live worker's tree before it goes
+    except Exception:
+        pass
+    result = None
+    try:
+        _stop_leader(proc, graceful=graceful, grace_secs=grace_secs)
+        from . import notifier_background_survivors as bg
+        result = bg.sweep(own)
+    except Exception:
+        try:
+            alive = own.refresh().live()
+            result = (alive, alive) if alive else None
+        except Exception:
+            result = None
+    finally:
+        _kill_group(proc, graceful=False)  # whatever is left in the group; reaps the worker
+    try:
+        proc._orcha_bg_cleanup = result
+    except Exception:
+        pass
+    return result
+
+
+def _leader_ended(proc) -> bool:
+    """True once the worker process has exited (a zombie counts). Never reaps it."""
+    if proc.returncode is not None:
+        return True
+    from . import notifier_background_survivors as bg
+    row = bg.process(proc.pid)
+    return row is None or row.zombie
+
+
+def _stop_leader(proc, graceful: bool, grace_secs: float, kill_secs: float = 5.0) -> None:
+    """Signal ONLY the worker process (SIGTERM first when ``graceful``, then SIGKILL) and wait
+    until it has exited, without reaping it."""
+    steps = ((signal.SIGTERM, grace_secs), (signal.SIGKILL, kill_secs)) if graceful \
+        else ((signal.SIGKILL, kill_secs),)
+    for sig, secs in steps:
+        if _leader_ended(proc):
+            return
+        try:
+            os.kill(proc.pid, sig)  # unreaped, so the pid is still this worker
+        except (ProcessLookupError, PermissionError, OSError):
+            return
+        deadline = time.monotonic() + secs
+        while time.monotonic() < deadline:
+            if _leader_ended(proc):
+                return
+            time.sleep(0.05)
+
+
+def _kill_group(proc, graceful: bool = False, grace_secs: float = 10.0) -> None:
     """Kill a worker's whole process GROUP, then reap the leader.
 
     Workers are spawned with start_new_session=True, so each is its own session +

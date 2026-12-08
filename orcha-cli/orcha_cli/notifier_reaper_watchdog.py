@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from .notifier_reaper_completion import _save_task_result
+from . import notifier_background_survivors as bg
 from . import notifier_managed_jobs
 
 
@@ -37,7 +38,10 @@ def handle_terminal_result(
     if now - seen <= services.GRACEFUL_EXIT_SECS:
         return True
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_completed', stop=True)
-    services._kill_worker(proc, graceful=True)
+    # Review round 9: cleanup's evidence (what it stopped, what still runs) is carried to the
+    # run history and the task thread, as for an ordinary exit (handle_exited).
+    cleaned = services._kill_worker(proc, graceful=True)
+    stray, still_running = bg.take_cleanup(proc, cleaned)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
@@ -67,9 +71,17 @@ def handle_terminal_result(
             live_workers=live_workers,
             pid=proc.pid,
             drain_desc="completed-but-lingered, drained",
+            **({"background": bg.kill_reason(stray, None, still_running)} if stray else {}),
         )
+        if stray:
+            bg.report(api_base, worker, stray, services, still_running=still_running)
         return True
     exit_code = 0 if status == "success" else proc.returncode
+    background = (
+        {"kill_reason": json.dumps(bg.kill_reason(
+            stray, {"run_id": str(worker.get("run_id"))}, still_running))}
+        if stray else {}
+    )
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -77,10 +89,18 @@ def handle_terminal_result(
         exit_code,
         worker.get("log_path"),
         diff,
+        **background,
     ):
+        bg.saved(worker, proc)  # review round 12
         services._reap_sandbox_artifacts(worker)  # I4: completed (lingering) — reap once stamped
         from .notifier_workflow import confirm_exit
         confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, drain_status, exit_code, diff,
+                          background.get("kill_reason"))
+    if stray and is_task_bound:
+        bg.report(api_base, worker, stray, services, still_running=still_running)
     if worker.get("task_worktree"):
         _save_task_result(api_base, aid, worker, diff, failed_drains, services)
     elif worker.get("worktree"):
@@ -140,10 +160,13 @@ def kill_stalled(
         "last_event_type": services._last_event_type(log_path),
     }
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_watchdog', stop=True)
-    services._kill_worker(proc, graceful=True)
+    cleaned = services._kill_worker(proc, graceful=True)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
+    # Review round 11: keep cleanup's evidence; the note is quiet, so the rollover limits
+    # of a stalled or capped worker are unchanged.
+    diag = bg.forced_stop(api_base, worker, proc, services, diag, cleaned)
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -153,10 +176,15 @@ def kill_stalled(
         diff,
         kill_reason=json.dumps(diag),
     ):
+        bg.saved(worker, proc)  # review round 12: evidence pending until history is saved
         # I4 (force-rm: takes a still-stopping container down with it, post-stamp)
         services._reap_sandbox_artifacts(worker)
         from .notifier_workflow import confirm_exit
         confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, "killed", proc.returncode, diff,
+                          json.dumps(diag))
     disposition = services._safe_teardown_worktree(
         worker.get("base_cwd"), worker.get("worktree"), worker.get("branch")
     )

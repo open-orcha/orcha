@@ -14,6 +14,29 @@ describe("runOutcome — exact statuses, never merged", () => {
     expect(o).toMatchObject({ bucket: "finished", label: "Exited · exit 0", reason: null });
     expect(o.label).not.toMatch(/complete|verified/i);
   });
+  it("GH #421: an exit while waiting for a supervised command is finished, muted, and says so", () => {
+    const r = run({ status: "exited", exit_code: 0, kill_reason: JSON.stringify({ cause: "waiting_for_command" }) });
+    expect(runOutcome(r)).toMatchObject({ bucket: "finished", label: "Exited · waiting for command" });
+    expect(runOutcome(r).reason).toMatch(/wakes when it ends/);
+    expect(reasonTone(r)).toBe("muted");
+    expect(rawStatusDiffers(r)).toBe(false);
+  });
+  it("GH #421: an exit that left a background command names it as the reason (warn tone)", () => {
+    const r = run({ status: "exited", exit_code: 0, kill_reason: JSON.stringify({ cause: "background_command_stopped_with_worker" }) });
+    expect(runOutcome(r)).toMatchObject({ bucket: "finished", label: "Exited · exit 0" });
+    expect(runOutcome(r).reason).toMatch(/background command stopped with worker/);
+    expect(reasonTone(r)).toBe("warn");
+  });
+  it("GH #421: a failed cleanup names the command still running, never a successful stop", () => {
+    for (const status of ["exited", "killed"]) {
+      const r = run({ status, exit_code: 0, kill_reason: JSON.stringify({ cause: "background_command_stopped_with_worker", background_commands: ["sleep"], background_commands_still_running: ["sleep"] }) });
+      expect(runOutcome(r).reason).toMatch(/still running after the worker ended; Orcha could not stop it/);
+      expect(runOutcome(r).reason).not.toMatch(/stopped with worker/);
+      expect(reasonTone(r)).toBe(status === "exited" ? "warn" : "danger");
+    }
+    const empty = run({ status: "exited", exit_code: 0, kill_reason: JSON.stringify({ cause: "background_command_stopped_with_worker", background_commands_still_running: [] }) });
+    expect(runOutcome(empty).reason).toMatch(/background command stopped with worker/);
+  });
   it("a non-zero exit is a failure with the exit code as the reason", () => {
     expect(runOutcome(run({ status: "exited", exit_code: 2 }))).toMatchObject({ bucket: "failed", label: "Exited · exit 2", reason: "non-zero exit code 2" });
   });

@@ -7,6 +7,7 @@ import os
 import re
 
 from . import notifier_managed_jobs
+from . import notifier_background_survivors as bg
 
 
 def codex_tail_is_rate_limited(log_path, services) -> bool:
@@ -89,9 +90,22 @@ def drain_task_failure(
     pid,
     drain_desc: str,
     services,
+    background: dict | None = None,
 ) -> None:
-    """Preserve failed task work and apply bounded retry bookkeeping."""
+    """Preserve failed task work and apply bounded retry bookkeeping.
+
+    ``background`` (GH #421) carries the background-command fields of the run-history label
+    when the worker left commands behind; they are kept beside the failure ``cause``."""
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_failed', stop=True)
+    reason = {
+        "run_id": str(worker.get("run_id")),
+        "agent_id": agent_id,
+        "cause": status,
+        "task_id": task_id,
+    }
+    for field, value in (background or {}).items():
+        if field.startswith("background_commands"):
+            reason[field] = value
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -99,16 +113,17 @@ def drain_task_failure(
         returncode,
         worker.get("log_path"),
         diff,
-        kill_reason=json.dumps(
-            {
-                "run_id": str(worker.get("run_id")),
-                "agent_id": agent_id,
-                "cause": status,
-                "task_id": task_id,
-            }
-        ),
+        kill_reason=json.dumps(reason),
     ):
         services._reap_sandbox_artifacts(worker)  # I4: reap the wake's container once stamped
+        if background:
+            bg.saved(worker, worker.get("proc"))
+    elif background:
+        # GH #421 review round 14: this worker is retired below. The outbox retries this exact
+        # run-history write on later reaper passes; the retry only writes history, so the
+        # failure is never drained or counted twice.
+        bg.retain_history(api_base, worker, services, status, returncode, diff,
+                          json.dumps(reason))
     key = (agent_id, task_id)
     failed_drains[key] = failed_drains.get(key, 0) + 1
     attempts = failed_drains[key]

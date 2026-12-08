@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import time
 
 from . import notifier_deliverables
 from . import notifier_worktree_gc
 from . import notifier_workflow
 from . import notifier_managed_jobs
+from . import notifier_background_survivors as bg
 
 
 def _save_task_result(api_base, aid, worker, diff, failed_drains, services):
@@ -41,6 +44,50 @@ def _release_worker(api_base, aid, worker, lane, kind, services, *, task=False):
     )
 
 
+def _stray_background(proc, settle_secs=2.0, known=None):
+    """GH #421: background commands the worker left behind (they outlive it).
+
+    Returns ``(found, still_running)``. Only processes the worker provably owns count (see
+    notifier_background_survivors). Re-checked after ``settle_secs`` so helpers the runtime is
+    still shutting down (for example MCP servers) are not reported. Survivors are stopped:
+    nothing supervises them; ``still_running`` lists any that could not be stopped."""
+    if not isinstance(proc, subprocess.Popen) or proc.returncode is None:
+        return [], []  # only a real, already-reaped worker leader
+    try:
+        return bg.sweep(bg.ownership_for(proc, known), settle_secs)
+    except Exception:
+        return [], []
+
+
+def _exit_reason(api_base, worker, stray, services, still_running=None):
+    """Run-history label for an ordinary exit; None when there is nothing to say."""
+    reason = None
+    if stray:
+        # Review round 12: a forced stop whose run-history write failed left its own cause
+        # (a checkpoint, for example); the history saved now keeps it.
+        base = dict(worker.get("bg_pending_reason") or {})
+        base["run_id"] = str(worker.get("run_id"))
+        reason = bg.kill_reason(stray, base, still_running)
+    elif _waiting_for_command(api_base, worker, services):
+        reason = {"run_id": str(worker.get("run_id")), "cause": WAITING_FOR_COMMAND}
+    return json.dumps(reason) if reason else None
+
+
+WAITING_FOR_COMMAND = "waiting_for_command"
+
+
+def _waiting_for_command(api_base, worker, services):
+    """True when the worker yielded (`orcha job yield`) to wait for a running command."""
+    getter = getattr(services, "_get_json", None)
+    if not (getter and worker.get("run_id")):
+        return False
+    try:
+        wait = getter(f"{api_base}/api/runs/{worker.get('run_id')}/job-wait")
+    except Exception:
+        return False
+    return bool(wait and wait.get("waiting"))
+
+
 def handle_exited(
     api_base,
     aid,
@@ -56,19 +103,37 @@ def handle_exited(
     proc = worker["proc"]
     lane = worker.get("lane", "work")
     notifier_managed_jobs.prepare(api_base, worker, services, reason='worker_exited', stop=True)
+    # Review round 11: what an earlier kill (a checkpoint, for example) already stopped
+    # cannot be rediscovered here, so its evidence is joined with this sweep.
+    stray, still_running = bg.merge(
+        bg.take_cleanup(proc), _stray_background(proc, known=worker.get("bg_owner")))
+    quiet_note = bool(worker.get("bg_note_quiet"))
+    # A forced stop that already reported these commands (a workflow checkpoint) is not
+    # repeated on the thread.
+    new_stray = [row for row in stray if row["pid"] not in set(worker.get("bg_reported_pids") or ())]
+    exit_reason = _exit_reason(api_base, worker, stray, services, still_running)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
     runtime = services._normalize_runtime(
         (worker.get("respawn_ctx") or {}).get("model_runtime")
     )
-    status = "exited"
-    if runtime == services.RUNTIME_CODEX and not worker.get('workflow_checkpoint_finished'):
+    # Review round 13: a forced stop (a checkpoint, for example) whose run-history write
+    # failed is finalized here as that stop, under its own status and cause. Its signal exit
+    # is not an unexpected Codex failure, so it never takes the failure drain.
+    pending_status = worker.get("bg_pending_status") if worker.get("bg_pending_reason") else None
+    status = pending_status or "exited"
+    if (pending_status is None and runtime == services.RUNTIME_CODEX
+            and not worker.get('workflow_checkpoint_finished')):
         status = services._codex_exit_status(worker.get("log_path"), proc.returncode)
     is_task_worktree = bool(worker.get("task_worktree"))
     is_task_bound = bool(worker.get("task_bound", is_task_worktree))
     task_id = (worker.get("respawn_ctx") or {}).get("task_id")
     if is_task_bound and status in ("rate_limited", "failed"):
+        # Review round 8: a failed or rate-limited exit keeps its own cause and cooldown, but
+        # the background commands cleanup found (and any still running) stay in run history
+        # and on the task thread, with the same recovery advice as an ordinary exit.
+        extra = {"background": bg.kill_reason(stray, None, still_running)} if stray else {}
         services._drain_task_failure(
             api_base,
             worker,
@@ -85,7 +150,11 @@ def handle_exited(
             live_workers=live_workers,
             pid=proc.pid,
             drain_desc="drained",
+            **extra,
         )
+        if new_stray:
+            bg.report(api_base, worker, stray, services, still_running=still_running,
+                      wake=not quiet_note)
         notifier_workflow.confirm_exit(api_base, aid, worker)
         return
     if worker.get('workflow_checkpoint_finished') or services._finish_run(
@@ -95,9 +164,17 @@ def handle_exited(
         proc.returncode,
         worker.get("log_path"),
         diff,
+        **({"kill_reason": exit_reason} if exit_reason else {}),
     ):
+        bg.saved(worker, proc)  # review round 12
         services._reap_sandbox_artifacts(worker)  # I4: clean completion — reap once stamped
         notifier_workflow.confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, status, proc.returncode, diff, exit_reason)
+    if new_stray and is_task_bound:
+        bg.report(api_base, worker, stray, services, still_running=still_running,
+                      wake=not quiet_note)
     if is_task_bound:
         # Non-code deliverables: upload <cwd>/.orcha/outputs/* to the task (no-op when the
         # folder is absent; best-effort, never raises; before the checkpoint commit).
@@ -160,7 +237,7 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
     proc = worker["proc"]
     lane = worker.get("lane", "work")
     notifier_managed_jobs.prepare(api_base, worker, services, reason=cause, stop=True)
-    services._kill_worker(proc, graceful=True)
+    cleaned = services._kill_worker(proc, graceful=True)
     diff = services._capture_diff(
         worker.get("worktree") or worker.get("base_cwd")
     )
@@ -170,6 +247,9 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
         "cause": cause,
         "by": actor,
     }
+    # Review round 11: cleanup's evidence stays in run history and on the thread, as a quiet
+    # note (a human stop or lost authority never restarts the task).
+    diag = bg.forced_stop(api_base, worker, proc, services, diag, cleaned)
     if services._finish_run(
         api_base,
         worker.get("run_id"),
@@ -179,9 +259,14 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
         diff,
         kill_reason=json.dumps(diag),
     ):
+        bg.saved(worker, proc)  # review round 12: evidence pending until history is saved
         # I4 (force-rm: takes a still-stopping container down with it, post-stamp)
         services._reap_sandbox_artifacts(worker)
         notifier_workflow.confirm_exit(api_base, aid, worker)
+    else:
+        # Review round 13: this worker is retired below; the outbox retries the history.
+        bg.retain_history(api_base, worker, services, "killed", proc.returncode, diff,
+                          json.dumps(diag))
     services._safe_teardown_worktree(
         worker.get("base_cwd"), worker.get("worktree"), worker.get("branch")
     )
