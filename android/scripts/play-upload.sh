@@ -5,7 +5,8 @@
 #   android/scripts/play-upload.sh --release-status draft   # extra flags go to Gradle Play Publisher
 #
 # Needs release.properties (default ~/Embodent-Android-Keys/release.properties, or set
-# EMBODENT_RELEASE_PROPERTIES) with the signing keys and playServiceAccountJson.
+# EMBODENT_RELEASE_PROPERTIES; a relative path is read from the current folder) with the
+# signing keys and playServiceAccountJson.
 # See the Release section in android/README.md.
 set -euo pipefail
 
@@ -20,6 +21,8 @@ fail() {
 }
 
 [[ -f "$props" ]] || fail "release settings file not found: $props"
+# Make the path absolute now: the script changes folder before it starts Gradle.
+props="$(cd "$(dirname "$props")" && pwd)/$(basename "$props")"
 
 prop() {
   # Last value wins, like java.util.Properties; surrounding spaces are trimmed.
@@ -29,7 +32,7 @@ prop() {
 resolve() {
   case "$1" in
     /*) printf '%s\n' "$1" ;;
-    *) printf '%s/%s\n' "$(cd "$(dirname "$props")" && pwd)" "$1" ;;
+    *) printf '%s/%s\n' "$(dirname "$props")" "$1" ;;
   esac
 }
 
