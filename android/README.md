@@ -39,7 +39,9 @@ or the Play service-account JSON.
 ### Local release settings
 
 Gradle reads `~/Embodent-Android-Keys/release.properties` (override with
-`-Pembodent.releaseProperties=/path/to/release.properties`):
+`-Pembodent.releaseProperties=/path/to/release.properties`; a relative path is read
+from the `android/` folder. `scripts/play-upload.sh` takes the override from
+`EMBODENT_RELEASE_PROPERTIES`, relative to the folder you run it from):
 
 ```properties
 storeFile=/Users/<you>/Embodent-Android-Keys/embodent-upload.jks

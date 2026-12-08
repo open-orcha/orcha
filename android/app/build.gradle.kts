@@ -12,11 +12,12 @@ plugins {
 // Release signing and Play upload settings live OUTSIDE the repo. Never commit keys or passwords.
 // Default file: ~/Embodent-Android-Keys/release.properties.
 // Override: ./gradlew -Pembodent.releaseProperties=/path/to/release.properties ...
+// (a relative override path is read from the android/ folder).
 // Keys: storeFile, storePassword, keyAlias, keyPassword, playServiceAccountJson.
 // File paths in it may be absolute or relative to the release.properties folder.
 // Without the file, debug builds and tests work as before; only a signed release bundle needs it.
 val releasePropertiesFile: File =
-    providers.gradleProperty("embodent.releaseProperties").orNull?.let { File(it) }
+    providers.gradleProperty("embodent.releaseProperties").orNull?.let { rootProject.file(it) }
         ?: File(System.getProperty("user.home"), "Embodent-Android-Keys/release.properties")
 val releaseProperties = Properties().apply {
     if (releasePropertiesFile.isFile) releasePropertiesFile.inputStream().use { load(it) }
