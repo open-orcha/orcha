@@ -9,7 +9,12 @@ import sys
 import time
 
 from . import notifier_startup_preflight as _preflight
-from .notifier_reply_style import delivered_style, forget_delivered, turn_style_note
+from .notifier_reply_style import (
+    chat_reply_style,
+    delivered_style,
+    forget_delivered,
+    turn_style_note,
+)
 from .notifier_routing_handoff import carry_previous_checkout
 
 
@@ -137,7 +142,7 @@ def start_candidate(
         # Reply style: a resumed session keeps its first prompt, so a changed style (or, when
         # the last one is unknown, the current style) rides on the resume prompt.
         style_note = turn_style_note(
-            candidate.get("reply_style"),
+            chat_reply_style(candidate),
             delivered=delivered_style(conv_id),
         )
         if style_note:
@@ -260,7 +265,7 @@ def start_candidate(
         "conversation_ack_ts": candidate.get("conversation_ack_ts"),
         "resume_session_id": session_id if use_resume else None,
         # The style this turn delivered, recorded once its reply is posted (finish()).
-        **({"reply_style_sent": candidate.get("reply_style")} if style_sent else {}),
+        **({"reply_style_sent": chat_reply_style(candidate)} if style_sent else {}),
         "run_token": token,
         "hard_deadline": time.time() + services.HARD_CAP_MIN_SECS,
         "last_size": 0,

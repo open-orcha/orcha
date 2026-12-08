@@ -1,8 +1,10 @@
-"""Reply style (mig 102 / sqlite 032): how agents write to people.
+"""Reply style (mig 102, 104 / sqlite 033, 034): how agents write to people.
 
 One choice per project — ``normal`` (default), ``caveman`` or ``asd_ste100`` — set in Project
 settings. A conversation or a task thread can override it from the composer chip; ``null``
-clears the override so the thread follows the project again. The notifier reads all three
+clears the override so the thread follows the project again. A thread (never the project) can
+also pick a length — ``one_sentence``, ``few_lines`` or ``expand`` — for its conversation
+replies and task-thread posts. A value that is not allowed is refused with HTTP 400. The notifier reads all three
 values from ``GET /api/agents/{aid}/protocol`` (``reply_style``) on every wake and adds the
 chosen style's rules to the agent prompt (orcha_cli/notifier_reply_style.py).
 
@@ -13,15 +15,18 @@ chosen style's rules to the agent prompt (orcha_cli/notifier_reply_style.py).
   GET /api/tasks/{tid}/reply-style                override + project + effective style
   PUT /api/tasks/{tid}/reply-style                set / clear the override (any human member)
 
+The project routes take the three project values; the thread routes take those and the three
+lengths.
+
 Every change is logged as a ``reply_style_changed`` project event.
 """
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
@@ -32,14 +37,28 @@ from portal_backend.identity_routes import (
     require_member_read,
     trusted_actor,
 )
-from portal_backend.reply_style import clean_style, project_style
+from portal_backend.reply_style import (
+    LENGTH_STYLES,
+    PROJECT_REPLY_STYLES,
+    REPLY_STYLES,
+    clean_style,
+    project_style,
+)
 
 SETTINGS_GRANT = "manage_agents"
 
 ReplyStyle = Literal["normal", "caveman", "asd_ste100"]
+ThreadStyle = Literal["normal", "caveman", "asd_ste100", "one_sentence", "few_lines", "expand"]
+# Request values are checked in the route (HTTP 400 with a plain reason), so they are typed as
+# strings; the allowed values still show in /openapi.json.
+ReplyStyleIn = Annotated[str, WithJsonSchema(
+    {"type": "string", "enum": list(PROJECT_REPLY_STYLES)})]
+ThreadStyleIn = Annotated[str, WithJsonSchema({"type": "string", "enum": list(REPLY_STYLES)})]
 
 _STYLE_HELP = ("normal: no style rules (default). caveman: terse, filler-free, fragments OK. "
                "asd_ste100: ASD-STE100 Simplified Technical English.")
+_THREAD_HELP = (_STYLE_HELP + " Thread only: one_sentence: one concise sentence. few_lines: one "
+                "paragraph of 1 to 4 lines. expand: a full, elaborated explanation.")
 
 
 # ------------------------------------------------------------------ models
@@ -50,7 +69,7 @@ class ProjectReplyStyle(BaseModel):
 
 
 class ProjectReplyStyleUpdate(BaseModel):
-    reply_style: ReplyStyle = Field(description=_STYLE_HELP)
+    reply_style: ReplyStyleIn = Field(description=_STYLE_HELP)
     actor_agent_id: Optional[str] = Field(default=None, description="The human making the change")
 
 
@@ -58,16 +77,17 @@ class ThreadReplyStyle(BaseModel):
     thread_kind: Literal["conversation", "task"]
     thread_id: str
     container_id: str
-    override: Optional[ReplyStyle] = Field(
+    override: Optional[ThreadStyle] = Field(
         default=None, description="This thread's own style; null follows the project setting")
     project_reply_style: ReplyStyle
-    effective_reply_style: ReplyStyle = Field(
+    effective_reply_style: ThreadStyle = Field(
         description="The style agents use on this thread: the override, else the project setting")
 
 
 class ThreadReplyStyleUpdate(BaseModel):
-    reply_style: Optional[ReplyStyle] = Field(
-        description="The thread's style, or null to follow the project setting again")
+    reply_style: Optional[ThreadStyleIn] = Field(
+        description="The thread's style, or null to follow the project setting again. "
+                    + _THREAD_HELP)
     actor_agent_id: Optional[str] = Field(default=None, description="The human making the change")
 
 
@@ -77,6 +97,17 @@ def _valid(kind: str, value: str) -> str:
     if not valid_uuid(value):
         raise HTTPException(400, f"{kind} is not a valid UUID")
     return value
+
+
+def _allowed(value: str, allowed: tuple, what: str) -> str:
+    """``value`` if it is one of ``allowed``, else HTTP 400 that names the allowed values."""
+    if value in allowed:
+        return value
+    if value in LENGTH_STYLES:
+        raise HTTPException(400, f"reply_style '{value}' is a length for one conversation or "
+                                 f"task, not {what}. Allowed: {', '.join(allowed)}")
+    raise HTTPException(400, f"reply_style '{value}' is not a known style for {what}. "
+                             f"Allowed: {', '.join(allowed)}")
 
 
 def _human_member(cur, request, cid, claimed) -> str:
@@ -118,12 +149,14 @@ def _get_thread(kind: str, thread_id: str, request: Request) -> dict:
 
 def _put_thread(kind: str, thread_id: str, body: ThreadReplyStyleUpdate, request: Request) -> dict:
     table = "conversations" if kind == "conversation" else "tasks"
+    after = body.reply_style
+    if after is not None:
+        _allowed(after, REPLY_STYLES, f"a {kind}")
     with db_cursor() as (conn, cur):
         row = _thread_row(cur, kind, thread_id)
         cid = str(row["container_id"])
         actor = _human_member(cur, request, cid, body.actor_agent_id)
         before = clean_style(row["reply_style"])
-        after = body.reply_style
         cur.execute(f"UPDATE {table} SET reply_style=%s WHERE id=%s", (after, thread_id))
         if after != before:
             log_event(cur, cid, "human", actor, kind, thread_id, "reply_style_changed",
@@ -150,6 +183,7 @@ def put_project_reply_style(cid: str, body: ProjectReplyStyleUpdate, request: Re
     """Set the project's reply style (owner or manage_agents). Agents use it from their next
     wake on every conversation and task thread that has no override of its own."""
     _valid("container_id", cid)
+    _allowed(body.reply_style, PROJECT_REPLY_STYLES, "the project setting")
     with db_cursor() as (conn, cur):
         require_container(cur, cid)
         enforce_grant(cur, request, cid, SETTINGS_GRANT)

@@ -12,7 +12,12 @@ from .notifier_handoff_policy import (
 )
 from .notifier_protocol import _render_protocol, _render_resume_context, _render_task_body
 from .notifier_deliverables import DELIVERABLES_GUIDANCE
-from .notifier_reply_style import reply_style_section, resolve_reply_style, turn_style_note
+from .notifier_reply_style import (
+    reply_style_section,
+    resolve_project_style,
+    resolve_reply_style,
+    turn_style_note,
+)
 
 # #325: the standing plain-language rule for every message an agent sends a HUMAN. Orcha is
 # built for non-engineers to run their own agent teams, so communication clarity is a product
@@ -269,8 +274,12 @@ def format_persona(persona: Optional[dict], digest: Optional[dict],
         # Reply style (project setting, per-thread override): the chosen style's rules ride
         # right after the guardrail so every lane that writes to people gets them. Normal adds
         # nothing. Read from the protocol, which is fetched fresh every wake.
+        # A thread's length choice (one sentence / a few lines / expand) also needs the project's
+        # style, which still governs plans, verification requests and requests to people.
+        style_block = (protocol or {}).get("reply_style")
         style_section = reply_style_section(
-            resolve_reply_style((protocol or {}).get("reply_style"), lane)
+            resolve_reply_style(style_block, lane),
+            resolve_project_style(style_block),
         )
         if style_section:
             parts.append(style_section)

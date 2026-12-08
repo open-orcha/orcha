@@ -27,7 +27,7 @@ from portal_backend.guards import (
 )
 from portal_backend.identity_routes import require_member_read
 from portal_backend.orphan_lease_routes import ORPHAN_LEASE_SECS
-from portal_backend.reply_style import DEFAULT_REPLY_STYLE, clean_style
+from portal_backend.reply_style import DEFAULT_REPLY_STYLE, clean_project_style, clean_style
 from portal_backend.limits import MAX_PROMPT_BATCH_CHARS
 from portal_backend.model_policy import (
     MODEL_IDS,
@@ -170,9 +170,11 @@ def active_conversations(cid: str, request: Request):
             r.pop("turn_budget", None)
             r.pop("_secs_since_woken", None)
             r["reply_style_override"] = clean_style(r["reply_style_override"])
-            r["reply_style"] = (r["reply_style_override"]
-                                or clean_style(r.pop("_project_reply_style", None))
-                                or DEFAULT_REPLY_STYLE)
+            # The project's own style rides too: a length override (one sentence / a few lines /
+            # expand) leaves plans and requests to people in the project's style.
+            r["project_reply_style"] = (clean_project_style(r.pop("_project_reply_style", None))
+                                        or DEFAULT_REPLY_STYLE)
+            r["reply_style"] = r["reply_style_override"] or r["project_reply_style"]
             # Even while migration is deferred for a busy worker, the next turn
             # must boot cold rather than resume a pinned session's retired model.
             if r["model"] in RETIRED_MODEL_IDS:

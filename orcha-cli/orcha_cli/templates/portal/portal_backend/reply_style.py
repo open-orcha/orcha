@@ -1,26 +1,36 @@
-"""Reply style lookups shared by the reply-style routes and the wake protocol (mig 102).
+"""Reply style lookups shared by the reply-style routes and the wake protocol (mig 102, 104).
 
 Stored values: containers.reply_style (project setting, default normal) and the nullable
 per-thread overrides conversations.reply_style / tasks.reply_style (NULL follows the project).
+A thread also takes a length choice (one_sentence, few_lines, expand); a project never does.
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-REPLY_STYLES = ("normal", "caveman", "asd_ste100")
+PROJECT_REPLY_STYLES = ("normal", "caveman", "asd_ste100")
+LENGTH_STYLES = ("one_sentence", "few_lines", "expand")
+# Every value a conversation or a task thread can hold.
+REPLY_STYLES = PROJECT_REPLY_STYLES + LENGTH_STYLES
 DEFAULT_REPLY_STYLE = "normal"
 
 
 def clean_style(value) -> Optional[str]:
-    """A stored style if it is one we know, else None (an unknown value never reaches a prompt)."""
+    """A stored thread style if it is one we know, else None (an unknown value never reaches a
+    prompt)."""
     return value if value in REPLY_STYLES else None
+
+
+def clean_project_style(value) -> Optional[str]:
+    """A stored project style if it is one a project can hold, else None."""
+    return value if value in PROJECT_REPLY_STYLES else None
 
 
 def project_style(cur, cid) -> str:
     cur.execute("SELECT reply_style FROM containers WHERE id=%s", (cid,))
     row = cur.fetchone()
-    return clean_style(row["reply_style"] if row else None) or DEFAULT_REPLY_STYLE
+    return clean_project_style(row["reply_style"] if row else None) or DEFAULT_REPLY_STYLE
 
 
 def reply_style_for_prompt(cur, cid, *, task_id=None, agent_id=None) -> dict:

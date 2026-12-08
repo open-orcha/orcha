@@ -825,6 +825,7 @@
             "model_runtime": "str",
             "pending_human": "bool",
             "pending_inbox": "int",
+            "project_reply_style": "str",
             "reasoning_effort": "null",
             "reply_style": "str",
             "reply_style_override": "null",

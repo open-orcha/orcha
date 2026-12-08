@@ -1,9 +1,10 @@
 /**
  * Reply style (mig 102): Settings → Execution › Agent replies sets the project style
  * (Normal / Caveman / ASD-STE100, owner or manage_agents), and the chip by a composer
- * overrides it for one conversation / task ("Project default" clears the override).
+ * overrides it for one conversation / task ("Project default" clears the override). The chip
+ * also offers the lengths One sentence / A few lines / Expand; Settings never does.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReplyStyleChip, replyStyleChipText } from "../../components/ReplyStyleChip";
@@ -116,6 +117,18 @@ describe("Settings → Execution › Agent replies", () => {
     expect(await radio("Caveman")).toHaveAttribute("aria-checked", "true");
   });
 
+  it("offers the three project styles only: no length choice", async () => {
+    install();
+    asIdentity({ agent_id: "h1", alias: "kedar", member_role: "owner", grants: [] });
+    renderExecution();
+    await radio("Normal");
+    const group = screen.getByRole("radiogroup", { name: "Reply style" });
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Normal", "Caveman", "ASD-STE100"]);
+    for (const name of ["One sentence", "A few lines", "Expand"]) {
+      expect(screen.queryByRole("radio", { name })).toBeNull();
+    }
+  });
+
   it("a member without manage_agents gets the grant reason and writes nothing", async () => {
     install();
     asIdentity({ agent_id: "h1", alias: "kedar", member_role: "member", grants: [] });
@@ -148,6 +161,50 @@ describe("Reply style chip by the composer", () => {
       .toBe("Style: Caveman (project)");
     expect(replyStyleChipText({ override: "normal", project_reply_style: "caveman", effective_reply_style: "normal" }))
       .toBe("Style: Normal");
+    expect(replyStyleChipText({ override: "one_sentence", project_reply_style: "caveman", effective_reply_style: "one_sentence" }))
+      .toBe("Style: One sentence");
+    expect(replyStyleChipText({ override: "few_lines", project_reply_style: "normal", effective_reply_style: "few_lines" }))
+      .toBe("Style: A few lines");
+    expect(replyStyleChipText({ override: "expand", project_reply_style: "normal", effective_reply_style: "expand" }))
+      .toBe("Style: Expand");
+  });
+
+  it("lists Project default, then the Style group and the Length group", async () => {
+    install();
+    project = "caveman";
+    asIdentity({ agent_id: "h1", alias: "kedar", member_role: "member", grants: [] });
+    renderChip();
+    const select = await screen.findByRole("combobox", { name: "Reply style for this task" }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
+      ["", "Project default (Caveman)"],
+      ["normal", "Normal"], ["caveman", "Caveman"], ["asd_ste100", "ASD-STE100"],
+      ["one_sentence", "One sentence"], ["few_lines", "A few lines"], ["expand", "Expand"],
+    ]);
+    const groups = Array.from(select.querySelectorAll("optgroup"));
+    expect(groups.map((g) => g.label)).toEqual(["Style", "Length"]);
+    expect(Array.from(groups[1].querySelectorAll("option")).map((o) => o.value)).toEqual(["one_sentence", "few_lines", "expand"]);
+  });
+
+  it.each([
+    ["one_sentence", "One sentence"], ["few_lines", "A few lines"], ["expand", "Expand"],
+  ])("picks the length %s for this task only, then Project default removes it", async (value, label) => {
+    install();
+    project = "caveman";
+    asIdentity({ agent_id: "h1", alias: "kedar", member_role: "member", grants: [] });
+    renderChip();
+    const select = await screen.findByRole("combobox", { name: "Reply style for this task" }) as HTMLSelectElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    await act(async () => { fireEvent.change(select, { target: { value } }); });
+    await waitFor(() => expect(puts()).toEqual([
+      { url: "/api/tasks/t1/reply-style", method: "PUT", body: { reply_style: value, actor_agent_id: "h1" } },
+    ]));
+    await waitFor(() => expect(screen.getByTestId("reply-style-chip")).toHaveTextContent("Style: " + label));
+    expect(screen.getByTestId("reply-style-chip")).not.toHaveTextContent("(project)");
+    expect(await screen.findByText("Reply style for this task: " + label + ".")).toBeInTheDocument();
+    await act(async () => { fireEvent.change(select, { target: { value: "" } }); });
+    await waitFor(() => expect(puts()[1]?.body).toEqual({ reply_style: null, actor_agent_id: "h1" }));
+    await waitFor(() => expect(screen.getByTestId("reply-style-chip")).toHaveTextContent("Style: Caveman (project)"));
+    expect(puts().some((c) => c.url === "/api/containers/c1/reply-style")).toBe(false);
   });
 
   it("overrides the project style for this task only, then goes back to the project default", async () => {
