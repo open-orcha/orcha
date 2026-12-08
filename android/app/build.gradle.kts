@@ -110,12 +110,29 @@ tasks.configureEach {
 // Gradle Play Publisher: `./gradlew publishReleaseBundle` (or scripts/play-upload.sh) uploads the
 // signed bundle to the internal testing track. The service-account JSON path comes from
 // release.properties (playServiceAccountJson), never from the repo.
+// Only an upload talks to Play. Plain builds (bundleRelease, tests) stay offline and need no
+// service-account key.
+val playUploadRequested = gradle.startParameter.taskNames.any {
+    it.substringAfterLast(':').startsWith("publish", ignoreCase = true)
+}
 play {
     track.set("internal")
     defaultToAppBundles.set(true)
     // Each upload gets the next free version code above the highest one on Play.
-    resolutionStrategy.set(ResolutionStrategy.AUTO)
-    releaseProperty("playServiceAccountJson")?.let { serviceAccountCredentials.set(releaseFile(it)) }
+    // AUTO asks Play during the build, so it is set only for an upload.
+    if (playUploadRequested) resolutionStrategy.set(ResolutionStrategy.AUTO)
+    val credentials = releaseProperty("playServiceAccountJson")?.let { releaseFile(it) }
+    if (credentials?.isFile == true) {
+        serviceAccountCredentials.set(credentials)
+    } else if (playUploadRequested && System.getenv("ANDROID_PUBLISHER_CREDENTIALS") == null) {
+        throw GradleException(
+            if (credentials == null) {
+                "No Play credentials: playServiceAccountJson is not set in $releasePropertiesFile"
+            } else {
+                "No Play credentials: service-account JSON not found at $credentials"
+            } + ". See the Release section in android/README.md.",
+        )
+    }
 }
 
 dependencies {
