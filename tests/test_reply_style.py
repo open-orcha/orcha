@@ -598,6 +598,18 @@ def test_length_leaves_plans_and_requests_in_the_project_style():
     assert length_section("expand", "expand") == length_section("expand", "pirate") == length_section("expand")
 
 
+@pytest.mark.parametrize("length", LENGTH_STYLES)
+def test_length_keeps_every_asd_ste100_rule_for_plans_and_requests(length):
+    """A length never shortens the project's ASD-STE100 rules: each rule of the project
+    section is in the length section too, word for word."""
+    section = length_section(length, "asd_ste100")
+    rules = notifier_reply_style._STE_RULES.split("\n")
+    assert len(rules) >= 5
+    for rule in rules:
+        assert rule in section and rule in reply_style_section("asd_ste100")
+    assert "20 words or fewer per step." in section
+
+
 def test_length_is_picked_by_lane_and_never_from_the_project():
     block = {"project": "caveman", "task": "one_sentence", "conversation": "expand"}
     assert resolve_reply_style(block, "work") == "one_sentence"
