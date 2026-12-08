@@ -6,7 +6,8 @@
  *
  * Reads GET /api/containers/{cid}/reply-style; writes PUT … {reply_style, actor_agent_id}
  * (owner or manage_agents; without it the control is disabled and says why). A conversation or
- * task can override it from the chip by its composer (ReplyStyleChip). Older backends (404)
+ * task can override it from the chip by its composer (ReplyStyleChip). The chip's length choices
+ * (One sentence, A few lines, Expand) are for one thread only and are never offered here. Older backends (404)
  * render nothing.
  */
 import { useEffect, useState } from "react";

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from .notifier_reply_style import delivered_style, remember_delivered
+from .notifier_reply_style import chat_reply_style, delivered_style, remember_delivered
 
 
 def feed(services, api_base, conv_id, candidate, resident) -> None:
@@ -25,7 +25,7 @@ def feed(services, api_base, conv_id, candidate, resident) -> None:
             if next_turn["content"]
             else attachment_feed
         )
-    reply_style = candidate.get("reply_style")
+    reply_style = chat_reply_style(candidate)
     if not services._send_user_turn(
         resident["proc"],
         services._wrap_conversation_turn(

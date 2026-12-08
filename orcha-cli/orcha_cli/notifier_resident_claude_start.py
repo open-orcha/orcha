@@ -9,7 +9,7 @@ import time
 from . import notifier_resident_claude_feed as _feed_service
 from . import notifier_startup_preflight as _preflight
 from .notifier_routing_handoff import carry_previous_checkout
-from .notifier_reply_style import remember_delivered
+from .notifier_reply_style import chat_reply_style, remember_delivered
 from .launch_model import admitted_candidate
 
 
@@ -301,7 +301,7 @@ def _boot(
         services._RESIDENT_RESUME_FAILED.discard(conv_id)
         # A fresh session writes in the style its boot prompt carried. A resumed one keeps
         # whatever it last received (remembered, or unknown after a restart).
-        remember_delivered(conv_id, candidate.get("reply_style"))
+        remember_delivered(conv_id, chat_reply_style(candidate))
     return resident
 
 

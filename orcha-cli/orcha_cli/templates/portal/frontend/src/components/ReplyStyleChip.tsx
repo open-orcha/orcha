@@ -3,7 +3,11 @@
  * thread, and switches it for this conversation / task only.
  *
  *   GET /api/{conversations|tasks}/{id}/reply-style → {override, project_reply_style, effective_reply_style}
- *   PUT … {reply_style: "normal" | "caveman" | "asd_ste100" | null, actor_agent_id}
+ *   PUT … {reply_style: "normal" | "caveman" | "asd_ste100" | "one_sentence" | "few_lines" | "expand" | null, actor_agent_id}
+ *
+ * One list, two groups: Style (the project's choices) and Length (One sentence, A few lines,
+ * Expand). A length exists only here: a thread can pick it, a project cannot. It shapes the
+ * agent's replies and posts on this thread; plans and requests to people keep the project style.
  *
  * "Project default" sends null, so the thread follows Project settings again. The project
  * setting itself lives in Settings › Execution › Agent replies (ReplyStyleRow). Agents read the
@@ -31,15 +35,37 @@ export const REPLY_STYLE_DESC: Record<ReplyStyle, string> = {
 
 export const REPLY_STYLES = Object.keys(REPLY_STYLE_LABEL) as ReplyStyle[];
 
+/** Thread-only choices: how long the agent's replies on one conversation / task are. */
+export type ReplyLength = "one_sentence" | "few_lines" | "expand";
+
+export const REPLY_LENGTH_LABEL: Record<ReplyLength, string> = {
+  one_sentence: "One sentence",
+  few_lines: "A few lines",
+  expand: "Expand",
+};
+
+export const REPLY_LENGTH_DESC: Record<ReplyLength, string> = {
+  one_sentence: "One concise sentence.",
+  few_lines: "One paragraph of 1 to 4 lines.",
+  expand: "A full, elaborated explanation.",
+};
+
+export const REPLY_LENGTHS = Object.keys(REPLY_LENGTH_LABEL) as ReplyLength[];
+
+/** Everything a thread can be set to: a project style or a length. */
+export type ThreadStyle = ReplyStyle | ReplyLength;
+
+export const THREAD_STYLE_LABEL: Record<ThreadStyle, string> = { ...REPLY_STYLE_LABEL, ...REPLY_LENGTH_LABEL };
+
 export interface ThreadReplyStyle {
-  override: ReplyStyle | null;
+  override: ThreadStyle | null;
   project_reply_style: ReplyStyle;
-  effective_reply_style: ReplyStyle;
+  effective_reply_style: ThreadStyle;
 }
 
 /** The chip's text (pure, tested): the style in use, marked when it comes from the project. */
 export function replyStyleChipText(s: ThreadReplyStyle): string {
-  return "Style: " + REPLY_STYLE_LABEL[s.effective_reply_style] + (s.override ? "" : " (project)");
+  return "Style: " + THREAD_STYLE_LABEL[s.effective_reply_style] + (s.override ? "" : " (project)");
 }
 
 function threadUrl(kind: "conversation" | "task", id: string): string {
@@ -71,7 +97,7 @@ export function ReplyStyleChip({ kind, id }: { kind: "conversation" | "task"; id
 
   const change = async (value: string) => {
     if (!auth.human) return;
-    const next = value === "" ? null : (value as ReplyStyle);
+    const next = value === "" ? null : (value as ThreadStyle);
     setBusy(true);
     try {
       const d = await sendJSON<ThreadReplyStyle>("PUT", threadUrl(kind, id), {
@@ -79,7 +105,7 @@ export function ReplyStyleChip({ kind, id }: { kind: "conversation" | "task"; id
         actor_agent_id: auth.human.id,
       });
       setStyle(d);
-      toast(next ? "Reply style for " + where + ": " + REPLY_STYLE_LABEL[next] + "." : "This thread now follows the project reply style.", "ok");
+      toast(next ? "Reply style for " + where + ": " + THREAD_STYLE_LABEL[next] + "." : "This thread now follows the project reply style.", "ok");
     } catch {
       toast("Couldn't change the reply style.", "danger");
     }
@@ -97,9 +123,16 @@ export function ReplyStyleChip({ kind, id }: { kind: "conversation" | "task"; id
         onChange={(e) => void change(e.target.value)}
       >
         <option value="">Project default ({REPLY_STYLE_LABEL[style.project_reply_style]})</option>
-        {REPLY_STYLES.map((k) => (
-          <option key={k} value={k}>{REPLY_STYLE_LABEL[k]}</option>
-        ))}
+        <optgroup label="Style">
+          {REPLY_STYLES.map((k) => (
+            <option key={k} value={k} title={REPLY_STYLE_DESC[k]}>{REPLY_STYLE_LABEL[k]}</option>
+          ))}
+        </optgroup>
+        <optgroup label="Length">
+          {REPLY_LENGTHS.map((k) => (
+            <option key={k} value={k} title={REPLY_LENGTH_DESC[k]}>{REPLY_LENGTH_LABEL[k]}</option>
+          ))}
+        </optgroup>
       </select>
     </label>
   );

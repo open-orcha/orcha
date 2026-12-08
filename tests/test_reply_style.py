@@ -7,8 +7,15 @@ Prompt: GET /protocol carries {project, task, conversation}; the notifier picks 
 by lane (thread beats project), Normal adds nothing, and each style keeps the fixed rules (exact
 code/paths/quotes, one Normal reply on "elaborate", GitHub and agent-to-agent stay Normal, plans
 never Caveman). Everything is in /openapi.json.
+
+Lengths (mig 104 / sqlite 034): a conversation or a task thread can also pick one_sentence,
+few_lines or expand. The project setting refuses them (HTTP 400, like any unknown value). A length
+shapes conversation replies and task-thread posts only; plans, verification requests and requests
+to people keep the project's style.
 """
 import json
+import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -16,9 +23,13 @@ from orcha_cli import notifier, notifier_reply_style
 from orcha_cli.notifier_reply_style import (
     ASD_STE100_SECTION,
     CAVEMAN_SECTION,
+    LENGTH_STYLES,
     NORMAL_TURN_NOTE,
+    chat_reply_style,
+    length_section,
     resolve_reply_style,
     reply_style_section,
+    turn_style_note,
 )
 from test_evidence_pack import HUBOT, OCTO, VERA, _members
 from test_resident_session import ResidentProc, _codex_resume_conv, _wire, _wire_codex_spawn
@@ -76,7 +87,7 @@ async def test_project_setting_is_validated_and_human_only(client, container, ma
     human = await make_agent("operator", kind="human")
     ai = await make_agent("builder")
     url = f"/api/containers/{cid}/reply-style"
-    assert (await client.put(url, json={"reply_style": "pirate", "actor_agent_id": human["agent_id"]})).status_code == 422
+    assert (await client.put(url, json={"reply_style": "pirate", "actor_agent_id": human["agent_id"]})).status_code == 400
     assert (await client.put(url, json={"reply_style": None, "actor_agent_id": human["agent_id"]})).status_code == 422
     assert (await client.put(url, json={"reply_style": "caveman", "actor_agent_id": ai["agent_id"]})).status_code == 403
     assert (await client.get(url)).json()["reply_style"] == "normal"
@@ -128,7 +139,7 @@ async def test_conversation_override_and_permissions(client, container, make_age
     assert r.status_code == 403  # agents never change a person's reply style
     r = await client.put(url, json={"reply_style": "caveman", "actor_agent_id": human["agent_id"]})
     assert r.status_code == 200 and r.json()["effective_reply_style"] == "caveman"
-    assert (await client.put(url, json={"reply_style": "loud", "actor_agent_id": human["agent_id"]})).status_code == 422
+    assert (await client.put(url, json={"reply_style": "loud", "actor_agent_id": human["agent_id"]})).status_code == 400
     assert (await client.get("/api/conversations/not-a-uuid/reply-style")).status_code == 400
     assert (await client.get("/api/tasks/00000000-0000-4000-8000-000000000000/reply-style")).status_code == 404
 
@@ -293,9 +304,11 @@ def _claude_chat(monkeypatch, tmp_path, *, style, session_id=None):
                         lambda *a, **k: spawned.append(k) or (True, "r", proc))
     live = {}
 
-    def say(seq, text, style, override=None):
+    def say(seq, text, style, override=None, project=None):
         turns.append({"seq": seq, "role": "human", "content": text})
         conv.update(last_turn_seq=seq, reply_style=style, reply_style_override=override)
+        if project:
+            conv["project_reply_style"] = project
         if "C1" in live:                       # the previous reply was captured: session idle
             live["C1"].update(awaiting_result=False, current_run_id=None)
         notifier.service_residents("http://x", "cid", live, base_cwd=str(tmp_path))
@@ -460,3 +473,231 @@ async def test_active_conversations_carry_the_chat_style(client, container, make
                      json={"reply_style": "normal", "actor_agent_id": human["agent_id"]})
     r = await row()
     assert r["reply_style"] == "normal" and r["reply_style_override"] == "normal"
+
+
+# ------------------------------------------------------------------ lengths (thread only)
+
+LENGTH_MARKERS = {
+    "one_sentence": "Answer in one short, complete sentence.",
+    "few_lines": "Answer in one paragraph of 1 to 4 lines.",
+    "expand": "Give a full, elaborated explanation.",
+}
+MIGRATIONS = Path(__file__).resolve().parents[1] / "orcha-cli" / "orcha_cli" / "templates" / "migrations"
+
+
+@pytest.mark.parametrize("length", LENGTH_STYLES)
+async def test_thread_takes_a_length_and_the_project_refuses_it(client, container, make_agent, make_task, db, length):
+    cid = container["id"]
+    human = await make_agent("operator", kind="human")
+    ai = await make_agent("builder")
+    who = {"actor_agent_id": human["agent_id"]}
+    task = await make_task("t", "dod")
+    conv = await _conversation(client, ai["agent_id"], human["agent_id"])
+    await client.put(f"/api/containers/{cid}/reply-style", json={"reply_style": "caveman", **who})
+
+    for kind, table, tid in (("task", "tasks", task["id"]), ("conversation", "conversations", conv)):
+        url = f"/api/{table}/{tid}/reply-style"
+        r = await client.put(url, json={"reply_style": length, **who})
+        assert r.status_code == 200, r.text
+        assert r.json() == {"thread_kind": kind, "thread_id": tid, "container_id": cid,
+                            "override": length, "project_reply_style": "caveman",
+                            "effective_reply_style": length}
+        assert (await client.get(url)).json()["effective_reply_style"] == length
+        assert db.execute(f"SELECT reply_style FROM {table} WHERE id=%s", (tid,))[0]["reply_style"] == length
+        # "Project default" (null) removes it: the thread follows the project again
+        r = await client.put(url, json={"reply_style": None, **who})
+        assert r.json()["override"] is None and r.json()["effective_reply_style"] == "caveman"
+        assert db.execute(f"SELECT reply_style FROM {table} WHERE id=%s", (tid,))[0]["reply_style"] is None
+
+    # a length is never a project setting: refused, and the setting stays as it was
+    url = f"/api/containers/{cid}/reply-style"
+    r = await client.put(url, json={"reply_style": length, **who})
+    assert r.status_code == 400 and "not the project setting" in r.json()["detail"]
+    assert (await client.get(url)).json()["reply_style"] == "caveman"
+
+
+async def test_unknown_values_are_refused_with_400_everywhere(client, container, make_agent, make_task):
+    cid = container["id"]
+    human = await make_agent("operator", kind="human")
+    ai = await make_agent("builder")
+    who = {"actor_agent_id": human["agent_id"]}
+    task = await make_task("t", "dod")
+    conv = await _conversation(client, ai["agent_id"], human["agent_id"])
+    for url in (f"/api/containers/{cid}/reply-style", f"/api/tasks/{task['id']}/reply-style",
+                f"/api/conversations/{conv}/reply-style"):
+        for bad in ("pirate", "", "One sentence", "ONE_SENTENCE"):
+            r = await client.put(url, json={"reply_style": bad, **who})
+            assert r.status_code == 400 and "Allowed:" in r.json()["detail"], (url, bad, r.text)
+    assert (await client.get(f"/api/tasks/{task['id']}/reply-style")).json()["override"] is None
+
+
+async def test_protocol_and_active_chats_carry_a_length(client, container, make_agent, make_task):
+    cid = container["id"]
+    human = await make_agent("operator", kind="human")
+    ai = await make_agent("builder")
+    who = {"actor_agent_id": human["agent_id"]}
+    task = await make_task("t", "dod", assignee_alias="builder")
+    conv = await _conversation(client, ai["agent_id"], human["agent_id"])
+    await client.put(f"/api/containers/{cid}/reply-style", json={"reply_style": "asd_ste100", **who})
+    await client.put(f"/api/tasks/{task['id']}/reply-style", json={"reply_style": "expand", **who})
+    await client.put(f"/api/conversations/{conv}/reply-style", json={"reply_style": "one_sentence", **who})
+    proto = (await client.get(f"/api/agents/{ai['agent_id']}/protocol?task_id={task['id']}")).json()
+    assert proto["reply_style"] == {"project": "asd_ste100", "task": "expand", "conversation": "one_sentence"}
+
+    rows = (await client.get(f"/api/containers/{cid}/active-conversations")).json()
+    rows = rows.get("conversations", rows) if isinstance(rows, dict) else rows
+    row = next(r for r in rows if r["conversation_id"] == conv)
+    assert (row["reply_style"], row["reply_style_override"], row["project_reply_style"]) == (
+        "one_sentence", "one_sentence", "asd_ste100")
+    assert chat_reply_style(row) == "one_sentence+asd_ste100"
+
+
+async def test_openapi_shows_the_lengths_on_threads_only(client):
+    schemas = (await client.get("/openapi.json")).json()["components"]["schemas"]
+    six = ["normal", "caveman", "asd_ste100", "one_sentence", "few_lines", "expand"]
+    three = six[:3]
+
+    def enum(model, field):
+        prop = schemas[model]["properties"][field]
+        return prop.get("enum") or next(o["enum"] for o in prop["anyOf"] if "enum" in o)
+
+    assert enum("ThreadReplyStyleUpdate", "reply_style") == six
+    assert enum("ThreadReplyStyle", "override") == six
+    assert enum("ThreadReplyStyle", "effective_reply_style") == six
+    assert enum("ThreadReplyStyle", "project_reply_style") == three
+    assert enum("ProjectReplyStyleUpdate", "reply_style") == three
+    assert enum("ProjectReplyStyle", "reply_style") == three
+
+
+@pytest.mark.parametrize("length", LENGTH_STYLES)
+def test_length_section_text_and_fixed_rules(length):
+    section = reply_style_section(length)
+    assert section == length_section(length, "normal") and LENGTH_MARKERS[length] in section
+    assert sum(marker in section for marker in LENGTH_MARKERS.values()) == 1
+    # only conversation replies and task-thread posts; the rest is written in full
+    assert "Applies only to your conversation replies and task-thread posts on this thread." in section
+    assert "Not covered by the length: plans, verification and needs-verification requests" in section
+    # exact content stays exact and complete, whatever the length
+    assert "code, commands, error text, file paths, quotes" in section
+    assert "never counts toward the length and is never cut to fit it" in section
+    # GitHub posts and agent-to-agent messages stay Normal
+    assert "GitHub posts" in section and "messages to other agents" in section
+    # "elaborate" gets one full reply; Expand is already full, so it has no such rule
+    assert ("elaborate, explain more" in section) is (length != "expand")
+
+
+def test_length_leaves_plans_and_requests_in_the_project_style():
+    normal = length_section("one_sentence", "normal")
+    assert "in normal prose" in normal and "Caveman" not in normal and "ASD-STE100" not in normal
+    caveman = length_section("one_sentence", "caveman")
+    assert "the project's style, Caveman" in caveman
+    assert "never write a plan" in caveman and "Write plans in ASD-STE100" in caveman
+    ste = length_section("few_lines", "asd_ste100")
+    assert "the project's style, ASD-STE100" in ste and "Caveman" not in ste
+    # an unknown or length-valued project falls back to Normal
+    assert length_section("expand", "expand") == length_section("expand", "pirate") == length_section("expand")
+
+
+def test_length_is_picked_by_lane_and_never_from_the_project():
+    block = {"project": "caveman", "task": "one_sentence", "conversation": "expand"}
+    assert resolve_reply_style(block, "work") == "one_sentence"
+    assert resolve_reply_style(block, "conversation") == "expand"
+    # a task's length never leaks into the chat lane, and vice versa
+    assert resolve_reply_style({"project": "caveman", "task": "few_lines"}, "conversation") == "caveman"
+    assert resolve_reply_style({"project": "caveman", "conversation": "few_lines"}, "work") == "caveman"
+    # a length stored as a project value is ignored
+    assert resolve_reply_style({"project": "expand"}, "work") == "normal"
+
+    work = notifier.format_persona(PERSONA, None, {"reply_style": block}, lane="work")
+    assert length_section("one_sentence", "caveman") in work and CAVEMAN_SECTION not in work
+    assert LENGTH_MARKERS["expand"] not in work
+    guard = work.index("Talking to humans")
+    assert guard < work.index("## Reply length: One sentence") < work.index("Multi-human steering")
+    conv = notifier.format_persona(PERSONA, None, {"reply_style": block}, lane="conversation")
+    assert length_section("expand", "caveman") in conv and LENGTH_MARKERS["one_sentence"] not in conv
+
+
+def test_chat_style_token_and_the_running_chat_note():
+    assert chat_reply_style({"reply_style": "caveman", "project_reply_style": "caveman"}) == "caveman"
+    assert chat_reply_style({"reply_style": "few_lines", "project_reply_style": "caveman"}) == "few_lines+caveman"
+    assert chat_reply_style({"reply_style": "few_lines"}) == "few_lines+normal"
+    assert chat_reply_style({}) is None and chat_reply_style({"reply_style": "loud"}) is None
+    # changed to a length mid-chat: its full rules ride on the next turn
+    note = turn_style_note("few_lines+caveman", delivered="caveman")
+    assert note == "[reply style for this conversation]\n" + length_section("few_lines", "caveman")
+    # same length, same project: nothing; the project changed under it: the rules are sent again
+    assert turn_style_note("few_lines+caveman", delivered="few_lines+caveman") is None
+    assert length_section("few_lines", "normal") in turn_style_note("few_lines+normal", delivered="few_lines+caveman")
+    # back to Normal after a length: the reset note; garbage tokens add nothing
+    assert turn_style_note("normal", delivered="expand+normal") == NORMAL_TURN_NOTE
+    assert turn_style_note("expand+pirate") is None and turn_style_note("caveman+normal") is None
+
+
+def test_claude_chat_gets_a_length_on_the_next_turn_and_drops_it_after(monkeypatch, tmp_path):
+    say, spawned = _claude_chat(monkeypatch, tmp_path, style="caveman")
+    assert say(1, "one", "caveman", project="caveman") == notifier._wrap_conversation_turn("one")
+    second = say(2, "two", "one_sentence", override="one_sentence", project="caveman")
+    assert length_section("one_sentence", "caveman") in second and second.endswith("two")
+    assert say(3, "three", "one_sentence", override="one_sentence",
+               project="caveman") == notifier._wrap_conversation_turn("three")
+    assert length_section("expand", "caveman") in say(4, "four", "expand", override="expand", project="caveman")
+    fifth = say(5, "five", "caveman", project="caveman")          # "Project default" again
+    assert CAVEMAN_SECTION in fifth and "## Reply length" not in fifth
+    assert len(spawned) == 1                                      # one live session throughout
+
+
+def test_resumed_codex_chat_gets_a_length_and_drops_it_after(monkeypatch, tmp_path):
+    _codex_turn(monkeypatch, tmp_path, reply_style="normal", project_reply_style="normal")
+    prompt, kw = _codex_turn(monkeypatch, tmp_path, reply_style="few_lines", project_reply_style="normal")
+    assert kw["resume_session_id"] and length_section("few_lines", "normal") in prompt
+    prompt, _ = _codex_turn(monkeypatch, tmp_path, reply_style="few_lines", project_reply_style="normal")
+    assert "## Reply length" not in prompt                         # already has it
+    prompt, _ = _codex_turn(monkeypatch, tmp_path, reply_style="normal", project_reply_style="normal")
+    assert NORMAL_TURN_NOTE in prompt and "## Reply length" not in prompt
+
+
+def test_sqlite_upgrade_keeps_overrides_and_takes_the_lengths():
+    """033 state (three values) -> 034: the stored overrides survive, the lengths are accepted on
+    threads, unknown values are still refused, and the project column keeps its three values."""
+    db = sqlite3.connect(":memory:")
+    db.executescript(
+        "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY);"
+        "CREATE TABLE containers (id TEXT PRIMARY KEY);"
+        "CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT);"
+        "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);"
+        "CREATE TABLE task_messages (id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id));")
+    db.executescript((MIGRATIONS / "sqlite" / "033_reply_style.sql").read_text())
+    db.executescript(
+        "INSERT INTO containers (id) VALUES ('c1');"
+        "INSERT INTO tasks (id, title, reply_style) VALUES ('t1','a','caveman'), ('t2','b',NULL), ('t3','c','normal');"
+        "INSERT INTO task_messages (id, task_id) VALUES ('m1','t1');"
+        "INSERT INTO conversations (id, title, reply_style) VALUES ('v1','a','asd_ste100'), ('v2','b',NULL);")
+    db.executescript("PRAGMA foreign_keys=ON;" + (MIGRATIONS / "sqlite" / "034_reply_style_lengths.sql").read_text())
+
+    assert db.execute("SELECT id, title, reply_style FROM tasks ORDER BY id").fetchall() == [
+        ("t1", "a", "caveman"), ("t2", "b", None), ("t3", "c", "normal")]
+    assert db.execute("SELECT id, title, reply_style FROM conversations ORDER BY id").fetchall() == [
+        ("v1", "a", "asd_ste100"), ("v2", "b", None)]
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    for table in ("tasks", "conversations"):
+        cols = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
+        assert cols.count("reply_style") == 1 and "reply_style_next" not in cols
+        for length in LENGTH_STYLES:
+            db.execute(f"UPDATE {table} SET reply_style=?", (length,))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(f"UPDATE {table} SET reply_style='pirate'")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE containers SET reply_style='one_sentence'")
+    assert {v for (v,) in db.execute("SELECT version FROM schema_migrations")} >= {
+        "034_reply_style_lengths.sql", "104_reply_style_lengths.sql"}
+
+
+def test_postgres_twin_widens_only_the_thread_constraints():
+    sql = (MIGRATIONS / "104_reply_style_lengths.sql").read_text()
+    body = "\n".join(line for line in sql.splitlines() if not line.startswith("--"))
+    for table in ("conversations", "tasks"):
+        assert f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {table}_reply_style_check;" in body
+        assert f"ALTER TABLE {table} ADD CONSTRAINT {table}_reply_style_check" in body
+    assert body.count("'normal','caveman','asd_ste100','one_sentence','few_lines','expand'") == 2
+    assert "containers" not in body
