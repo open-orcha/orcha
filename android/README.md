@@ -16,7 +16,8 @@ after the server exposes those contracts.
 
 ```bash
 cd android
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+# Gradle 8.13 needs JDK 17 or 21. Newer Android Studio ships Java 25, which Gradle 8.13 refuses.
+export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export ANDROID_SDK_ROOT="$HOME/Library/Android/sdk"
 ./gradlew :app:testDebugUnitTest
@@ -28,3 +29,76 @@ The debug APK is written to:
 ```text
 android/app/build/intermediates/apk/debug/app-debug.apk
 ```
+
+## Release (Google Play)
+
+The app targets API 36 (Play requires it for new apps). Release builds are signed
+with an **upload key** that lives outside this repo. Never commit keys, passwords,
+or the Play service-account JSON.
+
+### Local release settings
+
+Gradle reads `~/Embodent-Android-Keys/release.properties` (override with
+`-Pembodent.releaseProperties=/path/to/release.properties`):
+
+```properties
+storeFile=/Users/<you>/Embodent-Android-Keys/embodent-upload.jks
+storePassword=<password>
+keyAlias=embodent-upload
+keyPassword=<password>
+playServiceAccountJson=/Users/<you>/Embodent-Android-Keys/play-service-account.json
+```
+
+Paths may be absolute or relative to the folder that holds `release.properties`.
+Without this file, debug builds and tests work as before; only `bundleRelease`
+stops, with a message that names the missing file or keys.
+
+To make a new upload key (only once per app; keep the folder `chmod 700`):
+
+```bash
+keytool -genkeypair -keystore ~/Embodent-Android-Keys/embodent-upload.jks \
+  -storetype PKCS12 -alias embodent-upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+### Build a signed bundle
+
+```bash
+cd android
+./gradlew :app:bundleRelease
+```
+
+The signed bundle is written to:
+
+```text
+android/app/build/outputs/bundle/release/app-release.aab
+```
+
+Check the signature with `jarsigner -verify -verbose -certs app-release.aab`.
+
+### Upload to the internal testing track
+
+```bash
+android/scripts/play-upload.sh
+```
+
+This builds the signed bundle and uploads it with
+[Gradle Play Publisher](https://github.com/Triple-T/gradle-play-publisher) to the
+`internal` track. The version code is set automatically to one above the highest
+version code already on Play. Extra flags go to the publish task, for example
+`--release-status draft` while the Play app is still a draft.
+
+Before the first scripted upload, the Play Console owner must:
+
+1. Create the app in Play Console (package `io.openorcha.mobile`).
+2. Upload the first `.aab` by hand. The Play API cannot create a new app.
+3. Create a Google Cloud service account, enable the Google Play Android
+   Developer API, and give the account release access in Play Console.
+4. Save its JSON key as the `playServiceAccountJson` path above.
+
+### Back up the upload key
+
+Back up `~/Embodent-Android-Keys/` (the keystore and `release.properties`) to a
+safe place such as a password manager. The app uses **Play App Signing**: Google
+keeps the app signing key, and this keystore is only the upload key. If the
+upload key is lost, the Play Console owner can ask Google to reset it, but
+uploads stop until the reset is done.
