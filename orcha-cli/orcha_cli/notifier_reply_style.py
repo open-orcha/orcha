@@ -129,9 +129,9 @@ _LENGTH_REST = {
     ASD_STE100: (
         "- Not covered by the length: plans, verification and needs-verification requests, and "
         "requests you send to a person. Write those in full, in the project's style, ASD-STE100 "
-        "Simplified Technical English:\n"
-        "  active voice; descriptive sentences of 25 words or fewer; steps as numbered commands, "
-        "one instruction per step; one meaning per word; no filler."
+        "Simplified Technical English, the aerospace writing standard:\n"
+        # The same rules as ASD_STE100_SECTION, complete: a length never shortens them.
+        + "\n".join("  " + rule for rule in _STE_RULES.split("\n"))
     ),
 }
 
