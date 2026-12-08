@@ -71,7 +71,8 @@ def test_migration_042_exists_and_is_next_sequential():
     # 101 run conditions on scenarios, findings, requests and sessions.
     # 102 identifies each pending launch separately for safe failed-start cleanup.
     # 103 adds the project reply style and per-conversation/per-task overrides.
-    assert numbers[-1] == 103, f"103 must be the latest migration, saw {numbers[-1]:03d}"
+    # 104 widens the conversation and task overrides with the three reply lengths.
+    assert numbers[-1] == 104, f"104 must be the latest migration, saw {numbers[-1]:03d}"
 
 
 def test_agents_git_email_column_applied(db):
