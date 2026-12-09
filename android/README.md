@@ -97,6 +97,30 @@ Before the first scripted upload, the Play Console owner must:
    Developer API, and give the account release access in Play Console.
 4. Save its JSON key as the `playServiceAccountJson` path above.
 
+### Store listing
+
+The Play store page text and images are in `app/src/main/play/listings/en-US/`,
+in the [Gradle Play Publisher listing layout](https://github.com/Triple-T/gradle-play-publisher#publishing-listings):
+
+- `title.txt`, `short-description.txt` (80 characters or fewer) and
+  `full-description.txt` (4000 characters or fewer)
+- `graphics/icon/` - 512x512 PNG, rendered from the launcher icon vectors
+- `graphics/feature-graphic/` - 1024x500 PNG without transparency
+- `graphics/phone-screenshots/` - 1080x1920 PNG screenshots of the release build,
+  taken against a demo server with invented data only
+
+These files do not go into the app. `scripts/play-upload.sh` uploads only the
+bundle, so it does not change the store page. To upload the listing, run this
+from the `android/` folder (it needs the same Play credentials as the bundle
+upload):
+
+```bash
+./gradlew :app:publishReleaseListing
+```
+
+You can also enter the same text and images by hand in Play Console
+(Grow > Store presence > Main store listing).
+
 ### Back up the upload key
 
 Back up `~/Embodent-Android-Keys/` (the keystore and `release.properties`) to a

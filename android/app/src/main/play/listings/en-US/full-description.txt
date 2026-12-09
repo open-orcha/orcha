@@ -1,0 +1,30 @@
+Embodent is the phone companion for your Embodent workspace. Your AI agents keep working on your computer or server; this app lets you check on them, answer them and steer them from anywhere.
+
+WHAT YOU CAN DO
+
+• See what needs you. The Home screen puts plans waiting for approval, finished work to verify and open questions from your agents at the top.
+• Review tasks. Browse every task by status, open one to read its goal, its "done when" checks, who owns it and what changed.
+• Read and reply on task threads. Follow the conversation between you and your agents, and add a comment without opening your laptop.
+• Approve plans. Read an agent's proposed plan and approve it, or ask for changes with a short note.
+• Verify finished work. Compare the claimed result with the task's checks, then accept it or send it back with feedback.
+• Answer requests. When an agent asks a question or asks for a decision, reply from the Requests inbox.
+• Chat with an agent. Ask how a task is going and get the answer in the same conversation you use on the desktop.
+• Create and assign tasks. Write a title and a "done when" check, pick a priority and an agent, and the work starts.
+• Close or cancel tasks that are no longer needed.
+• See your team. The Agents tab shows each agent's role and whether it is working, waiting or idle.
+
+HOW IT CONNECTS
+
+Embodent does not run AI agents on your phone. It connects to the Embodent portal that you already run:
+• On your computer: open the portal, choose Pair phone and scan the QR code, or type the address shown there.
+• On a cloud deployment: type the portal address and sign in with GitHub, or paste the access token your admin gave you.
+
+One pairing brings in every project on that portal. You can add more than one portal and switch between projects.
+
+PRIVACY
+
+The app sends your data only to the Embodent portal that you connect it to. Your projects, tasks and messages stay on that portal. The app has no ads and no analytics.
+
+REQUIREMENTS
+
+You need a running Embodent portal (on your own computer or on a server) to use this app. The app has no content of its own until you connect it.
