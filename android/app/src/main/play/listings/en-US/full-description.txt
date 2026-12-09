@@ -23,7 +23,11 @@ One pairing brings in every project on that portal. You can add more than one po
 
 PRIVACY
 
-The app sends your data only to the Embodent portal that you connect it to. Your projects, tasks and messages stay on that portal. The app has no ads and no analytics.
+• Your projects, tasks and messages travel only between the app and the Embodent portal that you connect it to. They do not pass through our servers.
+• The app shows no ads, and we have added no analytics or tracking code of our own.
+• The QR-code scanner uses Google ML Kit. It reads the code on your phone and does not send camera images, but it sends Google diagnostic and usage data about the scanner, such as the device model, the app version and an installation identifier.
+• Some optional features use other services: GitHub sign-in opens in your browser, and dictation uses your phone's own speech-recognition service.
+• The Embodent privacy policy, linked on this page, gives the full details.
 
 REQUIREMENTS
 
