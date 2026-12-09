@@ -94,7 +94,9 @@ Before the first scripted upload, the Play Console owner must:
 1. Create the app in Play Console (package `io.openorcha.mobile`).
 2. Upload the first `.aab` by hand. The Play API cannot create a new app.
 3. Create a Google Cloud service account, enable the Google Play Android
-   Developer API, and give the account release access in Play Console.
+   Developer API, and give the account release access in Play Console. To
+   upload the store listing too (see below), also give it the **Manage store
+   presence** permission for this app.
 4. Save its JSON key as the `playServiceAccountJson` path above.
 
 ### Store listing
@@ -111,8 +113,9 @@ in the [Gradle Play Publisher listing layout](https://github.com/Triple-T/gradle
 
 These files do not go into the app. `scripts/play-upload.sh` uploads only the
 bundle, so it does not change the store page. To upload the listing, run this
-from the `android/` folder (it needs the same Play credentials as the bundle
-upload):
+from the `android/` folder. It uses the same Play credentials as the bundle
+upload, and the service account also needs the **Manage store presence**
+permission for this app (release access alone cannot edit the store page):
 
 ```bash
 ./gradlew :app:publishReleaseListing
@@ -120,6 +123,11 @@ upload):
 
 You can also enter the same text and images by hand in Play Console
 (Grow > Store presence > Main store listing).
+
+The QR-code scanner uses Google ML Kit, which sends Google diagnostic and usage
+data (see the [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure)).
+Keep the store description, the privacy policy and the Play Console **Data
+safety** form consistent with that disclosure.
 
 ### Back up the upload key
 
