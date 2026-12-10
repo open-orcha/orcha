@@ -16,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -73,7 +72,7 @@ fun QaFindingDetailScreen(
     val sid = screen.sessionId
     val projects by controller.projects.collectAsState()
     val res = projects[containerId]?.sessionRuns?.get(sid) ?: QaResource()
-    val scope = rememberCoroutineScope()
+    val scope = rememberQaScope()
     val owner = LocalLifecycleOwner.current
     val reload: () -> Unit = { scope.launch { controller.loadSessionRun(containerId, sid) } }
     LaunchedEffect(containerId, sid, owner) {

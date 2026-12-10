@@ -1,6 +1,7 @@
 package io.openorcha.mobile.ui
 
 import io.ktor.client.plugins.ResponseException
+import io.openorcha.mobile.data.QaIncompleteAnswer
 import io.openorcha.mobile.data.QaReads
 import io.openorcha.mobile.data.QaRequestDto
 import io.openorcha.mobile.data.QaRunDto
@@ -16,6 +17,7 @@ import io.openorcha.mobile.domain.QaPaging
 import io.openorcha.mobile.domain.QaResource
 import io.openorcha.mobile.domain.QaRules
 import io.openorcha.mobile.domain.QaRunsPoll
+import io.openorcha.mobile.domain.QaScroll
 import io.openorcha.mobile.domain.QaSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -32,10 +34,16 @@ data class QaProjectState(
     val home: QaResource<QaHomeData> = QaResource(),
     /** Platforms of the project's QA targets, in the order iOS, Android, Web: the Platform chips. */
     val platforms: List<String> = emptyList(),
-    val runs: QaResource<List<QaSessionDto>> = QaResource(),
+    /** The Runs rows as last loaded, under the chips in [runsQuery]. Screens read [runs]. */
+    val runsHeld: QaResource<List<QaSessionDto>> = QaResource(),
+    /** The server chips the held Runs rows were loaded with; null before the first answer. */
+    val runsQuery: List<String?>? = null,
     val runsLimit: Int = QaPaging.FIRST,
     val findings: QaResource<QaTriageDto> = QaResource(),
-    val drafts: QaResource<List<QaScenarioDto>> = QaResource(),
+    /** The Drafts rows as last loaded, under the chips in [draftsQuery]. Screens read [drafts]. */
+    val draftsHeld: QaResource<List<QaScenarioDto>> = QaResource(),
+    /** The server chips the held Drafts rows were loaded with; null before the first answer. */
+    val draftsQuery: List<String?>? = null,
     val requests: QaResource<List<QaRequestDto>> = QaResource(),
     val requestsLimit: Int = QaPaging.FIRST,
     val sessions: Map<String, QaResource<QaSessionDto>> = emptyMap(),
@@ -43,7 +51,20 @@ data class QaProjectState(
     val scenarios: Map<String, QaResource<QaScenarioDto>> = emptyMap(),
     val requestDetails: Map<String, QaResource<QaRequestDto>> = emptyMap(),
     val taskQa: Map<String, QaResource<QaTaskDto>> = emptyMap(),
-)
+) {
+    /**
+     * The Runs list under the current chips: what the screen draws, counts and polls. Rows that
+     * were loaded under other chips stay held (they show again when the chips go back and the
+     * laptop is still away), but they are never given out under the current chips: a kept row
+     * must not change its meaning.
+     */
+    val runs: QaResource<List<QaSessionDto>>
+        get() = if (runsHeld.value == null || runsQuery == filters.serverQuery(QaSection.Runs)) runsHeld else runsHeld.withoutValue()
+
+    /** The Drafts list under the current chips; the same rule as [runs]. */
+    val drafts: QaResource<List<QaScenarioDto>>
+        get() = if (draftsHeld.value == null || draftsQuery == filters.serverQuery(QaSection.Drafts)) draftsHeld else draftsHeld.withoutValue()
+}
 
 /**
  * Quality's read state, per project. Every load is a suspend function that the screen on
@@ -71,8 +92,18 @@ class QualityController(
         val old = it.filters
         val next = change(old)
         // A Runs chip is a server filter: the list starts again at its first page.
-        val runsChanged = next.runsPlatform != old.runsPlatform || next.runsStatus != old.runsStatus || next.runsKind != old.runsKind
+        val runsChanged = next.serverQuery(QaSection.Runs) != old.serverQuery(QaSection.Runs)
         it.copy(filters = next, runsLimit = if (runsChanged) QaPaging.FIRST else it.runsLimit)
+    }
+
+    /** Where each list stood when its screen left, by project and list (section + chips). Not screen state: reading it draws nothing. */
+    private val scrolls = java.util.concurrent.ConcurrentHashMap<String, QaScroll>()
+
+    /** The saved place of the list [listKey] (see QaFilters.listKey); the top when nothing was saved for it. */
+    fun scroll(cid: String, listKey: String): QaScroll = scrolls["$cid|$listKey"] ?: QaScroll()
+
+    fun saveScroll(cid: String, listKey: String, at: QaScroll) {
+        scrolls["$cid|$listKey"] = at
     }
 
     /** The newest load per project and resource; an older load that answers late is dropped. */
@@ -91,13 +122,15 @@ class QualityController(
         slot: String,
         get: (QaProjectState) -> QaResource<T>,
         set: (QaProjectState, QaResource<T>) -> QaProjectState,
+        /** Applied with the new value in one step (a list records the chips it was loaded with). */
+        loaded: (QaProjectState) -> QaProjectState = { it },
         fetch: suspend () -> T,
     ) {
         val mine = generations.merge("$cid|$slot", 1, Int::plus) ?: 1
         update(cid) { set(it, get(it).copy(loading = true)) }
         try {
             val value = fetch()
-            if (generation(cid, slot) == mine) update(cid) { set(it, get(it).loaded(value, now())) }
+            if (generation(cid, slot) == mine) update(cid) { loaded(set(it, get(it).loaded(value, now()))) }
         } catch (e: Throwable) {
             val error = classify(e)
             if (generation(cid, slot) == mine) {
@@ -114,7 +147,7 @@ class QualityController(
         get: (QaProjectState) -> Map<String, QaResource<T>>,
         set: (QaProjectState, Map<String, QaResource<T>>) -> QaProjectState,
         fetch: suspend () -> T,
-    ) = load(cid, "$slot:$id", { get(it)[id] ?: QaResource() }, { s, r -> set(s, get(s) + (id to r)) }, fetch)
+    ) = load(cid, "$slot:$id", { get(it)[id] ?: QaResource() }, { s, r -> set(s, get(s) + (id to r)) }, fetch = fetch)
 
     // ── Home card ──────────────────────────────────────────────────────────────
 
@@ -126,12 +159,16 @@ class QualityController(
             val running = async { reads.sessions(cid, status = "running", limit = HOME_RUNNING_LIMIT) }
             val requested = async { reads.requests(cid, status = "requested", limit = QaPaging.MAX) }
             val o = overview.await()
+            // A missing count is unknown, not zero: the card must not say "All clear" on it.
+            // The load fails instead (error card with Try again; the last good numbers stay).
+            val drafts = o.draftsToReview ?: throw QaIncompleteAnswer("overview")
+            val findings = o.openFindings ?: throw QaIncompleteAnswer("overview")
             QaHomeData(
                 available = true,
                 runningCount = running.await().size,
-                draftCount = o.draftsToReview,
+                draftCount = drafts,
                 draftPlatforms = o.platforms.filter { (it.value.scenarios?.draft ?: 0) > 0 }.keys.sortedBy(::platformRank),
-                openFindingCount = o.openFindings,
+                openFindingCount = findings,
                 waitingRequests = QaRules.waitingRequests(requested.await()),
             )
         }
@@ -154,8 +191,9 @@ class QualityController(
     suspend fun loadRuns(cid: String, limit: Int? = null) {
         val f = state(cid).filters
         val lim = limit ?: state(cid).runsLimit
+        val query = f.serverQuery(QaSection.Runs)
         update(cid) { it.copy(runsLimit = lim) }
-        load(cid, "runs", { it.runs }, { s, r -> s.copy(runs = r) }) {
+        load(cid, "runs", { it.runsHeld }, { s, r -> s.copy(runsHeld = r) }, loaded = { it.copy(runsQuery = query) }) {
             reads.sessions(cid, kind = f.runsKind, status = f.runsStatus, platform = f.runsPlatform, limit = lim)
         }
     }
@@ -178,6 +216,7 @@ class QualityController(
      */
     suspend fun pollRunningRuns(cid: String) {
         val s = state(cid)
+        // Rows held for other chips are not on screen: nothing to poll for.
         val rows = s.runs.value ?: return
         if (!QaRunsPoll.needed(rows)) return
         val f = s.filters
@@ -189,20 +228,23 @@ class QualityController(
             val error = classify(e) ?: throw e
             // A failed poll keeps the rows and their age and records why, so the list shows the
             // stale banner (or the sign-in or error state). A failure for an older list is dropped.
-            if (generation(cid, "runs") == asked && state(cid).filters == f) update(cid) { it.copy(runs = it.runs.failed(error)) }
+            if (generation(cid, "runs") == asked && state(cid).filters == f) update(cid) { it.copy(runsHeld = it.runsHeld.failed(error)) }
             return
         }
         // The list was re-loaded or its chips changed while the poll was out: this answer is for an older list.
         if (generation(cid, "runs") != asked || state(cid).filters != f) return
         val merged = QaRunsPoll.merge(rows, fresh, f.runsStatus)
-        if (merged.reload) loadRuns(cid) else update(cid) { it.copy(runs = it.runs.loaded(merged.rows, now())) }
+        if (merged.reload) loadRuns(cid) else update(cid) { it.copy(runsHeld = it.runsHeld.loaded(merged.rows, now())) }
     }
 
     suspend fun loadFindings(cid: String) = load(cid, "findings", { it.findings }, { s, r -> s.copy(findings = r) }) { reads.triage(cid) }
 
     suspend fun loadDrafts(cid: String) {
         val f = state(cid).filters
-        load(cid, "drafts", { it.drafts }, { s, r -> s.copy(drafts = r) }) { reads.scenarios(cid, status = f.draftsStatus, platform = f.draftsPlatform) }
+        val query = f.serverQuery(QaSection.Drafts)
+        load(cid, "drafts", { it.draftsHeld }, { s, r -> s.copy(draftsHeld = r) }, loaded = { it.copy(draftsQuery = query) }) {
+            reads.scenarios(cid, status = f.draftsStatus, platform = f.draftsPlatform)
+        }
     }
 
     /**

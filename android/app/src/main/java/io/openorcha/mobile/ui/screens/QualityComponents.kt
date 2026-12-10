@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import kotlinx.coroutines.cancelChildren
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -179,4 +180,23 @@ internal fun QaFilterMenu(label: String, options: List<Pair<String?, String>>, s
             }
         }
     }
+}
+
+/**
+ * The scope for a tap that starts a Quality load or a picture download (pull to refresh, Try
+ * again, Share, "Loading more"). Its work stops when the app leaves the front, as the loads
+ * that start by themselves do, and when the screen leaves.
+ */
+@Composable
+internal fun rememberQaScope(): kotlinx.coroutines.CoroutineScope {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner, scope) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) scope.coroutineContext.cancelChildren()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return scope
 }

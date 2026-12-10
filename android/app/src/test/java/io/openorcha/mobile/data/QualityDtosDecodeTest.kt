@@ -32,12 +32,36 @@ class QualityDtosDecodeTest {
             """{"container_id":"c-1","features":3,"features_total":5,"platforms":{
             "ios":{"target":{"platform":"ios","app_id":"com.example.notes"},"features":2,"screens":{"seen":4,"declared":6,"blocked":0},
               "scenarios":{"draft":4,"validated":2,"paused":0,"retired":1},"open_findings":3,"untriaged":2,"last_session":{"explore":null}},
-            "web":{"scenarios":{"draft":2,"validated":0,"paused":0,"retired":0},"open_findings":1,"untriaged":0},
-            "android":"not an object"}}""",
+            "web":{"scenarios":{"draft":2,"validated":0,"paused":0,"retired":0},"open_findings":1,"untriaged":0}}}""",
         )
+        assertTrue(overview.isWhole)
         assertEquals(6, overview.draftsToReview)
         assertEquals(4, overview.openFindings)
         assertEquals(setOf("ios", "web"), overview.platforms.keys)
+    }
+
+    @Test
+    fun `an overview with a missing count has unknown sums, never zero`() {
+        listOf(
+            """{"platforms":{"android":{}}}""",
+            """{"platforms":{"android":{"scenarios":{"draft":3}}}}""",
+            """{"platforms":{"android":{"open_findings":2}}}""",
+            """{"platforms":{"android":{"scenarios":{"validated":1},"open_findings":2}}}""",
+            // A platform entry that cannot be read is kept as "no counts", not dropped from the sum.
+            """{"platforms":{"ios":{"scenarios":{"draft":4},"open_findings":3},"android":"not an object"}}""",
+            """{"platforms":{}}""",
+            """{}""",
+        ).forEach { answer ->
+            val overview = json.decodeFromString<QaOverviewDto>(answer)
+            assertFalse(overview.isWhole, answer)
+            assertNull(overview.draftsToReview, answer)
+            assertNull(overview.openFindings, answer)
+        }
+        // Zero counts that the server did send are real zeros.
+        val zero = json.decodeFromString<QaOverviewDto>("""{"platforms":{"web":{"scenarios":{"draft":0},"open_findings":0}}}""")
+        assertTrue(zero.isWhole)
+        assertEquals(0, zero.draftsToReview)
+        assertEquals(0, zero.openFindings)
     }
 
     @Test

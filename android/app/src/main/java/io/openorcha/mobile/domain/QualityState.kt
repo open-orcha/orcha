@@ -19,6 +19,24 @@ data class QaFilters(
     val draftsStatus: String = "draft",
     val requests: QaRequestChip = QaRequestChip.All,
 ) {
+    /**
+     * The chips the server is asked with for [section]. The Findings and Requests chips filter
+     * on the phone. A held list belongs to the query it was loaded with.
+     */
+    fun serverQuery(section: QaSection): List<String?> = when (section) {
+        QaSection.Runs -> listOf(runsPlatform, runsStatus, runsKind)
+        QaSection.Drafts -> listOf(draftsPlatform, draftsStatus)
+        QaSection.Findings, QaSection.Requests -> emptyList()
+    }
+
+    /** Names the list a section shows under its chips. A saved scroll position belongs to one such list. */
+    fun listKey(section: QaSection): String = when (section) {
+        QaSection.Runs -> listOf(runsPlatform, runsStatus, runsKind)
+        QaSection.Findings -> listOf(findingsStatus, findingsPlatform, findingsSeverity)
+        QaSection.Drafts -> listOf(draftsPlatform, draftsStatus)
+        QaSection.Requests -> listOf(requests.name)
+    }.joinToString("|", prefix = "${section.name}|") { it ?: "" }
+
     /** Home "Runs going": Runs with Status Running; the section's other chips clear so the list matches the number. */
     fun runsGoing(): QaFilters = copy(section = QaSection.Runs, runsStatus = "running", runsPlatform = null, runsKind = null)
 
@@ -66,7 +84,16 @@ data class QaResource<T>(
 
     /** A failed load keeps the last value and its age. */
     fun failed(error: QaLoadError): QaResource<T> = copy(error = error, loading = false)
+
+    /**
+     * The same load state without the value: for a list that was loaded under other chips.
+     * Its rows are not this filter's rows, so they are not drawn or counted under it.
+     */
+    fun withoutValue(): QaResource<T> = copy(value = null, loadedAtMs = null)
 }
+
+/** Where a Quality list stood when the person left it: the first row on screen and its offset. */
+data class QaScroll(val index: Int = 0, val offset: Int = 0)
 
 /** The Home card numbers and the QA rows for Needs you, from the last Home load. */
 data class QaHomeData(

@@ -74,7 +74,10 @@ object QaStringRows : KSerializer<List<String>> {
     override fun serialize(encoder: Encoder, value: List<String>) = list.serialize(encoder, value)
 }
 
-/** The overview's platform map: a platform that fails to decode is left out. */
+/**
+ * The overview's platform map. A platform that fails to decode stays in the map with no
+ * counts, so the answer reads as not whole (see QaOverviewDto.isWhole) and its sums are unknown.
+ */
 object QaOverviewPlatforms : KSerializer<Map<String, QaOverviewPlatformDto>> {
     private val map = MapSerializer(String.serializer(), QaOverviewPlatformDto.serializer())
     override val descriptor: SerialDescriptor = map.descriptor
@@ -82,9 +85,9 @@ object QaOverviewPlatforms : KSerializer<Map<String, QaOverviewPlatformDto>> {
     override fun deserialize(decoder: Decoder): Map<String, QaOverviewPlatformDto> {
         val input = decoder as? JsonDecoder ?: return map.deserialize(decoder)
         val obj = input.decodeJsonElement() as? JsonObject ?: return emptyMap()
-        return obj.mapNotNull { (key, el) ->
-            runCatching { input.json.decodeFromJsonElement(QaOverviewPlatformDto.serializer(), el) }.getOrNull()?.let { key to it }
-        }.toMap()
+        return obj.mapValues { (_, el) ->
+            runCatching { input.json.decodeFromJsonElement(QaOverviewPlatformDto.serializer(), el) }.getOrNull() ?: QaOverviewPlatformDto()
+        }
     }
 
     override fun serialize(encoder: Encoder, value: Map<String, QaOverviewPlatformDto>) = map.serialize(encoder, value)
@@ -118,9 +121,22 @@ data class QaReadinessPlatformDto(
 data class QaOverviewDto(
     @Serializable(with = QaOverviewPlatforms::class) val platforms: Map<String, QaOverviewPlatformDto> = emptyMap(),
 ) {
-    val draftsToReview: Int get() = platforms.values.sumOf { it.scenarios?.draft ?: 0 }
-    val openFindings: Int get() = platforms.values.sumOf { it.openFindings ?: 0 }
+    /**
+     * Every count the Home card adds is in the answer: at least one platform, and each platform
+     * has its draft count and its open-findings count. The server sends all of them today. An
+     * answer that is not whole has unknown sums; the card never shows a missing count as 0.
+     */
+    val isWhole: Boolean get() = platforms.isNotEmpty() && platforms.values.all { it.scenarios?.draft != null && it.openFindings != null }
+
+    /** Drafts to review over all platforms; null when a count is missing (unknown, not zero). */
+    val draftsToReview: Int? get() = if (isWhole) platforms.values.sumOf { it.scenarios?.draft ?: 0 } else null
+
+    /** Open findings over all platforms; null when a count is missing (unknown, not zero). */
+    val openFindings: Int? get() = if (isWhole) platforms.values.sumOf { it.openFindings ?: 0 } else null
 }
+
+/** An answer that decoded but lacks a value the screen needs: the load counts as failed, the last good data stays. */
+class QaIncompleteAnswer(what: String) : Exception("The $what answer is incomplete")
 
 @Serializable
 data class QaOverviewPlatformDto(

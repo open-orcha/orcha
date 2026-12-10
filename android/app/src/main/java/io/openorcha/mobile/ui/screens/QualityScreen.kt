@@ -27,7 +27,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.LazyListState
+import io.openorcha.mobile.domain.QaScroll
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,14 +155,12 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
     val s = projects[containerId] ?: QaProjectState()
     val f = s.filters
     val section = f.section
-    val scope = rememberCoroutineScope()
+    val scope = rememberQaScope()
     val owner = LocalLifecycleOwner.current
     // The chips the server filters by. Findings and Requests chips filter on the phone.
-    val query = when (section) {
-        QaSection.Runs -> listOf(f.runsPlatform, f.runsStatus, f.runsKind)
-        QaSection.Drafts -> listOf(f.draftsPlatform, f.draftsStatus)
-        QaSection.Findings, QaSection.Requests -> emptyList()
-    }
+    val query = f.serverQuery(section)
+    val runs = s.runs
+    val drafts = s.drafts
     LaunchedEffect(containerId, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { controller.loadPlatforms(containerId) }
     }
@@ -180,9 +180,9 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
     // Older Orcha on the laptop: the section answers 404. Ask the readiness route one time
     // whether Quality itself is missing; any other answer or failure keeps the pill row.
     val sectionNotFound = when (section) {
-        QaSection.Runs -> s.runs.error
+        QaSection.Runs -> runs.error
         QaSection.Findings -> s.findings.error
-        QaSection.Drafts -> s.drafts.error
+        QaSection.Drafts -> drafts.error
         QaSection.Requests -> s.requests.error
     } == QaLoadError.NotFound
     var qualityMissing by remember(containerId) { mutableStateOf<Boolean?>(null) }
@@ -202,6 +202,9 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
     val chrome = QaChrome.of(sectionNotFound, qualityMissing)
     val set: ((QaFilters) -> QaFilters) -> Unit = { change -> controller.setFilters(containerId, change) }
     val reload: () -> Unit = { scope.launch { controller.loadSection(section, containerId) } }
+    // The place in each list outlives this screen (a detail screen replaces it): Back returns to the same rows.
+    val listKey = f.listKey(section)
+    val place = QaListPlace(listKey, controller.scroll(containerId, listKey)) { controller.saveScroll(containerId, listKey, it) }
     QaFrame("Quality", onBack) {
         Column(Modifier.fillMaxSize()) {
             if (chrome.pills) {
@@ -215,7 +218,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
             if (chrome.chips) QaChips(s, set)
             if (chrome.pills) LDivider()
             when (section) {
-                QaSection.Runs -> QaSectionFrame(s.runs, "runs", "Couldn't load runs", "Retry", reload) { rows ->
+                QaSection.Runs -> QaSectionFrame(runs, place, "runs", "Couldn't load runs", "Retry", reload) { rows ->
                     if (rows.isEmpty()) {
                         if (f.runsPlatform != null || f.runsStatus != null || f.runsKind != null) {
                             qaEmpty("Nothing here", "No run matches this filter.", "Clear filters") { set(::clearFilters) }
@@ -225,13 +228,13 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
                     } else {
                         items(rows, key = { it.id }) { run -> QaRunRow(run) { onOpen(QaScreen.Run(run.id)) } }
                         item("paging") {
-                            QaPagingFooter(rows.size, s.runsLimit, s.runs.isOffline, s.runs.loading, "Older runs load when the laptop is back") {
+                            QaPagingFooter(rows.size, s.runsLimit, runs.isOffline, runs.loading, "Older runs load when the laptop is back") {
                                 scope.launch { controller.loadMoreRuns(containerId) }
                             }
                         }
                     }
                 }
-                QaSection.Findings -> QaSectionFrame(s.findings, "findings", "Couldn't load findings", "Retry", reload) { triage ->
+                QaSection.Findings -> QaSectionFrame(s.findings, place, "findings", "Couldn't load findings", "Retry", reload) { triage ->
                     val groups = QaRows.findingGroups(triage, f)
                     if (groups.isEmpty()) {
                         if (QaRows.triageTotal(triage) > 0) {
@@ -259,7 +262,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
                         }
                     }
                 }
-                QaSection.Drafts -> QaSectionFrame(s.drafts, "drafts", "Couldn't load scenarios", "Try again", reload) { rows ->
+                QaSection.Drafts -> QaSectionFrame(drafts, place, "drafts", "Couldn't load scenarios", "Try again", reload) { rows ->
                     if (rows.isEmpty()) {
                         if (f.draftsStatus != "draft" || f.draftsPlatform != null) {
                             qaEmpty("Nothing here", "No scenario matches this filter.", "Clear filters") { set(::clearFilters) }
@@ -285,7 +288,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
                         }
                     }
                 }
-                QaSection.Requests -> QaSectionFrame(s.requests, "requests", "Couldn't load the requests", "Retry", reload) { all ->
+                QaSection.Requests -> QaSectionFrame(s.requests, place, "requests", "Couldn't load the requests", "Retry", reload) { all ->
                     val rows = all.filter(f.requests::matches)
                     if (rows.isEmpty()) {
                         if (all.isNotEmpty() || f.requests != QaRequestChip.All) {
@@ -405,6 +408,9 @@ private fun LazyListScope.qaEmpty(title: String, message: String, actionTitle: S
     item("empty") { LEmptyState(OrchaIcons.Checklist, title, message, actionTitle = actionTitle, onAction = onAction) }
 }
 
+/** The list a section frame draws: its name, where it stood last time, and how to save where it stands. */
+private class QaListPlace(val key: String, val saved: QaScroll, val save: (QaScroll) -> Unit)
+
 /**
  * One Quality list with its states: skeleton before the first answer, the error with its
  * retry word, and the content. When the laptop cannot be reached the last loaded rows stay
@@ -414,6 +420,7 @@ private fun LazyListScope.qaEmpty(title: String, message: String, actionTitle: S
 @Composable
 private fun <T> QaSectionFrame(
     resource: QaResource<T>,
+    place: QaListPlace,
     what: String,
     errorTitle: String,
     retryWord: String,
@@ -422,8 +429,14 @@ private fun <T> QaSectionFrame(
 ) {
     val value = resource.value
     val error = resource.error
+    // One list state per list (section + chips). It starts at the saved place and saves its
+    // place when it leaves, so the list is at the same rows after a detail screen and Back.
+    val listState = remember(place.key) { LazyListState(place.saved.index, place.saved.offset) }
+    DisposableEffect(place.key) {
+        onDispose { place.save(QaScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)) }
+    }
     PullToRefreshBox(isRefreshing = false, onRefresh = onReload, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LSpace.l)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = LSpace.l)) {
             if (resource.isOffline) {
                 item("offline") {
                     Banner(BannerKind.Warn, QaFreshness.offlineBanner(what), Modifier.padding(LSpace.l), action = "Try again", onAction = onReload)
