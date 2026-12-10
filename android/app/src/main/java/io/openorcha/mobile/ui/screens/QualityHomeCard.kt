@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,7 +78,7 @@ internal fun QualityHomeCard(
 ) {
     val projects by controller.projects.collectAsState()
     val home = projects[containerId]?.home ?: io.openorcha.mobile.domain.QaResource()
-    val scope = rememberCoroutineScope()
+    val scope = rememberQaScope()
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(containerId, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { controller.loadHome(containerId) }

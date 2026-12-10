@@ -21,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.openorcha.mobile.domain.QaViewerFrame
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -68,7 +67,7 @@ fun QaDraftDetailScreen(
 ) {
     val projects by controller.projects.collectAsState()
     val res = projects[containerId]?.scenarios?.get(scenarioId) ?: QaResource()
-    val scope = rememberCoroutineScope()
+    val scope = rememberQaScope()
     val owner = LocalLifecycleOwner.current
     val reload: () -> Unit = { scope.launch { controller.loadScenario(containerId, scenarioId) } }
     LaunchedEffect(containerId, scenarioId, owner) {

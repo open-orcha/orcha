@@ -1,6 +1,10 @@
 package io.openorcha.mobile.ui
 
 import io.openorcha.mobile.data.QaOverviewDto
+import io.openorcha.mobile.data.QaOverviewPlatformDto
+import io.openorcha.mobile.data.QaScenarioCountsDto
+import io.openorcha.mobile.domain.QaScroll
+import io.openorcha.mobile.domain.QaSection
 import io.openorcha.mobile.data.QaReadinessDto
 import io.openorcha.mobile.data.QaReads
 import io.openorcha.mobile.data.QaRequestDto
@@ -32,7 +36,7 @@ class QualityControllerTest {
     private class Fake : QaReads {
         val calls = mutableListOf<String>()
         var available = true
-        var overview = QaOverviewDto()
+        var overview = QaOverviewDto(platforms = mapOf("ios" to QaOverviewPlatformDto(scenarios = QaScenarioCountsDto(draft = 0), openFindings = 0)))
         var targets: List<QaTargetDto> = emptyList()
         var sessions: (status: String?, limit: Int?) -> List<QaSessionDto> = { _, _ -> emptyList() }
         var requests: List<QaRequestDto> = emptyList()
@@ -77,7 +81,7 @@ class QualityControllerTest {
     fun homeLoadAsksReadinessThenThreeCallsAndCounts() = runTest {
         val fake = Fake()
         fake.overview = json.decodeFromString(
-            """{"platforms":{"web":{"scenarios":{"draft":1},"open_findings":2},"ios":{"scenarios":{"draft":2},"open_findings":1},"android":{"scenarios":{"draft":0}}}}""",
+            """{"platforms":{"web":{"scenarios":{"draft":1},"open_findings":2},"ios":{"scenarios":{"draft":2},"open_findings":1},"android":{"scenarios":{"draft":0},"open_findings":0}}}""",
         )
         fake.sessions = { _, _ -> listOf(run("a", "running", "2026-12-10T10:00:00+00:00"), run("b", "running", "2026-12-10T09:00:00+00:00")) }
         fake.requests = listOf(
@@ -267,7 +271,9 @@ class QualityControllerTest {
         pollAnswer.complete(listOf(run("b", "running", "2026-12-10T11:00:00+00:00")))
         testScheduler.runCurrent()
         poll.join()
-        assertEquals(listOf("a"), c.state(cid).runs.value!!.map { it.id })
+        // The held rows did not take the late answer, and they are not given out under the new chip.
+        assertEquals(listOf("a"), c.state(cid).runsHeld.value!!.map { it.id })
+        assertNull(c.state(cid).runs.value)
     }
 
     @Test
@@ -371,5 +377,116 @@ class QualityControllerTest {
         assertEquals(40, frames.bytes("big").size)
         assertTrue(frames.cached("big") != null)
         assertEquals(null, frames.cached("a"))
+    }
+
+    @Test
+    fun aMissingHomeCountFailsTheCardLoadAndNeverReadsAsZero() = runTest {
+        val fake = Fake()
+        // The first answer is whole: 2 drafts, 1 open finding.
+        fake.overview = json.decodeFromString("""{"platforms":{"android":{"scenarios":{"draft":2},"open_findings":1}}}""")
+        var clock = 1_000L
+        val c = QualityController(fake, now = { clock })
+        c.loadHome(cid)
+        assertEquals(2, c.state(cid).home.value!!.draftCount)
+
+        // Then answers that decode but lack a count: no counts at all, no open-findings count,
+        // a platform entry that cannot be read, and no platform at all.
+        listOf(
+            """{"platforms":{"android":{}}}""",
+            """{"platforms":{"android":{"scenarios":{"draft":0}}}}""",
+            """{"platforms":{"android":{"scenarios":{"draft":0},"open_findings":0},"ios":"not an object"}}""",
+            """{"platforms":{}}""",
+        ).forEach { answer ->
+            clock += 1_000L
+            fake.overview = json.decodeFromString(answer)
+            c.loadHome(cid)
+            val home = c.state(cid).home
+            assertTrue(home.error is QaLoadError.Failed, answer)
+            // The last good numbers and their age stay; nothing became zero.
+            assertEquals(2, home.value!!.draftCount, answer)
+            assertEquals(1, home.value!!.openFindingCount, answer)
+            assertFalse(home.value!!.isQuiet, answer)
+            assertEquals(1_000L, home.loadedAtMs, answer)
+        }
+
+        // With nothing loaded before, the card has no numbers at all (the error card), not zeros.
+        val fresh = QualityController(Fake().apply { overview = json.decodeFromString("""{"platforms":{"android":{}}}""") })
+        fresh.loadHome(cid)
+        assertNull(fresh.state(cid).home.value)
+        assertTrue(fresh.state(cid).home.error is QaLoadError.Failed)
+    }
+
+    @Test
+    fun rowsLoadedUnderOtherChipsAreNotShownUnderANewFilter() = runTest {
+        val fake = Fake()
+        fake.sessions = { _, _ -> listOf(run("android-1", "running", "2026-12-10T10:00:00+00:00")) }
+        val c = QualityController(fake, now = { 5_000L })
+        c.setFilters(cid) { it.copy(runsPlatform = "android") }
+        c.loadRuns(cid)
+        assertEquals(listOf("android-1"), c.state(cid).runs.value!!.map { it.id })
+
+        // The person picks iOS and the new load fails: the Android rows must not show as iOS rows.
+        c.setFilters(cid) { it.copy(runsPlatform = "ios") }
+        assertNull(c.state(cid).runs.value) // not even before the new load answers
+        fake.fail = IOException("no route to host")
+        c.loadRuns(cid)
+        val shown = c.state(cid).runs
+        assertNull(shown.value)
+        assertNull(shown.loadedAtMs)
+        assertEquals(QaLoadError.Offline, shown.error)
+        // No poll goes out for rows that are not on screen.
+        fake.calls.clear()
+        fake.fail = null
+        c.pollRunningRuns(cid)
+        assertEquals(emptyList(), fake.calls)
+
+        // Back on Android while the laptop is still away: the held Android rows show again, with their age.
+        fake.fail = IOException("no route to host")
+        c.setFilters(cid) { it.copy(runsPlatform = "android") }
+        c.loadRuns(cid)
+        val back = c.state(cid).runs
+        assertEquals(listOf("android-1"), back.value!!.map { it.id })
+        assertEquals(5_000L, back.loadedAtMs)
+        assertTrue(back.isOffline)
+
+        // A chip that the phone filters by (Findings, Requests) or another section's chip changes nothing here.
+        c.setFilters(cid) { it.copy(findingsSeverity = "high", section = QaSection.Findings) }
+        assertEquals(listOf("android-1"), c.state(cid).runs.value!!.map { it.id })
+    }
+
+    @Test
+    fun draftsLoadedUnderOtherChipsAreNotShownUnderANewFilter() = runTest {
+        val fake = Fake()
+        val c = QualityController(fake)
+        c.loadDrafts(cid)
+        assertEquals(emptyList(), c.state(cid).drafts.value)
+
+        fake.fail = IOException("no route to host")
+        c.setFilters(cid) { it.copy(draftsStatus = "validated") }
+        c.loadDrafts(cid)
+        assertNull(c.state(cid).drafts.value)
+        assertEquals(QaLoadError.Offline, c.state(cid).drafts.error)
+
+        fake.fail = null
+        c.loadDrafts(cid)
+        assertEquals(emptyList(), c.state(cid).drafts.value)
+        assertNull(c.state(cid).drafts.error)
+    }
+
+    @Test
+    fun theListPlaceIsKeptPerProjectAndPerList() {
+        val c = QualityController(Fake())
+        val f = c.state(cid).filters
+        val runs = f.listKey(QaSection.Runs)
+        assertEquals(QaScroll(0, 0), c.scroll(cid, runs))
+
+        c.saveScroll(cid, runs, QaScroll(index = 30, offset = 12))
+        assertEquals(QaScroll(30, 12), c.scroll(cid, runs))
+        // Another section, the same section under other chips, and another project start at the top.
+        assertEquals(QaScroll(), c.scroll(cid, f.listKey(QaSection.Findings)))
+        assertEquals(QaScroll(), c.scroll(cid, f.copy(runsPlatform = "ios").listKey(QaSection.Runs)))
+        assertEquals(QaScroll(), c.scroll("c-2", runs))
+        // Loading the list again (Back re-loads it) does not move the saved place.
+        assertEquals(QaScroll(30, 12), c.scroll(cid, c.state(cid).filters.listKey(QaSection.Runs)))
     }
 }

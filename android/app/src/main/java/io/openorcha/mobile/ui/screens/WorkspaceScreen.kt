@@ -176,7 +176,7 @@ fun WorkspaceScreen(
                         onAction = { controlsSheetOpen = true },
                     )
                 }
-                val refreshScope = androidx.compose.runtime.rememberCoroutineScope()
+                val refreshScope = rememberQaScope()
                 val refreshAll = {
                     onRefresh()
                     // Pull to refresh on Home also re-loads the Quality card (it is not part of the main poll).

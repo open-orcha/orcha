@@ -81,6 +81,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.openorcha.mobile.domain.QaLoadError
 import io.openorcha.mobile.domain.QaPictures
 import io.openorcha.mobile.domain.QaViewerFrame
@@ -167,15 +170,20 @@ private fun QaThumbnailTile(frames: QaFrameStore, fid: String, label: String, on
     var image by remember(fid) { mutableStateOf(QaDecoded.thumbs.get(fid)) }
     var failed by remember(fid) { mutableStateOf(false) }
     var attempt by remember(fid) { mutableIntStateOf(0) }
-    LaunchedEffect(fid, attempt) {
-        if (image != null) return@LaunchedEffect
-        try {
-            image = loadThumb(frames, fid)
-        } catch (e: Throwable) {
-            // A request that ran out of time is a failure the person can retry. Only a real
-            // cancel (the tile left the screen) passes on.
-            if (QualityController.classify(e) == null) throw e
-            failed = true
+    // The download runs only while the tile is on screen and the app is in front: it stops when
+    // the app leaves the front and starts again on return. A shown failure waits for the tap.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(fid, attempt, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (image != null || failed) return@repeatOnLifecycle
+            try {
+                image = loadThumb(frames, fid)
+            } catch (e: Throwable) {
+                // A request that ran out of time is a failure the person can retry. Only a real
+                // cancel (the tile left the screen, or the app left the front) passes on.
+                if (QualityController.classify(e) == null) throw e
+                failed = true
+            }
         }
     }
     val frame = Modifier.size(width = 88.dp, height = 168.dp).clip(shape).background(p.surface2, shape).border(1.dp, p.border, shape)
@@ -234,7 +242,7 @@ private val ViewerButtonEdge = Color(0xFF3A3B40)
 internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaViewerFrame>, start: Int, onClose: () -> Unit) {
     if (frames.isEmpty()) return
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberQaScope()
     val pager = rememberPagerState(initialPage = start.coerceIn(0, frames.size - 1)) { frames.size }
     var zoomed by remember { mutableStateOf(false) }
     // "Remove animations" in the system settings: the zoom and the page change do not animate.
@@ -328,12 +336,16 @@ private fun QaViewerPage(frames: QaFrameStore, fid: String, current: Boolean, re
     var image by remember(fid) { mutableStateOf(QaDecoded.full.get(fid)) }
     var error by remember(fid) { mutableStateOf<QaLoadError?>(null) }
     var attempt by remember(fid) { mutableIntStateOf(0) }
-    LaunchedEffect(fid, attempt) {
-        if (image != null) return@LaunchedEffect
-        try {
-            image = loadFull(frames, fid)
-        } catch (e: Throwable) {
-            error = QualityController.classify(e) ?: throw e
+    // As the thumbnail: the download stops when the app leaves the front and starts again on return.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(fid, attempt, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (image != null || error != null) return@repeatOnLifecycle
+            try {
+                image = loadFull(frames, fid)
+            } catch (e: Throwable) {
+                error = QualityController.classify(e) ?: throw e
+            }
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

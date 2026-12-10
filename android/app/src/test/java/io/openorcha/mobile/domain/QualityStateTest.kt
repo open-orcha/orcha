@@ -133,4 +133,34 @@ class QualityStateTest {
         assertEquals("This item is no longer available", QaLandingWords.GONE_TITLE)
         assertEquals("Update Orcha on your laptop", QaLandingWords.UPDATE_TITLE)
     }
+
+    @Test
+    fun aHeldListBelongsToTheServerChipsItWasLoadedWith() {
+        val f = QaFilters()
+        assertEquals(listOf(null, null, null), f.serverQuery(QaSection.Runs))
+        assertEquals(listOf("ios", "running", "check"), f.copy(runsPlatform = "ios", runsStatus = "running", runsKind = "check").serverQuery(QaSection.Runs))
+        assertEquals(listOf(null, "draft"), f.serverQuery(QaSection.Drafts))
+        // The Findings and Requests chips filter on the phone: the same held list serves every chip.
+        assertEquals(f.serverQuery(QaSection.Findings), f.copy(findingsSeverity = "high").serverQuery(QaSection.Findings))
+        assertEquals(f.serverQuery(QaSection.Requests), f.copy(requests = QaRequestChip.Open).serverQuery(QaSection.Requests))
+
+        // A list name changes with its section and with each of its own chips, not with another section's.
+        val keys = listOf(
+            f.listKey(QaSection.Runs), f.listKey(QaSection.Findings), f.listKey(QaSection.Drafts), f.listKey(QaSection.Requests),
+            f.copy(runsKind = "check").listKey(QaSection.Runs), f.copy(findingsSeverity = "high").listKey(QaSection.Findings),
+            f.copy(draftsStatus = "validated").listKey(QaSection.Drafts), f.copy(requests = QaRequestChip.Open).listKey(QaSection.Requests),
+        )
+        assertEquals(keys.size, keys.toSet().size)
+        assertEquals(f.listKey(QaSection.Runs), f.copy(findingsSeverity = "high", section = QaSection.Findings).listKey(QaSection.Runs))
+    }
+
+    @Test
+    fun aResourceWithoutItsValueKeepsItsLoadState() {
+        val held = QaResource(value = listOf("a"), loadedAtMs = 5L, error = QaLoadError.Offline, loading = true)
+        val shown = held.withoutValue()
+        assertEquals(null, shown.value)
+        assertEquals(null, shown.loadedAtMs)
+        assertEquals(QaLoadError.Offline, shown.error)
+        assertEquals(true, shown.loading)
+    }
 }

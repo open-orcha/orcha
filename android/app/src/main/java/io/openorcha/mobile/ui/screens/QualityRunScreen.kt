@@ -24,7 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,7 +107,7 @@ fun QaRunDetailScreen(
     val offline = lastError == QaLoadError.Offline
     val loadedAt = listOfNotNull(detail.loadedAtMs, run.loadedAtMs).maxOrNull()
 
-    val scope = rememberCoroutineScope()
+    val scope = rememberQaScope()
     val owner = LocalLifecycleOwner.current
     suspend fun load() = loadRun(controller, containerId, screen)
     val reload: () -> Unit = { scope.launch { load() } }

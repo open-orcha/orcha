@@ -197,7 +197,7 @@ fun TaskDetailScreen(
     val qaRes = quality?.projects?.collectAsState()?.value?.get(qaCid)?.taskQa?.get(qaTid) ?: io.openorcha.mobile.domain.QaResource()
     val qaSection = if (quality == null) io.openorcha.mobile.domain.QaTaskSection.Hidden else io.openorcha.mobile.domain.QaTaskRules.section(qaRes)
     val qaOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val qaScope = androidx.compose.runtime.rememberCoroutineScope()
+    val qaScope = rememberQaScope()
     LaunchedEffect(quality, qaCid, qaTid, qaOwner) {
         if (quality != null && qaCid != null && qaTid != null) {
             qaOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { quality.loadTaskQa(qaCid, qaTid) }
