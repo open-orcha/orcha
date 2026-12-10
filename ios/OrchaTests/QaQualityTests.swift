@@ -453,6 +453,71 @@ import UIKit
         #expect(!box.zoomed)
     }
 
+    @MainActor @Test func aViewerPictureFitsOnceItsScrollViewHasItsSize() throws {
+        // A tall picture (800 x 1600) must fit the viewport, not keep its own size.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 1600)).image { ctx in
+            UIColor.gray.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 800, height: 1600))
+        }
+        let host = UIHostingController(rootView: QaZoomableImage(image: image, zoomed: .constant(false), reduceMotion: true))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 738))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        settle(host.view)
+        let scroll = try #require(Self.scrollView(in: host.view))
+        let imageView = try #require(scroll.subviews.compactMap { $0 as? UIImageView }.first { $0.image === image })
+        #expect(scroll.bounds.width > 0 && scroll.bounds.height > 0)
+        #expect(imageView.frame.size == scroll.bounds.size)
+        #expect(scroll.contentSize == scroll.bounds.size)
+    }
+
+    @MainActor @Test func aZoomedPictureStopsTheCurrentPagerAndFitTurnsItBackOn() {
+        let box = ZoomBox()
+        let coordinator = QaZoomableImage.Coordinator(zoomed: Binding(get: { box.zoomed }, set: { box.zoomed = $0 }), reduceMotion: true)
+        let pager = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        pager.isPagingEnabled = true
+        let page = UIView(frame: pager.bounds)
+        pager.addSubview(page)
+        let scroll = QaZoomScrollView(frame: page.bounds)
+        scroll.delegate = coordinator
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = QaScreenshotViewer.maxScale
+        let imageView = UIImageView(frame: scroll.bounds)
+        scroll.addSubview(imageView)
+        coordinator.imageView = imageView
+        page.addSubview(scroll)
+        #expect(QaZoomableImage.Coordinator.pager(of: scroll) === pager)
+        scroll.setZoomScale(QaScreenshotViewer.doubleTapScale, animated: false)
+        #expect(!pager.isScrollEnabled && box.zoomed)
+        scroll.setZoomScale(1, animated: false)
+        #expect(pager.isScrollEnabled && !box.zoomed)
+    }
+
+    @Test func anItem404AsksReadinessBeforeSayingRemoved() {
+        typealias L = QaLandingState
+        #expect(L.notFoundLanding(qualityMissing: false, checksQuality: true, readinessMissing: nil) == .checking)
+        #expect(L.notFoundLanding(qualityMissing: false, checksQuality: true, readinessMissing: true) == .updateOrcha)
+        #expect(L.notFoundLanding(qualityMissing: false, checksQuality: true, readinessMissing: false) == .removed)
+        #expect(L.notFoundLanding(qualityMissing: true, checksQuality: false, readinessMissing: nil) == .updateOrcha)
+        // A link to a project this phone has not paired: no readiness call, straight to removed.
+        #expect(L.notFoundLanding(qualityMissing: false, checksQuality: false, readinessMissing: nil) == .removed)
+    }
+
+    @MainActor @Test func aLinkToAnUnpairedProjectKeepsTheOpenProjectAndSaysUnavailable() throws {
+        let model = AppModel()
+        let open = StoredContainer(id: "project-a", displayName: "A", baseUrl: "http://a.local",
+                                   humanAgentId: nil, humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        model.containers = [open]
+        model.selectedContainer = open
+        model.selectedTab = .tasks
+        let link = try #require(QaLink.parse(appURL: URL(string: "orcha://qa/unknown-project?view=scenarios&scenario=sc1")!))
+        model.openQa(cid: link.cid, link: link.link)
+        #expect(model.selectedContainer?.id == "project-a")
+        #expect(model.selectedTab == .home)
+        #expect(model.homePath == [.qa(.unavailable)])
+    }
+
     @MainActor private func settle(_ view: UIView) {
         view.setNeedsLayout()
         view.layoutIfNeeded()

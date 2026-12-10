@@ -129,6 +129,9 @@ enum QaRoute: Hashable, Sendable {
     case finding(sid: String, index: Int?, findingId: String?)
     case scenario(scid: String)
     case request(rid: String)
+    /// A link to a project this phone has not paired: "This item is no longer available" +
+    /// Open Quality for the project that stays open (README section 3, S10).
+    case unavailable
 }
 
 extension QaLink {

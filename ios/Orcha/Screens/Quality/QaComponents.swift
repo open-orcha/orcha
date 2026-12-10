@@ -291,24 +291,37 @@ struct QaLandingState: View {
     var errorTitle = "Couldn't load this run"
     /// Quality itself answers 404 (an older Orcha): "Update Orcha on your laptop".
     var qualityMissing = false
+    /// On an item 404, ask the readiness route whether Quality itself is missing (an older
+    /// laptop) before saying the item was removed (README section 4). Off for a link to a
+    /// project this phone has not paired.
+    var checksQuality = true
     let onRetry: () -> Void
+    /// Nil until the readiness answer for this 404 is back.
+    @State private var readinessMissing: Bool?
+
+    /// What a 404 lands on: the update ask, the readiness check still out, or the removed item.
+    enum NotFoundLanding: Equatable { case updateOrcha, checking, removed }
+
+    static func notFoundLanding(qualityMissing: Bool, checksQuality: Bool, readinessMissing: Bool?) -> NotFoundLanding {
+        if qualityMissing || readinessMissing == true { return .updateOrcha }
+        if checksQuality, readinessMissing == nil { return .checking }
+        return .removed
+    }
 
     var body: some View {
         Group {
             switch error {
             case nil:
-                VStack(alignment: .leading, spacing: LSpace.m) {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("Opening").ltype(.meta)
-                    }
-                    QaSkeletonList(rows: 3)
-                }
+                opening
             case .notFound?:
-                if qualityMissing {
+                switch Self.notFoundLanding(qualityMissing: qualityMissing, checksQuality: checksQuality,
+                                            readinessMissing: readinessMissing) {
+                case .updateOrcha:
                     QaEmptyState(title: "Update Orcha on your laptop",
                                  message: "This Embodent runs an Orcha without Quality for phones. Update it, then try again.")
-                } else {
+                case .checking:
+                    opening.task { await checkReadiness() }
+                case .removed:
                     QaEmptyState(title: "This item is no longer available", message: "It was removed from this project.",
                                  actionTitle: "Open Quality") { openQuality() }
                 }
@@ -323,6 +336,28 @@ struct QaLandingState: View {
             case .failed?:
                 QaEmptyState(title: errorTitle, message: QaUx.loadErrorHelp, actionTitle: "Try again", action: onRetry)
             }
+        }
+    }
+
+    private var opening: some View {
+        VStack(alignment: .leading, spacing: LSpace.m) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Opening").ltype(.meta)
+            }
+            QaSkeletonList(rows: 3)
+        }
+    }
+
+    /// Readiness answers 404 only when Quality itself is missing; any other failure keeps the
+    /// item's own 404 ("no longer available").
+    private func checkReadiness() async {
+        guard let c = model.selectedContainer else { readinessMissing = false; return }
+        do {
+            _ = try await model.api.qaReadiness(c.baseUrl, c.id)
+            readinessMissing = false
+        } catch {
+            if !Task.isCancelled { readinessMissing = QaLoadError.classify(error) == .notFound }
         }
     }
 
@@ -358,4 +393,21 @@ extension View {
 private struct QaPollKey: Equatable {
     let active: Bool
     let id: AnyHashable
+}
+
+/// A link to a project this phone has not paired (route `.unavailable`): the removed-item
+/// landing, with Open Quality for the project that stays open.
+struct QaUnavailableScreen: View {
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        ScrollView {
+            QaLandingState(error: .notFound, checksQuality: false) {}
+                .padding(.horizontal, LSpace.l)
+                .padding(.vertical, LSpace.m)
+        }
+        .background(p.bg)
+        .navigationTitle("Quality")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }

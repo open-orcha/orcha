@@ -36,7 +36,7 @@ struct QaFindingDetailScreen: View {
                     content(finding, doc)
                 } else if run.shownValue != nil {
                     // The run loaded but has no such finding.
-                    QaLandingState(error: .notFound) { Task { await load() } }
+                    QaLandingState(error: .notFound, checksQuality: false) { Task { await load() } }
                 } else {
                     QaLandingState(error: run.error, errorTitle: "Couldn't load this finding") { Task { await load() } }
                 }

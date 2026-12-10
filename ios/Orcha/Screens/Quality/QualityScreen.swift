@@ -11,6 +11,7 @@ struct QaRouteView: View {
         case let .finding(sid, index, findingId): QaFindingDetailScreen(sid: sid, index: index, findingId: findingId)
         case let .scenario(scid): QaDraftDetailScreen(scid: scid)
         case let .request(rid): QaRequestDetailScreen(rid: rid)
+        case .unavailable: QaUnavailableScreen()
         }
     }
 }
@@ -143,8 +144,7 @@ struct QualityScreen: View {
         case .requests:
             QaChipRow {
                 ForEach(QaRequestFilter.allCases) { f in
-                    LChip(f.title, selected: filters.requests == f) { qa.setFilters(cid) { $0.requests = f } }
-                        .frame(minWidth: 44)
+                    QaRequestChip(title: f.title, selected: filters.requests == f) { qa.setFilters(cid) { $0.requests = f } }
                 }
             }
         }
@@ -430,5 +430,32 @@ struct QaRequestRow: View {
         if QaUx.isWaitingOnYou(request) { lines.append(QaUx.waitingForYouLine) }
         return QaListRow(glyph: status.glyph, title: QaUx.requestTitle(request), lines: lines, tag: status,
                          accessibilityText: ([QaUx.requestTitle(request)] + lines + [status.word]).joined(separator: ", "))
+    }
+}
+
+/// The Requests filter chips: the `LChip` look, but never narrower than 44 pt, so the short
+/// "All" chip is a full tap target (README 5.1, requests board). `LChip` hugs its text (36 pt).
+private struct QaRequestChip: View {
+    @Environment(\.palette) private var p
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .ltype(.meta)
+                .fontWeight(.medium)
+                .foregroundStyle(selected ? p.text : p.text2)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 26)
+                .background(selected ? p.lSelected : Color.clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(selected ? p.border2 : p.border, lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

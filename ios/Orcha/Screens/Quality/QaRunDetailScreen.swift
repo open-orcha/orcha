@@ -47,8 +47,7 @@ struct QaRunDetailScreen: View {
                         findingsSection(session).id("findings")
                         cameFrom(session)
                     } else {
-                        QaLandingState(error: lastError, errorTitle: "Couldn't load this run",
-                                       qualityMissing: qualityMissing) { Task { await load() } }
+                        QaLandingState(error: lastError, errorTitle: "Couldn't load this run") { Task { await load() } }
                     }
                 }
                 .padding(.horizontal, LSpace.l)
@@ -70,8 +69,6 @@ struct QaRunDetailScreen: View {
         .task(id: sid) { await load() }
         .qaPoll(active: scenePhase == .active && session?.status == "running", id: sid) { await load() }
     }
-
-    @State private var qualityMissing = false
 
     /// The run part a link names: the check run's scenario list for `sub=run`, else a known
     /// `part`; an unknown part opens the top (README section 3).
@@ -99,12 +96,6 @@ struct QaRunDetailScreen: View {
             await qa.loadSession(base: base, cid: cid, sid: sid)
             if detail.value?.session.kind == "check" {
                 await qa.loadSessionRun(base: base, cid: cid, sid: sid)
-            }
-        }
-        if lastError == .notFound {
-            // A 404 on the run: is Quality itself missing (older Orcha) or only the run?
-            do { _ = try await model.api.qaReadiness(base, cid) } catch {
-                qualityMissing = QaLoadError.classify(error) == .notFound
             }
         }
     }
