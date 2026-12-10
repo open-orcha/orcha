@@ -185,6 +185,14 @@ final class AppModel {
                 openContainer(id)
             }
         }
+        // Dev/UI-test seam: `-orchaOpenURL orcha://qa/<cid>?…` opens a Quality link on launch,
+        // as a tap on that link from outside the app would (no system "Open in" prompt).
+        if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-orchaOpenURL"),
+           idx + 1 < ProcessInfo.processInfo.arguments.count,
+           let url = URL(string: ProcessInfo.processInfo.arguments[idx + 1]),
+           let qa = QaLink.parse(appURL: url) {
+            openQa(cid: qa.cid, link: qa.link)
+        }
         // Dev/UI-test seam: `-orchaScanPayload <json>` runs a scanned QR payload
         // through the real pairing path on launch (what the scanner delegate calls).
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-orchaScanPayload"),
@@ -287,6 +295,7 @@ final class AppModel {
             openContainer(cid)
         }
         selectedTab = .home
+        qa.applyLink(link, cid: cid)
         homePath = link.homePath.map(WorkspaceRoute.qa)
     }
 

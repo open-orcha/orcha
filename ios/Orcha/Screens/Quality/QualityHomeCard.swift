@@ -32,9 +32,18 @@ struct QualityHomeCard: View {
         }
         .task(id: cid) { await model.qa.loadHome(base: base, cid: cid) }
         // Coming back to the app with Home on screen reloads the card (agreed with Android).
+        // The tab view keeps Home alive under another tab or a pushed screen: no Quality
+        // call then (README load rule).
         .onChange(of: scenePhase) { old, new in
-            if new == .active && old != .active { reload() }
+            guard new == .active, old != .active,
+                  Self.isOnScreen(tab: model.selectedTab, homePathIsEmpty: model.homePath.isEmpty) else { return }
+            reload()
         }
+    }
+
+    /// The card is on screen only with the Home tab selected and nothing pushed over Home.
+    nonisolated static func isOnScreen(tab: WorkspaceTab, homePathIsEmpty: Bool) -> Bool {
+        tab == .home && homePathIsEmpty
     }
 
     private func reload() { Task { await model.qa.loadHome(base: base, cid: cid) } }
