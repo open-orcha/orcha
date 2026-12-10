@@ -255,6 +255,13 @@ internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaVi
         scope.launch { if (reduceMotion) pager.scrollToPage(to) else pager.animateScrollToPage(to) }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // The screen behind the viewer is fully dark, so the strips at the status bar and at the
+        // navigation bar are black as the stage is, in light and in dark.
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(dialogView) {
+            (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(1f)
+            onDispose {}
+        }
         // A black stage: the bar, the picture between the bar and its caption, the page dots.
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
             // The caption's share of the viewer; the picture takes the height that is left.
