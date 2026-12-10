@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Quality in the mobile apps: screen mockups (iOS + Android)</title>
+<meta name="viewport" content="width=device-width">
+<!--
+  Mockups for docs/design/mobile/quality/README.md. Open in a browser; every board is drawn by the script below.
+  One board = one screen. Rows = states. Columns = iOS light, iOS dark, Android light, Android dark.
+  Colours are the apps' Linear skin tokens (ios/Orcha/Theme/Palette.swift = android/.../ui/theme/OrchaPalette.kt).
+  Add ?board=<id> to the address to show one board (the render script uses this).
+-->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif}
+.intro{padding:28px 32px 6px;max-width:1300px}.intro h1{font-size:22px;color:#f2f3f5;font-weight:750}
+.intro p{font-size:13px;color:#a2a6ae;margin-top:6px;line-height:1.55}
+.board{padding:26px 32px 40px;border-top:1px solid #23252a}
+.bh{max-width:1720px;margin-bottom:16px}.bh h2{font-size:19px;color:#f2f3f5;font-weight:750}
+.bh .id{display:inline-block;font:600 12px/20px Inter,sans-serif;background:#5E6AD2;color:#fff;border-radius:5px;padding:0 7px;margin-right:8px;vertical-align:2px}
+.bh dl{display:grid;grid-template-columns:118px 1fr;gap:3px 12px;margin-top:10px;font-size:12.5px;line-height:1.5}
+.bh dt{color:#8A8F98;font-weight:600}.bh dd{color:#c9ccd2}.bh code{font:12px "SF Mono",Menlo,monospace;color:#b9bdf9}
+.grid{display:grid;grid-template-columns:150px 393px 393px 412px 412px;gap:18px 18px;align-items:start}
+.colh{font-size:12px;font-weight:700;color:#8A8F98;text-transform:uppercase;letter-spacing:.6px}
+.rowh{font-size:13px;font-weight:700;color:#f2f3f5;padding-top:8px}.rowh small{display:block;font-weight:400;font-size:11.5px;color:#a2a6ae;line-height:1.45;margin-top:5px}
+
+/* ---------- phone frame + Linear tokens ---------- */
+.ph{position:relative;overflow:hidden;height:640px;background:var(--bg);color:var(--tx);font-size:15px;line-height:1.38;
+ box-shadow:0 14px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;font-family:Inter,-apple-system,system-ui,sans-serif}
+.ph.ios{width:393px;border-radius:38px;border:1px solid #33353b}
+.ph.android{width:412px;border-radius:24px;border:1px solid #33353b}
+.ph.light{--bg:#F4F4F5;--sf:#FFFFFF;--sf2:#F7F7F8;--bd:#E6E6E9;--tx:#1C1D1F;--tx2:#4E525A;--mu:#62666E;--fa:#6D7077;--ac:#505AC9;--aci:#FFFFFF;--pf:#5E6AD2;
+ --ok:#187A4C;--in:#1A68BA;--wa:#955500;--da:#C23434;--vi:#6E56CF;--sysred:#FF3B30;--bdi:#FFFFFF;--inv:#1C1D1F;--invt:#EEEFF1;--tint:10%}
+.ph.dark{--bg:#0E0F10;--sf:#151618;--sf2:#1C1D21;--bd:#25262A;--tx:#EEEFF1;--tx2:#B4B7BE;--mu:#8A8F98;--fa:#82868D;--ac:#8D93F7;--aci:#0E0F10;--pf:#5E6AD2;
+ --ok:#4CB782;--in:#4EA7FC;--wa:#E2A336;--da:#EE7070;--vi:#A78BFA;--sysred:#FF453A;--bdi:#0E0F10;--inv:#EEEFF1;--invt:#1C1D1F;--tint:14%}
+.ph.ios.ax{font-size:41px}.ph.android.ax{font-size:30px}
+.sb{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;height:50px;font-size:15px;font-weight:600}
+.android .sb{height:30px;padding:0 18px;font-size:13px;font-weight:500}
+.sb .isl{width:110px;height:30px;border-radius:16px;background:#000}
+.nb{flex:none;display:flex;align-items:center;height:44px;padding:0 8px;font-size:17px;position:relative;border-bottom:1px solid var(--bd);background:var(--bg)}
+.ios .nb .bk{color:var(--ac);min-width:92px;min-height:44px;display:flex;align-items:center;padding-left:6px}
+.ios .nb b{position:absolute;left:0;right:0;text-align:center;font-weight:650;pointer-events:none}
+.ios .nb .tr{margin-left:auto;color:var(--ac);min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;z-index:1}
+.android .nb{height:64px;padding:0 4px;font-size:21px}
+.android .nb .bk{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px}
+.android .nb b{font-weight:500;margin-left:6px}
+.android .nb .tr{margin-left:auto;min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;color:var(--tx2);padding:0 10px;font-size:15px}
+.hh{flex:none;padding:6px 16px 8px;display:flex;align-items:center;gap:8px}.hh b{font-size:1.75em;font-weight:750;letter-spacing:-.3px}
+.ct{flex:1;overflow:hidden;padding:10px 16px 16px;position:relative}
+.ct.flush{padding:0}
+.tb{flex:none;display:flex;justify-content:space-around;border-top:1px solid var(--bd);background:var(--sf);padding:6px 4px 22px;font-size:10.5px;color:var(--mu)}
+.android .tb{padding:10px 4px 16px;font-size:12px}
+.tb span{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px;min-height:44px}.android .tb span{min-height:48px}
+.tb i{width:22px;height:22px;border-radius:6px;border:2px solid currentColor;display:block;opacity:.9}
+.android .tb span.on i{background:color-mix(in srgb,var(--ac) 22%,transparent);border-color:var(--ac);width:56px;border-radius:12px}
+.tb span.on{color:var(--ac);font-weight:650}
+.tbb{position:absolute;top:-4px;left:calc(50% + 4px);min-width:18px;height:18px;border-radius:9px;background:var(--da);color:var(--bdi);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+/* text */
+.h2{font-size:1.35em;font-weight:720;line-height:1.22;letter-spacing:-.2px}
+.t2{color:var(--tx2)}.mu{color:var(--mu)}.fa{color:var(--fa)}.sm{font-size:.87em}.xs{font-size:.8em}
+.sec{display:flex;align-items:center;gap:8px;font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:14px 0 6px}
+.sec .n{background:var(--sf2);border:1px solid var(--bd);border-radius:999px;padding:0 7px;letter-spacing:0;color:var(--tx2)}
+.sec .lk{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--ac);font-weight:600}
+.lnk{color:var(--ac);font-weight:600}
+/* cards, rows */
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.card.stub{border-style:dashed;color:var(--mu);font-size:.85em;padding:10px 14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:650}.ch.hd{min-height:44px}.android .ch.hd{min-height:48px}.ch .chev{margin-left:auto;color:var(--mu);font-size:1.1em}
+.kv{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:44px;border-top:1px solid var(--bd);padding:6px 0}
+.android .kv{min-height:48px}
+.kv:first-of-type{border-top:0}.kv .k{flex:1 1 9em}.kv .v{font-weight:700;font-variant-numeric:tabular-nums}.kv .chev{color:var(--mu)}
+.list{background:var(--sf);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--bd);min-height:52px}
+.android .row{min-height:56px}
+.row:first-child{border-top:0}.row .gl{margin-top:.18em}
+.row .bd{flex:1;min-width:0}.row .ti{font-weight:600;overflow-wrap:break-word}.row .me{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row .rt{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}.row .chev{color:var(--mu);align-self:center}
+.ax .row{flex-wrap:wrap}.ax .row .chev{order:2}.ax .row .rt:empty{display:none}
+.ax .row .rt{order:3;flex-basis:100%;flex-direction:row;justify-content:flex-start;align-items:center;padding-left:calc(1.05em + 10px)}.ax .row:not(:has(> .gl)) .rt{padding-left:0}
+.ax .hh{flex-wrap:wrap}.ax .opt{grid-template-columns:repeat(2,1fr)}
+.ax .sh{top:54px;max-height:none;border-radius:14px 14px 0 0}.ax .acts{flex-direction:column}.ax .acts .bt{flex:none;width:100%}
+.ax .shh{flex-direction:column;align-items:flex-start;gap:4px}.ax .shh b{text-align:left}.ax.ios .shh .lnk{font-size:17px;min-height:44px;display:flex;align-items:center}
+.ax .sh .acts{position:absolute;left:0;right:0;bottom:0;margin:0;padding:10px 16px 26px;background:var(--sf);border-top:1px solid var(--bd)}
+.ax .ast,.ax .asm{font-size:24px}.ax .asb{font-size:30px;min-height:76px}
+.gl{display:inline-flex;flex:none;width:1.05em;height:1.05em;vertical-align:-.15em}.gl svg{width:100%;height:100%;display:block}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:.78em;font-weight:600;border-radius:5px;padding:1px 6px;white-space:nowrap;max-width:100%;min-width:0;vertical-align:middle;
+ color:var(--tx2);background:var(--sf2);border:1px solid var(--bd)}
+.tag::before{content:"";flex:none;width:.5em;height:.5em;border-radius:50%;background:var(--c)}.tag.t-mu::before{display:none}
+.tag .tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.me .tag,.sm .tag{font-size:.92em}
+.t-ok{--c:var(--ok)}.t-da{--c:var(--da)}.t-wa{--c:var(--wa)}.t-in{--c:var(--in)}.t-vi{--c:var(--vi)}.t-mu{--c:var(--mu)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* segmented pill row (LSegmented) + chips (LChip) */
+.seg{display:flex;gap:5px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}.ax .seg{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.seg span{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 11px;border-radius:999px;border:1px solid var(--bd);background:var(--sf);color:var(--tx2);font-weight:600;font-size:.93em}
+.android .seg span{min-height:48px;min-width:48px}
+.seg span.on{background:var(--ac);border-color:var(--ac);color:var(--aci)}
+.chips{display:flex;gap:6px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}
+.chips span{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx2);font-size:.87em;font-weight:550}
+.android .chips span{min-height:48px;min-width:48px}
+.chips span.on{border-color:var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+/* buttons */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:8px;font-weight:650;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);text-align:center}
+.android .bt{min-height:48px}
+.bt.pr{background:var(--pf);border-color:var(--pf);color:#fff}
+.bt.dg{color:var(--da);background:var(--sf2)}
+.bt.off{color:var(--mu);background:var(--sf2);border-style:dashed}
+.bt.w{display:flex;width:100%}
+.bar{flex:none;display:flex;gap:8px;padding:10px 16px 26px;border-top:1px solid var(--bd);background:var(--sf);flex-wrap:wrap}
+.android .bar{padding-bottom:18px}
+.bar .bt{flex:1 1 8em}
+.hint{font-size:.8em;color:var(--mu);flex-basis:100%;margin-top:-2px}
+/* states */
+.sk{background:var(--sf2);border-radius:6px;height:12px;margin:8px 0}
+.sk.b{height:18px;width:60%}.sk.c{height:70px;border-radius:10px}
+.empty{text-align:center;padding:60px 20px 20px}.empty .ei{width:44px;height:44px;margin:0 auto 12px;border-radius:12px;background:var(--sf2);border:1px solid var(--bd)}
+.empty b{display:block;font-size:1.08em;margin-bottom:6px}.empty p{color:var(--tx2);font-size:.92em}.empty .bt{margin-top:16px}
+.bn{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.9em;
+ background:color-mix(in srgb,var(--c) var(--tint),var(--sf));border:1px solid color-mix(in srgb,var(--c) 35%,var(--sf))}
+.bn .bx{flex:1 1 12em;color:var(--tx)}.bn .bt{min-height:44px;font-size:.95em}.android .bn .bt{min-height:48px}
+.bn.wa{--c:var(--wa)}.bn.da{--c:var(--da)}.bn.in{--c:var(--in)}
+.bn .ic{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--c)}
+.stale{font-size:.8em;color:var(--mu);margin:2px 0 8px}
+.spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent}
+/* overlays */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.38);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--sf);border-radius:14px 14px 0 0;padding:8px 16px 26px;max-height:88%;overflow:hidden}
+.android .sh{border-radius:28px 28px 0 0;background:var(--sf)}
+.sh .grab{width:36px;height:5px;border-radius:3px;background:var(--bd);margin:0 auto 8px}
+.android .sh .grab{width:32px;height:4px;background:var(--mu);opacity:.5}
+.shh{display:flex;align-items:center;min-height:44px;margin-bottom:6px}.shh b{flex:1;text-align:center;font-size:1.05em}.shh .lnk{min-width:64px;min-height:44px;display:flex;align-items:center;font-weight:500}
+.android .shh b{text-align:left;font-size:1.3em;font-weight:500}
+.fld{border:1px solid var(--bd);background:var(--sf2);border-radius:8px;padding:10px 12px;min-height:44px;margin:4px 0 4px}
+.android .fld{min-height:56px;border-radius:6px;background:transparent;border-color:var(--mu)}
+.fld.ta{min-height:96px}.fld.err{border-color:var(--da)}.fld .ph2{color:var(--mu)}
+.lbl{font-size:.82em;font-weight:650;color:var(--tx2);margin-top:10px}
+.err{color:var(--da);font-size:.85em}
+.opt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.opt span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);font-weight:600;font-size:.9em}
+.android .opt span{min-height:48px}.opt span.on{border:2px solid var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+.acts{display:flex;gap:8px;margin-top:12px}.acts .bt{flex:1}
+.android .acts{justify-content:flex-end}.android .acts .bt{flex:none}
+.as{position:absolute;left:10px;right:10px;bottom:28px;z-index:6;display:flex;flex-direction:column;gap:8px}
+.asg{background:var(--sf);border-radius:14px;overflow:hidden;text-align:center}
+.ast{font-size:13px;font-weight:600;color:var(--mu);padding:14px 16px 2px}.asm{font-size:13px;color:var(--mu);padding:0 16px 12px}
+.asb{font-size:20px;min-height:57px;display:flex;align-items:center;justify-content:center;border-top:1px solid var(--bd);color:#007AFF}
+.dark .asb{color:#0A84FF}.asb.de{color:var(--sysred)}.asb.b{font-weight:600}
+.dlg{position:absolute;left:28px;right:28px;top:30%;z-index:6;background:var(--sf2);border-radius:28px;padding:24px}
+.dlg b{display:block;font-size:1.45em;font-weight:500;margin-bottom:12px}.dlg p{color:var(--tx2);font-size:.95em}
+.toast{position:absolute;z-index:7;left:50%;transform:translateX(-50%);background:var(--inv);color:var(--invt);font-size:.9em;font-weight:600;white-space:nowrap}
+.toast.ios{bottom:118px;border-radius:999px;padding:10px 18px}
+.toast.android{bottom:88px;left:16px;right:16px;transform:none;border-radius:6px;padding:14px 16px;font-weight:500;white-space:normal;display:flex;justify-content:space-between}
+/* screenshots */
+.thumbs{display:flex;gap:8px;overflow:hidden}
+.shot{flex:none;width:88px;height:168px;border-radius:10px;border:1px solid var(--bd);background:#FAFAFB;position:relative;overflow:hidden}
+.shot i{position:absolute;left:8px;right:8px;height:6px;border-radius:3px;background:#D9DADF}
+.shot .b{position:absolute;left:10px;right:10px;bottom:16px;height:16px;border-radius:5px;background:#C4C6CC}
+.shot .q{position:absolute;left:22px;top:44px;width:44px;height:44px;border:4px dashed #6b6f78}
+.shot.x{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--sf2);color:var(--tx2);font-size:.78em;text-align:center;padding:8px}
+.vw{background:#000;color:#fff}
+.vw .vt{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:52px;font-size:17px}
+.vw .vt span{min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center}
+.vw .stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.vw .big{width:250px;height:470px;border-radius:14px;background:#FAFAFB;position:relative;overflow:hidden}
+.vw .big i{position:absolute;left:18px;right:18px;height:12px;border-radius:6px;background:#D9DADF}
+.vw .big .b{position:absolute;left:22px;right:22px;bottom:40px;height:40px;border-radius:10px;background:#C4C6CC}
+.vw .big .q{position:absolute;left:65px;top:120px;width:120px;height:120px;border:8px dashed #6b6f78}
+.vw .cap{flex:none;text-align:center;font-size:14px;color:#E6E6E9;padding:8px 16px 4px}
+.vw .dots{flex:none;display:flex;gap:7px;justify-content:center;align-items:center;min-height:48px;padding:0 0 18px}.vw .dots i{width:7px;height:7px;border-radius:50%;background:#6b6f78}.vw .dots i.on{background:#fff}
+/* lock screen */
+.lock{background:linear-gradient(160deg,#3b3f7a,#1c1d2f 60%,#0e0f10)}
+.lock .clock{text-align:center;color:#fff;font-size:76px;font-weight:300;margin-top:20px}.lock .date{text-align:center;color:#e8e8ee;font-size:18px}
+.nt{margin:12px 10px 0;border-radius:20px;padding:12px 14px;background:rgba(245,245,247,.86);color:#1C1D1F;font-size:15px}
+.android .nt{border-radius:24px;background:#F2F2F7}
+.nt .nh{display:flex;align-items:center;gap:6px;font-size:13px;color:#4E525A}.nt .ap{width:20px;height:20px;border-radius:5px;background:#5E6AD2}
+.android .nt .ap{border-radius:50%;width:18px;height:18px;background:#4E525A}
+.nt b{display:block;margin-top:4px}.nt .stack{height:8px;margin:0 14px;border-radius:0 0 14px 14px;background:rgba(245,245,247,.6)}
+</style></head>
+<body>
+<div class="intro">
+<h1>Quality in the mobile apps — screen mockups (mobile v1)</h1>
+<p>Design for the approved PRD (<code>docs/design/mobile/quality/PRD.md</code>). Each board is one screen: rows are its states, columns are iOS light, iOS dark,
+Android light and Android dark. The last row of each board shows the content state at the largest text size the Quality measurements check
+(iOS accessibility extra extra large ≈ 2.76× body, Android font scale 2.0). Colours are the apps' default "Linear" skin. Words come from the web Quality page.
+Read the README for flows, routes, accessibility numbers and implementation notes.</p>
+</div>
+<div id="boards"></div>
+<script>
+"use strict";
+const IOS = "ios", AND = "android";
+const pick = (p, a, b) => (p.os === IOS ? a : b);
+
+/* ---------- glyphs (status never by colour alone: each has its own shape and a word next to it) ---------- */
+const G = {
+  pass: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--ok)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+  fail: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--da)"/><path d="M5.3 5.3l5.4 5.4M10.7 5.3l-5.4 5.4" stroke="var(--sf)" stroke-width="1.9"/></svg>',
+  run: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--in)" stroke-width="1.8" fill="none"/><path d="M8 3.4a4.6 4.6 0 0 1 0 9.2z" fill="var(--in)"/></svg>',
+  stop: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--mu)" stroke-width="1.8" fill="none"/><path d="M4 12L12 4" stroke="var(--mu)" stroke-width="1.8"/></svg>',
+  wait: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none" stroke-dasharray="3 2.2"/><circle cx="8" cy="8" r="2" fill="var(--wa)"/></svg>',
+  draft: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--mu)" stroke-width="1.8" fill="none" stroke-dasharray="2.4 2.4"/></svg>',
+  blocked: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none"/><path d="M4.8 8h6.4" stroke="var(--wa)" stroke-width="1.9"/></svg>',
+  done: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--mu)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+};
+const gl = (k) => `<span class="gl">${G[k]}</span>`;
+const tag = (t, tone) => `<span class="tag t-${tone || "mu"}"><span class="tl">${t}</span></span>`;
+const SEV = { Blocker: "da", Major: "wa", Minor: "in", Trivial: "mu" };
+const sev = (s) => tag(s, SEV[s]);
+
+/* ---------- chrome ---------- */
+const sbar = (p, dark) => `<div class="sb"${dark ? ' style="color:#fff"' : ""}><span>9:41</span>${p.os === IOS ? '<span class="isl"></span>' : ""}<span>${p.os === IOS ? "▂▄▆ ▭" : "▾ ▴ ▮"}</span></div>`;
+const nav = (p, back, title, tr) => p.os === IOS
+  ? `<div class="nb"><span class="bk">‹ ${back}</span><b>${title}</b>${tr ? `<span class="tr">${tr}</span>` : ""}</div>`
+  : `<div class="nb"><span class="bk" aria-label="Back">←</span><b>${title}</b>${tr ? `<span class="tr">${tr}</span>` : ""}</div>`;
+const TABS = { ios: ["Home", "Tasks", "Requests", "Agents", "Search"], android: ["Home", "Workflows", "Requests", "Agents", "Search"] };
+const tabs = (p, on, badge) => `<div class="tb">${TABS[p.os].map((t) => `<span class="${t === on ? "on" : ""}" style="position:relative"><i></i>${t}${t === "Home" && badge ? `<b class="tbb">${badge}</b>` : ""}</span>`).join("")}</div>`;
+const seg = (on, counts) => `<div class="seg">${["Runs", "Findings", "Drafts", "Requests"].map((s) => `<span class="${s === on ? "on" : ""}">${s}${counts && counts[s] != null ? " " + counts[s] : ""}</span>`).join("")}</div>`;
+const COUNTS = { Runs: 5, Findings: 9, Drafts: 6, Requests: 4 };
+const chips = (list) => `<div class="chips">${list.map(([t, on]) => `<span class="${on ? "on" : ""}">${t} ▾</span>`).join("")}</div>`;
+const row = (g, title, meta, right, chev = true) => `<div class="row">${g ? gl(g) : ""}<div class="bd"><div class="ti">${title}</div>${meta ? `<div class="me">${meta}</div>` : ""}</div>${right || chev ? `<div class="rt">${right || ""}</div>` : ""}${chev ? '<span class="chev">›</span>' : ""}</div>`;
+const sk = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="card"><div class="sk b"></div><div class="sk" style="width:${80 - i * 7}%"></div><div class="sk" style="width:40%"></div></div>`).join("");
+const empty = (t, line, btn) => `<div class="empty"><div class="ei"></div><b>${t}</b><p>${line}</p>${btn ? `<span class="bt ${btn[1] || ""}">${btn[0]}</span>` : ""}</div>`;
+const banner = (tone, text, btn) => `<div class="bn ${tone}"><span class="ic"></span><span class="bx">${text}</span>${btn ? `<span class="bt">${btn}</span>` : ""}</div>`;
+const OFFLINE = (what) => banner("wa", `Can't reach this Embodent. Showing the last loaded ${what}. Changes are off until it's back.`, "Try again");
+const staleLine = '<div class="stale">Updated 12 min ago · may be out of date</div>';
+const toast = (p, t, act) => `<div class="toast ${p.os}">${t}${p.os === AND && act ? `<span class="lnk" style="color:var(--invt);opacity:.9">${act}</span>` : ""}</div>`;
+const sheet = (p, title, inner) => `<div class="scrim"></div><div class="sh"><div class="grab"></div><div class="shh">${p.os === IOS ? `<span class="lnk">Cancel</span><b>${title}</b><span style="min-width:64px"></span>` : `<b>${title}</b>`}</div>${inner}</div>`;
+const sheetActs = (p, primary, cls = "pr") => p.os === IOS ? `<div class="acts"><span class="bt w ${cls}">${primary}</span></div>` : `<div class="acts"><span class="bt" style="border:0;background:none;color:var(--ac)">Cancel</span><span class="bt ${cls}">${primary}</span></div>`;
+const confirm = (p, title, msg, yes, no) => p.os === IOS
+  ? `<div class="scrim"></div><div class="as"><div class="asg"><div class="ast">${title}</div><div class="asm">${msg}</div><div class="asb de">${yes}</div></div><div class="asg"><div class="asb b">${no}</div></div></div>`
+  : `<div class="scrim"></div><div class="dlg"><b>${title}</b><p>${msg}</p><div class="acts"><span class="bt" style="border:0;background:none;color:var(--ac)">${no}</span><span class="bt dg">${yes}</span></div></div>`;
+const shot = (cls = "") => `<span class="shot ${cls}"><i style="top:14px"></i><i style="top:26px;right:30px"></i><span class="q"></span><i style="top:104px"></i><i style="top:116px;right:24px"></i><span class="b"></span></span>`;
+
+/* ---------- shared screen bodies ---------- */
+const homeHead = (p) => `<div class="hh"><b>openorcha</b><span class="tag t-ok" style="margin-left:auto"><span class="tl">Connected</span></span></div>`;
+const homeAbove = (p) => p.os === IOS ? '<div class="card stub">Workspace brief (existing card)</div>' : '<div class="card stub">Plan usage (existing card, when shown)</div>';
+const qaCard = (rows, foot) => `<div class="card"><div class="ch hd">${gl("pass")}Quality<span class="chev">›</span></div>${rows}${foot || ""}</div>`;
+const kv = (k, v, dot) => `<div class="kv"><span class="k">${dot ? `<span class="dot" style="--c:var(--${dot});margin-right:6px"></span>` : ""}${k}</span><span class="v">${v}</span><span class="chev">›</span></div>`;
+const homeCounts = kv("Waiting on you", 3, "wa") + kv("Runs going", 1, "in") + kv("Drafts to review", 6) + kv("Open findings", 9);
+const needs = `<div class="sec">Needs you <span class="n">4</span></div><div class="list">
+ ${row(null, "Approve time limit", `${tag("QA", "vi")} Check scenarios on iOS asks for 60 minutes · 4m`)}
+ ${row(null, "Review 6 draft scenarios", `${tag("QA", "vi")} Drafted from the code · iOS · 20m`)}
+ ${row(null, "Run stopped at its time limit", `${tag("QA", "vi")} Comments on tasks · web · 1h`)}
+ ${row(null, "Plan: add paging to QA lists", `${tag("Plan", "wa")} Ethan · 2h`)}</div>`;
+const needsNoQa = `<div class="sec">Needs you <span class="n">1</span></div><div class="list">${row(null, "Plan: add paging to QA lists", `${tag("Plan", "wa")} Ethan · 2h`)}</div>`;
+const quality = (p, on, inner, opts = {}) => ({ nav: nav(p, "Home", "Quality"), body: `${seg(on, COUNTS)}${inner}`, tabs: p.os === IOS });
+const RUNS = `<div class="list">
+ ${row("run", "Sign-in and pairing", `Explore · iOS · started 12m ago<br>Running · 2 findings`, tag("Running", "in"))}
+ ${row("fail", "Check scenarios", `Check · Android · 1h ago<br>11 pass · 3 fail · 3 findings`, tag("Failed", "da"))}
+ ${row("stop", "Comments on tasks", `Explore · web · 3h ago<br>Stopped at the 20-minute time limit · 4 findings`, tag("Stopped", "mu"))}
+ ${row("done", "Draft scenarios from the code", `Draft · iOS · yesterday<br>6 drafts`, tag("Finished", "ok"))}
+ ${row("done", "Map the app", `Map · Android · yesterday<br>42 screens`, tag("Finished", "ok"))}</div>
+ <div class="mu sm" style="text-align:center;padding:12px"><span class="spin"></span> Loading more</div>`;
+const runHead = (title, g, kind, plat, st, tone, line) => `<div class="tags" style="margin-bottom:6px">${tag(kind)}${tag(plat)}${tag(st, tone)}</div><div class="h2" style="display:flex;gap:8px;align-items:flex-start">${gl(g)}${title}</div><div class="t2 sm" style="margin:4px 0 10px">${line}</div>`;
+const waitLine = `<div class="bn wa"><span class="ic"></span><span class="bx"><b>Informer is waiting for an answer:</b> Which test account should I use for sign-in? The saved one is signed out.</span><span class="bt">Open the request</span></div>`;
+const facts = `<div class="card"><div class="kv"><span class="k t2">Result</span><span>3 findings so far</span></div><div class="kv"><span class="k t2">Goal</span><span>Sign-in and phone pairing from a fresh install</span></div><div class="kv"><span class="k t2">Time used</span><span class="v">12 of 20 min</span></div><div class="kv"><span class="k t2">Device</span><span>iPhone 17 simulator</span></div></div>`;
+const runFindings = `<div class="sec">Findings <span class="n">3</span></div><div class="lbl" style="margin:4px 0 4px" role="heading">Major · 2</div><div class="list">${row(null, "Pair button stays off after scanning the QR code", `${sev("Major")} Open · 8m ago`)}${row(null, "Paired project missing from Home until a pull to refresh", `${sev("Major")} Open · 5m ago`)}</div><div class="lbl" style="margin:10px 0 4px" role="heading">Trivial · 1</div><div class="list">${row(null, "Tab label cut off at the largest text size", `${sev("Trivial")} Open · 3m ago`)}</div>`;
+const findingBody = (thumbs) => `<div class="tags" style="margin-bottom:6px">${sev("Major")}${tag("Open", "in")}${tag("iOS")}</div>
+ <div class="h2">Pair button stays off after scanning the QR code</div><div class="t2 sm" style="margin:4px 0 10px">Sign-in and pairing · found 8m ago</div>
+ <div class="sec">Screenshots <span class="n">3</span></div><div class="thumbs">${thumbs}</div>
+ <div class="card" style="margin-top:12px"><div class="lbl" style="margin-top:0">Expected</div><div>The Pair button turns on once the code is read.</div><div class="lbl">Actual</div><div>The button stays grey. Tapping it does nothing.</div></div>
+ <div class="sec">Steps to reproduce</div><div class="t2 sm">1. Open the app fresh<br>2. Tap Add on Home<br>3. Scan the QR code from the portal<br>4. Tap Pair</div>`;
+const findingBar = (p, off) => `<div class="bar">${p.ax && !off ? '<span class="bt pr" style="flex-basis:100%">File as task</span><span class="bt" style="flex:1 1 0">Dismiss</span><span class="bt" style="flex:1 1 0" aria-label="More actions">More</span>' : off ? '<span class="bt off">File as task</span><span class="bt off">Dismiss</span><span class="bt off">More</span><span class="hint">Reconnect to make changes.</span>' : '<span class="bt pr">File as task</span><span class="bt">Dismiss</span><span class="bt" aria-label="More actions">More</span>'}</div>`;
+const draftBody = (n) => `<div class="tags" style="margin-bottom:6px">${tag("Draft", "mu")}${tag("iOS")}${tag("Drafted from the code", "vi")}</div>
+ <div class="h2">Pair a phone by QR code</div><div class="t2 sm" style="margin:4px 0 8px">A person pairs the app with a laptop project by scanning the portal's QR code.</div>
+ <div class="sec">Acceptance criteria <span class="n">3</span></div><div class="list">
+ ${row(null, "1. Scanning the code opens the pairing screen", tag("verified on screen", "ok"), "", false)}
+ ${row(null, "2. Pair turns on once the code is read", tag("unconfirmed", "wa"), "", false)}
+ ${row(null, "3. The new project shows on Home", tag("code only", "mu"), "", false)}</div>
+ <div class="sec">Evidence · 1 of 3 verified on screen</div><div class="thumbs">${shot()}${shot()}</div>`;
+const draftBar = (off) => `<div class="bar">${off ? '<span class="bt off">Retire</span><span class="bt off">Validate</span><span class="hint">Reconnect to make changes.</span>' : '<span class="bt dg">Retire</span><span class="bt pr">Validate</span>'}</div>`;
+const reqHead = `<div class="tags" style="margin-bottom:6px">${tag("Waiting", "wa")}${tag("Check scenarios")}${tag("iOS")}${tag("Round 1 of 2")}</div><div class="h2">Add paging to QA lists</div><div class="t2 sm" style="margin:4px 0 10px">Asked by Informer · 5m ago</div>`;
+const approveCard = (p, state) => `<div class="card" style="border-color:color-mix(in srgb,var(--wa) 45%,var(--sf))"><div class="ch">${gl("wait")}Approve this run</div>
+ <div class="t2 sm" style="margin:6px 0">Informer asks for 60 minutes. The run starts when you approve.</div>
+ <div class="opt"><span>20</span><span>30</span><span>45</span><span class="on">60</span><span>2 h</span><span>4 h</span><span>8 h</span><span>No limit</span></div>
+ ${state === "off" ? '<span class="bt w off">Approve time limit</span><div class="hint" style="margin-top:6px">Reconnect to make changes.</div>' : state === "busy" ? '<span class="bt w pr"><span class="spin"></span> Approving</span>' : '<span class="bt w pr">Approve time limit</span>'}</div>`;
+const asked = `<div class="sec">What was asked</div><div class="card">
+ <div class="kv"><span class="k t2">Came from</span><span style="color:var(--ac);font-weight:600">Add paging to QA lists</span><span class="chev">›</span></div>
+ <div class="kv"><span class="k t2">Kind</span><span>Check scenarios</span></div><div class="kv"><span class="k t2">Platform</span><span>iOS</span></div>
+ <div class="kv"><span class="k t2">Time limit</span><span>60 minutes</span></div><div class="kv"><span class="k t2">If it fails</span><span>Send it back to Ethan</span></div></div>`;
+const taskTop = `<div class="tags" style="margin-bottom:6px">${tag("In progress", "in")}${tag("Ethan")}</div><div class="h2">Add paging to QA lists</div>
+ <div class="card stub" style="margin-top:10px">Result, plan and description (existing)</div><div class="sec">Deliverables</div><div class="card stub">Deliverables (existing)</div>`;
+
+/* ---------- boards ---------- */
+const BOARDS = [
+{ id: "home", title: "Home: Quality card and Needs you rows", story: "S1 (AC1–AC4), S10 AC1",
+  api: "<code>GET C/qa/setup/readiness</code>, <code>GET C/qa/overview</code> (drafts, open findings), <code>GET C/qa/sessions?status=running&amp;limit=10</code> (runs going), G1 <code>GET C/qa/needs-you</code> (Waiting on you + Needs you rows, new)",
+  a11y: "Card header row (opens Quality) and each count row are buttons, 44 pt / 48 dp tall. Text on surface 16.9:1 light, 15.7:1 dark; tags (reused LTag: secondary text on surface 2) 7.3:1 / 8.4:1, colour dot 5.0:1+ (3:1 bar). Largest text: count rows wrap the label above the number; the header wraps so the Connected tag stays on screen; the card grows and Home scrolls.",
+  notes: "iOS: card after the Workspace brief, directly above Needs you. Android: in the header block under the Plan usage slot, above Needs you. Rows, not stat tiles, so labels never cut off.",
+  states: {
+    content: [(p) => ({ head: homeHead(p), body: `${homeAbove(p)}${qaCard(homeCounts, '<div class="stale" style="margin:6px 0 0">Updated just now</div>')}${needs}`, tabs: true, badge: 4 }), "Home tab badge = the Needs you count, QA items included (S10 AC1). Counts tap through to the matching Quality section. QA items in Needs you carry the violet QA tag."],
+    empty: [(p) => ({ head: homeHead(p), body: `${homeAbove(p)}${qaCard('<div class="kv"><span class="k t2">All clear. No runs going and nothing to review.</span><span class="chev">›</span></div>')}<div class="sec">Needs you</div><div class="card t2 sm">You're all caught up.</div>`, tabs: true }), "Set up, no activity: one quiet line, still opens Quality."],
+    loading: [(p) => ({ head: homeHead(p), body: `${homeAbove(p)}<div class="card"><div class="ch">${gl("draft")}Quality</div><div class="sk"></div><div class="sk" style="width:70%"></div><div class="sk" style="width:55%"></div></div>${'<div class="sec">Needs you</div>' + sk(2)}`, tabs: true }), "Skeleton lines in the card; Home draws the card only after the first answer (no jump)."],
+    error: [(p) => ({ head: homeHead(p), body: `${homeAbove(p)}<div class="card"><div class="ch">${gl("fail")}Quality</div><div class="kv"><span class="k t2">Couldn't load Quality.</span><span class="bt">Try again</span></div></div>${needs}`, tabs: true }), "Quality call failed, laptop reachable. The rest of Home still works."],
+    offline: [(p) => ({ head: homeHead(p).replace('t-ok" style="margin-left:auto"><span class="tl">Connected', 't-wa" style="margin-left:auto"><span class="tl">Can\'t reach'), body: `${banner("wa", "Can't reach this Embodent. Showing what was last loaded.", "Try again")}${qaCard(homeCounts, '<div class="stale" style="margin:6px 0 0">Updated 12 min ago · may be out of date</div>')}`, tabs: true }), "Laptop unreachable: last counts stay, marked with their age."],
+    "not set up": [(p) => ({ head: homeHead(p), body: `${homeAbove(p)}<div class="card"><div class="ch">${gl("draft")}Set up Quality on the web</div><div class="t2 sm" style="margin-top:6px">Quality needs tools on your laptop. Open Orcha on your computer to set it up.</div></div>${needsNoQa}`, tabs: true }), "S1 AC3: readiness not available. No counts, no button."],
+  } },
+{ id: "runs", title: "Quality screen: Runs", story: "S2 (AC1–AC4), S1 AC2",
+  api: "<code>GET C/qa/sessions?kind=&amp;status=&amp;platform=&amp;limit=</code> (+ G3 paging), <code>GET C/qa/targets</code> (platform chip), <code>GET C/qa/session-digests</code> (finding counts). Polls every 8 s only while a run in view is Running.",
+  a11y: "Pills and chips 44 pt / 48 dp; rows ≥ 52 pt / 56 dp; one row = one screen-reader element: \"Sign-in and pairing, Explore, iOS, Running, 2 findings\". Tag text 7.3:1 light / 8.4:1 dark. Largest text: pill row scrolls sideways, the selected pill scrolls into view; the status tag moves under the title, so titles break only between words.",
+  notes: "Pushed from Home (iOS NavigationStack in the Home tab; Android AppRoute, system Back returns to Home). Sections in a scrolling pill row (LSegmented). Filters survive leaving and coming back.",
+  states: {
+    content: [(p) => quality(p, "Runs", chips([["Platform: All", 0], ["Status: All", 0], ["Kind: All", 0]]) + RUNS), "Newest first. Running rows update while on screen. Next page loads at the end (G3)."],
+    empty: [(p) => quality(p, "Runs", chips([["Platform: All", 0], ["Status: All", 0], ["Kind: All", 0]]) + empty("No runs yet", "Every check, exploration and drafting run shows here.")), "With a filter on: \"Nothing here\" / \"No run matches this filter.\" + Clear filters."],
+    loading: [(p) => quality(p, "Runs", chips([["Platform: All", 0], ["Status: All", 0], ["Kind: All", 0]]) + sk(5)), "First load. Pull to refresh keeps the rows and shows the system spinner."],
+    error: [(p) => quality(p, "Runs", chips([["Platform: All", 0], ["Status: All", 0], ["Kind: All", 0]]) + empty("Couldn't load runs", "Check that Orcha is running on your laptop.", ["Retry", "pr"])), "Error with Retry (R1)."],
+    offline: [(p) => quality(p, "Runs", OFFLINE("runs") + staleLine + RUNS.replace(/Loading more/, "Older runs load when the laptop is back")), "Stale rows keep full contrast (no dimming, so text still passes 4.5:1); actions are off on every screen behind."],
+    "too old": [(p) => quality(p, "Runs", empty("Update Orcha on your laptop", "This Embodent runs an Orcha without Quality for phones. Update it, then try again.")), "R5: a needed route answers 404. Home hides the card; a link lands here."],
+  } },
+{ id: "findings", title: "Quality screen: Findings", story: "S1 AC2 (Open findings count), S4 entry, S5",
+  api: "<code>GET C/qa/triage</code> (groups untriaged, needs_person, decided; at most 100 each). G4 adds a paged project findings list with filters.",
+  a11y: "Severity always as a word (Blocker, Major, Minor, Trivial), never colour only. Tags 7.3:1 / 8.4:1 (LTag). Group headers are headings for screen readers. Largest text: severity tag moves above the title.",
+  notes: "Same group names as the web Triage view: Needs a person, Untriaged, Decided. The Open findings count on Home opens this section with the Status chip set to Open (the Decided group is then hidden).",
+  states: {
+    content: [(p) => quality(p, "Findings", chips([["Status: All", 0], ["Platform: All", 0], ["Severity: All", 0]]) + `<div class="sec">Needs a person <span class="n">1</span></div><div class="list">${row(null, "App closes when a comment has a 4 MB picture", `${sev("Blocker")} Android · Check scenarios · 1h`)}</div>
+      <div class="sec">Untriaged <span class="n">3</span></div><div class="list">${row(null, "Pair button stays off after scanning the QR code", `${sev("Major")} iOS · Sign-in and pairing · 8m`)}${row(null, "Run time shows 0 min for a finished run", `${sev("Minor")} web · Comments on tasks · 3h`)}${row(null, "Tab label cut off at the largest text size", `${sev("Trivial")} iOS · Sign-in and pairing · 3m`)}</div>
+      <div class="sec">Decided</div><div class="list">${row(null, "Login spinner never stops on a slow network", `${tag("Filed as task", "ok")} Task: Fix the login spinner`)}</div>`), "Open findings first. Decided ones keep their outcome word."],
+    empty: [(p) => quality(p, "Findings", chips([["Platform: All", 0], ["Severity: All", 0]]) + empty("No findings yet", "When a QA run finds a problem, it shows here with its screenshots.")), "Group-level empties use the web lines (\"Every finding has a diagnosis.\")."],
+    loading: [(p) => quality(p, "Findings", chips([["Platform: All", 0], ["Severity: All", 0]]) + sk(5)), "Skeleton."],
+    error: [(p) => quality(p, "Findings", chips([["Platform: All", 0], ["Severity: All", 0]]) + empty("Couldn't load findings", "Check that Orcha is running on your laptop.", ["Retry", "pr"])), "Error with Retry."],
+    offline: [(p) => quality(p, "Findings", OFFLINE("findings") + staleLine + `<div class="sec">Untriaged <span class="n">3</span></div><div class="list">${row(null, "Pair button stays off after scanning the QR code", `${sev("Major")} iOS · 8m`)}${row(null, "Run time shows 0 min for a finished run", `${sev("Minor")} web · 3h`)}</div>`), "Readable, no decisions while stale."],
+  } },
+{ id: "drafts", title: "Quality screen: Drafts", story: "S7 AC1, AC4",
+  api: "<code>GET C/qa/scenarios?status=draft&amp;platform=</code> (+ G3 limit/cursor, skip verdicts). Other statuses through the Status chip (read only in v1).",
+  a11y: "Rows ≥ 52 pt / 56 dp. Source word in a tag, not colour. Largest text: tags go under the title, one line each; a long tag ends in \"…\" like the real LTag.",
+  notes: "Opening a draft starts the one-by-one review (S7). Validated, paused and retired scenarios open read-only.",
+  states: {
+    content: [(p) => quality(p, "Drafts", chips([["Platform: All", 0], ["Status: Draft", 1]]) + `<div class="t2 sm" style="margin-bottom:8px">6 drafts to review</div><div class="list">
+      ${row("draft", "Pair a phone by QR code", `${tag("iOS")} ${tag("Drafted from the code", "vi")} · 3 criteria`)}
+      ${row("draft", "Approve a plan from Needs you", `${tag("Android")} ${tag("Drafted from a walk through the app", "vi")} · 4 criteria`)}
+      ${row("draft", "Cancel a QA request", `${tag("web")} ${tag("Written by a person", "mu")} · 2 criteria`)}
+      ${row("draft", "Answer a request from a push alert", `${tag("iOS")} ${tag("Drafted from the code", "vi")} · 3 criteria`)}</div>`), "Draft count matches the Home row."],
+    empty: [(p) => quality(p, "Drafts", chips([["Platform: All", 0], ["Status: Draft", 1]]) + empty("No drafts to review", "When a QA agent drafts scenarios, they show here for you to validate.")), "Nothing waiting."],
+    loading: [(p) => quality(p, "Drafts", chips([["Platform: All", 0], ["Status: Draft", 1]]) + sk(4)), "Skeleton."],
+    error: [(p) => quality(p, "Drafts", chips([["Platform: All", 0], ["Status: Draft", 1]]) + empty("Couldn't load scenarios", "Check that Orcha is running on your laptop.", ["Try again", "pr"])), "Web words: \"Couldn't load scenarios\" + Try again."],
+    offline: [(p) => quality(p, "Drafts", OFFLINE("drafts") + staleLine + `<div class="list">${row("draft", "Pair a phone by QR code", `${tag("iOS")} ${tag("Drafted from the code", "vi")}`)}${row("draft", "Approve a plan from Needs you", `${tag("Android")} · 4 criteria`)}</div>`), "Readable; Validate and Retire are off inside."],
+  } },
+{ id: "requests", title: "Quality screen: Requests", story: "S8 AC1",
+  api: "<code>GET C/qa/requests?status=&amp;kind=&amp;limit=</code> (+ G3 paging). Filters All / Open / Passed / Failed (web words).",
+  a11y: "Filter chips 44 pt / 48 dp with selected state announced. Status word + glyph on each row. Largest text: chips scroll sideways; the status tag moves under the title.",
+  notes: "Row title = the task the request came from; meta = kind, platform, round.",
+  states: {
+    content: [(p) => quality(p, "Requests", chips([["All", 1], ["Open", 0], ["Passed", 0], ["Failed", 0]]).replace(/ ▾/g, "") + `<div class="list">
+      ${row("wait", "Add paging to QA lists", "Check scenarios · iOS · Round 1 of 2<br>Time limit waiting for you", tag("Waiting", "wa"))}
+      ${row("run", "Android notification base", "Explore · Android · Round 1 of 1", tag("Running", "in"))}
+      ${row("pass", "Reply lengths", "Check scenarios · web · 14 of 14 pass", tag("Passed", "ok"))}
+      ${row("fail", "Blank page fix", "Explore · iOS · 3 findings", tag("Failed", "da"))}</div>`), "Waiting rows say what they wait for."],
+    empty: [(p) => quality(p, "Requests", chips([["All", 1], ["Open", 0], ["Passed", 0], ["Failed", 0]]).replace(/ ▾/g, "") + empty("No requests yet", "When an agent or a person sends a task to QA, the request and its result show up here.")), "Filter with no match: \"Nothing here\" / \"No request matches this filter.\""],
+    loading: [(p) => quality(p, "Requests", chips([["All", 1], ["Open", 0], ["Passed", 0], ["Failed", 0]]).replace(/ ▾/g, "") + sk(4)), "Skeleton."],
+    error: [(p) => quality(p, "Requests", chips([["All", 1], ["Open", 0], ["Passed", 0], ["Failed", 0]]).replace(/ ▾/g, "") + empty("Couldn't load the requests", "Check that Orcha is running on your laptop.", ["Retry", "pr"])), "Web words."],
+    offline: [(p) => quality(p, "Requests", OFFLINE("requests") + staleLine + `<div class="list">${row("wait", "Add paging to QA lists", "Check scenarios · iOS · Round 1 of 2", tag("Waiting", "wa"))}${row("run", "Android notification base", "Explore · Android", tag("Running", "in"))}</div>`), "Stale rows."],
+  } },
+{ id: "run", title: "Run detail: exploration run", story: "S3 (AC1, AC3, AC4), S6 AC1 entry",
+  api: "<code>GET /api/qa/sessions/{sid}</code> (result, goal, budget, findings), <code>GET C/requests?status=open</code> (waiting line: rows whose originating task = the run's task)",
+  a11y: "\"Open the request\" and \"Stop run\" 44 pt / 48 dp. Warn banner text on its tint 14.6:1 light / 12.3:1 dark. Largest text: header tags wrap; facts switch to label-above-value. Scrolled-down row shows the findings grouped by severity.",
+  notes: "Back returns to the list at the same scroll position (S3 AC4). Findings grouped by severity, most severe first.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Sign-in and pairing", "run", "Explore", "iOS", "Running", "in", "Informer · started 12m ago") + waitLine + facts + runFindings, bar: '<div class="bar"><span class="bt dg">Stop run</span></div>', tabs: p.os === IOS }), "Waiting line links to the request in the app's Requests screen (S3 AC3)."],
+    empty: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Sign-in and pairing", "run", "Explore", "iOS", "Running", "in", "Informer · started 1m ago") + facts.replace("12 of 20", "1 of 20") + `<div class="sec">Findings</div><div class="card t2 sm">None yet. They appear here as the agent reports them.</div>`, bar: '<div class="bar"><span class="bt dg">Stop run</span></div>', tabs: p.os === IOS }), "No findings yet, nobody waiting: no waiting line."],
+    loading: [(p) => ({ nav: nav(p, "Quality", "Run"), body: `<div class="sk b"></div><div class="sk" style="width:50%"></div>${sk(3)}`, tabs: p.os === IOS }), "Skeleton; the title from the list row shows at once when known."],
+    error: [(p) => ({ nav: nav(p, "Quality", "Run"), body: empty("Couldn't load this run", "Check that Orcha is running on your laptop.", ["Try again", "pr"]), tabs: p.os === IOS }), "404 instead: \"This item is no longer available\" (see alerts board)."],
+    scrolled: [(p) => ({ nav: nav(p, "Quality", "Run"), body: facts + runFindings + `<div class="sec">Came from</div><div class="list">${row(null, "Add paging to QA lists", "QA request · Explore · iOS · Round 1 of 1")}</div>`, bar: '<div class="bar"><span class="bt dg">Stop run</span></div>', tabs: p.os === IOS }), "Scrolled down: findings grouped by severity, most severe first (S3 AC1); each opens the finding (S4)."],
+    offline: [(p) => ({ nav: nav(p, "Quality", "Run"), body: OFFLINE("run") + runHead("Sign-in and pairing", "run", "Explore", "iOS", "Running", "in", "Informer · started 12m ago · Updated 12 min ago") + facts, bar: '<div class="bar"><span class="bt off">Stop run</span><span class="hint">Reconnect to make changes.</span></div>', tabs: p.os === IOS }), "Status shown is the last known one."],
+  } },
+{ id: "check", title: "Run detail: check run (scenarios and verdicts)", story: "S3 AC2",
+  api: "<code>GET /api/qa/sessions/{sid}/run</code> (session, scenarios, verdicts per criterion, findings)",
+  a11y: "Verdict = glyph + word (Pass, Fail, Blocked, Inconclusive). Each criterion line is one element: \"Criterion 2, Pair turns on once the code is read, Fail\". Largest text: verdict word drops under the criterion.",
+  notes: "Phone shows Overview, Scenarios and Findings only (PRD #10). Steps, Logs, API, Performance, Report and Map stay on the web. Failed scenarios first.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Check scenarios", "fail", "Check", "Android", "Failed", "da", "Informer · 1h ago · 14 scenarios") +
+      `<div class="card"><div class="tags">${gl("pass")}<b>11</b> pass ${gl("fail")}<b>3</b> fail ${gl("blocked")}<b>0</b> blocked</div></div><div class="sec">Scenarios <span class="n">14</span></div><div class="list">
+      <div class="row">${gl("fail")}<div class="bd"><div class="ti">Pair a phone by QR code</div><div class="me">2 of 3 criteria pass</div>
+       <div class="me" style="margin-top:6px">1. Scanning the code opens the pairing screen — <b style="color:var(--ok)">Pass</b><br>2. Pair turns on once the code is read — <b style="color:var(--da)">Fail</b><br>3. The new project shows on Home — <b style="color:var(--wa)">Blocked</b></div></div></div>
+      ${row("fail", "Approve a plan from Needs you", "3 of 4 criteria pass")}${row("pass", "Close a task", "2 of 2 criteria pass")}</div>`, bar: '<div class="bar"><span class="bt">Run again</span></div>', tabs: p.os === IOS }), "A failed scenario opens expanded; others expand on tap."],
+    empty: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Check scenarios", "run", "Check", "Android", "Running", "in", "Informer · started 1m ago") + `<div class="card t2 sm">No verdicts yet. The check is starting.</div>`, bar: '<div class="bar"><span class="bt dg">Stop run</span></div>', tabs: p.os === IOS }), "Running, no verdicts yet."],
+    loading: [(p) => ({ nav: nav(p, "Quality", "Run"), body: `<div class="sk b"></div>${sk(4)}`, tabs: p.os === IOS }), "Skeleton."],
+    error: [(p) => ({ nav: nav(p, "Quality", "Run"), body: empty("Couldn't load this run", "Check that Orcha is running on your laptop.", ["Try again", "pr"]), tabs: p.os === IOS }), "Error with Try again."],
+    offline: [(p) => ({ nav: nav(p, "Quality", "Run"), body: OFFLINE("run") + runHead("Check scenarios", "fail", "Check", "Android", "Failed", "da", "Updated 12 min ago") + `<div class="list">${row("fail", "Pair a phone by QR code", "2 of 3 criteria pass")}${row("pass", "Close a task", "2 of 2 criteria pass")}</div>`, bar: '<div class="bar"><span class="bt off">Run again</span><span class="hint">Reconnect to make changes.</span></div>', tabs: p.os === IOS }), "Stale verdicts."],
+  } },
+{ id: "run-actions", title: "Stop, Continue and Run again", story: "S6 (AC1–AC4)",
+  api: "<code>PATCH /api/qa/sessions/{sid}</code> <code>{status:\"cancelled\"}</code>, <code>POST /api/qa/sessions/{sid}/continue</code> <code>{minutes 0–480}</code> (person only), <code>POST /api/qa/sessions/{sid}/again</code> (person only)",
+  a11y: "Every option 44 pt / 48 dp; time options as a 4-column grid that becomes 2 columns at large text. iOS action sheet buttons are 20 pt system text (3:1 bar, system red 3.6:1 light / 5.3:1 dark). Android dialog buttons 48 dp.",
+  axMore: ["continue sheet", "stop confirm"],
+  notes: "Continue shows only when the run stopped at its time limit; Continue and Run again show only to a person and only when the laptop has the route (R2, R5). After Continue or Run again the new run opens.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Comments on tasks", "stop", "Explore", "web", "Stopped", "mu", "Informer · 3h ago · 4 findings") + `<div class="card">Stopped at the 20-minute time limit.</div>` + facts.replace("12 of 20", "20 of 20"), bar: '<div class="bar"><span class="bt pr">Continue</span><span class="bt">Run again</span><span class="hint">Run again starts a new task for the same work.</span></div>', tabs: p.os === IOS }), "Stopped at time limit: Continue (primary) and Run again. The hint is the server's own line."],
+    empty: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Comments on tasks", "stop", "Explore", "web", "Stopped", "mu", "Informer · 3h ago") + `<div class="card">Stopped at the 20-minute time limit.</div>` + facts.replace("12 of 20", "20 of 20"), tabs: p.os === IOS }), "Not shown: viewer is not a person, or the laptop lacks the route (404). No broken buttons."],
+    loading: [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Comments on tasks", "stop", "Explore", "web", "Stopped", "mu", "Informer · 3h ago") + `<div class="card">Stopped at the 20-minute time limit.</div>`, bar: '<div class="bar"><span class="bt pr"><span class="spin"></span> Starting</span><span class="bt off">Run again</span></div>', tabs: p.os === IOS }), "Sending: the tapped button shows progress, the others are off. Then the new run opens."],
+    error: [(p) => ({ nav: nav(p, "Quality", "Run"), body: banner("da", "Couldn't continue: Continue needs a run that stopped at its time limit. Nothing changed.") + runHead("Comments on tasks", "stop", "Explore", "web", "Stopped", "mu", "Informer · 3h ago"), bar: '<div class="bar"><span class="bt pr">Continue</span><span class="bt">Run again</span></div>', tabs: p.os === IOS }), "R3: the server's message, old state kept."],
+    offline: [(p) => ({ nav: nav(p, "Quality", "Run"), body: OFFLINE("run") + runHead("Comments on tasks", "stop", "Explore", "web", "Stopped", "mu", "Updated 12 min ago"), bar: '<div class="bar"><span class="bt off">Continue</span><span class="bt off">Run again</span><span class="hint">Reconnect to make changes.</span></div>', tabs: p.os === IOS }), "Writes off."],
+    "stop confirm": [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Sign-in and pairing", "run", "Explore", "iOS", "Running", "in", "Informer · started 12m ago") + facts, bar: '<div class="bar"><span class="bt dg">Stop run</span></div>', overlay: confirm(p, "Stop this run?", "What it has found so far is kept.", "Stop run", "Cancel"), tabs: p.os === IOS }), "iOS confirmationDialog; Android AlertDialog. Then the run shows Stopped."],
+    "continue sheet": [(p) => ({ nav: nav(p, "Quality", "Run"), body: runHead("Comments on tasks", "stop", "Explore", "web", "Stopped", "mu", "Informer · 3h ago"), overlay: sheet(p, "Continue this run", `<div class="t2 sm">Stopped at the 20-minute time limit. Pick how much more time it gets.</div><div class="lbl">Time limit</div><div class="opt"><span class="on">20 min</span><span>30 min</span><span>45 min</span><span>1 h</span><span>2 h</span><span>4 h</span><span>8 h</span><span>No limit</span></div>${sheetActs(p, "Continue")}`), tabs: p.os === IOS }), "Same choices as the web: 20, 30, 45, 60, 120, 240, 480 minutes, No limit. Default 20."],
+  } },
+{ id: "finding", title: "Finding detail", story: "S4 (AC1, AC3, AC4)",
+  api: "<code>GET /api/qa/sessions/{sid}</code> (finding, frame_ids), <code>GET /api/qa/sessions/{sid}/run</code> (steps for start_seq–end_seq), <code>GET /api/qa/frames/{fid}</code> (JPEG ≤ 4 MB; G5 thumbnail size). From a link: G4 <code>GET /api/qa/findings/{fid}</code>.",
+  a11y: "Thumbnails 88×168 pt, each a button labelled \"Screenshot 1 of 3\". Action bar 44 pt / 48 dp. Expected/Actual labels (secondary text) on surface 7.8:1 light / 9.0:1 dark. Largest text: thumbnails stay one scrolling row; the bar keeps all three buttons: File as task on its own line, Dismiss and More under it (Dismiss stays one tap, S5 AC2).",
+  notes: "Images go through the signed-in client (LAN or remote address), decode off the main thread and cache by frame id. Actions are on the next board.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot() + shot()), bar: findingBar(p), tabs: false }), "More holds Mark as not a bug (iOS Menu, Android DropdownMenu)."],
+    empty: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody('<span class="shot x">No screenshot for this finding</span>').replace("Screenshots <span class=\"n\">3</span>", "Screenshots").replace("The button stays grey. Tapping it does nothing.", "<span class=\"mu\">Not recorded</span>"), bar: findingBar(p), tabs: false }), "No pictures, no Actual text: web words \"No screenshot for this finding\", \"Not recorded\"."],
+    loading: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody('<span class="shot x"><span class="spin"></span></span><span class="shot x"><span class="spin"></span></span><span class="shot x"><span class="spin"></span></span>'), bar: findingBar(p), tabs: false }), "Text first; each thumbnail loads on its own."],
+    error: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + '<span class="shot x" data-tap>Couldn\'t load picture<span style="color:var(--ac);font-weight:600">Try again</span></span>' + shot()), bar: findingBar(p), tabs: false }), "S4 AC3: a failed picture is a retry tile; the rest of the finding shows."],
+    scrolled: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: `<div class="card"><div class="lbl" style="margin-top:0">Expected</div><div>The Pair button turns on once the code is read.</div><div class="lbl">Actual</div><div>The button stays grey. Tapping it does nothing.</div></div><div class="sec">Steps to reproduce</div><div class="card">1. Open the app fresh<br>2. Tap Add on Home<br>3. Scan the QR code from the portal<br>4. Tap Pair</div><div class="sec">Found in</div><div class="list">${row("run", "Sign-in and pairing", "Explore · iOS · Running")}</div>`, bar: findingBar(p), tabs: false }), "Scrolled down: steps to reproduce (S4 AC1), rebuilt from the run's steps like the web."],
+    offline: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: OFFLINE("finding") + findingBody(shot() + shot() + '<span class="shot x">Not loaded yet</span>'), bar: findingBar(p, true), tabs: false }), "Cached pictures still show; decisions off."],
+  } },
+{ id: "viewer", title: "Full-screen screenshot viewer", story: "S4 AC2",
+  api: "<code>GET /api/qa/frames/{fid}</code> (full size on open; cache by frame id)",
+  a11y: "Close, Share and the page control 48×48 on black: white on #000 21:1, caption #E6E6E9 on #000 16.9:1. Swipe has button alternatives (screen-reader actions \"Next picture\" / \"Previous picture\"). Double-tap zooms; Reduce Motion turns off the zoom animation. Largest text: only the caption and counter grow; the picture keeps its size.",
+  notes: "Same on both themes (black stage). iOS: fullScreenCover. Android: full-screen Dialog. New component on both: pinch zoom, double-tap zoom, swipe between pictures, Share.",
+  dark: true,
+  states: {
+    content: [(p) => ({ viewer: true, top: pick(p, "Close", "✕"), count: "2 of 3", stage: '<div class="big"><i style="top:30px"></i><i style="top:54px;right:70px"></i><span class="q"></span><i style="top:290px"></i><i style="top:314px;right:60px"></i><span class="b"></span></div>', cap: "Step 4 · Tap Pair" }), "Fit to screen. Swipe for the next picture."],
+    empty: [(p) => ({ viewer: true, top: pick(p, "Close", "✕"), count: "2 of 3", stage: '<div style="text-align:center;padding:30px;color:#E6E6E9">This picture is no longer on the laptop.</div>', cap: "Step 4 · Tap Pair" }), "Server 404 \"this frame's image is no longer on disk\": no retry."],
+    loading: [(p) => ({ viewer: true, top: pick(p, "Close", "✕"), count: "2 of 3", stage: '<div style="text-align:center;color:#E6E6E9"><span class="spin" style="width:28px;height:28px"></span><div style="margin-top:10px">Loading picture</div></div>', cap: "" }), "The thumbnail shows blurred under the spinner when cached."],
+    error: [(p) => ({ viewer: true, top: pick(p, "Close", "✕"), count: "2 of 3", stage: '<div style="text-align:center;color:#E6E6E9;padding:30px">Couldn\'t load this picture.<div style="margin-top:14px"><span class="bt" style="background:#1C1D21;border-color:#3a3b40;color:#fff">Try again</span></div></div>', cap: "" }), "Network error: Try again."],
+    offline: [(p) => ({ viewer: true, top: pick(p, "Close", "✕"), count: "3 of 3", stage: '<div style="text-align:center;color:#E6E6E9;padding:30px">Can\'t reach this Embodent. Pictures you opened before still show.<div style="margin-top:14px"><span class="bt" style="background:#1C1D21;border-color:#3a3b40;color:#fff">Try again</span></div></div>', cap: "" }), "Cached pictures still swipe."],
+    zoomed: [(p) => ({ viewer: true, top: pick(p, "Close", "✕"), count: "2 of 3", stage: '<div class="big" style="transform:scale(2.1) translate(18px,-30px)"><i style="top:30px"></i><i style="top:54px;right:70px"></i><span class="q"></span><i style="top:290px"></i><span class="b"></span></div>', cap: "Step 4 · Tap Pair" }), "Pinch or double-tap. While zoomed, a swipe pans; swipe pages only at fit."],
+  } },
+{ id: "finding-actions", title: "Decide on a finding: File as task, Dismiss, Reopen, Mark as not a bug", story: "S5 (AC1–AC4)",
+  api: "<code>PATCH /api/qa/findings/{fid}</code> <code>{action: file|dismiss|reopen, title, assignee_agent_id}</code>, <code>POST /api/qa/findings/{fid}/not-a-bug</code> <code>{reason}</code> (person only)",
+  a11y: "Sheet fields 44 pt / 56 dp; required field says \"Required\" in text, not only red. Off buttons keep muted text on surface2: 5.4:1 light / 5.2:1 dark. Largest text: sheet opens at full height and scrolls; buttons stack.",
+  notes: "Reuse each app's approval sheet (iOS PlanApprovalSheet/VerifySheet parts; Android ModalBottomSheet + OrchaField). Reason is trimmed before the check on both. Dismiss and Reopen are one tap, no confirm, no undo.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot()), overlay: sheet(p, "File as task", `<div class="lbl" style="margin-top:0">Title</div><div class="fld">Pair button stays off after scanning the QR code</div><div class="lbl">Assignee</div><div class="fld" style="display:flex;justify-content:space-between">Unassigned, normal assignment<span class="mu">›</span></div>${sheetActs(p, "Create task")}`) }), "Title prefilled from the finding; assignee optional."],
+    empty: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot()), overlay: sheet(p, "Mark as not a bug?", `<div class="t2 sm">The finding is dismissed, and QA agents read your reason: this behaviour is never reported again.</div><div class="lbl">Why it's not a bug</div><div class="fld ta"><span class="ph2">Required</span></div>${sheetActs(p, "Mark as not a bug", "off")}`) }), "S5 AC3: button off until the reason has text."],
+    loading: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot()), overlay: sheet(p, "File as task", `<div class="lbl" style="margin-top:0">Title</div><div class="fld">Pair button stays off after scanning the QR code</div><div class="lbl">Assignee</div><div class="fld">Ethan</div>${sheetActs(p, '<span class="spin"></span> Creating')}`) }), "Sending: fields locked."],
+    error: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot()), overlay: sheet(p, "File as task", `<div class="bn da"><span class="ic"></span><span class="bx">Couldn't create the task: only a person can do this. Nothing changed.</span></div><div class="lbl" style="margin-top:0">Title</div><div class="fld">Pair button stays off after scanning the QR code</div>${sheetActs(p, "Create task")}`) }), "R2/R3: server message in the sheet; old state kept."],
+    offline: [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: OFFLINE("finding") + findingBody(shot()), bar: findingBar(p, true) }), "No sheet opens while stale."],
+    "filed": [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot()).replace(tag("Open", "in"), tag("Filed as task", "ok")) , bar: `<div class="bar"><div class="row" style="flex:1;border:1px solid var(--bd);border-radius:8px">${gl("pass")}<div class="bd"><div class="ti">Task: Pair button stays off after scanning the QR code</div><div class="me">Unassigned · tap to open</div></div><span class="chev">›</span></div></div>`, overlay: toast(p, "Task created from the finding.") }), "S5 AC1: the new task as a link."],
+    "dismissed": [(p) => ({ nav: nav(p, "Run", "Finding 1 of 2"), body: findingBody(shot() + shot()).replace(tag("Open", "in"), tag("Dismissed", "mu")), bar: '<div class="bar"><span class="bt">Reopen</span></div>', overlay: toast(p, "Finding dismissed.") }), "S5 AC2: one line says what changed; Reopen brings it back."],
+  } },
+{ id: "draft", title: "Draft scenario review: Validate or Retire", story: "S7 (AC1–AC4)",
+  api: "<code>GET /api/qa/scenarios/{scid}</code> (criteria, evidence), <code>POST C/qa/scenarios/status</code> <code>{ids:[scid], status: validated | retired, reason}</code> (person only)",
+  a11y: "Validate and Retire 44 pt / 48 dp, side by side; stacked at large text. Evidence tags: word + colour. Largest text: criteria wrap; tags move under each criterion.",
+  axMore: ["retire sheet"],
+  notes: "Web words: Validate / Retire (the PRD's Approve / Reject). After a decision the next draft opens and the Home count drops by one. Validated, paused and retired scenarios open read-only.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Drafts", "Draft 1 of 6"), body: draftBody(), bar: draftBar(), tabs: false }), "One draft at a time."],
+    "read-only": [(p) => ({ nav: nav(p, "Quality", "Scenario"), body: '<div class="card"><b>Retired by Kedar · 2d ago</b><div class="t2 sm" style="margin-top:4px">Reason: the same check is in Sign in with a pairing code.</div></div>' + draftBody().replace(tag("Draft", "mu"), tag("Retired", "mu")), tabs: false }), "S7 AC4: a validated, paused or retired scenario opens read-only from the Status chip or a link: same content, its status, no buttons. A retired one shows its reason."],
+    empty: [(p) => ({ nav: nav(p, "Drafts", "Drafts"), body: empty("All drafts reviewed", "Nothing left to validate. New drafts show on Home.", ["Back to Quality"]), tabs: false }), "After the last decision."],
+    loading: [(p) => ({ nav: nav(p, "Drafts", "Draft 2 of 5"), body: `<div class="sk b"></div>${sk(3)}`, bar: draftBar(true).replace("Reconnect to make changes.", ""), overlay: toast(p, "Validated") }), "Next draft loading after a Validate."],
+    error: [(p) => ({ nav: nav(p, "Drafts", "Draft 1 of 6"), body: banner("da", "Couldn't validate: only a person can do this. Nothing changed.") + draftBody(), bar: draftBar() }), "R2/R3."],
+    offline: [(p) => ({ nav: nav(p, "Drafts", "Draft 1 of 6"), body: OFFLINE("draft") + draftBody(), bar: draftBar(true) }), "Readable, decisions off."],
+    "retire sheet": [(p) => ({ nav: nav(p, "Drafts", "Draft 1 of 6"), body: draftBody(), overlay: sheet(p, "Retire this scenario?", `<div class="t2 sm">Never runs again and leaves the default lists. Restore it any time.</div><div class="lbl">Reason</div><div class="fld ta"><span class="ph2">Feature removed, replaced…</span></div><div class="err">Say why, so whoever sees it skipped knows.</div>${sheetActs(p, "Retire", "off")}`) }), "Reason required; Retire off until it has text."],
+  } },
+{ id: "request", title: "QA request detail: Approve time limit, Cancel", story: "S8 (AC2–AC4)",
+  api: "<code>GET /api/qa/requests/{rid}</code> (rounds, sessions, findings), <code>PUT /api/qa/requests/{rid}/time-limit</code> <code>{minutes 0–480}</code> (person only), <code>POST /api/qa/requests/{rid}/cancel</code>",
+  a11y: "Time options 44 pt / 48 dp; Approve time limit full width. \"Came from\" link is a button with the task name as its label. Largest text: option grid becomes 2 columns; key-value rows put the label above the value.",
+  notes: "Approve card shows only when the status is Waiting, the asker is an agent and the viewer is a person (same rule as the web). Cancel request at the end of the page.",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Requests", "QA request"), body: reqHead + approveCard(p) + `<div class="sec">Result</div><div class="card t2 sm">Nothing back yet. QA is still on it.</div>` + asked, tabs: p.os === IOS }), "S8 AC4: the asked limit is preselected; approving starts the run."],
+    empty: [(p) => ({ nav: nav(p, "Requests", "QA request"), body: reqHead.replace(tag("Waiting", "wa"), tag("Running", "in")).replace("Asked by Informer", "Asked by you") + `<div class="sec">Result</div><div class="card t2 sm">Nothing back yet. QA is still on it.</div>` + asked + `<div class="sec">Runs</div><div class="list">${row("run", "Explore on iOS", "Running · started 2m ago")}</div>`, bar: '<div class="bar"><span class="bt dg">Cancel request</span></div>', tabs: p.os === IOS }), "Running, no result yet."],
+    loading: [(p) => ({ nav: nav(p, "Requests", "QA request"), body: reqHead + approveCard(p, "busy") + `<div class="sk"></div>`, tabs: p.os === IOS }), "Approving."],
+    error: [(p) => ({ nav: nav(p, "Requests", "QA request"), body: reqHead + banner("da", "Couldn't approve the time limit: this request is no longer waiting. Nothing changed.", "Refresh") + asked, tabs: p.os === IOS }), "R3, with the server's message."],
+    scrolled: [(p) => ({ nav: nav(p, "Requests", "QA request"), body: `<div class="sec">Result</div><div class="card t2 sm">Nothing back yet. QA is still on it.</div>` + asked + `<div class="sec">Runs</div><div class="card t2 sm">No run yet. The run starts when you approve the time limit.</div>`, bar: '<div class="bar"><span class="bt dg">Cancel request</span></div>', tabs: p.os === IOS }), "Scrolled down: what was asked, then Cancel request at the end of the page (S8 AC3)."],
+    offline: [(p) => ({ nav: nav(p, "Requests", "QA request"), body: OFFLINE("request") + reqHead + approveCard(p, "off"), tabs: p.os === IOS }), "Writes off."],
+    "passed": [(p) => ({ nav: nav(p, "Requests", "QA request"), body: reqHead.replace(tag("Waiting", "wa"), tag("Passed", "ok")).replace("Round 1 of 2", "Round 2 of 2") + `<div class="sec">Result</div><div class="card">14 of 14 scenarios pass.</div><div class="sec">Rounds</div><div class="list">${row("fail", "Round 1", "Failed · 3 findings")}${row("pass", "Round 2", "Passed")}</div>`, tabs: p.os === IOS }), "S8 AC2: rounds and runs link to run detail."],
+    "cancel confirm": [(p) => ({ nav: nav(p, "Requests", "QA request"), body: reqHead + asked, overlay: confirm(p, "Cancel this request?", "QA stops working on it. The task it came from stays as it is.", "Cancel request", "Keep it"), tabs: p.os === IOS }), "Then the request shows Cancelled."],
+  } },
+{ id: "task-qa", title: "QA row on the task page", story: "S9 (AC1–AC3)",
+  api: "<code>GET /api/tasks/{tid}/qa</code> (requests, sessions, findings, scenarios, verdicts)",
+  a11y: "Row ≥ 52 pt / 56 dp, one element: \"Quality, Check scenarios, iOS, round 1 of 2, Failed, 3 findings\". Largest text: the status tag moves under the title.",
+  notes: "Own section \"Quality\" after Deliverables on both apps. Tapping the request row opens the QA request (S8); a run row opens the run (S3). Loads only when the task page is open (R4).",
+  states: {
+    content: [(p) => ({ nav: nav(p, "Tasks", "Task"), body: taskTop + `<div class="sec">Quality</div><div class="list">${row("fail", "Check scenarios · iOS · Round 1 of 2", "3 findings · 11 pass · 3 fail", tag("Failed", "da"))}${row("draft", "2 drafted scenarios", "To review")}</div>`, tabs: p.os === IOS && "Tasks" }), "Latest request first."],
+    empty: [(p) => ({ nav: nav(p, "Tasks", "Task"), body: taskTop + `<div class="sec">Activity</div><div class="card stub">Activity (existing)</div>`, tabs: p.os === IOS && "Tasks" }), "S9 AC3: no QA on this task, no section at all."],
+    loading: [(p) => ({ nav: nav(p, "Tasks", "Task"), body: taskTop + `<div class="sec">Quality</div><div class="card"><div class="sk b"></div><div class="sk" style="width:50%"></div></div>`, tabs: p.os === IOS && "Tasks" }), "Section appears only if the answer has QA; skeleton while the first answer is out."],
+    error: [(p) => ({ nav: nav(p, "Tasks", "Task"), body: taskTop + `<div class="sec">Quality</div><div class="card"><div class="kv"><span class="k t2">Couldn't load QA for this task.</span><span class="bt">Try again</span></div></div>`, tabs: p.os === IOS && "Tasks" }), "The rest of the task page still works."],
+    offline: [(p) => ({ nav: nav(p, "Tasks", "Task"), body: OFFLINE("task") + taskTop + `<div class="sec">Quality</div>${staleLine}<div class="list">${row("fail", "Check scenarios · iOS · Round 1 of 2", "3 findings", tag("Failed", "da"))}</div>`, tabs: p.os === IOS && "Tasks" }), "Stale."],
+  } },
+{ id: "alerts", title: "Alerts and link landings", story: "S10 (AC1–AC3)",
+  api: "G2 notification + link kinds (<code>qa_session</code>, <code>qa_finding</code>, <code>qa_scenario</code>, <code>qa_request</code>); today <code>GET /api/agents/{aid}/notifications</code> has <code>qa_result</code> (links to the task). Links read the web's <code>/qa?view=…</code> shapes and <code>orcha://qa/&lt;cid&gt;?…</code>.",
+  a11y: "Notification text is system UI. Landing buttons 44 pt / 48 dp. Largest text: landing text wraps; buttons stack.",
+  notes: "Five alert kinds (PRD 7.1), title then text: \"Quality: passed\" (or failed / blocked) + \"Check scenarios on iOS: 2 findings.\"; \"Quality: drafts to review\" + \"6 draft scenarios for iOS are ready.\"; \"Quality: time limit waiting\" + \"Check scenarios on iOS asks for 60 minutes.\"; \"Quality: run stopped at its time limit\" + \"Comments on tasks can continue with more time.\"; \"Quality: new major finding\" (or blocker) + the finding title. One alert per item; three or more group as \"3 Quality items need you\". Tap opens the item; Back goes to Quality, then Home. Multi-project: the tap switches project first.",
+  states: {
+    content: [(p) => ({ lock: true, notes: `<div class="nt"><div class="nh"><span class="ap"></span>${p.os === IOS ? "ORCHA" : "Orcha · openorcha"}<span style="margin-left:auto">now</span></div><b>Quality: time limit waiting</b>Check scenarios on iOS asks for 60 minutes.</div>` }), "Opens the QA request with the approve card (S8)."],
+    empty: [(p) => ({ nav: nav(p, "Quality", "Quality"), body: empty("This item is no longer available", "It was removed from this project.", ["Open Quality", "pr"]), tabs: p.os === IOS }), "S10 AC3: unknown or removed item. An item that someone already decided opens as itself, with its new status and no buttons."],
+    loading: [(p) => ({ nav: nav(p, "Quality", "QA request"), body: `<div class="mu sm" style="margin-bottom:8px"><span class="spin"></span> Opening</div><div class="sk b"></div>${sk(3)}` , tabs: p.os === IOS }), "Landing while the item loads."],
+    error: [(p) => ({ nav: nav(p, "Quality", "QA request"), body: empty("Sign in again to open this", "Your sign-in for openorcha ended.", ["Sign in", "pr"]), tabs: p.os === IOS }), "Sign-in needed (remote address)."],
+    offline: [(p) => ({ nav: nav(p, "Quality", "QA request"), body: empty("Can't reach this Embodent", "Add paging to QA lists opens when your laptop is back.", ["Try again", "pr"]), tabs: p.os === IOS }), "Laptop asleep or off the network."],
+    grouped: [(p) => ({ lock: true, notes: `<div class="nt"><div class="nh"><span class="ap"></span>${p.os === IOS ? "ORCHA" : "Orcha · openorcha"}<span style="margin-left:auto">2m</span></div><b>3 Quality items need you</b>Time limit waiting · 6 drafts to review · Run stopped at its time limit</div><div class="stack"></div>` }), "Grouped by project."],
+    "alerts off": [(p) => ({ nav: nav(p, "Settings", "Notifications"), body: (p.os === AND ? `<div class="card"><div class="ch">Get alerts when Quality needs you</div><div class="t2 sm" style="margin:6px 0 10px">Results, time limits, drafts to review, stopped runs and new serious findings. Alerts can be late, often 15 minutes or more.</div><div class="acts" style="justify-content:flex-start"><span class="bt pr">Allow alerts</span><span class="bt">Not now</span></div></div>` : "") + `<div class="card"><div class="kv"><span class="k">Alerts are off for this app</span><span class="bt">Open ${p.os === IOS ? "Settings" : "settings"}</span></div></div><div class="sec">Quality</div><div class="t2 sm" style="margin:0 0 8px">Alerts can be late, often 15 minutes or more.</div><div class="list">${row(null, "QA request finished", "", tag("On", "ok"), false)}${row(null, "Time limit waiting", "", tag("On", "ok"), false)}${row(null, "Drafts to review", "", tag("On", "ok"), false)}${row(null, "Run stopped at its time limit", "", tag("On", "ok"), false)}${row(null, "New blocker or major finding", "", tag("On", "ok"), false)}</div>`, tabs: false }), "Android 13+: ask when the person first opens Quality, never at first launch. Both: an \"alerts are off\" row."],
+  } },
+];
+
+/* ---------- render ---------- */
+function frame(p, theme, s) {
+  const cls = `ph ${p.os} ${theme}${p.ax ? " ax" : ""}`;
+  if (s.viewer) {
+    return `<div class="${cls} vw">${sbar(p, true)}<div class="vt"><span>${s.top}</span><span style="font-weight:600">${s.count}</span><span aria-label="Share">${p.os === IOS ? "⇪" : "⤴"}</span></div><div class="stage">${s.stage}</div><div class="cap">${s.cap}</div><div class="dots"><i></i><i class="on"></i><i></i></div></div>`;
+  }
+  if (s.lock) {
+    return `<div class="${cls} lock">${sbar(p, true)}<div class="clock">9:41</div><div class="date">Thursday 10 December</div>${s.notes}</div>`;
+  }
+  return `<div class="${cls}">${sbar(p)}${s.nav || ""}${s.head || ""}<div class="ct">${s.body}</div>${s.bar || ""}${s.tabs ? tabs(p, typeof s.tabs === "string" ? s.tabs : "Home", s.badge) : ""}${s.overlay || ""}</div>`;
+}
+const COLS = [[IOS, "light", "iOS · light"], [IOS, "dark", "iOS · dark"], [AND, "light", "Android · light"], [AND, "dark", "Android · dark"]];
+function board(b) {
+  let h = `<section class="board" id="${b.id}"><div class="bh"><h2><span class="id">${b.id}</span>${b.title}</h2><dl>
+    <dt>PRD story</dt><dd>${b.story}</dd><dt>API</dt><dd>${b.api}</dd><dt>Accessibility</dt><dd>${b.a11y}</dd><dt>Notes</dt><dd>${b.notes}</dd></dl></div>
+    <div class="grid"><div></div>${COLS.map((c) => `<div class="colh">${c[2]}</div>`).join("")}`;
+  const entries = Object.entries(b.states);
+  for (const [name, [fn, note]] of entries) {
+    h += `<div class="rowh">${name[0].toUpperCase() + name.slice(1)}<small>${note}</small></div>`;
+    for (const [os, theme] of COLS) h += frame({ os }, theme, fn({ os }));
+  }
+  const [fn] = b.states.content;
+  h += `<div class="rowh">Largest text<small>Content state at iOS accessibility extra extra large / Android font scale 2.0. Top of the screen; the rest scrolls.</small></div>`;
+  for (const [os, theme] of COLS) h += frame({ os, ax: true }, theme, fn({ os, ax: true }));
+  for (const name of b.axMore || []) {
+    const [fx] = b.states[name];
+    h += `<div class="rowh">Largest text: ${name}<small>The sheet opens at full height and scrolls; its buttons stack full width.</small></div>`;
+    for (const [os, theme] of COLS) h += frame({ os, ax: true }, theme, fx({ os, ax: true }));
+  }
+  return h + "</div></section>";
+}
+const only = new URLSearchParams(location.search).get("board");
+document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
+if (only) document.querySelector(".intro").remove();
+/* the selected pill always scrolls into view (deep links, large text) */
+for (const sg of document.querySelectorAll(".seg")) {
+  const on = sg.querySelector(".on");
+  if (on) sg.scrollLeft = Math.max(0, on.offsetLeft - sg.offsetLeft - (sg.clientWidth - on.offsetWidth) / 2);
+}
+</script>
+</body></html>
