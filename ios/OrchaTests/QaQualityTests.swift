@@ -224,6 +224,11 @@ import UIKit
             home.finish(.failure(failure), generation: 10 + i)
             #expect(home.cardValue == nil && !home.cardIsStale)
         }
+        // A list keeps its own rule: after a server error no old rows, the error state.
+        var runs = QaResource<[QaSessionDto]>()
+        runs.finish(.success([QaSessionDto(id: "r1", kind: "explore", platform: "ios", status: "done", startedAt: nil)]), generation: 0)
+        runs.finish(.failure(OrchaApiError(status: 500, body: "")), generation: 0)
+        #expect(runs.shownValue == nil && runs.error != nil && !runs.isOffline)
         // The next good answer clears the mark.
         home.generation = 20
         home.finish(.success(good), generation: 20)
@@ -522,6 +527,13 @@ import UIKit
         #expect(s.runsShown.isOffline && QaUx.wholeCount(s.runsShown.value?.count ?? 0, limit: s.runsLimit) == nil)
         #expect(QaPaging.mayHaveMore(count: 50, limit: s.runsLimit))
         #expect(s.requests.isOffline && s.requestsLimit == 50)
+    }
+
+    @Test func anUnreachableListWithNoRowsNamesItsSection() {
+        #expect(["runs", "findings", "drafts", "requests"].map(QaUx.offlineListHelp) == [
+            "Runs show when your laptop is back.", "Findings show when your laptop is back.",
+            "Drafts show when your laptop is back.", "Requests show when your laptop is back.",
+        ])
     }
 
     @Test func picturesLoadOnlyWhileTheAppIsInFront() {

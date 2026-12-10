@@ -416,6 +416,11 @@ enum QaUx {
         "Can't reach this Embodent. Showing the last loaded \(what). Changes are off until it's back."
     }
 
+    /// A list with nothing to show while the laptop is away: "Runs show when your laptop is back."
+    static func offlineListHelp(_ what: String) -> String {
+        "\(what.prefix(1).uppercased())\(what.dropFirst()) show when your laptop is back."
+    }
+
     static let homeOfflineBanner = "Can't reach this Embodent. Showing what was last loaded."
     static let loadErrorHelp = "Check that Orcha is running on your laptop."
 }
