@@ -16,7 +16,7 @@ import UIKit
     static let sessionsJSON = """
     {"sessions":[
      {"id":"s-run","kind":"explore","platform":"ios","status":"running","name":null,"goal":"Sign-in and pairing",
-      "task_title":"QA explore: Sign-in and pairing","agent_id":"a-informer","agent_alias":"Informer",
+      "task_title":"QA explore: Sign-in and pairing","agent_id":"a1","agent_alias":"Agent One",
       "budget_minutes":20,"started_at":"2026-12-10T10:00:00+00:00","ended_at":null,"stop_reason":null,
       "result":{"steps":12,"screens":3,"findings":["f1","f2"],"drafts":[],"budget":{"minutes":20.0,"used_s":720.0,"ended_early":false}}},
      {"id":"s-stop","kind":"explore","platform":"web","status":"done","stop_reason":"Stopped at the 20-minute time limit.",
@@ -35,7 +35,7 @@ import UIKit
         #expect(run.result?.findingCount == 2)
         #expect(run.result?.draftCount == 0)
         #expect(run.result?.budget?.usedSeconds == 720)
-        #expect(run.agentAlias == "Informer")
+        #expect(run.agentAlias == "Agent One")
         #expect(list.sessions[4].result == nil)
     }
 
@@ -81,10 +81,26 @@ import UIKit
         #expect(QaUx.reproSteps(run.findings[0], steps: run.steps) == ["Tap \"Add\"", "Typed the code"])
     }
 
+    /// Only an explicit "pass" is a pass: a verdict word the app does not know is inconclusive,
+    /// in the scenario's own verdict and in the run's tally.
+    @Test func anUnknownVerdictWordIsNeverAPass() {
+        func result(_ id: String, _ verdicts: [String?]) -> QaUx.ScenarioResult {
+            QaUx.ScenarioResult(scenario: QaScenarioDto(id: id), criteria: verdicts.map { (text: "c", verdict: $0) })
+        }
+        #expect(result("a", ["pass", "pass"]).worst == "pass")
+        #expect(result("b", ["pass", "skipped"]).worst == "inconclusive")
+        #expect(result("c", ["pass", ""]).worst == "inconclusive")
+        #expect(result("d", ["pass", nil]).worst == "inconclusive")
+        #expect(result("e", ["skipped", "blocked"]).worst == "blocked")
+        #expect(result("f", ["skipped", "blocked", "fail"]).worst == "fail")
+        let tally = QaUx.tally([result("a", ["pass"]), result("b", ["skipped"])])
+        #expect(tally == QaUx.Tally(pass: 1, fail: 0, blocked: 0, inconclusive: 1))
+    }
+
     @Test func requestScenarioTriageAndTaskDecode() throws {
         let request = try decode(QaRequestDto.self, """
         {"id":"r1","kind":"check","platform":"ios","status":"passed","round":2,"max_rounds":2,"minutes":60,"on_fail":"reopen",
-         "source_task_title":"Add paging to QA lists","requested_by_alias":"Informer","approved_by_agent_id":"h1","approved_by_alias":"Kedar",
+         "source_task_title":"Add paging to QA lists","requested_by_alias":"Agent One","approved_by_agent_id":"h1","approved_by_alias":"Person One",
          "result":{"summary":"14 of 14 scenarios pass.","lines":[{"text":"a","verdict":"pass"},{"text":"b","verdict":"pass"}],"finding_ids":["f1"]},
          "rounds":[{"id":"r0","round":1,"status":"failed","summary":"3 findings"},{"id":"r1","round":2,"status":"passed"}],
          "sessions":[{"id":"s1","kind":"check","platform":"ios","status":"done"}]}
@@ -120,6 +136,65 @@ import UIKit
 
         let task = try decode(QaTaskDto.self, #"{"task_id":"t","requests":[],"sessions":[],"scenarios":[],"findings":[]}"#)
         #expect(task.isEmpty)
+    }
+
+    private static let wholeOverview = """
+    {"platforms":{"ios":{"scenarios":{"draft":2,"validated":1},"open_findings":3,"untriaged":0},
+                  "web":{"scenarios":{"draft":4},"open_findings":1},
+                  "android":{"scenarios":{"draft":0},"open_findings":0}}}
+    """
+
+    /// A missing count is unknown, not zero: the card's load fails (no "All clear", no partial sum).
+    @Test func anOverviewWithAMissingCountIsAFailedLoad() throws {
+        let whole = try decode(QaOverviewDto.self, Self.wholeOverview)
+        let data = try QaModel.homeData(overview: whole, running: [], requested: [])
+        #expect(data.draftCount == 6 && data.openFindingCount == 4)
+        #expect(data.draftPlatforms == ["ios", "web"])
+        // Every count there and zero: that is a real "All clear".
+        let zero = try decode(QaOverviewDto.self, #"{"platforms":{"ios":{"scenarios":{"draft":0},"open_findings":0}}}"#)
+        #expect(try QaModel.homeData(overview: zero, running: [], requested: []).isQuiet)
+
+        let broken = [
+            "{}",
+            #"{"platforms":{}}"#,
+            #"{"platforms":[]}"#,
+            #"{"platforms":{"ios":{"open_findings":3}}}"#,
+            #"{"platforms":{"ios":{"scenarios":{"validated":1},"open_findings":3}}}"#,
+            #"{"platforms":{"ios":{"scenarios":{"draft":2}}}}"#,
+            #"{"platforms":{"ios":{"scenarios":{"draft":2},"open_findings":null}}}"#,
+            // One whole platform does not hide the broken one (no partial sum).
+            #"{"platforms":{"ios":{"scenarios":{"draft":2},"open_findings":3},"web":{"open_findings":1}}}"#,
+            #"{"platforms":{"ios":{"scenarios":{"draft":2},"open_findings":3},"web":"unreadable"}}"#,
+        ]
+        for json in broken {
+            let overview = try decode(QaOverviewDto.self, json)
+            #expect(overview.draftCount == nil && overview.openFindingCount == nil, "\(json)")
+            #expect(throws: QaIncompleteAnswerError.self, "\(json)") {
+                try QaModel.homeData(overview: overview, running: [], requested: [])
+            }
+        }
+    }
+
+    /// After such an answer the last loaded numbers stay under their own age, and so do the
+    /// Needs you row and the Home tab badge. With nothing loaded before: the error card.
+    @Test func anIncompleteOverviewKeepsTheLastNumbersAndTheNeedsYouRow() throws {
+        let good = try QaModel.homeData(overview: decode(QaOverviewDto.self, Self.wholeOverview), running: [], requested: [])
+        var home = QaResource<QaHomeData>()
+        home.generation = 1
+        home.finish(.failure(QaIncompleteAnswerError()), generation: 1)
+        #expect(home.error == .incomplete && home.shownValue == nil && !home.showsSkeleton)
+        #expect(NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: home.value).isEmpty)
+
+        home.generation = 2
+        home.finish(.success(good), generation: 2)
+        let loadedAt = home.loadedAt
+        home.generation = 3
+        home.finish(.failure(QaIncompleteAnswerError()), generation: 3)
+        #expect(home.shownValue == good && home.loadedAt == loadedAt && !home.isOffline)
+        let items = NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: home.value)
+        #expect(items.map(\.id) == ["qa-drafts"])
+        guard case let .qaDrafts(count, platforms)? = items.first else { Issue.record("no drafts row"); return }
+        #expect(count == 6 && platforms == ["ios", "web"])
     }
 
     @Test func homeDataCountsTheQaRows() {

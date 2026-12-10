@@ -98,10 +98,16 @@ extension QaReadinessPlatformDto {
 struct QaOverviewDto: Decodable, Equatable, Sendable {
     var platforms: [String: QaOverviewPlatformDto] = [:]
 
-    /// Drafts to review, every platform.
-    var draftCount: Int { platforms.values.reduce(0) { $0 + ($1.scenarios?.draft ?? 0) } }
-    /// Open findings, every platform.
-    var openFindingCount: Int { platforms.values.reduce(0) { $0 + ($1.openFindings ?? 0) } }
+    /// Every count the Home card adds is in the answer: at least one platform, and each
+    /// platform has its drafts and its open findings. The server sends all of them.
+    var isWhole: Bool {
+        !platforms.isEmpty && platforms.values.allSatisfy { $0.scenarios?.draft != nil && $0.openFindings != nil }
+    }
+
+    /// Drafts to review, every platform; nil when a count is missing (unknown, not zero).
+    var draftCount: Int? { isWhole ? platforms.values.compactMap { $0.scenarios?.draft }.reduce(0, +) : nil }
+    /// Open findings, every platform; nil when a count is missing (unknown, not zero).
+    var openFindingCount: Int? { isWhole ? platforms.values.compactMap(\.openFindings).reduce(0, +) : nil }
 }
 
 extension QaOverviewDto {

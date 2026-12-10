@@ -327,10 +327,12 @@ enum QaUx {
         let criteria: [(text: String, verdict: String?)]
         var id: String { scenario.id }
         var passCount: Int { criteria.filter { $0.verdict == "pass" }.count }
-        /// fail < blocked < inconclusive < pass (the worst verdict of the scenario).
+        /// fail < blocked < inconclusive < pass (the worst verdict of the scenario). Only an
+        /// explicit "pass" counts as pass: no verdict, or a word the app does not know, is
+        /// inconclusive.
         var worst: String {
-            for v in ["fail", "blocked", "inconclusive"] where criteria.contains(where: { $0.verdict == v }) { return v }
-            return criteria.contains(where: { $0.verdict == nil }) ? "inconclusive" : "pass"
+            for v in ["fail", "blocked"] where criteria.contains(where: { $0.verdict == v }) { return v }
+            return criteria.allSatisfy { $0.verdict == "pass" } ? "pass" : "inconclusive"
         }
 
         static func == (a: ScenarioResult, b: ScenarioResult) -> Bool {

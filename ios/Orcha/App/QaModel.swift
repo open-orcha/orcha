@@ -10,11 +10,15 @@ enum QaLoadError: Equatable, Sendable {
     case notFound
     /// The sign-in for a remote address ended.
     case signIn
+    /// The answer came back without a number the screen needs. The last loaded data stays
+    /// with its age line; with none, "Couldn't load …" + Try again.
+    case incomplete
     /// Anything else: "Couldn't load …" + Try again.
     case failed(String)
 
     static func classify(_ error: Error) -> QaLoadError {
         if error is OrchaAuthRequiredError { return .signIn }
+        if error is QaIncompleteAnswerError { return .incomplete }
         if let api = error as? OrchaApiError {
             if api.status == 404 { return .notFound }
             return .failed(api.localizedDescription)
@@ -28,6 +32,9 @@ enum QaLoadError: Equatable, Sendable {
         return .failed(error.localizedDescription)
     }
 }
+
+/// An answer that decoded but lacks a number the screen needs: the load counts as failed.
+struct QaIncompleteAnswerError: Error {}
 
 /// One loaded thing plus when it loaded and why the last load failed. The value stays when a
 /// later load fails, so an offline screen keeps the last data at full contrast.
@@ -62,9 +69,10 @@ struct QaResource<T: Sendable>: Sendable {
     /// First load still out: draw the skeleton.
     var showsSkeleton: Bool { value == nil && error == nil }
 
-    /// The value a screen may draw (README section 4). Offline keeps the last data on screen;
-    /// a removed item, an ended sign-in or a failed load draws its own state, never old data.
-    var shownValue: T? { error == nil || error == .offline ? value : nil }
+    /// The value a screen may draw (README section 4). Offline and an incomplete answer keep
+    /// the last data on screen; a removed item, an ended sign-in or a failed load draws its
+    /// own state, never old data.
+    var shownValue: T? { error == nil || error == .offline || error == .incomplete ? value : nil }
 }
 
 /// The Home card's numbers and the QA rows for Needs you, from the last Home load.
@@ -232,23 +240,31 @@ final class QaModel {
             async let overview = api.qaOverview(base, cid)
             async let running = api.qaSessions(base, cid, status: "running", limit: 10)
             async let requested = api.qaRequests(base, cid, status: "requested", limit: 200)
-            let (o, r, q) = try await (overview, running, requested)
-            let drafts = o.platforms
+            return try await Self.homeData(overview: overview, running: running.sessions, requested: requested.requests)
+        }
+    }
+
+    /// The card's numbers from the three answers. An overview with a missing count is a failed
+    /// load of the card: never 0, never "All clear", no partial sum (Dana's ruling, both apps).
+    nonisolated static func homeData(
+        overview: QaOverviewDto, running: [QaSessionDto], requested: [QaRequestDto]
+    ) throws -> QaHomeData {
+        guard let drafts = overview.draftCount, let findings = overview.openFindingCount else {
+            throw QaIncompleteAnswerError()
+        }
+        return QaHomeData(
+            available: true,
+            runningCount: running.count,
+            draftCount: drafts,
+            draftPlatforms: overview.platforms
                 .filter { ($0.value.scenarios?.draft ?? 0) > 0 }
                 .map(\.key)
-                .sorted { Self.platformRank($0) < Self.platformRank($1) }
-            let waiting = q.requests
+                .sorted { platformRank($0) < platformRank($1) },
+            openFindingCount: findings,
+            waitingRequests: requested
                 .filter(QaUx.isWaitingOnYou)
                 .sorted { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
-            return QaHomeData(
-                available: true,
-                runningCount: r.sessions.count,
-                draftCount: o.draftCount,
-                draftPlatforms: drafts,
-                openFindingCount: o.openFindingCount,
-                waitingRequests: waiting
-            )
-        }
+        )
     }
 
     nonisolated static func platformRank(_ p: String) -> Int { ["ios", "android", "web"].firstIndex(of: p) ?? 3 }
