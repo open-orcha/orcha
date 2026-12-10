@@ -224,7 +224,8 @@ private struct QaThumbnailTile: View {
             }
         }
         .overlay(shape.strokeBorder(p.border, lineWidth: 1))
-        .task(id: attempt) {
+        .qaPictureLoad(attempt: attempt) {
+            guard image == nil, !failed else { return }
             if let hit = model.qa.frames.cachedThumb(fid) { image = hit; return }
             do {
                 image = try await model.qa.frames.thumbnail(api: model.api, base: base, fid: fid)

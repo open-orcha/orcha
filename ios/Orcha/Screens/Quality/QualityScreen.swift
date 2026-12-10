@@ -86,9 +86,9 @@ struct QualityScreen: View {
     /// The section shows the update message: its route answered 404 and no value is shown.
     private var sectionNotFound: Bool {
         switch filters.section {
-        case .runs: state.runs.shownValue == nil && state.runs.error == .notFound
+        case .runs: state.runsShown.shownValue == nil && state.runsShown.error == .notFound
         case .findings: state.findings.shownValue == nil && state.findings.error == .notFound
-        case .drafts: state.drafts.shownValue == nil && state.drafts.error == .notFound
+        case .drafts: state.draftsShown.shownValue == nil && state.draftsShown.error == .notFound
         case .requests: state.requests.shownValue == nil && state.requests.error == .notFound
         }
     }
@@ -112,7 +112,7 @@ struct QualityScreen: View {
     /// its (filtered) list, and only while the app is in front.
     private var pollActive: Bool {
         scenePhase == .active && filters.section == .runs
-            && (state.runs.value ?? []).contains { $0.status == "running" }
+            && (state.runsShown.value ?? []).contains { $0.status == "running" }
     }
 
     private var sectionBinding: Binding<QaSection> {
@@ -128,13 +128,13 @@ struct QualityScreen: View {
     private func pillTitle(_ s: QaSection) -> String {
         let n: Int? = switch s {
         case .runs:
-            state.runs.shownValue.flatMap { QaUx.wholeCount($0.count, limit: state.runsLimit) }
+            state.runsShown.shownValue.flatMap { QaUx.wholeCount($0.count, limit: state.runsLimit) }
         case .findings:
             state.findings.shownValue.flatMap { t in
                 QaUx.triageIsWhole(t) ? filteredFindings(t).reduce(0) { $0 + $1.rows.count } : nil
             }
         case .drafts:
-            state.drafts.shownValue?.count
+            state.draftsShown.shownValue?.count
         case .requests:
             state.requests.shownValue.flatMap { all in
                 QaUx.wholeCount(all.count, limit: state.requestsLimit).map { _ in all.filter(filters.requests.matches).count }
@@ -252,7 +252,7 @@ struct QualityScreen: View {
     private var runsFiltered: Bool { filters.runsPlatform != nil || filters.runsStatus != nil || filters.runsKind != nil }
 
     @ViewBuilder private var runsSection: some View {
-        frame(state.runs, what: "runs", errorTitle: "Couldn't load runs") { rows in
+        frame(state.runsShown, what: "runs", errorTitle: "Couldn't load runs") { rows in
             if rows.isEmpty {
                 if runsFiltered {
                     QaEmptyState(title: "Nothing here", message: "No run matches this filter.", actionTitle: "Clear filters") { clearFilters() }
@@ -266,8 +266,8 @@ struct QualityScreen: View {
                     }
                     .buttonStyle(.lRow)
                 }
-                pagingFooter(count: rows.count, limit: state.runsLimit, offline: state.runs.isOffline,
-                             loading: state.runs.loading, offlineWords: "Older runs load when the laptop is back") {
+                pagingFooter(count: rows.count, limit: state.runsLimit, offline: state.runsShown.isOffline,
+                             loading: state.runsShown.loading, offlineWords: "Older runs load when the laptop is back") {
                     await qa.loadMoreRuns(base: base, cid: cid)
                 }
             }
@@ -292,6 +292,8 @@ struct QualityScreen: View {
             .foregroundStyle(p.muted)
             .frame(maxWidth: .infinity, minHeight: 44)
             .onAppear { if !offline && !loading { Task { await more() } } }
+            // A new page gives a new row, so it asks again when it comes on screen.
+            .id(limit)
         } else if QaPaging.reachedEnd(count: count, limit: limit) {
             Text("Showing the newest \(limit).")
                 .ltype(.meta)
@@ -351,7 +353,7 @@ struct QualityScreen: View {
     // Drafts
 
     @ViewBuilder private var draftsSection: some View {
-        frame(state.drafts, what: "drafts", errorTitle: "Couldn't load scenarios", retryWord: "Try again") { rows in
+        frame(state.draftsShown, what: "drafts", errorTitle: "Couldn't load scenarios", retryWord: "Try again") { rows in
             if rows.isEmpty {
                 if filters.draftsStatus != "draft" || filters.draftsPlatform != nil {
                     QaEmptyState(title: "Nothing here", message: "No scenario matches this filter.", actionTitle: "Clear filters") { clearFilters() }
