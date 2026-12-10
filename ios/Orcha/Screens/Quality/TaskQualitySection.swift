@@ -15,7 +15,7 @@ struct TaskQualitySection: View {
 
     var body: some View {
         Group {
-            if let qa = res.value {
+            if let qa = res.shownValue {
                 if !qa.isEmpty {
                     LSection("Quality") {
                         VStack(alignment: .leading, spacing: LSpace.s) {

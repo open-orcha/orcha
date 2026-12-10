@@ -20,7 +20,7 @@ struct QaRequestDetailScreen: View {
                 if res.isOffline, res.value != nil {
                     QaOfflineBanner(text: QaUx.offlineBanner("request")) { Task { await load() } }
                 }
-                if let r = res.value {
+                if let r = res.shownValue {
                     content(r)
                 } else {
                     QaLandingState(error: res.error, errorTitle: "Couldn't load this request") { Task { await load() } }

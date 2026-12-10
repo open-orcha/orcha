@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Orcha
 
 /// Quality read part: decoding of the QA answers (hand-made fixtures in the live shapes of
@@ -370,6 +372,93 @@ import Testing
         #expect(qa.state("c2").filters.section == .runs && qa.state("c2").filters.runsPlatform == nil)
     }
 
+    @MainActor @Test func aLinkThatChangesServerFiltersReloadsFromTheFirstPage() {
+        // The load task's key holds the section's server filters: an Android link after an
+        // iOS link (same section) changes it, so the screen reloads.
+        let qa = QaModel(api: OrchaApiClient())
+        qa.applyLink(.quality(.runs, platform: "ios"), cid: "c1")
+        let iosKey = qa.state("c1").filters.serverQuery(.runs)
+        qa.applyLink(.quality(.runs, platform: "android"), cid: "c1")
+        #expect(qa.state("c1").filters.serverQuery(.runs) != iosKey)
+        qa.applyLink(.quality(.drafts, platform: "ios"), cid: "c1")
+        let draftsKey = qa.state("c1").filters.serverQuery(.drafts)
+        qa.applyLink(.quality(.drafts, platform: "web"), cid: "c1")
+        #expect(qa.state("c1").filters.serverQuery(.drafts) != draftsKey)
+
+        // New Runs filters start at the first page; a phone-side chip keeps the paging.
+        var ios = QaFilters()
+        ios.runsPlatform = "ios"
+        var android = ios
+        android.runsPlatform = "android"
+        #expect(QaModel.runsLimit(after: android, before: ios, limit: 200) == 50)
+        var findings = ios
+        findings.findingsStatus = "open"
+        findings.requests = .failed
+        #expect(QaModel.runsLimit(after: findings, before: ios, limit: 200) == 200)
+        #expect(QaFilters().serverQuery(.findings).isEmpty && QaFilters().serverQuery(.requests).isEmpty)
+    }
+
+    @Test func removedItemsEndedSignInAndErrorsWinOverCachedData() {
+        var r = QaResource<QaScenarioDto>()
+        r.generation = 1
+        r.finish(.success(QaScenarioDto(id: "s1")), generation: 1)
+        #expect(r.shownValue?.id == "s1")
+        // Removed since: the "no longer available" state, not the old draft.
+        r.generation = 2
+        r.finish(.failure(OrchaApiError(status: 404, body: "")), generation: 2)
+        #expect(r.error == .notFound && r.value != nil && r.shownValue == nil)
+        r.generation = 3
+        r.finish(.failure(OrchaAuthRequiredError()), generation: 3)
+        #expect(r.error == .signIn && r.shownValue == nil)
+        r.generation = 4
+        r.finish(.failure(OrchaApiError(status: 500, body: "")), generation: 4)
+        #expect(r.shownValue == nil)
+        // Offline keeps the last data on screen, at full contrast under the banner.
+        r.generation = 5
+        r.finish(.failure(URLError(.cannotConnectToHost)), generation: 5)
+        #expect(r.isOffline && r.shownValue?.id == "s1")
+        r.generation = 6
+        r.finish(.success(QaScenarioDto(id: "s2")), generation: 6)
+        #expect(r.error == nil && r.shownValue?.id == "s2")
+    }
+
+    @MainActor @Test func aViewerPageTakesTheLiveZoomBindingWhenItBecomesCurrent() throws {
+        let box = ZoomBox()
+        let live = Binding(get: { box.zoomed }, set: { box.zoomed = $0 })
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { ctx in
+            UIColor.gray.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        // Off page first (constant binding), then the same view becomes the current page.
+        let host = UIHostingController(rootView: QaZoomableImage(image: image, zoomed: .constant(false), reduceMotion: true))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        settle(host.view)
+        let scroll = try #require(Self.scrollView(in: host.view))
+        host.rootView = QaZoomableImage(image: image, zoomed: live, reduceMotion: true)
+        settle(host.view)
+        #expect(Self.scrollView(in: host.view) === scroll)
+        scroll.setZoomScale(QaScreenshotViewer.doubleTapScale, animated: false)
+        #expect(box.zoomed)
+        scroll.setZoomScale(1, animated: false)
+        #expect(!box.zoomed)
+    }
+
+    @MainActor private func settle(_ view: UIView) {
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        view.layoutIfNeeded()
+    }
+
+    @MainActor private static func scrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        for sub in view.subviews { if let found = scrollView(in: sub) { return found } }
+        return nil
+    }
+
     @Test func homeCardReloadsOnlyWithHomeOnScreen() {
         #expect(QualityHomeCard.isOnScreen(tab: .home, homePathIsEmpty: true))
         #expect(!QualityHomeCard.isOnScreen(tab: .tasks, homePathIsEmpty: true))
@@ -421,4 +510,9 @@ import Testing
         #expect(QaLoadError.classify(URLError(.timedOut)) == .offline)
         if case .failed = QaLoadError.classify(OrchaApiError(status: 500, body: "")) {} else { Issue.record("500 is a failure") }
     }
+}
+
+/// The viewer's zoom state, outside SwiftUI, for the binding test.
+private final class ZoomBox: @unchecked Sendable {
+    var zoomed = false
 }

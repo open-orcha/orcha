@@ -48,6 +48,8 @@ struct QaScreenshotViewer: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .scrollDisabled(zoomed)
+            // A page change (swipe at fit, or the VoiceOver actions) starts the new page at fit.
+            .onChange(of: page) { zoomed = false }
             .ignoresSafeArea()
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: "Next picture") { if page < frames.count - 1 { page += 1 } }
@@ -177,7 +179,7 @@ private struct QaViewerPage: View {
 }
 
 /// A picture in a `UIScrollView`: pinch to 4×, double tap fit ↔ 2.5×, pan while zoomed.
-private struct QaZoomableImage: UIViewRepresentable {
+struct QaZoomableImage: UIViewRepresentable {
     let image: UIImage
     @Binding var zoomed: Bool
     let reduceMotion: Bool
@@ -207,6 +209,9 @@ private struct QaZoomableImage: UIViewRepresentable {
     }
 
     func updateUIView(_ scroll: UIScrollView, context: Context) {
+        // An off-page picture gets a constant binding; when its page becomes current it gets
+        // the live one, so its zoom reaches the viewer (paging off while zoomed).
+        context.coordinator.zoomed = $zoomed
         context.coordinator.imageView?.image = image
         context.coordinator.layout(scroll)
         if !zoomed, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }

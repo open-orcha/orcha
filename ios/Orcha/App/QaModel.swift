@@ -61,6 +61,10 @@ struct QaResource<T: Sendable>: Sendable {
 
     /// First load still out: draw the skeleton.
     var showsSkeleton: Bool { value == nil && error == nil }
+
+    /// The value a screen may draw (README section 4). Offline keeps the last data on screen;
+    /// a removed item, an ended sign-in or a failed load draws its own state, never old data.
+    var shownValue: T? { error == nil || error == .offline ? value : nil }
 }
 
 /// The Home card's numbers and the QA rows for Needs you, from the last Home load.
@@ -92,6 +96,16 @@ struct QaFilters: Equatable, Sendable {
     var draftsPlatform: String?
     var draftsStatus: String = "draft"
     var requests: QaRequestFilter = .all
+
+    /// The filters the server applies for a section (the others filter on the phone). When
+    /// they change, from a chip or from a link, the section reloads from its first page.
+    func serverQuery(_ section: QaSection) -> [String?] {
+        switch section {
+        case .runs: [runsPlatform, runsStatus, runsKind]
+        case .drafts: [draftsPlatform, draftsStatus]
+        case .findings, .requests: []
+        }
+    }
 }
 
 enum QaRequestFilter: String, CaseIterable, Identifiable, Sendable {
@@ -166,7 +180,17 @@ final class QaModel {
     }
 
     func setFilters(_ cid: String, _ change: (inout QaFilters) -> Void) {
-        update(cid) { change(&$0.filters) }
+        update(cid) {
+            let before = $0.filters
+            change(&$0.filters)
+            $0.runsLimit = Self.runsLimit(after: $0.filters, before: before, limit: $0.runsLimit)
+        }
+    }
+
+    /// New Runs filters start again at the first page (the Requests chips filter on the phone,
+    /// so their paging stays).
+    nonisolated static func runsLimit(after new: QaFilters, before old: QaFilters, limit: Int) -> Int {
+        new.serverQuery(.runs) == old.serverQuery(.runs) ? limit : QaPaging.steps[0]
     }
 
     /// A Quality link sets the section and chips of the Quality screen it lands on when it
@@ -245,11 +269,6 @@ final class QaModel {
         await load(cid, \.runs) {
             try await api.qaSessions(base, cid, kind: f.runsKind, status: f.runsStatus, platform: f.runsPlatform, limit: lim).sessions
         }
-    }
-
-    /// Filters changed: start again at the first page.
-    func reloadRuns(base: String, cid: String) async {
-        await loadRuns(base: base, cid: cid, limit: QaPaging.steps[0])
     }
 
     func loadMoreRuns(base: String, cid: String) async {

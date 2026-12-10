@@ -32,9 +32,9 @@ struct QaFindingDetailScreen: View {
                 if run.isOffline, finding != nil {
                     QaOfflineBanner(text: QaUx.offlineBanner("finding")) { Task { await load() } }
                 }
-                if let finding, let doc = run.value {
+                if let finding, let doc = run.shownValue {
                     content(finding, doc)
-                } else if run.value != nil {
+                } else if run.shownValue != nil {
                     // The run loaded but has no such finding.
                     QaLandingState(error: .notFound) { Task { await load() } }
                 } else {
