@@ -185,7 +185,11 @@ class QualityController(
         val fresh = try {
             reads.sessions(cid, kind = f.runsKind, status = "running", platform = f.runsPlatform)
         } catch (e: Throwable) {
-            if (classify(e) == null) throw e
+            // A real cancel (the screen went away) passes on.
+            val error = classify(e) ?: throw e
+            // A failed poll keeps the rows and their age and records why, so the list shows the
+            // stale banner (or the sign-in or error state). A failure for an older list is dropped.
+            if (generation(cid, "runs") == asked && state(cid).filters == f) update(cid) { it.copy(runs = it.runs.failed(error)) }
             return
         }
         // The list was re-loaded or its chips changed while the poll was out: this answer is for an older list.
