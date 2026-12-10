@@ -7,6 +7,8 @@ struct QaRunDetailScreen: View {
     @Environment(\.palette) private var p
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The gap in a check tally ("1 pass") grows with the text size.
+    @ScaledMetric(relativeTo: .body) private var tallyGap: CGFloat = 4
     let sid: String
     var part: String?
     var sub: String?
@@ -226,7 +228,7 @@ struct QaRunDetailScreen: View {
     }
 
     private func tallyItem(_ glyph: String, _ n: Int, _ word: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: tallyGap) {
             LStatusGlyph(status: glyph, size: 14).accessibilityHidden(true)
             Text("\(n)").ltype(.bodyEmph).foregroundStyle(p.text)
             Text(word).ltype(.body).foregroundStyle(p.text2)

@@ -40,16 +40,17 @@ struct QaScreenshotViewer: View {
         // the caption, so neither covers it.
         VStack(spacing: 0) {
             HStack {
+                // Text styles, not fixed sizes: the bar and the caption grow with the text size
+                // (README 5.1); one line each, shrinking before they would cut off.
                 Button("Close") { dismiss() }
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.body)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(.white)
                     .frame(minWidth: 48, minHeight: 48)
                     .contentShape(Rectangle())
                 Spacer()
-                Text("\(page + 1) of \(frames.count)")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .accessibilityLabel("Picture \(page + 1) of \(frames.count)")
+                QaViewerCounter(page: page, count: frames.count)
                 Spacer()
                 shareButton
             }
@@ -74,10 +75,7 @@ struct QaScreenshotViewer: View {
             .accessibilityAction(named: "Previous picture") { if page > 0 { page -= 1 } }
 
             if let text = frames[safe: page]?.caption {
-                Text(text)
-                    .font(.system(size: 15))
-                    .foregroundStyle(caption)
-                    .multilineTextAlignment(.center)
+                QaViewerCaption(text: text, color: caption)
                     .padding(.horizontal, LSpace.l)
                     .padding(.vertical, LSpace.m)
                     .frame(maxWidth: .infinity)
@@ -107,6 +105,36 @@ private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
+/// The viewer's "2 of 3": a text style, so it grows with the text size (README 5.1).
+struct QaViewerCounter: View {
+    let page: Int
+    let count: Int
+
+    var body: some View {
+        Text("\(page + 1) of \(count)")
+            .font(.body.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(.white)
+            .accessibilityLabel("Picture \(page + 1) of \(count)")
+    }
+}
+
+/// The viewer's caption under the picture: a text style that grows with the text size and
+/// wraps; the picture's stage takes the height that is left.
+struct QaViewerCaption: View {
+    let text: String
+    var color: Color = .white
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// One picture: loading, the zoomable picture, 404 words, or an error with Try again.
 private struct QaViewerPage: View {
     @Environment(AppModel.self) private var model
@@ -130,12 +158,12 @@ private struct QaViewerPage: View {
             } else if let error {
                 VStack(spacing: 14) {
                     Text(message(error))
-                        .font(.system(size: 15))
+                        .font(.subheadline)
                         .foregroundStyle(words)
                         .multilineTextAlignment(.center)
                     if error != .notFound {
                         Button("Try again") { self.error = nil; attempt += 1 }
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 44)
@@ -150,7 +178,7 @@ private struct QaViewerPage: View {
                         Image(uiImage: thumb).resizable().scaledToFit().blur(radius: 8).frame(maxHeight: 200)
                     }
                     ProgressView().tint(.white).controlSize(.large)
-                    Text("Loading picture").font(.system(size: 15)).foregroundStyle(words)
+                    Text("Loading picture").font(.subheadline).foregroundStyle(words)
                 }
             }
         }

@@ -129,8 +129,7 @@ struct QaRequestDetailScreen: View {
                 if let tid = r.sourceTaskId {
                     LCard(padding: 0) {
                         NavigationLink(value: WorkspaceRoute.task(tid)) {
-                            QaListRow(title: r.sourceTaskTitle ?? "The task", lines: ["Came from"],
-                                      accessibilityText: "Came from, \(r.sourceTaskTitle ?? "the task")")
+                            QaCameFromRow(taskTitle: r.sourceTaskTitle ?? "The task")
                         }
                         .buttonStyle(.lRow)
                     }
@@ -156,5 +155,43 @@ struct QaRequestDetailScreen: View {
                 }
             }
         }
+    }
+}
+
+/// "What was asked" → Came from: the label first, then the task's name, as the board's
+/// key-value row; one button that opens the task. At accessibility sizes the label sits
+/// above the name, as in `QaFactsCard`.
+struct QaCameFromRow: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let taskTitle: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: LSpace.m) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: LSpace.m))
+            layout {
+                Text("Came from")
+                    .ltype(.meta)
+                    .foregroundStyle(p.text2)
+                    .frame(width: typeSize.isAccessibilitySize ? nil : 92, alignment: .leading)
+                Text(taskTitle)
+                    .ltype(.bodyEmph)
+                    .foregroundStyle(p.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(p.muted)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, LSpace.m)
+        .padding(.vertical, LSpace.s + 2)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Came from, \(taskTitle)")
     }
 }

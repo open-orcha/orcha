@@ -553,6 +553,12 @@ struct LSegmented<T: Hashable>: View {
             // The selected pill always scrolls into view (large text, deep links).
             .onAppear { scrollToSelection(proxy, animated: false) }
             .onChange(of: selection) { _, _ in scrollToSelection(proxy, animated: !reduceMotion) }
+            // A pill grows when its number arrives ("Requests" -> "Requests 4"), which can push
+            // the selected pill past the edge at large text: scroll again once the new widths
+            // are laid out (README 5.1).
+            .onChange(of: options.map(\.1)) { _, _ in
+                DispatchQueue.main.async { scrollToSelection(proxy, animated: false) }
+            }
         }
     }
 

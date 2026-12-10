@@ -43,7 +43,8 @@ import UIKit
         let s = try decode(QaSessionListDto.self, Self.sessionsJSON).sessions
         let now = MobileUx.parseInstant("2026-12-10T10:12:00Z")!
         #expect(QaUx.sessionMeta(s[0], now: now) == "Explore · iOS · started 12m ago")
-        #expect(QaUx.sessionResultLine(s[0]) == "Running · 2 findings")
+        // The Running tag says it; the result line does not repeat it (Dana's design check).
+        #expect(QaUx.sessionResultLine(s[0]) == "2 findings")
         #expect(QaUx.sessionMeta(s[1], now: now) == "Explore · Web · 3h ago")
         #expect(QaUx.sessionResultLine(s[1]) == "Stopped at the 20-minute time limit · 4 findings")
         #expect(QaUx.sessionResultLine(s[2]) == "6 drafts")
@@ -472,6 +473,17 @@ import UIKit
         #expect(scroll.contentSize == scroll.bounds.size)
     }
 
+    @MainActor @Test func viewerCaptionAndCounterGrowWithTheTextSize() {
+        func size(_ view: some View, _ type: DynamicTypeSize) -> CGSize {
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, type))
+                .sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude))
+        }
+        let caption = QaViewerCaption(text: "Step 5 · Scan the QR code from the portal")
+        #expect(size(caption, .accessibility3).height > size(caption, .large).height * 1.5)
+        let counter = QaViewerCounter(page: 1, count: 3)
+        #expect(size(counter, .accessibility3).height > size(counter, .large).height * 1.5)
+    }
+
     @MainActor @Test func aZoomedPictureStopsTheCurrentPagerAndFitTurnsItBackOn() {
         let box = ZoomBox()
         let coordinator = QaZoomableImage.Coordinator(zoomed: Binding(get: { box.zoomed }, set: { box.zoomed = $0 }), reduceMotion: true)
@@ -573,6 +585,26 @@ import UIKit
                                      waitingRequests: [])
         #expect(NeedsYou.items(tasks: tasks, requests: requests, humanId: "h1", qa: unavailable).count == 2)
         #expect(NeedsYou.items(tasks: tasks, requests: requests, humanId: "h1", qa: nil).count == 2)
+    }
+
+    /// Older laptop on the Quality screen (Dana's design check, change C): chips go on a
+    /// section 404; the pill row goes only once readiness says Quality itself is missing.
+    @Test func olderLaptopHidesChipsAndPillsOnlyWhenQualityIsMissing() {
+        let all = QualityScreen.chrome(sectionNotFound: false, qualityMissing: nil)
+        #expect(all.pills && all.chips)
+        let checking = QualityScreen.chrome(sectionNotFound: true, qualityMissing: nil)
+        #expect(checking.pills && !checking.chips)
+        let sectionOnly = QualityScreen.chrome(sectionNotFound: true, qualityMissing: false)
+        #expect(sectionOnly.pills && !sectionOnly.chips)
+        let missing = QualityScreen.chrome(sectionNotFound: true, qualityMissing: true)
+        #expect(!missing.pills && !missing.chips)
+    }
+
+    @Test func metaLinesKeepTheirSeparatorAndCountsTogether() {
+        #expect(QaUx.keepTogether("Stopped at the 20-minute time limit · 4 findings")
+                == "Stopped at the 20-minute time limit\u{00A0}· 4 findings")
+        #expect(QaUx.keepTogether("Check · iOS · 14 of 14 pass") == "Check\u{00A0}· iOS\u{00A0}· 14\u{00A0}of\u{00A0}14 pass")
+        #expect(QaUx.keepTogether("6 drafts") == "6 drafts")
     }
 
     @Test func loadErrorsClassify() {
