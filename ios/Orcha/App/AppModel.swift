@@ -291,7 +291,14 @@ final class AppModel {
     /// Home and build the stack so Back goes to Quality, then Home (README section 3).
     func openQa(cid: String, link: QaLink) {
         if selectedContainer?.id != cid {
-            guard containers.contains(where: { $0.id == cid }) else { return }
+            guard containers.contains(where: { $0.id == cid }) else {
+                // A project this phone has not paired: keep the open project and say the item
+                // is not available, with Open Quality for that project (agreed with Android).
+                guard selectedContainer != nil else { return }
+                selectedTab = .home
+                homePath = [.qa(.unavailable)]
+                return
+            }
             openContainer(cid)
         }
         selectedTab = .home

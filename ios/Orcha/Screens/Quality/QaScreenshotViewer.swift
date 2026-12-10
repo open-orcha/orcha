@@ -36,8 +36,25 @@ struct QaScreenshotViewer: View {
     private let caption = Color(red: 0xE6 / 255, green: 0xE6 / 255, blue: 0xE9 / 255)
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        // Bar, stage, caption (board `viewer`): the picture fits the stage between the bar and
+        // the caption, so neither covers it.
+        VStack(spacing: 0) {
+            HStack {
+                Button("Close") { dismiss() }
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 48, minHeight: 48)
+                    .contentShape(Rectangle())
+                Spacer()
+                Text("\(page + 1) of \(frames.count)")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .accessibilityLabel("Picture \(page + 1) of \(frames.count)")
+                Spacer()
+                shareButton
+            }
+            .padding(.horizontal, 8)
+
             TabView(selection: $page) {
                 ForEach(Array(frames.enumerated()), id: \.element.id) { i, frame in
                     QaViewerPage(fid: frame.id, base: base, zoomed: i == page ? $zoomed : .constant(false), reduceMotion: reduceMotion) { img in
@@ -47,45 +64,26 @@ struct QaScreenshotViewer: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .scrollDisabled(zoomed)
+            // Paging stops while the picture is zoomed: `QaZoomableImage` turns the page
+            // scroller itself off (`.scrollDisabled` does not reach the page TabView's scroller).
             // A page change (swipe at fit, or the VoiceOver actions) starts the new page at fit.
             .onChange(of: page) { zoomed = false }
-            .ignoresSafeArea()
+            .clipped()
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: "Next picture") { if page < frames.count - 1 { page += 1 } }
             .accessibilityAction(named: "Previous picture") { if page > 0 { page -= 1 } }
 
-            VStack(spacing: 0) {
-                HStack {
-                    Button("Close") { dismiss() }
-                        .font(.system(size: 17, weight: .regular))
-                        .foregroundStyle(.white)
-                        .frame(minWidth: 48, minHeight: 48)
-                        .contentShape(Rectangle())
-                    Spacer()
-                    Text("\(page + 1) of \(frames.count)")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .accessibilityLabel("Picture \(page + 1) of \(frames.count)")
-                    Spacer()
-                    shareButton
-                }
-                .padding(.horizontal, 8)
-                .background(Color.black.opacity(0.6))
-                Spacer()
-                if let text = frames[safe: page]?.caption {
-                    Text(text)
-                        .font(.system(size: 15))
-                        .foregroundStyle(caption)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, LSpace.l)
-                        .padding(.vertical, LSpace.m)
-                        .frame(maxWidth: .infinity)
-                        .background(Color.black.opacity(0.6))
-                }
+            if let text = frames[safe: page]?.caption {
+                Text(text)
+                    .font(.system(size: 15))
+                    .foregroundStyle(caption)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, LSpace.l)
+                    .padding(.vertical, LSpace.m)
+                    .frame(maxWidth: .infinity)
             }
         }
-        .onChange(of: page) { _, _ in zoomed = false }
+        .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
     }
 
@@ -186,9 +184,12 @@ struct QaZoomableImage: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(zoomed: $zoomed, reduceMotion: reduceMotion) }
 
-    func makeUIView(context: Context) -> UIScrollView {
-        let scroll = UIScrollView()
+    func makeUIView(context: Context) -> QaZoomScrollView {
+        let scroll = QaZoomScrollView()
         scroll.delegate = context.coordinator
+        // Fit once the scroll view has its size (first display, rotation): `updateUIView` can
+        // run while the bounds are still zero.
+        scroll.onLayout = { [weak coordinator = context.coordinator] in coordinator?.layout($0) }
         scroll.minimumZoomScale = 1
         scroll.maximumZoomScale = QaScreenshotViewer.maxScale
         scroll.showsHorizontalScrollIndicator = false
@@ -208,20 +209,20 @@ struct QaZoomableImage: UIViewRepresentable {
         return scroll
     }
 
-    func updateUIView(_ scroll: UIScrollView, context: Context) {
+    func updateUIView(_ scroll: QaZoomScrollView, context: Context) {
         // An off-page picture gets a constant binding; when its page becomes current it gets
-        // the live one, so its zoom reaches the viewer (paging off while zoomed).
+        // the live one, so its zoom reaches the viewer.
         context.coordinator.zoomed = $zoomed
         context.coordinator.imageView?.image = image
-        context.coordinator.layout(scroll)
         if !zoomed, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
+        scroll.setNeedsLayout()
     }
 
     final class Coordinator: NSObject, UIScrollViewDelegate {
         var zoomed: Binding<Bool>
         let reduceMotion: Bool
         weak var imageView: UIImageView?
-        private var lastBounds: CGRect = .zero
+        private var lastSize: CGSize = .zero
 
         init(zoomed: Binding<Bool>, reduceMotion: Bool) {
             self.zoomed = zoomed
@@ -230,18 +231,34 @@ struct QaZoomableImage: UIViewRepresentable {
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
-        /// Fit the picture to the screen at scale 1.
+        /// Fit the picture to the screen at scale 1. A new screen size starts again at fit; a
+        /// zoomed picture keeps its zoom while only its position moves.
         func layout(_ scroll: UIScrollView) {
-            guard let imageView, scroll.bounds.size != .zero, scroll.bounds != lastBounds || scroll.zoomScale == 1 else { return }
-            lastBounds = scroll.bounds
+            guard let imageView, scroll.bounds.width > 0, scroll.bounds.height > 0 else { return }
+            if scroll.bounds.size != lastSize {
+                lastSize = scroll.bounds.size
+                if scroll.zoomScale != 1 { scroll.setZoomScale(1, animated: false) }
+            }
             guard scroll.zoomScale == 1 else { return }
-            imageView.frame = scroll.bounds
-            scroll.contentSize = scroll.bounds.size
+            let fit = CGRect(origin: .zero, size: scroll.bounds.size)
+            if imageView.frame != fit { imageView.frame = fit }
+            if scroll.contentSize != fit.size { scroll.contentSize = fit.size }
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             let isZoomed = scrollView.zoomScale > 1.01
+            Self.pager(of: scrollView)?.isScrollEnabled = !isZoomed
             if zoomed.wrappedValue != isZoomed { zoomed.wrappedValue = isZoomed }
+        }
+
+        /// The page scroller around this picture (the page TabView's paging scroll view).
+        static func pager(of view: UIView) -> UIScrollView? {
+            var next = view.superview
+            while let v = next {
+                if let s = v as? UIScrollView, s.isPagingEnabled { return s }
+                next = v.superview
+            }
+            return nil
         }
 
         @objc func doubleTapped(_ g: UITapGestureRecognizer) {
@@ -256,5 +273,16 @@ struct QaZoomableImage: UIViewRepresentable {
                 scroll.zoom(to: rect, animated: !reduceMotion)
             }
         }
+    }
+}
+
+/// The zoomable picture's scroll view: tells the coordinator after each layout pass, so the
+/// picture fits as soon as the view has its real size.
+final class QaZoomScrollView: UIScrollView {
+    var onLayout: ((UIScrollView) -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(self)
     }
 }
