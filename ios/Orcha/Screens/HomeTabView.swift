@@ -72,10 +72,9 @@ struct HomeTabView: View {
 
     private func content(_ snapshot: ContainerSnapshot) -> some View {
         let tasks = snapshot.tasks
-        let plans = tasks.filter { $0.status == "in_progress" && $0.planMessage != nil && $0.planDecision == nil }
-        let verifs = tasks.filter { $0.status == "needs_verification" }
-        let reqs = snapshot.requests.filter { $0.status == "open" && ($0.targetId == model.humanId || $0.targetId == nil) }
-        let needsCount = plans.count + verifs.count + reqs.count
+        // One Needs you list (QA rows included) feeds this count and the Home tab badge.
+        let needs = model.needsYouItems
+        let needsCount = needs.count
         let active = tasks
             .filter { ["in_progress", "blocked", "ready"].contains($0.status) }
             .sorted { lhs, rhs in
@@ -117,6 +116,8 @@ struct HomeTabView: View {
                         )
                     }
                     WorkspaceBriefCard(digest: WorkspaceDigest.make(snapshot))
+                    // Quality: after the Workspace brief, directly above Needs you.
+                    QualityHomeCard()
                 }
 
                 LSection("Needs you", count: needsCount) {
@@ -124,31 +125,9 @@ struct HomeTabView: View {
                         HomeQuietRow(text: "Nothing needs you right now.")
                     } else {
                         VStack(spacing: 0) {
-                            ForEach(Array(plans.enumerated()), id: \.element.id) { index, task in
-                                Button { planSheetTask = task } label: {
-                                    NeedsYouRow(task: task, kind: "Plan", tint: p.warn)
-                                }
-                                .buttonStyle(.lRow)
-                                .shellRowEntrance(index)
-                            }
-                            // Collab v1: a verify assigned to someone else's review is
-                            // dimmed + tagged (web renderQueue parity).
-                            ForEach(Array(verifs.enumerated()), id: \.element.id) { index, task in
-                                Button { verifySheetTask = task } label: {
-                                    NeedsYouRow(
-                                        task: task, kind: "Verify", tint: p.ok,
-                                        reviewTag: MobileUx.reviewTag(for: task, identity: model.identity)
-                                    )
-                                }
-                                .buttonStyle(.lRow)
-                                .shellRowEntrance(plans.count + index)
-                            }
-                            ForEach(Array(reqs.enumerated()), id: \.element.id) { index, req in
-                                NavigationLink(value: WorkspaceRoute.request(req.id)) {
-                                    NeedsYouRequestRow(request: req)
-                                }
-                                .buttonStyle(.lRow)
-                                .shellRowEntrance(plans.count + verifs.count + index)
+                            ForEach(Array(needs.enumerated()), id: \.element.id) { index, item in
+                                needsRow(item)
+                                    .shellRowEntrance(index)
                             }
                         }
                     }
@@ -193,7 +172,55 @@ struct HomeTabView: View {
         .refreshable {
             async let snapshot: Void = model.refresh()
             async let plan: Void = model.planUsage.refresh(bases: pairedBases)
-            _ = await (snapshot, plan)
+            async let quality: Void = refreshQuality()
+            _ = await (snapshot, plan, quality)
+        }
+    }
+
+    private func refreshQuality() async {
+        guard let c = model.selectedContainer else { return }
+        await model.qa.loadHome(base: c.baseUrl, cid: c.id)
+    }
+
+    @ViewBuilder
+    private func needsRow(_ item: NeedsYouItem) -> some View {
+        switch item {
+        case let .qaTimeLimit(r):
+            NavigationLink(value: WorkspaceRoute.qa(.request(rid: r.id))) {
+                QaListRow(
+                    title: "Approve time limit",
+                    lines: [[NeedsYou.timeLimitLine(r), MobileUx.agoLabel(r.createdAt)?.replacingOccurrences(of: " ago", with: "")]
+                        .compactMap { $0 }.joined(separator: " · ")],
+                    leadTags: [("QA", .violet)],
+                    accessibilityText: "Approve time limit, QA, \(NeedsYou.timeLimitLine(r))"
+                )
+            }
+            .buttonStyle(.lRow)
+        case let .qaDrafts(count, platforms):
+            NavigationLink(value: WorkspaceRoute.qa(.quality(.draftsToReview))) {
+                let title = "Review \(QaUx.count(count, "draft scenario", "draft scenarios"))"
+                let line = platforms.map(QaUx.platformWord).joined(separator: " · ")
+                QaListRow(title: title, lines: line.isEmpty ? [] : [line], leadTags: [("QA", .violet)],
+                          accessibilityText: [title, "QA", line].filter { !$0.isEmpty }.joined(separator: ", "))
+            }
+            .buttonStyle(.lRow)
+        case let .plan(task):
+            Button { planSheetTask = task } label: {
+                NeedsYouRow(task: task, kind: "Plan", tint: p.warn)
+            }
+            .buttonStyle(.lRow)
+        case let .verify(task):
+            // Collab v1: a verify assigned to someone else's review is dimmed + tagged (web
+            // renderQueue parity).
+            Button { verifySheetTask = task } label: {
+                NeedsYouRow(task: task, kind: "Verify", tint: p.ok, reviewTag: MobileUx.reviewTag(for: task, identity: model.identity))
+            }
+            .buttonStyle(.lRow)
+        case let .request(req):
+            NavigationLink(value: WorkspaceRoute.request(req.id)) {
+                NeedsYouRequestRow(request: req)
+            }
+            .buttonStyle(.lRow)
         }
     }
 }

@@ -115,6 +115,7 @@ enum PortalLinkRouting {
             return web
         case let .githubPull(n): return .route(.githubPull(n))
         case let .githubIssue(n): return .route(.githubIssue(n))
+        case let .qa(link): return .route(.qa(link.route))
         case .web: return web
         }
     }

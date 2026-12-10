@@ -60,6 +60,10 @@ struct OrchaApp: App {
                     if url.host == "needs", let cid = url.pathComponents.dropFirst().first {
                         model.openContainer(cid)
                     }
+                    // Quality links: orcha://qa/<containerId>?view=… → the item on Home.
+                    if let qa = QaLink.parse(appURL: url) {
+                        model.openQa(cid: qa.cid, link: qa.link)
+                    }
                 }
         }
     }

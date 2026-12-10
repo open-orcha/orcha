@@ -1,0 +1,331 @@
+import Foundation
+import Testing
+@testable import Orcha
+
+/// Quality read part: decoding of the QA answers (hand-made fixtures in the live shapes of
+/// server commit 10d0fd8c; no real project data), the QA status words and tones, the link
+/// routing, the one Needs you list, the Runs poll merge and the paging steps.
+@Suite struct QaModelsTests {
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    static let sessionsJSON = """
+    {"sessions":[
+     {"id":"s-run","kind":"explore","platform":"ios","status":"running","name":null,"goal":"Sign-in and pairing",
+      "task_title":"QA explore: Sign-in and pairing","agent_id":"a-informer","agent_alias":"Informer",
+      "budget_minutes":20,"started_at":"2026-12-10T10:00:00+00:00","ended_at":null,"stop_reason":null,
+      "result":{"steps":12,"screens":3,"findings":["f1","f2"],"drafts":[],"budget":{"minutes":20.0,"used_s":720.0,"ended_early":false}}},
+     {"id":"s-stop","kind":"explore","platform":"web","status":"done","stop_reason":"Stopped at the 20-minute time limit.",
+      "started_at":"2026-12-10T07:00:00+00:00","result":{"findings":["a","b","c","d"]}},
+     {"id":"s-draft","kind":"draft","platform":"ios","status":"done","result":{"drafts":["x","y","z","w","v","u"]}},
+     {"id":"s-map","kind":"map","platform":"android","status":"done","result":{"screens":42}},
+     {"id":"s-noresult","kind":"check","platform":"android","status":"failed","result":"not an object"},
+     {"kind":"explore","status":"done"}
+    ]}
+    """
+
+    @Test func sessionsDecodeTolerantlyAndDropRowsWithoutId() throws {
+        let list = try decode(QaSessionListDto.self, Self.sessionsJSON)
+        #expect(list.sessions.map(\.id) == ["s-run", "s-stop", "s-draft", "s-map", "s-noresult"])
+        let run = list.sessions[0]
+        #expect(run.result?.findingCount == 2)
+        #expect(run.result?.draftCount == 0)
+        #expect(run.result?.budget?.usedSeconds == 720)
+        #expect(run.agentAlias == "Informer")
+        #expect(list.sessions[4].result == nil)
+    }
+
+    @Test func runRowWordsFollowTheBoard() throws {
+        let s = try decode(QaSessionListDto.self, Self.sessionsJSON).sessions
+        let now = MobileUx.parseInstant("2026-12-10T10:12:00Z")!
+        #expect(QaUx.sessionMeta(s[0], now: now) == "Explore · iOS · started 12m ago")
+        #expect(QaUx.sessionResultLine(s[0]) == "Running · 2 findings")
+        #expect(QaUx.sessionMeta(s[1], now: now) == "Explore · Web · 3h ago")
+        #expect(QaUx.sessionResultLine(s[1]) == "Stopped at the 20-minute time limit · 4 findings")
+        #expect(QaUx.sessionResultLine(s[2]) == "6 drafts")
+        #expect(QaUx.sessionResultLine(s[3]) == "42 screens")
+        // No list in the answer: no count, never "No findings".
+        #expect(QaUx.sessionResultLine(s[4]) == nil)
+        // A check run with an empty list shows no count part; an exploration says "No findings".
+        let check = QaSessionDto(id: "c", kind: "check", platform: "ios", status: "done",
+                                 result: QaSessionResultDto(findingCount: 0))
+        #expect(QaUx.sessionResultLine(check) == nil)
+        var explore = check
+        explore.kind = "explore"
+        #expect(QaUx.sessionResultLine(explore) == "No findings")
+        #expect(QaUx.sessionTitle(s[0]) == "Sign-in and pairing")
+        #expect(QaUx.timeUsed(s[0], now: now) == "12 of 20 min")
+    }
+
+    @Test func runDetailCarriesFindingsAndVerdicts() throws {
+        let json = """
+        {"session":{"id":"s1","kind":"check","platform":"android","status":"failed"},
+         "findings":[{"id":"f1","severity":"major","status":"open","title":"Pair stays off","frame_ids":["fr1","fr2"],"start_seq":3,"end_seq":5}],
+         "verdicts":[{"scenario_id":"sc1","criterion_index":0,"verdict":"pass"},{"scenario_id":"sc1","criterion_index":1,"verdict":"fail"},
+                     {"scenario_id":"sc2","criterion_index":0,"verdict":"pass"}],
+         "scenarios":[{"id":"sc2","name":"Close a task","criteria":["Close works"],"status":"validated","platform":"android"},
+                      {"id":"sc1","name":"Pair a phone","criteria":["Opens","Pair turns on","Shows on Home"],"status":"validated","platform":"android"}],
+         "steps":[{"seq":3,"kind":"tap","args":{"target":{"spec":"e8","label":"Add","role":"Button"}}},{"seq":4,"kind":"screen"},{"seq":5,"kind":"type","args":{"text":"hi"},"result":"Typed the code"}]}
+        """
+        let run = try decode(QaSessionRunDto.self, json)
+        let results = QaUx.scenarioResults(run)
+        #expect(results.map(\.scenario.id) == ["sc1", "sc2"])   // failed first
+        #expect(results[0].passCount == 1)
+        #expect(results[0].criteria.map(\.verdict) == ["pass", "fail", nil])
+        #expect(QaUx.tally(results) == QaUx.Tally(pass: 1, fail: 1, blocked: 0, inconclusive: 0))
+        #expect(QaUx.reproSteps(run.findings[0], steps: run.steps) == ["Tap \"Add\"", "Typed the code"])
+    }
+
+    @Test func requestScenarioTriageAndTaskDecode() throws {
+        let request = try decode(QaRequestDto.self, """
+        {"id":"r1","kind":"check","platform":"ios","status":"passed","round":2,"max_rounds":2,"minutes":60,"on_fail":"reopen",
+         "source_task_title":"Add paging to QA lists","requested_by_alias":"Informer","approved_by_agent_id":"h1","approved_by_alias":"Kedar",
+         "result":{"summary":"14 of 14 scenarios pass.","lines":[{"text":"a","verdict":"pass"},{"text":"b","verdict":"pass"}],"finding_ids":["f1"]},
+         "rounds":[{"id":"r0","round":1,"status":"failed","summary":"3 findings"},{"id":"r1","round":2,"status":"passed"}],
+         "sessions":[{"id":"s1","kind":"check","platform":"ios","status":"done"}]}
+        """)
+        #expect(request.rounds.count == 2)
+        #expect(request.sessions.first?.id == "s1")
+        #expect(request.onFail == "reopen")
+        #expect(QaUx.requestMeta(request) == "Check scenarios · iOS · 2 of 2 pass")
+        #expect(QaUx.requestTitle(request) == "Add paging to QA lists")
+
+        let scenario = try decode(QaScenarioDto.self, """
+        {"id":"sc1","platform":"ios","name":"Pair a phone","source":"generated","status":"draft","criteria":["a","b","c"],
+         "quarantined_at":"2026-12-01T00:00:00Z",
+         "evidence":[{"criterion_index":0,"status":"verified","frame_id":"fr1"},{"criterion_index":1,"status":"unconfirmed"}],
+         "frames":[{"id":"fr1","width":374,"height":768}]}
+        """)
+        #expect(scenario.evidence.count == 2)
+        #expect(scenario.frames.first?.id == "fr1")
+        #expect(scenario.isQuarantined)
+        #expect(QaUx.evidenceSummary(scenario) == "1 of 3 verified on screen")
+        var codeOnly = scenario
+        codeOnly.evidence = [QaEvidenceDto(criterionIndex: 0, status: "code_only")]
+        #expect(QaUx.evidenceSummary(codeOnly) == "code only")
+        codeOnly.evidence = []
+        #expect(QaUx.evidenceSummary(codeOnly) == nil)
+
+        let triage = try decode(QaTriageDto.self, """
+        {"untriaged":[{"id":"f1","severity":"major","status":"open","title":"t","platform":"ios"}],"needs_person":[],
+         "decided":[{"id":"f2","severity":"minor","status":"filed","title":"u","filed_task_title":"Fix it"}]}
+        """)
+        #expect(triage.untriaged.first?.platform == "ios")
+        #expect(triage.decided.first?.filedTaskTitle == "Fix it")
+
+        let task = try decode(QaTaskDto.self, #"{"task_id":"t","requests":[],"sessions":[],"scenarios":[],"findings":[]}"#)
+        #expect(task.isEmpty)
+    }
+
+    @Test func homeDataCountsTheQaRows() {
+        let waiting = QaRequestDto(id: "r1", kind: "check", platform: "ios", status: "requested", minutes: 60)
+        let data = QaHomeData(available: true, runningCount: 1, draftCount: 6, draftPlatforms: ["ios"],
+                              openFindingCount: 9, waitingRequests: [waiting])
+        #expect(data.waitingCount == 2)
+        #expect(!data.isQuiet)
+        #expect(NeedsYou.timeLimitLine(waiting) == "Check scenarios on iOS asks for 60 minutes")
+        var noChoice = waiting
+        noChoice.minutes = nil
+        #expect(NeedsYou.timeLimitLine(noChoice) == "Check scenarios on iOS asks for 20 minutes")
+        noChoice.minutes = 0
+        #expect(NeedsYou.timeLimitLine(noChoice) == "Check scenarios on iOS asks for no time limit")
+        #expect(QaUx.timeLimitWords(1) == "1 minute")
+    }
+}
+
+@Suite struct QaStatusMappingTests {
+
+    @Test func sessionStatusWordsAndTones() {
+        #expect(QaUx.sessionStatus("running") == .init(word: "Running", tone: .info, glyph: "running"))
+        #expect(QaUx.sessionStatus("done") == .init(word: "Finished", tone: .ok, glyph: "completed"))
+        #expect(QaUx.sessionStatus("failed").word == "Failed")
+        #expect(QaUx.sessionStatus("failed").tone == .danger)
+        #expect(QaUx.sessionStatus("cancelled").word == "Stopped")
+        #expect(QaUx.sessionStatus("cancelled").tone == .muted)
+        #expect(QaUx.sessionStatus("abandoned").word == "Stopped responding")
+    }
+
+    @Test func requestFindingScenarioVerdictSeverityWords() {
+        #expect(["requested", "running", "passed", "failed", "blocked", "cancelled"].map { QaUx.requestStatus($0).word }
+            == ["Waiting", "Running", "Passed", "Failed", "Blocked", "Cancelled"])
+        #expect(QaUx.requestStatus("requested").tone == .warn)
+        #expect(QaUx.requestStatus("failed", kind: "triage").word == "Bug confirmed")
+        #expect(["open", "filed", "dismissed"].map { QaUx.findingStatus($0).word } == ["Open", "Filed as task", "Dismissed"])
+        #expect(["draft", "validated", "paused", "retired"].map { QaUx.scenarioStatus($0).word } == ["Draft", "Approved", "Paused", "Retired"])
+        #expect(["pass", "fail", "blocked", "inconclusive"].map { QaUx.verdict($0).word } == ["Pass", "Fail", "Blocked", "Inconclusive"])
+        #expect(QaUx.severityOrder.map { QaUx.severity($0).tone } == [.danger, .warn, .info, .muted])
+        #expect(QaUx.evidence("code_only").word == "code only")
+        #expect(QaUx.scenarioSource("walk")?.word == "Drafted from a walk through the app")
+        #expect(QaUx.humanize("some_new_state") == "Some new state")
+    }
+
+    @Test func mutedTagsHaveNoDotAndNoNewColours() {
+        #expect(QaUx.Tone.muted.tintName == nil)
+        #expect([QaUx.Tone.ok, .info, .warn, .danger, .violet].compactMap(\.tintName) == ["ok", "info", "warn", "danger", "violet"])
+    }
+
+    @Test func waitingOnYouIsNarrow() {
+        let waiting = QaRequestDto(id: "a", status: "requested")
+        #expect(QaUx.isWaitingOnYou(waiting))
+        #expect(!QaUx.isWaitingOnYou(QaRequestDto(id: "b", status: "requested", approvedByAgentId: "h1")))
+        #expect(!QaUx.isWaitingOnYou(QaRequestDto(id: "c", status: "requested", sourceWorkflowId: "w1")))
+        #expect(!QaUx.isWaitingOnYou(QaRequestDto(id: "d", status: "running")))
+    }
+
+    @Test func requestFiltersMatchTheWeb() {
+        let rows = ["requested", "running", "passed", "failed", "blocked", "cancelled"].map { QaRequestDto(id: $0, status: $0) }
+        #expect(rows.filter(QaRequestFilter.open.matches).map(\.id) == ["requested", "running"])
+        #expect(rows.filter(QaRequestFilter.failed.matches).map(\.id) == ["failed", "blocked"])
+        #expect(rows.filter(QaRequestFilter.passed.matches).map(\.id) == ["passed"])
+        #expect(rows.filter(QaRequestFilter.all.matches).count == 6)
+    }
+
+    @Test func updatedLine() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        #expect(QaUx.updatedLine(now.addingTimeInterval(-20), offline: false, now: now) == "Updated just now")
+        #expect(QaUx.updatedLine(now.addingTimeInterval(-12 * 60), offline: true, now: now) == "Updated 12 min ago · may be out of date")
+        #expect(QaUx.updatedLine(nil, offline: true, now: now) == nil)
+    }
+}
+
+@Suite struct QaLinkRoutingTests {
+
+    private func link(_ path: String) -> QaLink? {
+        guard case let .qa(l)? = PortalLinks.parse(path)?.target else { return nil }
+        return l
+    }
+
+    @Test func webLinkShapesLandOnTheirItems() {
+        #expect(link("/qa") == .quality(.runs, platform: nil))
+        #expect(link("/qa?platform=android") == .quality(.runs, platform: "android"))
+        #expect(link("/qa?view=sessions&session=s1") == .run(sid: "s1", part: nil, sub: nil))
+        #expect(link("/qa?view=sessions&session=s1&part=findings") == .run(sid: "s1", part: "findings", sub: nil))
+        #expect(link("/qa?view=sessions&session=s1&sub=run") == .run(sid: "s1", part: nil, sub: "run"))
+        #expect(link("/qa?view=sessions&session=s1&sub=run&finding=2") == .finding(sid: "s1", index: 2))
+        #expect(link("/qa?view=scenarios&scenario=sc1") == .scenario(scid: "sc1"))
+        #expect(link("/qa?view=requests&request=r1") == .request(rid: "r1"))
+    }
+
+    @Test func viewWithoutItemSelectsItsSectionOnly() {
+        #expect(link("/qa?view=scenarios") == .quality(.drafts, platform: nil))
+        #expect(link("/qa?view=requests&platform=ios") == .quality(.requests, platform: "ios"))
+        #expect(link("/qa?view=triage") == .quality(.runs, platform: nil))
+        #expect(link("/qa?view=nonsense") == .quality(.runs, platform: nil))
+        #expect(link("/qa?view=sessions&session=s1&sub=run&finding=0") == .run(sid: "s1", part: nil, sub: "run"))
+        #expect(link("/qa?platform=windows") == .quality(.runs, platform: nil))
+    }
+
+    @Test func qaLinksAreFoundInMessageText() {
+        let text = "See /qa?view=requests&request=r9. Also /qa-thing and /qa."
+        let found = PortalLinks.matches(in: text, baseURL: nil).map(\.link.path)
+        #expect(found == ["/qa?view=requests&request=r9", "/qa"])
+        #expect(PortalLinks.parse("/qa?view=requests&request=r9")?.label() == "Open QA request")
+    }
+
+    @Test func appLinkNamesTheProject() {
+        let url = URL(string: "orcha://qa/cid-1?view=sessions&session=s1&sub=run&finding=3")!
+        let parsed = QaLink.parse(appURL: url)
+        #expect(parsed?.cid == "cid-1")
+        #expect(parsed?.link == .finding(sid: "s1", index: 3))
+        #expect(QaLink.parse(appURL: URL(string: "orcha://needs/cid-1")!) == nil)
+        #expect(QaLink.parse(appURL: URL(string: "orcha://qa/")!) == nil)
+    }
+
+    @Test func backGoesToQualityThenHome() {
+        #expect(QaLink.run(sid: "s1", part: nil, sub: nil).homePath
+            == [.quality(QaEntry(section: .runs)), .run(sid: "s1", part: nil, sub: nil)])
+        #expect(QaLink.finding(sid: "s1", index: 2).homePath
+            == [.quality(QaEntry(section: .runs)), .run(sid: "s1", part: nil, sub: "run"), .finding(sid: "s1", index: 2, findingId: nil)])
+        #expect(QaLink.request(rid: "r1").homePath.first == .quality(QaEntry(section: .requests)))
+        #expect(QaLink.request(rid: "r1").route == .request(rid: "r1"))
+    }
+
+    @Test func homeCountsSetTheirFilters() {
+        var f = QaFilters()
+        f.runsPlatform = "ios"
+        QaEntry.runsGoing.apply(to: &f)
+        #expect(f.section == .runs && f.runsStatus == "running" && f.runsPlatform == nil)
+        QaEntry.openFindings.apply(to: &f)
+        #expect(f.section == .findings && f.findingsStatus == "open")
+        QaEntry.openRequests.apply(to: &f)
+        #expect(f.section == .requests && f.requests == .open)
+        // A link's platform sets only the chip; other filters stay.
+        f.runsKind = "check"
+        QaEntry(section: .runs, platform: "web").apply(to: &f)
+        #expect(f.runsPlatform == "web" && f.runsKind == "check")
+    }
+}
+
+@Suite struct QaBehaviourTests {
+
+    private func session(_ id: String, _ status: String, _ started: String) -> QaSessionDto {
+        QaSessionDto(id: id, kind: "explore", platform: "ios", status: status, startedAt: started)
+    }
+
+    @Test func pollMergesRunningRowsAndAddsNewOnesByStartTime() {
+        let rows = [session("a", "running", "2026-12-10T10:00:00Z"), session("b", "done", "2026-12-10T09:00:00Z")]
+        var updated = session("a", "running", "2026-12-10T10:00:00Z")
+        updated.name = "renamed"
+        let fresh = [session("n", "running", "2026-12-10T11:00:00Z"), updated]
+        let merged = QaModel.mergeRunning(rows, fresh: fresh, statusFilter: nil)
+        #expect(!merged.left)
+        #expect(merged.rows.map(\.id) == ["n", "a", "b"])
+        #expect(merged.rows[1].name == "renamed")
+    }
+
+    @Test func aRunLeavingRunningAsksForOneReload() {
+        let rows = [session("a", "running", "2026-12-10T10:00:00Z")]
+        #expect(QaModel.mergeRunning(rows, fresh: [], statusFilter: nil).left)
+        // With the Status chip on Finished, new running rows are not added.
+        let merged = QaModel.mergeRunning([session("b", "done", "x")], fresh: [session("n", "running", "y")], statusFilter: "done")
+        #expect(merged.rows.map(\.id) == ["b"])
+    }
+
+    @Test func pillCountsOnlyForWholeLists() {
+        #expect(QaUx.wholeCount(27, limit: 50) == 27)
+        #expect(QaUx.wholeCount(50, limit: 50) == nil)
+        let full = QaTriageDto(untriaged: Array(repeating: QaFindingDto(id: "f"), count: 100))
+        #expect(!QaUx.triageIsWhole(full))
+        #expect(QaUx.triageIsWhole(QaTriageDto()))
+    }
+
+    @Test func pagingSteps() {
+        #expect(QaPaging.next(after: 50) == 100)
+        #expect(QaPaging.next(after: 100) == 200)
+        #expect(QaPaging.next(after: 200) == nil)
+        #expect(QaPaging.mayHaveMore(count: 50, limit: 50))
+        #expect(!QaPaging.mayHaveMore(count: 37, limit: 50))
+        #expect(!QaPaging.mayHaveMore(count: 200, limit: 200))
+        #expect(QaPaging.reachedEnd(count: 200, limit: 200))
+    }
+
+    @Test func homeTabBadgeEqualsTheNeedsYouSection() {
+        let tasks = [
+            TaskDto(id: "t1", title: "Verify me", status: "needs_verification"),
+            TaskDto(id: "t2", title: "Working", status: "in_progress"),
+        ]
+        let requests = [
+            RequestDto(id: "q1", status: "open", payload: "p", targetId: "h1"),
+            RequestDto(id: "q2", status: "open", payload: "p", targetId: "someone-else"),
+        ]
+        let qa = QaHomeData(available: true, runningCount: 0, draftCount: 6, draftPlatforms: ["ios"], openFindingCount: 0,
+                            waitingRequests: [QaRequestDto(id: "r1", status: "requested")])
+        let items = NeedsYou.items(tasks: tasks, requests: requests, humanId: "h1", qa: qa)
+        // QA rows first: one per waiting time limit + one drafts row; then verify, then request.
+        #expect(items.map(\.id) == ["qa-request:r1", "qa-drafts", "verify:t1", "request:q1"])
+        let unavailable = QaHomeData(available: false, runningCount: 0, draftCount: 6, draftPlatforms: [], openFindingCount: 0,
+                                     waitingRequests: [])
+        #expect(NeedsYou.items(tasks: tasks, requests: requests, humanId: "h1", qa: unavailable).count == 2)
+        #expect(NeedsYou.items(tasks: tasks, requests: requests, humanId: "h1", qa: nil).count == 2)
+    }
+
+    @Test func loadErrorsClassify() {
+        #expect(QaLoadError.classify(OrchaApiError(status: 404, body: "")) == .notFound)
+        #expect(QaLoadError.classify(OrchaAuthRequiredError()) == .signIn)
+        #expect(QaLoadError.classify(URLError(.cannotConnectToHost)) == .offline)
+        #expect(QaLoadError.classify(URLError(.timedOut)) == .offline)
+        if case .failed = QaLoadError.classify(OrchaApiError(status: 500, body: "")) {} else { Issue.record("500 is a failure") }
+    }
+}

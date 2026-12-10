@@ -1,0 +1,402 @@
+import Foundation
+import Observation
+import UIKit
+
+/// Why a Quality load did not land (README section 4).
+enum QaLoadError: Equatable, Sendable {
+    /// The laptop can't be reached: keep the last loaded data under the warn banner.
+    case offline
+    /// The route or the item answered 404: an older Orcha (R5) or a removed item.
+    case notFound
+    /// The sign-in for a remote address ended.
+    case signIn
+    /// Anything else: "Couldn't load …" + Try again.
+    case failed(String)
+
+    static func classify(_ error: Error) -> QaLoadError {
+        if error is OrchaAuthRequiredError { return .signIn }
+        if let api = error as? OrchaApiError {
+            if api.status == 404 { return .notFound }
+            return .failed(api.localizedDescription)
+        }
+        if let url = error as? URLError {
+            switch url.code {
+            case .cancelled: return .failed(url.localizedDescription)
+            default: return .offline
+            }
+        }
+        return .failed(error.localizedDescription)
+    }
+}
+
+/// One loaded thing plus when it loaded and why the last load failed. The value stays when a
+/// later load fails, so an offline screen keeps the last data at full contrast.
+struct QaResource<T: Sendable>: Sendable {
+    var value: T?
+    var loadedAt: Date?
+    var error: QaLoadError?
+    var loading = false
+
+    var isOffline: Bool { error == .offline }
+    /// First load still out: draw the skeleton.
+    var showsSkeleton: Bool { value == nil && error == nil }
+}
+
+/// The Home card's numbers and the QA rows for Needs you, from the last Home load.
+struct QaHomeData: Equatable, Sendable {
+    var available: Bool
+    var runningCount: Int
+    var draftCount: Int
+    var draftPlatforms: [String]
+    var openFindingCount: Int
+    /// QA requests whose time limit waits for a person (oldest first).
+    var waitingRequests: [QaRequestDto]
+
+    /// Waiting on you = the QA rows in Needs you: each waiting time limit, plus one
+    /// "Review N draft scenarios" row while drafts wait (interim until G1).
+    var waitingCount: Int { waitingRequests.count + (draftCount > 0 ? 1 : 0) }
+    var isQuiet: Bool { waitingCount == 0 && runningCount == 0 && draftCount == 0 && openFindingCount == 0 }
+}
+
+/// Filters for each section. They live as long as the app does, per project, so they
+/// survive leaving the Quality screen and coming back.
+struct QaFilters: Equatable, Sendable {
+    var section: QaSection = .runs
+    var runsPlatform: String?
+    var runsStatus: String?
+    var runsKind: String?
+    var findingsStatus: String?
+    var findingsPlatform: String?
+    var findingsSeverity: String?
+    var draftsPlatform: String?
+    var draftsStatus: String = "draft"
+    var requests: QaRequestFilter = .all
+}
+
+enum QaRequestFilter: String, CaseIterable, Identifiable, Sendable {
+    case all, open, passed, failed
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .open: "Open"
+        case .passed: "Passed"
+        case .failed: "Failed"
+        }
+    }
+
+    /// Web words: Open = requested or running; Failed = failed or blocked.
+    func matches(_ r: QaRequestDto) -> Bool {
+        switch self {
+        case .all: true
+        case .open: QaUx.isOpenRequest(r)
+        case .passed: r.status == "passed"
+        case .failed: r.status == "failed" || r.status == "blocked"
+        }
+    }
+}
+
+/// Paging without G3: ask again with a larger limit (50 → 100 → 200, the server maximum).
+enum QaPaging {
+    static let steps = [50, 100, 200]
+    static func next(after limit: Int) -> Int? { steps.first { $0 > limit } }
+    /// The answer filled the limit, so more rows may exist.
+    static func mayHaveMore(count: Int, limit: Int) -> Bool { count >= limit && next(after: limit) != nil }
+    static func reachedEnd(count: Int, limit: Int) -> Bool { count >= limit && next(after: limit) == nil }
+}
+
+/// Everything Quality holds for one project.
+struct QaProjectState: Sendable {
+    var filters = QaFilters()
+    var home = QaResource<QaHomeData>()
+    var platforms: [String] = []
+    var runs = QaResource<[QaSessionDto]>()
+    var runsLimit = QaPaging.steps[0]
+    var findings = QaResource<QaTriageDto>()
+    var drafts = QaResource<[QaScenarioDto]>()
+    var requests = QaResource<[QaRequestDto]>()
+    var requestsLimit = QaPaging.steps[0]
+    var sessionDetails: [String: QaResource<QaSessionDetailDto>] = [:]
+    var sessionRuns: [String: QaResource<QaSessionRunDto>] = [:]
+    var scenarios: [String: QaResource<QaScenarioDto>] = [:]
+    var requestDetails: [String: QaResource<QaRequestDto>] = [:]
+    var taskQa: [String: QaResource<QaTaskDto>] = [:]
+}
+
+/// Quality's read state. Data loads only while a Quality screen, the Home card or the task
+/// page's Quality section is on screen (R4); nothing here joins the 30-second main poll.
+@MainActor
+@Observable
+final class QaModel {
+    /// Runs poll while a visible row is Running; a running run's detail reloads as often.
+    static let pollInterval: Duration = .seconds(8)
+
+    private let api: OrchaApiClient
+    private(set) var projects: [String: QaProjectState] = [:]
+
+    init(api: OrchaApiClient) { self.api = api }
+
+    func state(_ cid: String) -> QaProjectState { projects[cid] ?? QaProjectState() }
+
+    private func update(_ cid: String, _ change: (inout QaProjectState) -> Void) {
+        var s = projects[cid] ?? QaProjectState()
+        change(&s)
+        projects[cid] = s
+    }
+
+    func setFilters(_ cid: String, _ change: (inout QaFilters) -> Void) {
+        update(cid) { change(&$0.filters) }
+    }
+
+    /// Run one load into a resource: keep the old value on failure, stamp the time on success.
+    private func load<T: Sendable>(
+        _ cid: String,
+        _ path: WritableKeyPath<QaProjectState, QaResource<T>>,
+        _ fetch: () async throws -> T
+    ) async {
+        update(cid) { $0[keyPath: path].loading = true }
+        do {
+            let value = try await fetch()
+            update(cid) {
+                $0[keyPath: path] = QaResource(value: value, loadedAt: Date(), error: nil, loading: false)
+            }
+        } catch is CancellationError {
+            update(cid) { $0[keyPath: path].loading = false }
+        } catch {
+            if (error as? URLError)?.code == .cancelled {
+                update(cid) { $0[keyPath: path].loading = false }
+                return
+            }
+            update(cid) {
+                $0[keyPath: path].error = QaLoadError.classify(error)
+                $0[keyPath: path].loading = false
+            }
+        }
+    }
+
+    // MARK: Home card
+
+    func loadHome(base: String, cid: String) async {
+        await load(cid, \.home) {
+            let readiness = try await api.qaReadiness(base, cid)
+            guard readiness.available else {
+                return QaHomeData(available: false, runningCount: 0, draftCount: 0, draftPlatforms: [],
+                                  openFindingCount: 0, waitingRequests: [])
+            }
+            async let overview = api.qaOverview(base, cid)
+            async let running = api.qaSessions(base, cid, status: "running", limit: 10)
+            async let requested = api.qaRequests(base, cid, status: "requested", limit: 200)
+            let (o, r, q) = try await (overview, running, requested)
+            let drafts = o.platforms
+                .filter { ($0.value.scenarios?.draft ?? 0) > 0 }
+                .map(\.key)
+                .sorted { Self.platformRank($0) < Self.platformRank($1) }
+            let waiting = q.requests
+                .filter(QaUx.isWaitingOnYou)
+                .sorted { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
+            return QaHomeData(
+                available: true,
+                runningCount: r.sessions.count,
+                draftCount: o.draftCount,
+                draftPlatforms: drafts,
+                openFindingCount: o.openFindingCount,
+                waitingRequests: waiting
+            )
+        }
+    }
+
+    nonisolated static func platformRank(_ p: String) -> Int { ["ios", "android", "web"].firstIndex(of: p) ?? 3 }
+
+    // MARK: sections
+
+    func loadPlatforms(base: String, cid: String) async {
+        guard let targets = try? await api.qaTargets(base, cid) else { return }
+        let list = Array(Set(targets.targets.map(\.platform).filter { !$0.isEmpty }))
+            .sorted { Self.platformRank($0) < Self.platformRank($1) }
+        update(cid) { $0.platforms = list }
+    }
+
+    func loadRuns(base: String, cid: String, limit: Int? = nil) async {
+        let f = state(cid).filters
+        let lim = limit ?? state(cid).runsLimit
+        update(cid) { $0.runsLimit = lim }
+        await load(cid, \.runs) {
+            try await api.qaSessions(base, cid, kind: f.runsKind, status: f.runsStatus, platform: f.runsPlatform, limit: lim).sessions
+        }
+    }
+
+    /// Filters changed: start again at the first page.
+    func reloadRuns(base: String, cid: String) async {
+        await loadRuns(base: base, cid: cid, limit: QaPaging.steps[0])
+    }
+
+    func loadMoreRuns(base: String, cid: String) async {
+        let s = state(cid)
+        guard !s.runs.loading, let next = QaPaging.next(after: s.runsLimit),
+              QaPaging.mayHaveMore(count: s.runs.value?.count ?? 0, limit: s.runsLimit) else { return }
+        await loadRuns(base: base, cid: cid, limit: next)
+    }
+
+    /// One 8-second poll: ask only for the running runs (same Platform and Kind chips, no
+    /// limit), merge by id, add new ones by start time; when a run leaves Running, reload
+    /// the list once.
+    func pollRunningRuns(base: String, cid: String) async {
+        let s = state(cid)
+        guard let rows = s.runs.value, rows.contains(where: { $0.status == "running" }) else { return }
+        let f = s.filters
+        guard let fresh = try? await api.qaSessions(base, cid, kind: f.runsKind, status: "running", platform: f.runsPlatform).sessions
+        else { return }
+        let merged = Self.mergeRunning(rows, fresh: fresh, statusFilter: f.runsStatus)
+        if merged.left {
+            await loadRuns(base: base, cid: cid)
+        } else {
+            update(cid) {
+                $0.runs.value = merged.rows
+                $0.runs.loadedAt = Date()
+                $0.runs.error = nil
+            }
+        }
+    }
+
+    /// Merge a running-only answer into the list. `left` = a row that was Running is not in
+    /// the answer any more (it finished, failed or stopped): the caller reloads the list.
+    nonisolated static func mergeRunning(_ rows: [QaSessionDto], fresh: [QaSessionDto], statusFilter: String?)
+        -> (rows: [QaSessionDto], left: Bool) {
+        let freshById = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let left = rows.contains { $0.status == "running" && freshById[$0.id] == nil }
+        var out = rows.map { freshById[$0.id] ?? $0 }
+        let known = Set(rows.map(\.id))
+        if statusFilter == nil || statusFilter == "running" {
+            for new in fresh where !known.contains(new.id) {
+                let at = out.firstIndex { ($0.startedAt ?? "") < (new.startedAt ?? "") } ?? out.endIndex
+                out.insert(new, at: at)
+            }
+        }
+        return (out, left)
+    }
+
+    func loadFindings(base: String, cid: String) async {
+        await load(cid, \.findings) { try await api.qaTriage(base, cid) }
+    }
+
+    func loadDrafts(base: String, cid: String) async {
+        let f = state(cid).filters
+        await load(cid, \.drafts) {
+            try await api.qaScenarios(base, cid, status: f.draftsStatus, platform: f.draftsPlatform).scenarios
+        }
+    }
+
+    /// The Requests list loads newest first without a status (the server matches one status
+    /// exactly) and the chip filters on the phone, as the web does.
+    func loadRequests(base: String, cid: String, limit: Int? = nil) async {
+        let lim = limit ?? state(cid).requestsLimit
+        update(cid) { $0.requestsLimit = lim }
+        await load(cid, \.requests) { try await api.qaRequests(base, cid, limit: lim).requests }
+    }
+
+    func loadMoreRequests(base: String, cid: String) async {
+        let s = state(cid)
+        guard !s.requests.loading, let next = QaPaging.next(after: s.requestsLimit),
+              QaPaging.mayHaveMore(count: s.requests.value?.count ?? 0, limit: s.requestsLimit) else { return }
+        await loadRequests(base: base, cid: cid, limit: next)
+    }
+
+    func loadSection(_ section: QaSection, base: String, cid: String) async {
+        switch section {
+        case .runs: await loadRuns(base: base, cid: cid)
+        case .findings: await loadFindings(base: base, cid: cid)
+        case .drafts: await loadDrafts(base: base, cid: cid)
+        case .requests: await loadRequests(base: base, cid: cid)
+        }
+    }
+
+    // MARK: details (cached by id, so an offline screen keeps the last data)
+
+    private func loadKeyed<T: Sendable>(
+        _ cid: String, _ id: String,
+        _ path: WritableKeyPath<QaProjectState, [String: QaResource<T>]>,
+        _ fetch: () async throws -> T
+    ) async {
+        update(cid) { $0[keyPath: path][id, default: QaResource()].loading = true }
+        do {
+            let value = try await fetch()
+            update(cid) { $0[keyPath: path][id] = QaResource(value: value, loadedAt: Date(), error: nil, loading: false) }
+        } catch is CancellationError {
+            update(cid) { $0[keyPath: path][id, default: QaResource()].loading = false }
+        } catch {
+            update(cid) {
+                var r = $0[keyPath: path][id] ?? QaResource()
+                if (error as? URLError)?.code != .cancelled { r.error = QaLoadError.classify(error) }
+                r.loading = false
+                $0[keyPath: path][id] = r
+            }
+        }
+    }
+
+    func loadSession(base: String, cid: String, sid: String) async {
+        await loadKeyed(cid, sid, \.sessionDetails) { try await api.qaSession(base, sid) }
+    }
+
+    func loadSessionRun(base: String, cid: String, sid: String) async {
+        await loadKeyed(cid, sid, \.sessionRuns) { try await api.qaSessionRun(base, sid) }
+    }
+
+    func loadScenario(base: String, cid: String, scid: String) async {
+        await loadKeyed(cid, scid, \.scenarios) { try await api.qaScenario(base, scid) }
+    }
+
+    func loadRequest(base: String, cid: String, rid: String) async {
+        await loadKeyed(cid, rid, \.requestDetails) { try await api.qaRequest(base, rid) }
+    }
+
+    func loadTaskQa(base: String, cid: String, tid: String) async {
+        await loadKeyed(cid, tid, \.taskQa) { try await api.qaTask(base, tid) }
+    }
+
+    // MARK: screenshots
+
+    let frames = QaFrameCache()
+}
+
+/// Screenshots through the signed-in client, decoded off the main thread and cached by
+/// frame id (full picture and thumbnail separately). Thumbnails are made on the phone from
+/// the full picture until the server sends small ones (G5).
+final class QaFrameCache: @unchecked Sendable {
+    private let full = NSCache<NSString, UIImage>()
+    private let thumbs = NSCache<NSString, UIImage>()
+
+    init() {
+        full.countLimit = 12
+        thumbs.countLimit = 120
+    }
+
+    func cachedThumb(_ fid: String) -> UIImage? { thumbs.object(forKey: fid as NSString) }
+    func cachedFull(_ fid: String) -> UIImage? { full.object(forKey: fid as NSString) }
+
+    /// The full picture (≤ 2048 px on its long edge).
+    func image(api: OrchaApiClient, base: String, fid: String) async throws -> UIImage {
+        if let hit = cachedFull(fid) { return hit }
+        let data = try await api.qaFrame(base, fid)
+        let image = try await Self.decode(data, maxEdge: CommentAttachmentImages.viewerMaxEdge)
+        full.setObject(image, forKey: fid as NSString)
+        return image
+    }
+
+    /// A small picture for the thumbnail strip.
+    func thumbnail(api: OrchaApiClient, base: String, fid: String) async throws -> UIImage {
+        if let hit = cachedThumb(fid) { return hit }
+        let data = try await api.qaFrame(base, fid)
+        let image = try await Self.decode(data, maxEdge: 336)
+        thumbs.setObject(image, forKey: fid as NSString)
+        return image
+    }
+
+    struct DecodeError: Error {}
+
+    private static func decode(_ data: Data, maxEdge: Int) async throws -> UIImage {
+        try await Task.detached(priority: .userInitiated) {
+            guard let image = CommentAttachmentImages.downsample(data, maxEdge: maxEdge) else { throw DecodeError() }
+            return image
+        }.value
+    }
+}
