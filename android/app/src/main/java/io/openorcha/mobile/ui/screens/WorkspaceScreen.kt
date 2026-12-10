@@ -176,7 +176,11 @@ fun WorkspaceScreen(
                         onAction = { controlsSheetOpen = true },
                     )
                 }
-                val refreshScope = rememberQaScope()
+                // The Quality load of a Home pull to refresh lives only while the Home tab of this project
+                // shows: another tab or another project ends the scope, and the load with it.
+                val refreshScope = androidx.compose.runtime.key(
+                    state.selectedTab == WorkspaceTab.Home, state.selectedContainer?.id,
+                ) { rememberQaScope() }
                 val refreshAll = {
                     onRefresh()
                     // Pull to refresh on Home also re-loads the Quality card (it is not part of the main poll).

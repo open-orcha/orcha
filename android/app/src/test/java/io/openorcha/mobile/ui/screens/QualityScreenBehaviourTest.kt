@@ -11,13 +11,21 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.openorcha.mobile.data.ContainerDto
+import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.QaOverviewDto
+import io.openorcha.mobile.data.QaOverviewPlatformDto
+import io.openorcha.mobile.data.QaScenarioCountsDto
+import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.QaReadinessDto
 import io.openorcha.mobile.data.QaReads
 import io.openorcha.mobile.data.QaRequestDto
@@ -28,7 +36,9 @@ import io.openorcha.mobile.data.QaTargetDto
 import io.openorcha.mobile.data.QaTaskDto
 import io.openorcha.mobile.data.QaTriageDto
 import io.openorcha.mobile.domain.QaSection
+import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.QualityController
+import io.openorcha.mobile.ui.WorkspaceTab
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -161,5 +171,66 @@ class QualityScreenBehaviourTest {
         rule.onNodeWithContentDescription("Screenshot 1 of 1, couldn't load picture").performClick()
         rule.waitForIdle()
         assertEquals(2, asked)
+    }
+
+    /** A Home screen whose Quality readiness answer never comes once [hold] is set. */
+    private class HeldHome {
+        var hold = false
+        var started = 0
+        var cancelled = 0
+        var refreshed = 0
+        val reads = object : Reads() {
+            override suspend fun readiness(cid: String): QaReadinessDto {
+                if (hold) {
+                    started++
+                    try { awaitCancellation() } finally { cancelled++ }
+                }
+                return QaReadinessDto(available = true)
+            }
+            override suspend fun overview(cid: String) = QaOverviewDto(platforms = mapOf(
+                "android" to QaOverviewPlatformDto(scenarios = QaScenarioCountsDto(draft = 0), openFindings = 0),
+            ))
+        }
+        val controller = QualityController(reads)
+        fun project(id: String) = OrchaUiState(
+            selectedContainer = StoredContainer(id, "Sample project", "https://example.invalid"),
+            snapshot = ContainerSnapshot(ContainerDto(id, "Sample project", status = "active")),
+            selectedTab = WorkspaceTab.Home,
+        )
+    }
+
+    private fun pullHomeToRefresh(home: HeldHome, state: () -> OrchaUiState, change: (OrchaUiState) -> Unit) {
+        rule.setContent {
+            OrchaTheme {
+                WorkspaceScreen(state(), {}, { home.refreshed++ }, {}, {}, { change(state().copy(selectedTab = it)) },
+                    {}, {}, {}, {}, { _, _, _ -> }, { _, _, _ -> }, {}, quality = home.controller)
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { home.hold = true }
+        rule.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.8f, durationMillis = 600) }
+        rule.waitForIdle()
+        assertEquals("the pull refreshes the project as before", 1, home.refreshed)
+        assertEquals("the pull starts one Quality load", 1, home.started)
+        assertEquals(0, home.cancelled)
+    }
+
+    @Test fun theQualityLoadOfAHomePullToRefreshStopsWhenAnotherTabShows() {
+        val home = HeldHome()
+        var state by mutableStateOf(home.project("sample-project"))
+        pullHomeToRefresh(home, { state }) { state = it }
+        rule.runOnIdle { state = state.copy(selectedTab = WorkspaceTab.Search) }
+        rule.waitForIdle()
+        assertEquals("no Quality part shows: the pending Home load stops", 1, home.cancelled)
+        assertEquals(1, home.started)
+    }
+
+    @Test fun theQualityLoadOfAHomePullToRefreshStopsWhenAnotherProjectShows() {
+        val home = HeldHome()
+        var state by mutableStateOf(home.project("sample-project"))
+        pullHomeToRefresh(home, { state }) { state = it }
+        rule.runOnIdle { state = home.project("other-project") }
+        rule.waitForIdle()
+        assertTrue("the load for the project that left stops", home.cancelled >= 1)
     }
 }
