@@ -175,6 +175,34 @@ class QualityControllerTest {
     }
 
     @Test
+    fun aFailedPollKeepsTheRowsAndTheirAgeAndRecordsWhy() = runTest {
+        val fake = Fake()
+        fake.sessions = { _, _ -> listOf(run("a", "running", "2026-12-10T10:00:00+00:00")) }
+        val c = QualityController(fake)
+        c.loadRuns(cid)
+        val loadedAt = c.state(cid).runs.loadedAtMs
+
+        // The laptop went away: the rows and their age stay, and the list knows it is stale.
+        fake.fail = IOException("no route")
+        c.pollRunningRuns(cid)
+        assertEquals(listOf("a"), c.state(cid).runs.value!!.map { it.id })
+        assertEquals(loadedAt, c.state(cid).runs.loadedAtMs)
+        assertEquals(QaLoadError.Offline, c.state(cid).runs.error)
+        assertTrue(c.state(cid).runs.isOffline)
+
+        // A real cancel is no failure: it passes on and records nothing new.
+        fake.fail = CancellationException("left the screen")
+        assertFailsWith<CancellationException> { c.pollRunningRuns(cid) }
+        assertEquals(QaLoadError.Offline, c.state(cid).runs.error)
+
+        // The laptop is back: the next poll clears the stale state.
+        fake.fail = null
+        c.pollRunningRuns(cid)
+        assertNull(c.state(cid).runs.error)
+        assertEquals(listOf("a"), c.state(cid).runs.value!!.map { it.id })
+    }
+
+    @Test
     fun pollMergesRunningRunsAndReloadsOnceWhenOneLeaves() = runTest {
         val fake = Fake()
         fake.sessions = { _, _ -> listOf(run("a", "running", "2026-12-10T10:00:00+00:00"), run("z", "done", "2026-12-10T08:00:00+00:00")) }
@@ -243,18 +271,6 @@ class QualityControllerTest {
     }
 
     @Test
-    fun pollFailureKeepsTheList() = runTest {
-        val fake = Fake()
-        fake.sessions = { _, _ -> listOf(run("a", "running", "2026-12-10T10:00:00+00:00")) }
-        val c = QualityController(fake)
-        c.loadRuns(cid)
-        fake.fail = IOException("offline")
-        c.pollRunningRuns(cid)
-        assertEquals(listOf("a"), c.state(cid).runs.value!!.map { it.id })
-        assertNull(c.state(cid).runs.error)
-    }
-
-    @Test
     fun requestsListSendsNoStatusAndPagesTheUnfilteredAnswer() = runTest {
         val fake = Fake()
         fake.requests = List(50) { QaRequestDto(id = "r-$it", status = "passed") }
@@ -306,6 +322,12 @@ class QualityControllerTest {
     fun loadErrorsAreSorted() {
         assertEquals(QaLoadError.Offline, QualityController.classify(IOException("x")))
         assertNull(QualityController.classify(CancellationException("x")))
+        // A request that ran out of time is a failure to show and retry, not a cancel.
+        val timeout = runCatching {
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(1) { kotlinx.coroutines.delay(5_000) } }
+        }.exceptionOrNull()
+        assertTrue(timeout is kotlinx.coroutines.TimeoutCancellationException)
+        assertEquals(QaLoadError.Offline, QualityController.classify(timeout!!))
         assertEquals(QaLoadError.Failed("bad row"), QualityController.classify(IllegalStateException("bad row")))
     }
 

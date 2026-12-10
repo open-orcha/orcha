@@ -88,6 +88,18 @@ class QualityStateTest {
     }
 
     @Test
+    fun `a verdict word the app does not know is never a pass`() {
+        val sc = io.openorcha.mobile.data.QaScenarioDto(id = "sc1", name = "Pair a phone")
+        fun worst(vararg verdicts: String?) = QaScenarioResult(sc, verdicts.map { "c" to it }).worst
+        assertEquals("pass", worst("pass", "pass"))
+        assertEquals("inconclusive", worst("pass", "new-status"))
+        assertEquals("inconclusive", worst("pass", null))
+        assertEquals("fail", worst("new-status", "fail"))
+        assertEquals("blocked", worst("new-status", "blocked", null))
+        assertEquals(QaTally(pass = 1, inconclusive = 1), QaRules.tally(listOf("pass", "new-status")))
+    }
+
+    @Test
     fun anItem404AsksAboutQualityBeforeItSaysTheItemWasRemoved() {
         // The readiness answer is not back yet: no claim yet.
         assertEquals(QaNotFoundLanding.Checking, QaLandingWords.notFound(checksQuality = true, readinessMissing = null))

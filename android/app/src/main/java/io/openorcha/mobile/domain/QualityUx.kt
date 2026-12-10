@@ -403,10 +403,14 @@ object QaRules {
 data class QaScenarioResult(val scenario: QaScenarioDto, val criteria: List<Pair<String, String?>>) {
     val passCount: Int get() = criteria.count { it.second == "pass" }
 
-    /** The worst verdict of the scenario: fail, then blocked, then inconclusive (also for a missing verdict), then pass. */
+    /**
+     * The worst verdict of the scenario: fail, then blocked, then inconclusive, then pass. Only an
+     * explicit "pass" on every criterion is a pass: a missing verdict or a verdict word the app
+     * does not know counts as inconclusive, as it does in the run's tally.
+     */
     val worst: String
         get() = listOf("fail", "blocked", "inconclusive").firstOrNull { v -> criteria.any { it.second == v } }
-            ?: if (criteria.any { it.second == null }) "inconclusive" else "pass"
+            ?: if (criteria.all { it.second == "pass" }) "pass" else "inconclusive"
 }
 
 object QaCheckRun {

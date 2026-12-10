@@ -93,7 +93,6 @@ import io.openorcha.mobile.ui.components.decodeSampled
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,9 +171,10 @@ private fun QaThumbnailTile(frames: QaFrameStore, fid: String, label: String, on
         if (image != null) return@LaunchedEffect
         try {
             image = loadThumb(frames, fid)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Throwable) {
+            // A request that ran out of time is a failure the person can retry. Only a real
+            // cancel (the tile left the screen) passes on.
+            if (QualityController.classify(e) == null) throw e
             failed = true
         }
     }
