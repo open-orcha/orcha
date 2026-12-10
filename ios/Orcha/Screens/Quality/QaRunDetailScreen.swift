@@ -6,6 +6,7 @@ struct QaRunDetailScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let sid: String
     var part: String?
     var sub: String?
@@ -53,11 +54,13 @@ struct QaRunDetailScreen: View {
                 .padding(.horizontal, LSpace.l)
                 .padding(.vertical, LSpace.m)
             }
-            .onChange(of: session != nil) { _, loaded in
-                guard loaded, !scrolledToPart else { return }
-                scrolledToPart = true
-                let target = sub == "run" ? "scenarios" : (["findings", "scenarios"].contains(part ?? "") ? part : nil)
-                if let target { withAnimation { proxy.scrollTo(target, anchor: .top) } }
+            // A link's part (`part=findings`, `sub=run`) applies once, whether the run is already
+            // cached when the screen opens or arrives later; Back keeps the reader's position.
+            .onAppear { scrollToPart(proxy) }
+            .onChange(of: session != nil) { _, loaded in if loaded { scrollToPart(proxy) } }
+            .onChange(of: [part ?? "", sub ?? ""]) { _, _ in
+                scrolledToPart = false
+                scrollToPart(proxy)
             }
         }
         .background(p.bg)
@@ -69,6 +72,23 @@ struct QaRunDetailScreen: View {
     }
 
     @State private var qualityMissing = false
+
+    /// The run part a link names: the check run's scenario list for `sub=run`, else a known
+    /// `part`; an unknown part opens the top (README section 3).
+    static func scrollTarget(part: String?, sub: String?) -> String? {
+        if sub == "run" { return "scenarios" }
+        return ["findings", "scenarios"].contains(part ?? "") ? part : nil
+    }
+
+    private func scrollToPart(_ proxy: ScrollViewProxy) {
+        guard session != nil, blockingError == nil, !scrolledToPart else { return }
+        scrolledToPart = true
+        guard let target = Self.scrollTarget(part: part, sub: sub) else { return }
+        // After this layout pass, so a cached run's sections exist when the scroll runs.
+        DispatchQueue.main.async {
+            if reduceMotion { proxy.scrollTo(target, anchor: .top) } else { withAnimation { proxy.scrollTo(target, anchor: .top) } }
+        }
+    }
 
     /// One read per refresh: `/run` for a check run (or a `sub=run` link), else the run
     /// itself; a run that turns out to be a check run then reads `/run` once.

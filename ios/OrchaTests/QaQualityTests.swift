@@ -194,6 +194,13 @@ import UIKit
 
 @Suite struct QaLinkRoutingTests {
 
+    @Test func runLinkPartPicksItsSection() {
+        #expect(QaRunDetailScreen.scrollTarget(part: "findings", sub: nil) == "findings")
+        #expect(QaRunDetailScreen.scrollTarget(part: nil, sub: "run") == "scenarios")
+        #expect(QaRunDetailScreen.scrollTarget(part: "logs", sub: nil) == nil)
+        #expect(QaRunDetailScreen.scrollTarget(part: nil, sub: nil) == nil)
+    }
+
     private func link(_ path: String) -> QaLink? {
         guard case let .qa(l)? = PortalLinks.parse(path)?.target else { return nil }
         return l
