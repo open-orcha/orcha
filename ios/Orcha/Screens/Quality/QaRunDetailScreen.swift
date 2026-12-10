@@ -91,11 +91,9 @@ struct QaRunDetailScreen: View {
     private func header(_ s: QaSessionDto) -> some View {
         let status = QaUx.sessionStatus(s.status)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                QaTag(QaUx.sessionKindWord(s.kind))
-                QaTag(QaUx.platformWord(s.platform))
-                QaTag(status)
-            }
+            // Tags wrap at large text (README 5.1, run board).
+            QaTagWrap(tags: [(QaUx.sessionKindWord(s.kind), .muted), (QaUx.platformWord(s.platform), .muted),
+                             (status.word, status.tone)])
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 LStatusGlyph(status: status.glyph, size: 16).accessibilityHidden(true)
                 Text(QaUx.sessionTitle(s))
