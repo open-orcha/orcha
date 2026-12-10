@@ -446,9 +446,11 @@ final class QaFrameCache: @unchecked Sendable {
         if let hit = cachedFull(fid) { return hit }
         let data = try await api.qaFrame(base, fid)
         let image = try await Self.decode(data, maxEdge: CommentAttachmentImages.viewerMaxEdge)
-        full.setObject(image, forKey: fid as NSString)
+        rememberFull(image, for: fid)
         return image
     }
+
+    func rememberFull(_ image: UIImage, for fid: String) { full.setObject(image, forKey: fid as NSString) }
 
     /// A small picture for the thumbnail strip.
     func thumbnail(api: OrchaApiClient, base: String, fid: String) async throws -> UIImage {

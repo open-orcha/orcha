@@ -484,6 +484,64 @@ import UIKit
         #expect(size(counter, .accessibility3).height > size(counter, .large).height * 1.5)
     }
 
+    @MainActor @Test func aCaptionTallerThanItsLimitScrollsAndAShortOneKeepsItsHeight() {
+        func height(_ view: some View, _ type: DynamicTypeSize) -> CGFloat {
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, type))
+                .sizeThatFits(in: CGSize(width: 370, height: 874)).height
+        }
+        let long = QaViewerCaption(text: Self.longCaption, maxHeight: 200)
+        #expect(height(long, .accessibility3) == 200)
+        let short = QaViewerCaption(text: "Step 5 · Scan the QR code", maxHeight: 200)
+        let natural = height(QaViewerCaption(text: "Step 5 · Scan the QR code"), .large)
+        #expect(height(short, .large) == natural)
+        #expect(natural < 100)
+    }
+
+    @MainActor @Test func aLongCaptionAtTheLargestTextLeavesThePictureStageAndTheBar() async throws {
+        // The production viewer at a real phone size (402 x 874), accessibility extra extra
+        // large, one picture with a 355-character caption.
+        let model = AppModel()
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 1600)).image { ctx in
+            UIColor.gray.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 800, height: 1600))
+        }
+        model.qa.frames.rememberFull(image, for: "f-long")
+        #expect(Self.longCaption.count == 355)
+        let viewer = QaScreenshotViewer(frames: [QaViewerFrame(id: "f-long", caption: Self.longCaption)], start: 0, base: "http://127.0.0.1:1")
+            .environment(model)
+            .environment(\.dynamicTypeSize, .accessibility3)
+        let host = UIHostingController(rootView: viewer)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for _ in 0..<5 {
+            settle(host.view)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        settle(host.view)
+        // The picture is on screen and keeps most of the height; the caption takes its share.
+        let zoom = try #require(Self.views(QaZoomScrollView.self, in: host.view).first)
+        let stage = zoom.convert(zoom.bounds, to: window)
+        #expect(stage.height >= 874 * 0.45)
+        #expect(stage.minY >= 44)
+        // The caption scrolls inside its share of the height, under the stage.
+        let captionScroll = try #require(Self.views(UIScrollView.self, in: host.view).first { !($0 is QaZoomScrollView) && !$0.isPagingEnabled })
+        let caption = captionScroll.convert(captionScroll.bounds, to: window)
+        #expect(caption.height <= 874 * QaScreenshotViewer.captionShare + 1)
+        #expect(caption.height >= 100)
+        #expect(caption.minY >= stage.maxY)
+    }
+
+    static let longCaption = String(String(repeating: "Step 5 · Tap Pair on the laptop, then scan the QR code and wait for the green tick. ", count: 5).prefix(355))
+
+    @MainActor private static func views<V: UIView>(_ type: V.Type, in view: UIView) -> [V] {
+        var found: [V] = []
+        if let v = view as? V { found.append(v) }
+        for sub in view.subviews { found += views(type, in: sub) }
+        return found
+    }
+
     @MainActor @Test func aZoomedPictureStopsTheCurrentPagerAndFitTurnsItBackOn() {
         let box = ZoomBox()
         let coordinator = QaZoomableImage.Coordinator(zoomed: Binding(get: { box.zoomed }, set: { box.zoomed = $0 }), reduceMotion: true)
