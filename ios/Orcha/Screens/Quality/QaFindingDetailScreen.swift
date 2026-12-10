@@ -31,6 +31,7 @@ struct QaFindingDetailScreen: View {
             VStack(alignment: .leading, spacing: LSpace.m) {
                 if run.isOffline, finding != nil {
                     QaOfflineBanner(text: QaUx.offlineBanner("finding")) { Task { await load() } }
+                    QaStaleLine(loadedAt: run.loadedAt, offline: true)
                 }
                 if let finding, let doc = run.shownValue {
                     content(finding, doc)

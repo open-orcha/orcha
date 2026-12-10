@@ -27,6 +27,7 @@ struct QaDraftDetailScreen: View {
             VStack(alignment: .leading, spacing: LSpace.m) {
                 if res.isOffline, res.value != nil {
                     QaOfflineBanner(text: QaUx.offlineBanner("draft")) { Task { await load() } }
+                    QaStaleLine(loadedAt: res.loadedAt, offline: true)
                 }
                 if let sc = res.shownValue {
                     content(sc)

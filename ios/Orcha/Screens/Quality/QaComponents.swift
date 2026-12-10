@@ -56,7 +56,7 @@ struct QaListRow: View {
                 }
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     if !(index == 0 && !leadTags.isEmpty) {
-                        Text(line)
+                        Text(QaUx.keepTogether(line))
                             .ltype(.meta)
                             .foregroundStyle(p.muted)
                             .fixedSize(horizontal: false, vertical: true)

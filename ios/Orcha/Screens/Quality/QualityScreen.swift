@@ -25,6 +25,9 @@ struct QualityScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     let entry: QaEntry?
     @State private var applied = false
+    /// Set once this section answers 404: true when the readiness route also answers 404
+    /// (Quality itself is missing on the laptop), false when only this section's route is.
+    @State private var qualityMissing: Bool?
 
     private var cid: String { model.selectedContainer?.id ?? "" }
     private var base: String { model.selectedContainer?.baseUrl ?? "" }
@@ -35,9 +38,12 @@ struct QualityScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: LSpace.m, pinnedViews: []) {
-                LSegmented(QaSection.allCases.map { ($0, pillTitle($0)) }, selection: sectionBinding)
-                    .accessibilityLabel("Quality sections")
-                chips
+                let chrome = Self.chrome(sectionNotFound: sectionNotFound, qualityMissing: qualityMissing)
+                if chrome.pills {
+                    LSegmented(QaSection.allCases.map { ($0, pillTitle($0)) }, selection: sectionBinding)
+                        .accessibilityLabel("Quality sections")
+                }
+                if chrome.chips { chips }
                 sectionBody
             }
             .padding(.horizontal, LSpace.l)
@@ -58,6 +64,43 @@ struct QualityScreen: View {
         }
         .qaPoll(active: pollActive, id: cid) {
             await qa.pollRunningRuns(base: base, cid: cid)
+        }
+        .task(id: MissingKey(cid: cid, sectionNotFound: sectionNotFound)) {
+            guard sectionNotFound else { qualityMissing = nil; return }
+            await checkReadiness()
+        }
+    }
+
+    /// Older laptop (README 4, R5; Dana's design check): filter chips filter nothing once the
+    /// section answers 404, so they go. The pill row goes too when Quality itself is missing
+    /// (readiness 404, the signal that hides the Home card): the message alone. It stays when
+    /// only this section's route is missing and another section can load, and while the
+    /// readiness answer is still out.
+    nonisolated static func chrome(sectionNotFound: Bool, qualityMissing: Bool?) -> (pills: Bool, chips: Bool) {
+        guard sectionNotFound else { return (true, true) }
+        return (qualityMissing != true, false)
+    }
+
+    private struct MissingKey: Equatable { let cid: String; let sectionNotFound: Bool }
+
+    /// The section shows the update message: its route answered 404 and no value is shown.
+    private var sectionNotFound: Bool {
+        switch filters.section {
+        case .runs: state.runs.shownValue == nil && state.runs.error == .notFound
+        case .findings: state.findings.shownValue == nil && state.findings.error == .notFound
+        case .drafts: state.drafts.shownValue == nil && state.drafts.error == .notFound
+        case .requests: state.requests.shownValue == nil && state.requests.error == .notFound
+        }
+    }
+
+    /// Readiness answers 404 only when Quality itself is missing; any other answer or failure
+    /// keeps the pill row.
+    private func checkReadiness() async {
+        do {
+            _ = try await model.api.qaReadiness(base, cid)
+            qualityMissing = false
+        } catch {
+            if !Task.isCancelled { qualityMissing = QaLoadError.classify(error) == .notFound }
         }
     }
 

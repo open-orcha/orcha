@@ -244,9 +244,8 @@ enum QaUx {
     /// included; plan note F); no count when the answer has none.
     static func sessionResultLine(_ s: QaSessionDto) -> String? {
         var parts: [String] = []
-        if s.status == "running" {
-            parts.append("Running")
-        } else if let reason = s.stopReason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+        // No "Running" word here: the row's Running tag says it (Dana's design check).
+        if s.status != "running", let reason = s.stopReason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
             parts.append(reason.hasSuffix(".") ? String(reason.dropLast()) : reason)
         }
         switch s.kind {
@@ -268,6 +267,13 @@ enum QaUx {
             }
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// A row's meta line as drawn: a " · " separator stays at the end of its line (never
+    /// starts the next one) and "14 of 14" never splits, at any text size.
+    static func keepTogether(_ line: String) -> String {
+        line.replacingOccurrences(of: " · ", with: "\u{00A0}· ")
+            .replacingOccurrences(of: #"(\d+) of (\d+)"#, with: "$1\u{00A0}of\u{00A0}$2", options: .regularExpression)
     }
 
     /// Run title: its name, else its task, else its goal, else "<Kind> on <platform>".
