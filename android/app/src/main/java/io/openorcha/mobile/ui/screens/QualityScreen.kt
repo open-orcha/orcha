@@ -45,6 +45,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.openorcha.mobile.data.QaSessionDto
 import io.openorcha.mobile.domain.QaChrome
 import io.openorcha.mobile.domain.QaFreshness
+import io.openorcha.mobile.domain.QaListState
 import io.openorcha.mobile.domain.QaLoadError
 import io.openorcha.mobile.domain.QaLandingWords
 import io.openorcha.mobile.domain.QaPaging
@@ -218,7 +219,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
             if (chrome.chips) QaChips(s, set)
             if (chrome.pills) LDivider()
             when (section) {
-                QaSection.Runs -> QaSectionFrame(runs, place, "runs", "Couldn't load runs", "Retry", reload) { rows ->
+                QaSection.Runs -> QaSectionFrame(runs, place, "runs", QaSection.Runs, "Couldn't load runs", "Retry", reload) { rows ->
                     if (rows.isEmpty()) {
                         if (f.runsPlatform != null || f.runsStatus != null || f.runsKind != null) {
                             qaEmpty("Nothing here", "No run matches this filter.", "Clear filters") { set(::clearFilters) }
@@ -234,7 +235,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
                         }
                     }
                 }
-                QaSection.Findings -> QaSectionFrame(s.findings, place, "findings", "Couldn't load findings", "Retry", reload) { triage ->
+                QaSection.Findings -> QaSectionFrame(s.findings, place, "findings", QaSection.Findings, "Couldn't load findings", "Retry", reload) { triage ->
                     val groups = QaRows.findingGroups(triage, f)
                     if (groups.isEmpty()) {
                         if (QaRows.triageTotal(triage) > 0) {
@@ -262,7 +263,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
                         }
                     }
                 }
-                QaSection.Drafts -> QaSectionFrame(drafts, place, "drafts", "Couldn't load scenarios", "Try again", reload) { rows ->
+                QaSection.Drafts -> QaSectionFrame(drafts, place, "drafts", QaSection.Drafts, "Couldn't load scenarios", "Try again", reload) { rows ->
                     if (rows.isEmpty()) {
                         if (f.draftsStatus != "draft" || f.draftsPlatform != null) {
                             qaEmpty("Nothing here", "No scenario matches this filter.", "Clear filters") { set(::clearFilters) }
@@ -288,7 +289,7 @@ fun QualityScreen(controller: QualityController, containerId: String, onOpen: (Q
                         }
                     }
                 }
-                QaSection.Requests -> QaSectionFrame(s.requests, place, "requests", "Couldn't load the requests", "Retry", reload) { all ->
+                QaSection.Requests -> QaSectionFrame(s.requests, place, "requests", QaSection.Requests, "Couldn't load the requests", "Retry", reload) { all ->
                     val rows = all.filter(f.requests::matches)
                     if (rows.isEmpty()) {
                         if (all.isNotEmpty() || f.requests != QaRequestChip.All) {
@@ -422,13 +423,14 @@ private fun <T> QaSectionFrame(
     resource: QaResource<T>,
     place: QaListPlace,
     what: String,
+    section: QaSection,
     errorTitle: String,
     retryWord: String,
     onReload: () -> Unit,
     content: LazyListScope.(T) -> Unit,
 ) {
     val value = resource.value
-    val error = resource.error
+    val actions = LocalQaLandingActions.current
     // One list state per list (section + chips). It starts at the saved place and saves its
     // place when it leaves, so the list is at the same rows after a detail screen and Back.
     val listState = remember(place.key) { LazyListState(place.saved.index, place.saved.offset) }
@@ -437,20 +439,30 @@ private fun <T> QaSectionFrame(
     }
     PullToRefreshBox(isRefreshing = false, onRefresh = onReload, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = LSpace.l)) {
-            if (resource.isOffline) {
+            // The banner and the age line stand only over held rows.
+            if (QaListState.showsOfflineBanner(resource)) {
                 item("offline") {
                     Banner(BannerKind.Warn, QaFreshness.offlineBanner(what), Modifier.padding(LSpace.l), action = "Try again", onAction = onReload)
                 }
-                val age = QaFreshness.updatedLine(resource.loadedAtMs, offline = true)
-                if (value != null && age != null) item("age") { QaNotice(age) }
+                QaFreshness.updatedLine(resource.loadedAtMs, offline = true)?.let { age -> item("age") { QaNotice(age) } }
             }
-            when {
-                value != null && (error == null || error == QaLoadError.Offline) -> content(value)
-                error == QaLoadError.NotFound -> qaEmpty(QaLandingWords.UPDATE_TITLE, QaLandingWords.UPDATE_MESSAGE)
-                error == QaLoadError.SignIn -> qaEmpty("Sign in again", "Your sign-in for this Embodent ended. Sign in again in Settings.", "Try again", onReload)
-                error == QaLoadError.Offline -> Unit
-                error != null -> qaEmpty(errorTitle, QaFreshness.LOAD_ERROR_HELP, retryWord, onReload)
-                else -> items(5) { Skeleton(56.dp, Modifier.padding(horizontal = LSpace.l, vertical = LSpace.s)) }
+            when (QaListState.of(resource)) {
+                QaListState.Rows -> value?.let { content(it) }
+                QaListState.UpdateOrcha -> qaEmpty(QaLandingWords.UPDATE_TITLE, QaLandingWords.UPDATE_MESSAGE)
+                // The words and the button of the item screens: "Sign in" when this screen can start it.
+                QaListState.SignIn -> qaEmpty(
+                    QaLandingWords.SIGN_IN_TITLE, QaLandingWords.signInMessage(actions.projectName),
+                    QaLandingWords.signInAction(actions.onSignIn != null), actions.onSignIn ?: onReload,
+                )
+                // No row is held for this list: the landing state of the item screens, no banner.
+                QaListState.OfflineEmpty -> item("empty") {
+                    LEmptyState(
+                        OrchaIcons.WifiOff, QaLandingWords.OFFLINE_TITLE, QaLandingWords.sectionOfflineMessage(section),
+                        actionTitle = QaLandingWords.TRY_AGAIN, onAction = onReload,
+                    )
+                }
+                QaListState.Error -> qaEmpty(errorTitle, QaFreshness.LOAD_ERROR_HELP, retryWord, onReload)
+                QaListState.Skeleton -> items(5) { Skeleton(56.dp, Modifier.padding(horizontal = LSpace.l, vertical = LSpace.s)) }
             }
         }
     }

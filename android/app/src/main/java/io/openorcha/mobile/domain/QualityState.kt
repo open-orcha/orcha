@@ -158,6 +158,50 @@ object QaLandingWords {
     fun offlineMessage(itemName: String?): String = (itemName?.takeIf { it.isNotBlank() } ?: "This item") + " opens when your laptop is back."
 
     fun signInMessage(projectName: String?): String = "Your sign-in for " + (projectName?.takeIf { it.isNotBlank() } ?: "this project") + " ended."
+
+    /** The button under an ended sign-in: "Sign in" when the screen can start it, else "Try again". */
+    fun signInAction(canSignIn: Boolean): String = if (canSignIn) SIGN_IN else TRY_AGAIN
+
+    /** A list with no held rows while the laptop cannot be reached: "Runs show when your laptop is back." */
+    fun sectionOfflineMessage(section: QaSection): String = "${section.name} show when your laptop is back."
+}
+
+/**
+ * What a Quality list draws for its load state (design README section 4 and the designer's
+ * rulings). The warn banner and the age line stand only over held rows ([showsOfflineBanner]):
+ * with no rows "Showing the last loaded ..." would be false, so that case is a landing state.
+ */
+enum class QaListState {
+    /** The held rows; under the warn banner and the age line while the laptop cannot be reached. */
+    Rows,
+
+    /** Before the first answer. */
+    Skeleton,
+
+    /** The section answered 404: "Update Orcha on your laptop". */
+    UpdateOrcha,
+
+    /** The sign-in ended: the words and the button of the item screens. */
+    SignIn,
+
+    /** The laptop cannot be reached and no row is held for this list. */
+    OfflineEmpty,
+
+    /** Any other failure: "Couldn't load ..." and the retry word. */
+    Error;
+
+    companion object {
+        fun <T> of(resource: QaResource<T>): QaListState = when {
+            resource.value != null && (resource.error == null || resource.isOffline) -> Rows
+            resource.error == QaLoadError.NotFound -> UpdateOrcha
+            resource.error == QaLoadError.SignIn -> SignIn
+            resource.isOffline -> OfflineEmpty
+            resource.error != null -> Error
+            else -> Skeleton
+        }
+
+        fun <T> showsOfflineBanner(resource: QaResource<T>): Boolean = resource.isOffline && resource.value != null
+    }
 }
 
 /** Age line under Quality data: "Updated just now" / "Updated 12 min ago", plus the offline part. */

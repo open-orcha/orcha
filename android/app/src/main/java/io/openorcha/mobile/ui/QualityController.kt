@@ -192,8 +192,9 @@ class QualityController(
         val f = state(cid).filters
         val lim = limit ?: state(cid).runsLimit
         val query = f.serverQuery(QaSection.Runs)
-        update(cid) { it.copy(runsLimit = lim) }
-        load(cid, "runs", { it.runsHeld }, { s, r -> s.copy(runsHeld = r) }, loaded = { it.copy(runsQuery = query) }) {
+        // The limit moves only when its answer lands: while a larger page is out, or after it
+        // failed, the held rows still fill the old limit, so they never read as a whole list.
+        load(cid, "runs", { it.runsHeld }, { s, r -> s.copy(runsHeld = r) }, loaded = { it.copy(runsQuery = query, runsLimit = lim) }) {
             reads.sessions(cid, kind = f.runsKind, status = f.runsStatus, platform = f.runsPlatform, limit = lim)
         }
     }
@@ -253,8 +254,8 @@ class QualityController(
      */
     suspend fun loadRequests(cid: String, limit: Int? = null) {
         val lim = limit ?: state(cid).requestsLimit
-        update(cid) { it.copy(requestsLimit = lim) }
-        load(cid, "requests", { it.requests }, { s, r -> s.copy(requests = r) }) { reads.requests(cid, limit = lim) }
+        // As for Runs: the limit moves only when its answer lands.
+        load(cid, "requests", { it.requests }, { s, r -> s.copy(requests = r) }, loaded = { it.copy(requestsLimit = lim) }) { reads.requests(cid, limit = lim) }
     }
 
     suspend fun loadMoreRequests(cid: String) {

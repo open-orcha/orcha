@@ -308,7 +308,7 @@ object QaRules {
      * (drafts for a draft run, screens for a map run, else findings). A count shows only when
      * the row carries its number; null when there is nothing to say. The pass / fail tally of a
      * check run is on the run detail only: the list answer holds no verdicts.
-     * No "Running" word here: the row's Running tag says it (Dana's design check, both apps). A
+     * No "Running" word here: the row's Running tag says it (the designer's check, both apps). A
      * running run with no finding yet shows no result line.
      */
     fun sessionResultLine(s: QaSessionDto): String? {
@@ -379,7 +379,7 @@ object QaRules {
             requests.firstOrNull { it.status == "open" && it.requesterId == agentId && (it.targetId == null || it.targetId == humanId) }
         }
 
-    /** The header line of a run: "Informer · started 12m ago · 14 scenarios". */
+    /** The header line of a run: "Tester One · started 12m ago · 14 scenarios". */
     fun runHeaderLine(s: QaSessionDto, scenarioCount: Int?, nowMs: Long = System.currentTimeMillis()): String = listOfNotNull(
         s.agentAlias?.takeIf { it.isNotBlank() },
         MobileUx.agoLabel(s.startedAt, nowMs)?.let { if (s.status == "running") "started $it" else it },
@@ -632,7 +632,7 @@ object QaRows {
      * Drafts list [drafts] holds it; else "Scenario".
      */
     fun draftScreenTitle(sc: QaScenarioDto?, drafts: List<QaScenarioDto>?, fromList: Boolean = true): String {
-        // Dana's ruling 3 (both apps): a draft opened from a link is titled "Scenario".
+        // The designer's ruling (both apps): a draft opened from a link is titled "Scenario".
         if (!fromList || sc == null || sc.status != "draft" || drafts == null) return "Scenario"
         val at = drafts.indexOfFirst { it.id == sc.id }
         return if (at < 0) "Scenario" else "Draft ${at + 1} of ${drafts.size}"

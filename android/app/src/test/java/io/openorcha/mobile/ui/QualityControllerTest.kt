@@ -380,6 +380,37 @@ class QualityControllerTest {
     }
 
     @Test
+    fun thePageLimitMovesOnlyWhenTheLargerAnswerLands() = runTest {
+        val fake = Fake()
+        fake.sessions = { _, limit -> List(limit ?: 0) { QaSessionDto(id = "s$it") } }
+        fake.requests = List(50) { QaRequestDto(id = "r$it") }
+        val c = QualityController(fake)
+        c.loadRuns(cid)
+        c.loadRequests(cid)
+        assertEquals(listOf(50, 50), listOf(c.state(cid).runsLimit, c.state(cid).requestsLimit))
+
+        // "Load more" fails (the laptop went away): the 50 held rows still fill the limit, so
+        // the pill shows no number and the end-of-list row stays.
+        fake.fail = IOException("no route")
+        c.loadMoreRuns(cid)
+        c.loadMoreRequests(cid)
+        val s = c.state(cid)
+        assertEquals(listOf(50, 50), listOf(s.runsLimit, s.requestsLimit))
+        assertEquals(listOf(50, 50), listOf(s.runs.value!!.size, s.requests.value!!.size))
+        assertEquals(QaLoadError.Offline, s.runs.error)
+        assertNull(io.openorcha.mobile.domain.QaRules.pillCount(50, s.runs.value!!.size, s.runsLimit))
+        assertEquals(100, io.openorcha.mobile.domain.QaPaging.nextLimit(s.runsLimit, s.runs.value!!.size))
+        assertEquals(100, io.openorcha.mobile.domain.QaPaging.nextLimit(s.requestsLimit, s.requests.value!!.size))
+
+        // The laptop is back: the larger answer lands and the limit moves with it.
+        fake.fail = null
+        c.loadMoreRuns(cid)
+        assertEquals(100, c.state(cid).runsLimit)
+        assertEquals(100, c.state(cid).runs.value!!.size)
+        assertTrue(fake.calls.last().endsWith("limit=100"))
+    }
+
+    @Test
     fun aMissingHomeCountFailsTheCardLoadAndNeverReadsAsZero() = runTest {
         val fake = Fake()
         // The first answer is whole: 2 drafts, 1 open finding.
