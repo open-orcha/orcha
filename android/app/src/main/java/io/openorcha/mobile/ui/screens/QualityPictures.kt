@@ -19,8 +19,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -222,7 +226,9 @@ private val ViewerButtonEdge = Color(0xFF3A3B40)
 /**
  * Full-screen screenshot viewer (board `viewer`): counter "2 of 3", caption, Share, Close.
  * Pinch up to 4x, double tap fit <-> 2.5x; a swipe changes the picture only at fit and pans
- * while zoomed. System Back closes it. Same behaviour as iOS.
+ * while zoomed. System Back closes it. The caption takes at most three tenths of the viewer's
+ * height and scrolls when it is longer, so the picture keeps the rest at any text size.
+ * Same behaviour as iOS.
  */
 @Composable
 internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaViewerFrame>, start: Int, onClose: () -> Unit) {
@@ -242,57 +248,72 @@ internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaVi
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // A black stage: the bar, the picture between the bar and its caption, the page dots.
-        Column(Modifier.fillMaxSize().background(Color.Black)) {
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(OrchaIcons.Close, "Close", tint = ViewerInk, modifier = Modifier.size(22.dp)) }
-                Text(
-                    QaPictures.counter(page, frames.size),
-                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                    color = ViewerInk,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = QaPictures.counterSpoken(page, frames.size) },
-                )
-                val fid = frames[page].id
-                Box(
-                    Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Share") {
-                        scope.launch { runCatching { shareFrame(context, controller.frames, fid) } }
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(OrchaIcons.Share, "Share", tint = ViewerInk, modifier = Modifier.size(22.dp)) }
-            }
-            HorizontalPager(
-                state = pager,
-                userScrollEnabled = !zoomed,
-                // A zoomed picture stays inside the stage: it does not cover the bar or the caption.
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().semantics {
-                    customActions = listOfNotNull(
-                        CustomAccessibilityAction("Next picture") { go(page + 1); true }.takeIf { page < frames.size - 1 },
-                        CustomAccessibilityAction("Previous picture") { go(page - 1); true }.takeIf { page > 0 },
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            // The caption's share of the viewer; the picture takes the height that is left.
+            val captionMax = QaPictures.captionMaxHeight(maxHeight.value).dp
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(OrchaIcons.Close, "Close", tint = ViewerInk, modifier = Modifier.size(22.dp)) }
+                    Text(
+                        QaPictures.counter(page, frames.size),
+                        style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                        color = ViewerInk,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).semantics { contentDescription = QaPictures.counterSpoken(page, frames.size) },
                     )
-                },
-            ) { i ->
-                // A page that is not in front is always at fit; its zoom does not lock the pager.
-                QaViewerPage(controller.frames, frames[i].id, current = i == page, reduceMotion = reduceMotion) { if (i == page) zoomed = it }
-            }
-            Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = LSpace.l, vertical = LSpace.m),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(LSpace.m),
-            ) {
-                frames[page].caption?.let { caption ->
-                    Text(caption, style = TextStyle(fontSize = 15.sp), color = ViewerWords, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    val fid = frames[page].id
+                    Box(
+                        Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Share") {
+                            scope.launch { runCatching { shareFrame(context, controller.frames, fid) } }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(OrchaIcons.Share, "Share", tint = ViewerInk, modifier = Modifier.size(22.dp)) }
                 }
-                // The page dots repeat the counter for the eye; TalkBack reads the counter.
-                if (frames.size > 1) {
-                    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        frames.indices.forEach { i ->
-                            Box(Modifier.size(6.dp).background(if (i == page) ViewerInk else ViewerDotOff, CircleShape))
+                HorizontalPager(
+                    state = pager,
+                    userScrollEnabled = !zoomed,
+                    // A zoomed picture stays inside the stage: it does not cover the bar or the caption.
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().semantics {
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction("Next picture") { go(page + 1); true }.takeIf { page < frames.size - 1 },
+                            CustomAccessibilityAction("Previous picture") { go(page - 1); true }.takeIf { page > 0 },
+                        )
+                    },
+                ) { i ->
+                    // A page that is not in front is always at fit; its zoom does not lock the pager.
+                    QaViewerPage(controller.frames, frames[i].id, current = i == page, reduceMotion = reduceMotion) { if (i == page) zoomed = it }
+                }
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = LSpace.l, vertical = LSpace.m),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(LSpace.m),
+                ) {
+                    frames[page].caption?.let { caption ->
+                        // A long caption scrolls inside its share, so the bar and the picture stay in
+                        // place at any text size; a short caption stays short. Each picture's caption
+                        // starts at its top.
+                        key(page) {
+                            Text(
+                                caption,
+                                style = TextStyle(fontSize = 15.sp),
+                                color = ViewerWords,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = captionMax).verticalScroll(rememberScrollState()),
+                            )
+                        }
+                    }
+                    // The page dots repeat the counter for the eye; TalkBack reads the counter.
+                    if (frames.size > 1) {
+                        Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            frames.indices.forEach { i ->
+                                Box(Modifier.size(6.dp).background(if (i == page) ViewerInk else ViewerDotOff, CircleShape))
+                            }
                         }
                     }
                 }

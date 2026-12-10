@@ -50,6 +50,15 @@ object QaPictures {
     }
 
     fun canRetry(error: QaLoadError): Boolean = error != QaLoadError.NotFound
+
+    /**
+     * The viewer's caption takes at most this share of the viewer's height; a longer caption
+     * scrolls inside it. The same share as iOS.
+     */
+    const val CAPTION_SHARE = 0.3f
+
+    /** The most height a caption may take in a viewer of [viewerHeight]. */
+    fun captionMaxHeight(viewerHeight: Float): Float = maxOf(0f, viewerHeight) * CAPTION_SHARE
 }
 
 /** The viewer's zoom: scale 1 is "fit". */
