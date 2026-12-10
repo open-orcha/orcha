@@ -51,6 +51,8 @@ final class AppModel {
     let api = OrchaApiClient()
     /// Desktop-published Claude / Codex plan limits (Projects card, Settings › Plan usage).
     let planUsage = PlanUsageModel()
+    /// Quality (QA) read state: loads only while a Quality view is on screen (README R4).
+    @ObservationIgnored private(set) lazy var qa = QaModel(api: api)
     private let webAuth = WebAuthSession()
     private var pollTask: Task<Void, Never>?
     /// Issue 3 — the live run-log collector; cancelled on leaving RunDetailScreen.
@@ -275,6 +277,17 @@ final class AppModel {
         }
         selectedTab = .home
         homePath = [route]
+    }
+
+    /// A Quality link from outside the app (`orcha://qa/<cid>?…`): open that project, land on
+    /// Home and build the stack so Back goes to Quality, then Home (README section 3).
+    func openQa(cid: String, link: QaLink) {
+        if selectedContainer?.id != cid {
+            guard containers.contains(where: { $0.id == cid }) else { return }
+            openContainer(cid)
+        }
+        selectedTab = .home
+        homePath = link.homePath.map(WorkspaceRoute.qa)
     }
 
     func renameContainer(_ id: String, to name: String) {
@@ -589,6 +602,10 @@ final class AppModel {
         defer { loading = false }
         do {
             let snap = try await api.snapshot(sel.baseUrl, sel.id)
+            // The person (or a Quality link) switched project while this answer was out:
+            // it belongs to the old project, so it must not replace the new one's data
+            // or switch the selection back.
+            guard selectedContainer?.id == sel.id else { return }
             snapshot = snap
             // Resolve the human identity lazily for projects paired via discovery:
             // match the connection's operator alias first (the same person across a
@@ -618,8 +635,10 @@ final class AppModel {
             // answer and a second one is configured, try it and swap on success —
             // the working path stays active for every subsequent call. Symmetric,
             // so it also swaps back to LAN when the remote path is the dead one.
+            guard selectedContainer?.id == sel.id else { return }
             if let remote = sel.remoteBaseUrl, !remote.isEmpty,
-               let snap = try? await api.snapshot(remote, sel.id) {
+               let snap = try? await api.snapshot(remote, sel.id),
+               selectedContainer?.id == sel.id {
                 var swapped = sel
                 swapped.baseUrl = remote
                 swapped.remoteBaseUrl = sel.baseUrl

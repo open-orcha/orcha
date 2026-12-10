@@ -177,6 +177,8 @@ struct TaskDetailScreen: View {
             DependenciesSection(dependsOn: task.dependsOn, tasks: model.snapshot?.tasks ?? [])
         }
         TaskDeliverablesSection(task: task)
+        // Quality: own section after Deliverables; none when the task has no QA.
+        TaskQualitySection(taskId: task.id)
         VStack(alignment: .leading, spacing: LSpace.m) {
             LSegmented(
                 [(DetailPane.activity, "Activity \(ActivityTimeline.entries(task: task, messages: model.taskMessages).count)"),

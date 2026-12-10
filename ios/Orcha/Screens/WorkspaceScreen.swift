@@ -12,6 +12,8 @@ enum WorkspaceRoute: Hashable {
     case githubHub
     case githubPull(Int)
     case githubIssue(Int)
+    /// Quality and its detail screens (push on the Home tab's stack).
+    case qa(QaRoute)
 }
 
 extension RunDto: Hashable {
@@ -34,13 +36,9 @@ struct WorkspaceScreen: View {
         MobileUx.requestGroups(model.snapshot?.requests ?? [], humanId: model.humanId)
     }
 
-    private var needsYouCount: Int {
-        let tasks = model.snapshot?.tasks ?? []
-        let plans = tasks.filter { $0.status == "in_progress" && $0.planMessage != nil && $0.planDecision == nil }
-        let verifs = tasks.filter { $0.status == "needs_verification" }
-        let reqs = (model.snapshot?.requests ?? []).filter { $0.status == "open" && ($0.targetId == model.humanId || $0.targetId == nil) }
-        return plans.count + verifs.count + reqs.count
-    }
+    /// The Home tab badge: the size of the one Needs you list (QA rows included), the same
+    /// number the Home section shows.
+    private var needsYouCount: Int { model.needsYouItems.count }
 
     var body: some View {
         if #available(iOS 26, *) {
@@ -198,6 +196,7 @@ struct WorkspaceScreen: View {
                     case .githubHub: GitHubHubScreen()
                     case let .githubPull(number): GitHubPullDetailScreen(number: number)
                     case let .githubIssue(number): GitHubIssueDetailScreen(number: number)
+                    case let .qa(route): QaRouteView(route: route)
                     }
                 }
             }

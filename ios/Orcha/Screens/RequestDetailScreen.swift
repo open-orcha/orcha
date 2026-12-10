@@ -438,6 +438,7 @@ struct RequestDetailScreen: View {
             }
         case let .githubPull(n): portalRoute = .githubPull(n)
         case let .githubIssue(n): portalRoute = .githubIssue(n)
+        case let .qa(link): portalRoute = .qa(link.route)
         case .web:
             if let url = link.absoluteURL(base: portalBase) { openURL(url) }
         }
@@ -452,6 +453,7 @@ struct RequestDetailScreen: View {
             case let .agent(id): AgentDetailScreen(agentId: id)
             case let .githubPull(n): GitHubPullDetailScreen(number: n)
             case let .githubIssue(n): GitHubIssueDetailScreen(number: n)
+            case let .qa(route): QaRouteView(route: route)
             default: EmptyView()
             }
         }

@@ -16,6 +16,7 @@ struct PortalLinkNavigation: ViewModifier {
                 case let .agent(id): AgentDetailScreen(agentId: id)
                 case let .githubPull(n): GitHubPullDetailScreen(number: n)
                 case let .githubIssue(n): GitHubIssueDetailScreen(number: n)
+                case let .qa(route): QaRouteView(route: route)
                 default: EmptyView()
                 }
             }

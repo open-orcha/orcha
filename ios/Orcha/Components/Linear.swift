@@ -545,33 +545,52 @@ struct LSegmented<T: Hashable>: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(options.indices, id: \.self) { i in
-                    let (value, title) = options[i]
-                    let isOn = value == selection
-                    Button {
-                        if reduceMotion { selection = value } else {
-                            withAnimation(.lQuick) { selection = value }
-                        }
-                    } label: {
-                        Text(title)
-                            .ltype(.meta)
-                            .fontWeight(.medium)
-                            .foregroundStyle(isOn ? p.text : p.muted)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 28)
-                            .background(isOn ? p.surface3 : Color.clear, in: Capsule())
-                            .overlay(Capsule().strokeBorder(isOn ? p.border2 : Color.clear, lineWidth: 1))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                pills
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // The selected pill always scrolls into view (large text, deep links).
+            .onAppear { scrollToSelection(proxy, animated: false) }
+            .onChange(of: selection) { _, _ in scrollToSelection(proxy, animated: !reduceMotion) }
+        }
+    }
+
+    private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let i = options.firstIndex(where: { $0.0 == selection }) else { return }
+        if animated {
+            withAnimation(.lQuick) { proxy.scrollTo(i, anchor: .center) }
+        } else {
+            proxy.scrollTo(i, anchor: .center)
+        }
+    }
+
+    private var pills: some View {
+        HStack(spacing: 4) {
+            ForEach(options.indices, id: \.self) { i in
+                let (value, title) = options[i]
+                let isOn = value == selection
+                Button {
+                    if reduceMotion { selection = value } else {
+                        withAnimation(.lQuick) { selection = value }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                } label: {
+                    Text(title)
+                        .ltype(.meta)
+                        .fontWeight(.medium)
+                        .foregroundStyle(isOn ? p.text : p.muted)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(isOn ? p.surface3 : Color.clear, in: Capsule())
+                        .overlay(Capsule().strokeBorder(isOn ? p.border2 : Color.clear, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+                .id(i)
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 }
 
