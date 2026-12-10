@@ -221,15 +221,16 @@ struct QualityScreen: View {
         }
     }
 
-    /// Banner + age line while offline, then the rows; or the empty / error / skeleton state.
+    /// Banner + age line over held rows while offline, then the rows; or the empty / error /
+    /// unreachable / skeleton state.
     @ViewBuilder
     private func frame<T>(
         _ res: QaResource<T>, what: String, errorTitle: String, retryWord: String = "Retry",
         @ViewBuilder rows: (T) -> some View
     ) -> some View {
-        if res.isOffline {
+        if res.isOffline, res.value != nil {
             QaOfflineBanner(text: QaUx.offlineBanner(what)) { Task { await reload() } }
-            if res.value != nil { QaStaleLine(loadedAt: res.loadedAt, offline: true) }
+            QaStaleLine(loadedAt: res.loadedAt, offline: true)
         }
         if let value = res.shownValue {
             rows(value)
@@ -241,7 +242,11 @@ struct QualityScreen: View {
         } else if let error = res.error, error != .offline {
             QaEmptyState(title: errorTitle, message: QaUx.loadErrorHelp, actionTitle: retryWord) { Task { await reload() } }
         } else if res.error == .offline {
-            EmptyView()
+            // No rows held for these chips (or a first open): the link landing's state, never
+            // "Showing the last loaded runs" over nothing (the designer's ruling, both apps).
+            QaEmptyState(title: "Can't reach this Embodent", message: QaUx.offlineListHelp(what), actionTitle: "Try again") {
+                Task { await reload() }
+            }
         } else {
             QaSkeletonList(rows: 5)
         }
