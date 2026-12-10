@@ -41,6 +41,7 @@ import io.openorcha.mobile.ui.components.NeutralButton
 import io.openorcha.mobile.ui.components.ConnChip
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
+import kotlinx.coroutines.launch
 
 /* Container workspace scaffold: top bar, bottom nav, tab routing, connection-state
    banners, and the plan-approval / verify / container-controls sheets it can open.
@@ -69,11 +70,21 @@ fun WorkspaceScreen(
     onSwitchProject: ((String) -> Unit)? = null,
     /** Workflows tab state (design #373); null keeps the tab on its Tasks segment only. */
     workflows: io.openorcha.mobile.ui.WorkflowsController? = null,
+    /** Quality read state for the Home card; null in previews and tests that do not show it. */
+    quality: io.openorcha.mobile.ui.QualityController? = null,
+    onOpenQuality: (QualityHomeOpen) -> Unit = {},
 ) {
     val snapshot = state.snapshot
     val selected = state.selectedContainer
     val humanId = selected?.humanAgentId
     val needsYou = OrchaSelectors.needsYou(snapshot)
+    val workflowDecisions = workflows?.state?.collectAsState()?.value?.loaded.orEmpty()
+        // Only the owner decides (design W17), so only the owner's Home lists the decision.
+        .filter { !it.hidden && io.openorcha.mobile.domain.WorkflowLogic.needsDecision(it) && it.ownerHumanId == state.selectedContainer?.humanAgentId }
+    // One row list behind the Home tab badge and the Needs you count, so the two always match.
+    // QA rows come from the Quality data Home loaded last (kept per project while the app is open).
+    val qualityHome = quality?.projects?.collectAsState()?.value?.get(state.selectedContainer?.id)?.home?.value
+    val needsRows = io.openorcha.mobile.domain.NeedsYouRows.build(needsYou, qualityHome, workflowDecisions)
     val requestGroups = MobileUx.requestGroups(snapshot?.requests.orEmpty(), humanId)
     // GH #148: two orthogonal states. `containerPaused` is the laptop-level lifecycle
     // (/orcha-pause) — a separate, higher tier than the in-container notifier switch.
@@ -116,7 +127,7 @@ fun WorkspaceScreen(
             WorkspaceBottomBar(
                 selected = state.selectedTab,
                 dests = listOf(
-                    WorkspaceNavDest(WorkspaceTab.Home, "Home", OrchaIcons.Home, needsYou.total),
+                    WorkspaceNavDest(WorkspaceTab.Home, "Home", OrchaIcons.Home, needsRows.size),
                     WorkspaceNavDest(WorkspaceTab.Workflows, "Workflows", OrchaIcons.Workflow, 0),
                     WorkspaceNavDest(WorkspaceTab.Requests, "Requests", OrchaIcons.Inbox, requestGroups.badgeCount),
                     WorkspaceNavDest(WorkspaceTab.Agents, "Agents", OrchaIcons.SmartToy, 0),
@@ -165,8 +176,14 @@ fun WorkspaceScreen(
                         onAction = { controlsSheetOpen = true },
                     )
                 }
+                val refreshScope = androidx.compose.runtime.rememberCoroutineScope()
                 val refreshAll = {
                     onRefresh()
+                    // Pull to refresh on Home also re-loads the Quality card (it is not part of the main poll).
+                    val qualityCid = state.selectedContainer?.id
+                    if (state.selectedTab == WorkspaceTab.Home && quality != null && qualityCid != null) {
+                        refreshScope.launch { quality.loadHome(qualityCid) }
+                    }
                     // Pull-to-refresh on the Workflows segment resets the list cursor (W01) or re-reads the open detail.
                     if (state.selectedTab == WorkspaceTab.Workflows) workflows?.let { w ->
                         if (w.state.value.openWorkflowId != null) w.refreshDetail() else w.refreshList()
@@ -176,9 +193,6 @@ fun WorkspaceScreen(
                 androidx.compose.runtime.LaunchedEffect(state.selectedContainer?.id, state.selectedContainer?.humanAgentId) {
                     workflows?.bind(state.selectedContainer)
                 }
-                val workflowDecisions = workflows?.state?.collectAsState()?.value?.loaded.orEmpty()
-                    // Only the owner decides (design W17), so only the owner's Home lists the decision.
-                    .filter { !it.hidden && io.openorcha.mobile.domain.WorkflowLogic.needsDecision(it) && it.ownerHumanId == state.selectedContainer?.humanAgentId }
                 PullToRefreshBox(isRefreshing = state.loading, onRefresh = refreshAll, modifier = Modifier.weight(1f)) {
                 when (state.selectedTab) {
                     WorkspaceTab.Home -> HomeTab(
@@ -188,6 +202,9 @@ fun WorkspaceScreen(
                         onOpenGithubHub = onOpenGithubHub,
                         onOpenMetrics = { metricsOpen = true },
                         ownerDecisions = workflowDecisions,
+                        needsRows = needsRows,
+                        quality = quality,
+                        onOpenQuality = onOpenQuality,
                         onOpenWorkflow = { id ->
                             workflows?.selectSegment(io.openorcha.mobile.ui.WorkflowsSegment.Workflows)
                             workflows?.openWorkflow(id)

@@ -6,6 +6,12 @@ package io.openorcha.mobile.ui.components
  * the Linear / Swiss / Minimal skins and light / dark keep working; Linear is the default.
  */
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -417,8 +423,22 @@ fun <T> LSegmented(
     modifier: Modifier = Modifier,
 ) {
     val p = Orcha.palette
+    val scroll = rememberScrollState()
+    // The selected pill stays in view (a link that selects the last pill, the largest text size).
+    var viewport by remember { mutableStateOf(0) }
+    var selected by remember { mutableStateOf<IntRange?>(null) }
+    var placedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, viewport, scroll.maxValue) {
+        val pill = selected ?: return@LaunchedEffect
+        val target = io.openorcha.mobile.domain.PillScroll.target(pill.first, pill.last, scroll.value, viewport, scroll.maxValue)
+        if (target != scroll.value) {
+            // The first placement jumps; a later change of the selection moves.
+            if (placedOnce) scroll.animateScrollTo(target) else scroll.scrollTo(target)
+        }
+        if (viewport > 0) placedOnce = true
+    }
     Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
+        modifier = modifier.onSizeChanged { viewport = it.width }.horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -426,6 +446,17 @@ fun <T> LSegmented(
             val on = value == selection
             Box(
                 modifier = Modifier
+                    .then(
+                        if (on) {
+                            Modifier.onPlaced { c ->
+                                val x = c.positionInParent().x.toInt()
+                                val next = x..(x + c.size.width)
+                                if (next != selected) selected = next
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .defaultMinSize(minHeight = 48.dp)
                     // Keep the press ripple pill-shaped instead of a square over the 48dp target.
                     .clip(CircleShape)
