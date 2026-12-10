@@ -62,6 +62,14 @@ class QualityPicturesTest {
     }
 
     @Test
+    fun `a caption takes at most three tenths of the viewer height`() {
+        assertEquals(0.3f, QaPictures.CAPTION_SHARE)
+        assertEquals(240f, QaPictures.captionMaxHeight(800f), 0.001f)
+        assertEquals(0f, QaPictures.captionMaxHeight(0f), 0.001f)
+        assertEquals(0f, QaPictures.captionMaxHeight(-10f), 0.001f)
+    }
+
+    @Test
     fun `double tap goes from fit to two and a half times and back, pinch stops at four times`() {
         assertEquals(2.5f, QaZoom.afterDoubleTap(1f))
         assertEquals(1f, QaZoom.afterDoubleTap(2.5f))
