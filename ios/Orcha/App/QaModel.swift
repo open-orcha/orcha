@@ -91,10 +91,15 @@ struct QaResource<T: Sendable>: Sendable {
     /// First load still out: draw the skeleton.
     var showsSkeleton: Bool { value == nil && error == nil }
 
-    /// The value a screen may draw (README section 4). Offline and an incomplete answer keep
-    /// the last data on screen; a removed item, an ended sign-in or a failed load draws its
-    /// own state, never old data.
-    var shownValue: T? { error == nil || error == .offline || error == .incomplete ? value : nil }
+    /// The value a screen may draw (README section 4). Offline keeps the last data on screen;
+    /// a removed item, an ended sign-in or a failed load draws its own state, never old data.
+    var shownValue: T? { error == nil || error == .offline ? value : nil }
+
+    /// The Home card only (the designer's ruling, both apps): any failed load keeps the last
+    /// good numbers, and its age line then says "may be out of date" (`cardIsStale`). A
+    /// missing Quality (404) and an ended sign-in draw their own state.
+    var cardValue: T? { error == .notFound || error == .signIn ? nil : value }
+    var cardIsStale: Bool { cardValue != nil && error != nil }
 }
 
 /// The Home card's numbers and the QA rows for Needs you, from the last Home load.

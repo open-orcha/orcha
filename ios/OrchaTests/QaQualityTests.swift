@@ -182,7 +182,7 @@ import UIKit
         var home = QaResource<QaHomeData>()
         home.generation = 1
         home.finish(.failure(QaIncompleteAnswerError()), generation: 1)
-        #expect(home.error == .incomplete && home.shownValue == nil && !home.showsSkeleton)
+        #expect(home.error == .incomplete && home.cardValue == nil && !home.cardIsStale && !home.showsSkeleton)
         #expect(NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: home.value).isEmpty)
 
         home.generation = 2
@@ -190,11 +190,44 @@ import UIKit
         let loadedAt = home.loadedAt
         home.generation = 3
         home.finish(.failure(QaIncompleteAnswerError()), generation: 3)
-        #expect(home.shownValue == good && home.loadedAt == loadedAt && !home.isOffline)
+        #expect(home.cardValue == good && home.loadedAt == loadedAt && !home.isOffline)
         let items = NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: home.value)
         #expect(items.map(\.id) == ["qa-drafts"])
         guard case let .qaDrafts(count, platforms)? = items.first else { Issue.record("no drafts row"); return }
         #expect(count == 6 && platforms == ["ios", "web"])
+    }
+
+    /// The Home card after a failed reload: the last good numbers stay and the age line says
+    /// they may be out of date. Lists and details keep their own rule (no old rows).
+    @Test func aFailedHomeReloadKeepsTheNumbersMarkedAsMaybeOutOfDate() throws {
+        let good = try QaModel.homeData(overview: decode(QaOverviewDto.self, Self.wholeOverview), running: [], requested: [])
+        var home = QaResource<QaHomeData>()
+        home.generation = 1
+        home.finish(.success(good), generation: 1)
+        let loadedAt = try #require(home.loadedAt)
+        func line() -> String? {
+            QaUx.updatedLine(home.loadedAt, offline: home.cardIsStale, now: loadedAt.addingTimeInterval(12 * 60))
+        }
+        #expect(line() == "Updated 12 min ago")
+        let failures: [Error] = [OrchaApiError(status: 500, body: ""), QaIncompleteAnswerError(), URLError(.cannotConnectToHost)]
+        for (i, failure) in failures.enumerated() {
+            home.generation = 2 + i
+            home.finish(.failure(failure), generation: 2 + i)
+            #expect(home.cardValue == good && home.loadedAt == loadedAt)
+            #expect(line() == "Updated 12 min ago · may be out of date")
+            // The warn banner is for the unreachable laptop only.
+            #expect(home.isOffline == (failure is URLError))
+        }
+        // Quality gone from the laptop, or the sign-in ended: no old numbers.
+        for (i, failure) in ([OrchaApiError(status: 404, body: ""), OrchaAuthRequiredError()] as [Error]).enumerated() {
+            home.generation = 10 + i
+            home.finish(.failure(failure), generation: 10 + i)
+            #expect(home.cardValue == nil && !home.cardIsStale)
+        }
+        // The next good answer clears the mark.
+        home.generation = 20
+        home.finish(.success(good), generation: 20)
+        #expect(home.cardValue == good && !home.cardIsStale)
     }
 
     @Test func homeDataCountsTheQaRows() {

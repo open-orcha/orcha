@@ -17,7 +17,7 @@ struct QualityHomeCard: View {
         Group {
             if home.error == .notFound {
                 EmptyView()
-            } else if let data = home.shownValue {
+            } else if let data = home.cardValue {
                 VStack(alignment: .leading, spacing: LSpace.s) {
                     if home.isOffline {
                         QaOfflineBanner(text: QaUx.homeOfflineBanner) { reload() }
@@ -141,7 +141,7 @@ struct QualityHomeCard: View {
                     }
                     .buttonStyle(.lRow)
                 }
-                QaStaleLine(loadedAt: home.loadedAt, offline: home.isOffline)
+                QaStaleLine(loadedAt: home.loadedAt, offline: home.cardIsStale)
                     .padding(.horizontal, LSpace.m)
                     .padding(.vertical, LSpace.s)
             }
