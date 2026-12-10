@@ -283,6 +283,99 @@ import Testing
         #expect(merged.rows.map(\.id) == ["b"])
     }
 
+    @Test func aPollAnswerNeverWritesAnOldListOverANewerOne() {
+        let fresh = [session("a", "running", "2026-12-10T10:00:00Z")]
+        var asked = QaProjectState()
+        asked.runs.value = [session("a", "running", "2026-12-10T10:00:00Z")]
+            + (1...49).map { session("d\($0)", "done", "2026-12-09T00:00:00Z") }
+        asked.runs.generation = 1
+
+        // "Load more" landed while the poll was out: 100 rows, limit 100. The poll is dropped,
+        // so the list does not fall back to 50 rows.
+        var more = asked
+        more.runs.value = (asked.runs.value ?? []) + (50...99).map { session("d\($0)", "done", "2026-12-08T00:00:00Z") }
+        more.runsLimit = 100
+        more.runs.generation = 2
+        #expect(QaModel.applyPoll(fresh, asked: asked, now: more) == nil)
+
+        // A Status chip changed (its reload not back yet): the old filter's rows stay out.
+        var chip = asked
+        chip.filters.runsStatus = "done"
+        #expect(QaModel.applyPoll(fresh, asked: asked, now: chip) == nil)
+        var loading = asked
+        loading.runs.loading = true
+        #expect(QaModel.applyPoll(fresh, asked: asked, now: loading) == nil)
+
+        // Nothing changed: the answer merges into the list as it is now.
+        var now = asked
+        now.runs.value?.append(session("late", "done", "2026-12-01T00:00:00Z"))
+        let merged = QaModel.applyPoll(fresh, asked: asked, now: now)
+        #expect(merged?.left == false)
+        #expect(merged?.rows.count == 51)
+        #expect(merged?.rows.last?.id == "late")
+    }
+
+    @Test func aSlowOlderAnswerNeverLandsUnderANewerChip() {
+        // Platform iOS asked (generation 1), then Android (generation 2); iOS answers last.
+        var drafts = QaResource<[QaScenarioDto]>()
+        drafts.generation = 2
+        drafts.loading = true
+        drafts.finish(.success([QaScenarioDto(id: "android-1")]), generation: 2)
+        drafts.finish(.success([QaScenarioDto(id: "ios-1")]), generation: 1)
+        #expect(drafts.value?.map(\.id) == ["android-1"])
+        #expect(!drafts.loading)
+        // An older failure does not mark the newer list offline either.
+        drafts.finish(.failure(URLError(.cannotConnectToHost)), generation: 1)
+        #expect(drafts.error == nil)
+        // The current load failing keeps the rows and shows the offline state.
+        drafts.generation = 3
+        drafts.finish(.failure(URLError(.cannotConnectToHost)), generation: 3)
+        #expect(drafts.isOffline && drafts.value?.count == 1)
+        // Leaving the screen (cancelled call) is no error.
+        drafts.generation = 4
+        drafts.error = nil
+        drafts.finish(.failure(CancellationError()), generation: 4)
+        #expect(drafts.error == nil)
+    }
+
+    @Test func aFailedPollShowsTheOfflineState() {
+        #expect(QaModel.pollFailure(URLError(.cannotConnectToHost)) == .offline)
+        #expect(QaModel.pollFailure(URLError(.cancelled)) == nil)
+        #expect(QaModel.pollFailure(CancellationError()) == nil)
+        var asked = QaProjectState()
+        asked.runs.value = [session("a", "running", "2026-12-10T10:00:00Z")]
+        #expect(QaModel.pollStillApplies(asked: asked, now: asked))
+        // A chip change while the poll was out: its failure is not recorded on the new list.
+        var chip = asked
+        chip.filters.runsPlatform = "android"
+        #expect(!QaModel.pollStillApplies(asked: asked, now: chip))
+    }
+
+    @MainActor @Test func aSecondLinkWhileQualityIsOpenSwitchesTheSection() {
+        let qa = QaModel(api: OrchaApiClient())
+        qa.applyLink(.quality(.drafts, platform: nil), cid: "c1")
+        #expect(qa.state("c1").filters.section == .drafts)
+        qa.applyLink(.quality(.requests, platform: nil), cid: "c1")
+        #expect(qa.state("c1").filters.section == .requests)
+        // The person moves to Runs; the same Requests link again still lands on Requests.
+        qa.setFilters("c1") { $0.section = .runs }
+        qa.applyLink(.quality(.requests, platform: nil), cid: "c1")
+        #expect(qa.state("c1").filters.section == .requests)
+        // An item link sets the section under the item, where Back lands.
+        qa.applyLink(.scenario(scid: "s1"), cid: "c1")
+        #expect(qa.state("c1").filters.section == .drafts)
+        qa.applyLink(.quality(.runs, platform: "web"), cid: "c1")
+        #expect(qa.state("c1").filters.section == .runs && qa.state("c1").filters.runsPlatform == "web")
+        // Other projects keep their own filters.
+        #expect(qa.state("c2").filters.section == .runs && qa.state("c2").filters.runsPlatform == nil)
+    }
+
+    @Test func homeCardReloadsOnlyWithHomeOnScreen() {
+        #expect(QualityHomeCard.isOnScreen(tab: .home, homePathIsEmpty: true))
+        #expect(!QualityHomeCard.isOnScreen(tab: .tasks, homePathIsEmpty: true))
+        #expect(!QualityHomeCard.isOnScreen(tab: .home, homePathIsEmpty: false))
+    }
+
     @Test func pillCountsOnlyForWholeLists() {
         #expect(QaUx.wholeCount(27, limit: 50) == 27)
         #expect(QaUx.wholeCount(50, limit: 50) == nil)

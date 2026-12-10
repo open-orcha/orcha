@@ -36,8 +36,29 @@ struct QaResource<T: Sendable>: Sendable {
     var loadedAt: Date?
     var error: QaLoadError?
     var loading = false
+    /// Goes up with each load (first page, "load more", a chip change, Try again). An answer
+    /// asked for under an older number is out of date: it is dropped, and the newer load
+    /// owns the resource (a slow older answer never shows under a newer chip).
+    var generation = 0
 
     var isOffline: Bool { error == .offline }
+
+    /// Land one load's answer. An answer from an older generation changes nothing. A
+    /// cancelled call (leaving the screen) only clears `loading`; a failure keeps the value.
+    mutating func finish(_ result: Result<T, Error>, generation: Int) {
+        guard generation == self.generation else { return }
+        loading = false
+        switch result {
+        case let .success(v):
+            value = v
+            loadedAt = Date()
+            error = nil
+        case let .failure(e):
+            if e is CancellationError || (e as? URLError)?.code == .cancelled { return }
+            error = QaLoadError.classify(e)
+        }
+    }
+
     /// First load still out: draw the skeleton.
     var showsSkeleton: Bool { value == nil && error == nil }
 }
@@ -148,30 +169,31 @@ final class QaModel {
         update(cid) { change(&$0.filters) }
     }
 
+    /// A Quality link sets the section and chips of the Quality screen it lands on when it
+    /// opens. A Quality screen already on the stack keeps its view (its own entry applied
+    /// once), so the link must set the shared filters here; that screen reads them.
+    func applyLink(_ link: QaLink, cid: String) {
+        guard case let .quality(entry?)? = link.homePath.first else { return }
+        setFilters(cid) { entry.apply(to: &$0) }
+    }
+
     /// Run one load into a resource: keep the old value on failure, stamp the time on success.
+    /// Each load takes a new generation; an answer (or failure) that comes back after a newer
+    /// load started is dropped.
     private func load<T: Sendable>(
         _ cid: String,
         _ path: WritableKeyPath<QaProjectState, QaResource<T>>,
         _ fetch: () async throws -> T
     ) async {
-        update(cid) { $0[keyPath: path].loading = true }
-        do {
-            let value = try await fetch()
-            update(cid) {
-                $0[keyPath: path] = QaResource(value: value, loadedAt: Date(), error: nil, loading: false)
-            }
-        } catch is CancellationError {
-            update(cid) { $0[keyPath: path].loading = false }
-        } catch {
-            if (error as? URLError)?.code == .cancelled {
-                update(cid) { $0[keyPath: path].loading = false }
-                return
-            }
-            update(cid) {
-                $0[keyPath: path].error = QaLoadError.classify(error)
-                $0[keyPath: path].loading = false
-            }
+        var generation = 0
+        update(cid) {
+            $0[keyPath: path].generation += 1
+            $0[keyPath: path].loading = true
+            generation = $0[keyPath: path].generation
         }
+        let result: Result<T, Error>
+        do { result = .success(try await fetch()) } catch { result = .failure(error) }
+        update(cid) { $0[keyPath: path].finish(result, generation: generation) }
     }
 
     // MARK: Home card
@@ -241,12 +263,21 @@ final class QaModel {
     /// limit), merge by id, add new ones by start time; when a run leaves Running, reload
     /// the list once.
     func pollRunningRuns(base: String, cid: String) async {
-        let s = state(cid)
-        guard let rows = s.runs.value, rows.contains(where: { $0.status == "running" }) else { return }
-        let f = s.filters
-        guard let fresh = try? await api.qaSessions(base, cid, kind: f.runsKind, status: "running", platform: f.runsPlatform).sessions
+        let asked = state(cid)
+        guard !asked.runs.loading, let rows = asked.runs.value, rows.contains(where: { $0.status == "running" })
         else { return }
-        let merged = Self.mergeRunning(rows, fresh: fresh, statusFilter: f.runsStatus)
+        let f = asked.filters
+        let fresh: [QaSessionDto]
+        do {
+            fresh = try await api.qaSessions(base, cid, kind: f.runsKind, status: "running", platform: f.runsPlatform).sessions
+        } catch {
+            // The list keeps its rows; a lost laptop shows the offline banner and age line.
+            guard let failure = Self.pollFailure(error), Self.pollStillApplies(asked: asked, now: state(cid)) else { return }
+            update(cid) { $0.runs.error = failure }
+            return
+        }
+        // Read the state again after the call: the list may have changed while it was out.
+        guard let merged = Self.applyPoll(fresh, asked: asked, now: state(cid)) else { return }
         if merged.left {
             await loadRuns(base: base, cid: cid)
         } else {
@@ -256,6 +287,29 @@ final class QaModel {
                 $0.runs.error = nil
             }
         }
+    }
+
+    /// A poll answer applies only to the list it was asked for. A load, "load more" or chip
+    /// change that started while the poll was out wins: the answer is dropped (nil).
+    /// Otherwise it merges into the list as it is NOW, never into the copy read before.
+    nonisolated static func applyPoll(_ fresh: [QaSessionDto], asked: QaProjectState, now: QaProjectState)
+        -> (rows: [QaSessionDto], left: Bool)? {
+        guard pollStillApplies(asked: asked, now: now), let rows = now.runs.value else { return nil }
+        return mergeRunning(rows, fresh: fresh, statusFilter: now.filters.runsStatus)
+    }
+
+    nonisolated static func pollStillApplies(asked: QaProjectState, now: QaProjectState) -> Bool {
+        now.runs.generation == asked.runs.generation && !now.runs.loading
+            && now.runsLimit == asked.runsLimit
+            && now.filters.runsKind == asked.filters.runsKind
+            && now.filters.runsStatus == asked.filters.runsStatus
+            && now.filters.runsPlatform == asked.filters.runsPlatform
+    }
+
+    /// A failed poll: nil for a cancelled call (leaving the screen), else the load error.
+    nonisolated static func pollFailure(_ error: Error) -> QaLoadError? {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return nil }
+        return QaLoadError.classify(error)
     }
 
     /// Merge a running-only answer into the list. `left` = a row that was Running is not in
@@ -317,20 +371,15 @@ final class QaModel {
         _ path: WritableKeyPath<QaProjectState, [String: QaResource<T>]>,
         _ fetch: () async throws -> T
     ) async {
-        update(cid) { $0[keyPath: path][id, default: QaResource()].loading = true }
-        do {
-            let value = try await fetch()
-            update(cid) { $0[keyPath: path][id] = QaResource(value: value, loadedAt: Date(), error: nil, loading: false) }
-        } catch is CancellationError {
-            update(cid) { $0[keyPath: path][id, default: QaResource()].loading = false }
-        } catch {
-            update(cid) {
-                var r = $0[keyPath: path][id] ?? QaResource()
-                if (error as? URLError)?.code != .cancelled { r.error = QaLoadError.classify(error) }
-                r.loading = false
-                $0[keyPath: path][id] = r
-            }
+        var generation = 0
+        update(cid) {
+            $0[keyPath: path][id, default: QaResource()].generation += 1
+            $0[keyPath: path][id, default: QaResource()].loading = true
+            generation = $0[keyPath: path][id, default: QaResource()].generation
         }
+        let result: Result<T, Error>
+        do { result = .success(try await fetch()) } catch { result = .failure(error) }
+        update(cid) { $0[keyPath: path][id, default: QaResource()].finish(result, generation: generation) }
     }
 
     func loadSession(base: String, cid: String, sid: String) async {
