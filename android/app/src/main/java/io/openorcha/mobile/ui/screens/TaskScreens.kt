@@ -46,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import io.openorcha.mobile.domain.TaskInsightsUx
 import io.openorcha.mobile.ui.rememberTaskInsights
@@ -142,6 +144,10 @@ fun TaskDetailScreen(
     onSendMessage: ((String) -> Unit)? = null,
     /** Reloads the workspace snapshot after a reassign / reviewer change (wire `viewModel::refreshSelected`). */
     onTaskChanged: (() -> Unit)? = null,
+    /** Quality: reads the task's QA for the Quality section (design board `task-qa`). Null = no section. */
+    quality: io.openorcha.mobile.ui.QualityController? = null,
+    /** A tap on a row of the Quality section. */
+    onOpenQuality: (QualityHomeOpen) -> Unit = {},
     /** W16: whether this task is a workflow member; null when Workflows are not available (legacy task page). */
     membership: io.openorcha.mobile.ui.TaskMembership? = null,
     /** W16: re-reads membership (and the member's workflow). */
@@ -185,6 +191,18 @@ fun TaskDetailScreen(
     }
     // Deliverables (web P2): own state too, see TaskDeliverablesController.
     val deliverables = rememberTaskDeliverables()
+    // Quality section: it loads only while this task page is open and the app is in front.
+    val qaCid = state.selectedContainer?.id
+    val qaTid = state.selectedTask?.id
+    val qaRes = quality?.projects?.collectAsState()?.value?.get(qaCid)?.taskQa?.get(qaTid) ?: io.openorcha.mobile.domain.QaResource()
+    val qaSection = if (quality == null) io.openorcha.mobile.domain.QaTaskSection.Hidden else io.openorcha.mobile.domain.QaTaskRules.section(qaRes)
+    val qaOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val qaScope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(quality, qaCid, qaTid, qaOwner) {
+        if (quality != null && qaCid != null && qaTid != null) {
+            qaOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { quality.loadTaskQa(qaCid, qaTid) }
+        }
+    }
     val dlv by deliverables.state.collectAsState()
     var openDeliverable by remember { mutableStateOf<DeliverableDto?>(null) }
     LaunchedEffect(task?.id, task?.status, container?.baseUrl) {
@@ -406,6 +424,16 @@ fun TaskDetailScreen(
                         canAttach = DeliverablesUx.canAttach(task, container?.humanAgentId != null && actingHuman?.memberRole != "viewer"),
                         onAttach = attachDeliverable,
                         onOpen = { openDeliverable = it },
+                    )
+                }
+            }
+            if (qaSection != io.openorcha.mobile.domain.QaTaskSection.Hidden) {
+                item(key = "quality") {
+                    TaskQualitySection(
+                        section = qaSection,
+                        res = qaRes,
+                        onReload = { if (quality != null && qaCid != null && qaTid != null) qaScope.launch { quality.loadTaskQa(qaCid, qaTid) } },
+                        onOpen = onOpenQuality,
                     )
                 }
             }

@@ -1,0 +1,157 @@
+package io.openorcha.mobile.domain
+
+/* Pure Quality state (unit-tested): the section and filter choice that survives leaving the
+   Quality screen (kept in memory per project), one loaded thing with its age and its last
+   error, the Home card numbers, and where each Home count row lands. Same rules as iOS. */
+
+import io.openorcha.mobile.data.QaRequestDto
+
+/** Filters of each section. A null chip means "All". */
+data class QaFilters(
+    val section: QaSection = QaSection.Runs,
+    val runsPlatform: String? = null,
+    val runsStatus: String? = null,
+    val runsKind: String? = null,
+    val findingsStatus: String? = null,
+    val findingsPlatform: String? = null,
+    val findingsSeverity: String? = null,
+    val draftsPlatform: String? = null,
+    val draftsStatus: String = "draft",
+    val requests: QaRequestChip = QaRequestChip.All,
+) {
+    /** Home "Runs going": Runs with Status Running; the section's other chips clear so the list matches the number. */
+    fun runsGoing(): QaFilters = copy(section = QaSection.Runs, runsStatus = "running", runsPlatform = null, runsKind = null)
+
+    /** Home "Drafts to review": Drafts with Status Draft. */
+    fun draftsToReview(): QaFilters = copy(section = QaSection.Drafts, draftsStatus = "draft", draftsPlatform = null)
+
+    /** Home "Open findings": Findings with Status Open. */
+    fun openFindings(): QaFilters = copy(section = QaSection.Findings, findingsStatus = "open", findingsPlatform = null, findingsSeverity = null)
+
+    /** Home "Waiting on you" with more than one time limit: Requests with Open. */
+    fun openRequests(): QaFilters = copy(section = QaSection.Requests, requests = QaRequestChip.Open)
+}
+
+/** Why a Quality load did not land (design README section 4). */
+sealed interface QaLoadError {
+    /** The laptop cannot be reached: the last loaded data stays under the warn banner. */
+    data object Offline : QaLoadError
+
+    /** The route or the item answered 404: an older Orcha, or a removed item. */
+    data object NotFound : QaLoadError
+
+    /** The sign-in for a remote address ended. */
+    data object SignIn : QaLoadError
+
+    /** Anything else: "Couldn't load ..." and Try again. */
+    data class Failed(val message: String) : QaLoadError
+}
+
+/**
+ * One loaded thing, when it loaded and why the last load failed. The value stays when a later
+ * load fails, so an offline screen keeps the last data at full contrast.
+ */
+data class QaResource<T>(
+    val value: T? = null,
+    val loadedAtMs: Long? = null,
+    val error: QaLoadError? = null,
+    val loading: Boolean = false,
+) {
+    val isOffline: Boolean get() = error == QaLoadError.Offline
+
+    /** The first load is still out: draw the skeleton. */
+    val showsSkeleton: Boolean get() = value == null && error == null
+
+    fun loaded(value: T, nowMs: Long): QaResource<T> = QaResource(value, nowMs, null, false)
+
+    /** A failed load keeps the last value and its age. */
+    fun failed(error: QaLoadError): QaResource<T> = copy(error = error, loading = false)
+}
+
+/** The Home card numbers and the QA rows for Needs you, from the last Home load. */
+data class QaHomeData(
+    val available: Boolean,
+    val runningCount: Int = 0,
+    val draftCount: Int = 0,
+    val draftPlatforms: List<String> = emptyList(),
+    val openFindingCount: Int = 0,
+    /** QA requests whose time limit waits for a person, oldest first. */
+    val waitingRequests: List<QaRequestDto> = emptyList(),
+) {
+    val waitingCount: Int get() = QaRules.waitingCount(waitingRequests, draftCount)
+    val waitingTarget: QaWaitingTarget get() = QaRules.waitingTarget(waitingRequests, draftCount)
+
+    /** Nothing to show in any count row. */
+    val isQuiet: Boolean get() = waitingCount == 0 && runningCount == 0 && draftCount == 0 && openFindingCount == 0
+}
+
+/** What frames the list of the Quality screen: the pill row and the filter chips. */
+data class QaChrome(val pills: Boolean, val chips: Boolean) {
+    companion object {
+        /**
+         * Older Orcha on the laptop (README section 4, rule R5; the designer's check): the chips
+         * filter nothing once the section answers 404, so they go. The pill row goes too when
+         * Quality itself is missing (readiness 404, the signal that hides the Home card): the
+         * message stands alone. The pill row stays when only this section's route is missing,
+         * and while the readiness answer is still out ([qualityMissing] null).
+         */
+        fun of(sectionNotFound: Boolean, qualityMissing: Boolean?): QaChrome =
+            if (!sectionNotFound) QaChrome(pills = true, chips = true) else QaChrome(pills = qualityMissing != true, chips = false)
+    }
+}
+
+/** What an item 404 lands on: the update ask, the readiness check still out, or the removed item. */
+enum class QaNotFoundLanding { UpdateOrcha, Checking, Removed }
+
+/** The words of a Quality item screen that has nothing loaded to show (README section 3; the same words as iOS). */
+object QaLandingWords {
+    const val GONE_TITLE = "This item is no longer available"
+    const val GONE_MESSAGE = "It was removed from this project."
+    const val OPEN_QUALITY = "Open Quality"
+    const val UPDATE_TITLE = "Update Orcha on your laptop"
+    const val UPDATE_MESSAGE = "This Embodent runs an Orcha without Quality for phones. Update it, then try again."
+    const val OFFLINE_TITLE = "Can't reach this Embodent"
+    const val SIGN_IN_TITLE = "Sign in again to open this"
+    const val SIGN_IN = "Sign in"
+    const val TRY_AGAIN = "Try again"
+    const val OPENING = "Opening"
+
+    /**
+     * An item answered 404. [checksQuality]: ask the readiness route whether Quality itself is
+     * missing (an older Orcha on the laptop) before the screen says the item was removed.
+     * [readinessMissing] is null until that answer is back.
+     */
+    fun notFound(checksQuality: Boolean, readinessMissing: Boolean?): QaNotFoundLanding = when {
+        readinessMissing == true -> QaNotFoundLanding.UpdateOrcha
+        checksQuality && readinessMissing == null -> QaNotFoundLanding.Checking
+        else -> QaNotFoundLanding.Removed
+    }
+
+    /** [itemName] names the item when known ("This run"). */
+    fun offlineMessage(itemName: String?): String = (itemName?.takeIf { it.isNotBlank() } ?: "This item") + " opens when your laptop is back."
+
+    fun signInMessage(projectName: String?): String = "Your sign-in for " + (projectName?.takeIf { it.isNotBlank() } ?: "this project") + " ended."
+}
+
+/** Age line under Quality data: "Updated just now" / "Updated 12 min ago", plus the offline part. */
+object QaFreshness {
+    const val HOME_OFFLINE_BANNER = "Can't reach this Embodent. Showing what was last loaded."
+    const val LOAD_ERROR_HELP = "Check that Orcha is running on your laptop."
+
+    /** Warn banner of a Quality screen while the laptop cannot be reached; [what] names the list ("runs"). */
+    fun offlineBanner(what: String): String =
+        "Can't reach this Embodent. Showing the last loaded $what. Changes are off until it's back."
+
+    /** "Updated just now" / "Updated 12 min ago", plus " · may be out of date" while offline; null before the first load. */
+    fun updatedLine(loadedAtMs: Long?, offline: Boolean, nowMs: Long = System.currentTimeMillis()): String? {
+        if (loadedAtMs == null) return null
+        val mins = (nowMs - loadedAtMs) / 60_000
+        val age = when {
+            mins < 1 -> "Updated just now"
+            mins < 60 -> "Updated $mins min ago"
+            mins < 60 * 24 -> "Updated ${mins / 60} h ago"
+            else -> "Updated ${mins / (60 * 24)} d ago"
+        }
+        return if (offline) "$age · may be out of date" else age
+    }
+}

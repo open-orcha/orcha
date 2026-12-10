@@ -59,6 +59,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import io.openorcha.mobile.domain.OrchaSelectors
+import io.openorcha.mobile.domain.QaLinkTarget
 import io.openorcha.mobile.ui.theme.MonoFontFamily
 import io.openorcha.mobile.ui.theme.MonoSmStyle
 import io.openorcha.mobile.ui.theme.Orcha
@@ -66,7 +67,7 @@ import io.openorcha.mobile.ui.theme.Orcha
 
 /**
  * In-app destinations for portal link chips (`/tasks?task=…`, `/requests?req=…`,
- * `/agents?agent=…`, or full URLs on the paired base URL). Provided once near the root;
+ * `/agents?agent=…`, `/qa?view=…`, or full URLs on the paired base URL). Provided once near the root;
  * a chip whose destination has no handler opens the portal page in the browser.
  */
 data class PortalLinkHandler(
@@ -74,6 +75,7 @@ data class PortalLinkHandler(
     val onTask: ((String) -> Unit)? = null,
     val onRequest: ((String) -> Unit)? = null,
     val onAgent: ((String) -> Unit)? = null,
+    val onQuality: ((QaLinkTarget) -> Unit)? = null,
 )
 
 val LocalPortalLinkHandler = staticCompositionLocalOf<PortalLinkHandler?> { null }
@@ -90,6 +92,7 @@ internal fun openPortalTarget(
         is PortalTarget.Task -> (handler?.onTask ?: onOpenTask)?.let { it(target.id); true } ?: false
         is PortalTarget.Request -> handler?.onRequest?.let { it(target.id); true } ?: false
         is PortalTarget.Agent -> handler?.onAgent?.let { it(target.alias); true } ?: false
+        is PortalTarget.Quality -> handler?.onQuality?.let { it(target.target); true } ?: false
         is PortalTarget.Page -> false
     }
     if (!handled) {

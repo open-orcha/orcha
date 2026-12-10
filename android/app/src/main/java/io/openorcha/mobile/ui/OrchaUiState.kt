@@ -61,6 +61,13 @@ enum class AppRoute {
     GitHubHub,
     GitHubIssueDetail,
     GitHubPullDetail,
+    // Quality (design docs/design/mobile/quality): one route per screen on `OrchaUiState.qaStack`.
+    Quality,
+    QaRun,
+    QaFinding,
+    QaDraft,
+    QaRequest,
+    QaUnavailable,
 }
 
 /** Bottom bar (design #373 §2): Workflows replaces Tasks; the task list moves under it as a segment. */
@@ -103,6 +110,10 @@ data class OrchaUiState(
     val selectedContainer: StoredContainer? = null,
     val snapshot: ContainerSnapshot? = null,
     val selectedTab: WorkspaceTab = WorkspaceTab.Home,
+    /** The Quality screens above Home, oldest first. Empty = no Quality screen shows. Back pops one. */
+    val qaStack: List<io.openorcha.mobile.domain.QaScreen> = emptyList(),
+    /** The task page that opened the Quality screens; Back from the last Quality screen returns to it. Null = Home. */
+    val qaReturnTaskId: String? = null,
     // Search tab (iOS `SearchTabView` parity): the live query, kept in state so it
     // survives tab switches within the same workspace session.
     val searchQuery: String = "",

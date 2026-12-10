@@ -41,6 +41,19 @@
                     android:host="auth"
                     android:path="/callback" />
             </intent-filter>
+            <!--
+                Quality links (PRD 7.2): orcha://qa/<project id>?view=… opens the Quality
+                screen or one of its items. MainActivity reads the link in onCreate and
+                onNewIntent; a link it cannot read does nothing.
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="orcha"
+                    android:host="qa" />
+            </intent-filter>
         </activity>
         <!--
             GH #423: hands a downloaded comment attachment to another app (Share) as a
