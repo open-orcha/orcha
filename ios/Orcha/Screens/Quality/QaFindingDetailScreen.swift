@@ -69,11 +69,8 @@ struct QaFindingDetailScreen: View {
     private func content(_ f: QaFindingDto, _ doc: QaSessionRunDto) -> some View {
         let sev = QaUx.severity(f.severity)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                QaTag(sev.word, tone: sev.tone)
-                QaTag(QaUx.findingStatus(f.status))
-                QaTag(QaUx.platformWord(f.platform ?? doc.session.platform))
-            }
+            QaTagWrap(tags: [(sev.word, sev.tone), (QaUx.findingStatus(f.status).word, QaUx.findingStatus(f.status).tone),
+                             (QaUx.platformWord(f.platform ?? doc.session.platform), .muted)])
             Text(f.title)
                 .ltype(.title)
                 .foregroundStyle(p.text)
