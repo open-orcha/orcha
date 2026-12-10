@@ -17,7 +17,7 @@ struct QaDraftDetailScreen: View {
     /// "Draft 1 of 6" while the Drafts list holds this draft; else "Scenario".
     private var title: String {
         guard let sc = res.shownValue, sc.status == "draft",
-              let list = qa.state(cid).drafts.value, let i = list.firstIndex(where: { $0.id == scid })
+              let list = qa.state(cid).draftsShown.value, let i = list.firstIndex(where: { $0.id == scid })
         else { return "Scenario" }
         return "Draft \(i + 1) of \(list.count)"
     }

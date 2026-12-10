@@ -374,6 +374,7 @@ import UIKit
         asked.runs.value = [session("a", "running", "2026-12-10T10:00:00Z")]
             + (1...49).map { session("d\($0)", "done", "2026-12-09T00:00:00Z") }
         asked.runs.generation = 1
+        asked.runs.valueQuery = asked.filters.serverQuery(.runs)
 
         // "Load more" landed while the poll was out: 100 rows, limit 100. The poll is dropped,
         // so the list does not fall back to 50 rows.
@@ -421,6 +422,80 @@ import UIKit
         drafts.error = nil
         drafts.finish(.failure(CancellationError()), generation: 4)
         #expect(drafts.error == nil)
+    }
+
+    /// Nothing listens on this port: each load fails as an unreachable laptop.
+    private static let unreachable = "http://127.0.0.1:9"
+
+    @MainActor @Test func runsOfTheOldChipNeverShowUnderANewChip() async {
+        // iOS runs loaded (one Running), then the laptop goes away and the person picks Android.
+        var held = QaProjectState()
+        held.filters.runsPlatform = "ios"
+        held.runs.generation = 1
+        held.runs.finish(.success([session("ios-1", "running", "2026-12-10T10:00:00Z")]), generation: 1,
+                         query: held.filters.serverQuery(.runs))
+        let qa = QaModel(api: OrchaApiClient(), projects: ["c1": held])
+        #expect(qa.state("c1").runsShown.shownValue?.map(\.id) == ["ios-1"])
+
+        // The chip changed and its load is still out: the skeleton, no rows, no poll.
+        qa.setFilters("c1") { $0.runsPlatform = "android" }
+        #expect(qa.state("c1").runsShown.showsSkeleton && qa.state("c1").runsShown.loadedAt == nil)
+        #expect(QaModel.applyPoll([], asked: qa.state("c1"), now: qa.state("c1")) == nil)
+
+        // The load fails offline: the unreachable state, still without the iOS rows.
+        await qa.loadRuns(base: Self.unreachable, cid: "c1")
+        #expect(qa.state("c1").runsShown.isOffline && qa.state("c1").runsShown.shownValue == nil)
+
+        // Back on iOS: the held rows with their own age; after a failed reload, the banner too.
+        qa.setFilters("c1") { $0.runsPlatform = "ios" }
+        #expect(qa.state("c1").runsShown.shownValue?.map(\.id) == ["ios-1"])
+        #expect(qa.state("c1").runsShown.error == nil && qa.state("c1").runsShown.loadedAt != nil)
+        await qa.loadRuns(base: Self.unreachable, cid: "c1")
+        #expect(qa.state("c1").runsShown.isOffline && qa.state("c1").runsShown.shownValue?.count == 1)
+    }
+
+    @MainActor @Test func draftsOfTheOldChipNeverShowUnderANewChip() async {
+        var held = QaProjectState()
+        held.drafts.generation = 1
+        held.drafts.finish(.success([QaScenarioDto(id: "s1"), QaScenarioDto(id: "s2")]), generation: 1,
+                           query: held.filters.serverQuery(.drafts))
+        let qa = QaModel(api: OrchaApiClient(), projects: ["c1": held])
+        #expect(qa.state("c1").draftsShown.shownValue?.count == 2)
+
+        qa.setFilters("c1") { $0.draftsStatus = "validated" }
+        #expect(qa.state("c1").draftsShown.showsSkeleton)
+        await qa.loadDrafts(base: Self.unreachable, cid: "c1")
+        #expect(qa.state("c1").draftsShown.isOffline && qa.state("c1").draftsShown.shownValue == nil)
+
+        // The Platform chip follows the same rule.
+        qa.setFilters("c1") { $0.draftsStatus = "draft"; $0.draftsPlatform = "web" }
+        #expect(qa.state("c1").draftsShown.showsSkeleton)
+        qa.setFilters("c1") { $0.draftsPlatform = nil }
+        #expect(qa.state("c1").draftsShown.shownValue?.map(\.id) == ["s1", "s2"])
+    }
+
+    @MainActor @Test func aFailedLoadMoreKeepsTheListMarkedAsNotWhole() async {
+        var full = QaProjectState()
+        full.runs.generation = 1
+        full.runs.finish(.success((1...50).map { session("r\($0)", "done", "2026-12-09T00:00:00Z") }), generation: 1,
+                         query: full.filters.serverQuery(.runs))
+        full.requests.generation = 1
+        full.requests.finish(.success((1...50).map { QaRequestDto(id: "q\($0)") }), generation: 1)
+        let qa = QaModel(api: OrchaApiClient(), projects: ["c1": full])
+        await qa.loadMoreRuns(base: Self.unreachable, cid: "c1")
+        await qa.loadMoreRequests(base: Self.unreachable, cid: "c1")
+        let s = qa.state("c1")
+        // 50 rows of a first page stay "more may exist": no "Runs 50", the last row stays.
+        #expect(s.runsShown.isOffline && QaUx.wholeCount(s.runsShown.value?.count ?? 0, limit: s.runsLimit) == nil)
+        #expect(QaPaging.mayHaveMore(count: 50, limit: s.runsLimit))
+        #expect(s.requests.isOffline && s.requestsLimit == 50)
+    }
+
+    @Test func picturesLoadOnlyWhileTheAppIsInFront() {
+        #expect(QaPictureLoad.inFront(.active) && QaPictureLoad.inFront(.inactive))
+        #expect(!QaPictureLoad.inFront(.background))
+        // Leaving and coming back changes the load's key: the download stops, then starts again.
+        #expect(QaPictureLoad.Key(attempt: 0, front: true) != QaPictureLoad.Key(attempt: 0, front: false))
     }
 
     @Test func aFailedPollShowsTheOfflineState() {
@@ -585,6 +660,8 @@ import UIKit
         let viewer = QaScreenshotViewer(frames: [QaViewerFrame(id: "f-long", caption: Self.longCaption)], start: 0, base: "http://127.0.0.1:1")
             .environment(model)
             .environment(\.dynamicTypeSize, .accessibility3)
+            // A hosted view has no app scene (its phase reads as background): pictures load in front.
+            .environment(\.scenePhase, .active)
         let host = UIHostingController(rootView: viewer)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         window.rootViewController = host

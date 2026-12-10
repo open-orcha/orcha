@@ -390,6 +390,33 @@ extension View {
     }
 }
 
+extension View {
+    /// Loads a picture only while the app is in front (README 4: Quality loads only while it
+    /// is on screen). Leaving the app cancels the download; coming back starts it again, so a
+    /// download iOS cut in the background is never a false "Couldn't load picture".
+    func qaPictureLoad(attempt: Int, _ load: @escaping () async -> Void) -> some View {
+        modifier(QaPictureLoad(attempt: attempt, load: load))
+    }
+}
+
+struct QaPictureLoad: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    let attempt: Int
+    let load: () async -> Void
+
+    struct Key: Equatable { let attempt: Int; let front: Bool }
+
+    /// The app switcher and Control Center (`.inactive`) keep a download; the background stops it.
+    nonisolated static func inFront(_ phase: ScenePhase) -> Bool { phase != .background }
+
+    func body(content: Content) -> some View {
+        let front = Self.inFront(scenePhase)
+        content.task(id: Key(attempt: attempt, front: front)) {
+            if front { await load() }
+        }
+    }
+}
+
 private struct QaPollKey: Equatable {
     let active: Bool
     let id: AnyHashable

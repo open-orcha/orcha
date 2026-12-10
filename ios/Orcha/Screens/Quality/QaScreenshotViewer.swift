@@ -224,7 +224,8 @@ private struct QaViewerPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: attempt) {
+        .qaPictureLoad(attempt: attempt) {
+            guard image == nil, error == nil else { return }
             if let hit = model.qa.frames.cachedFull(fid) { image = hit; onLoaded(hit); return }
             do {
                 let img = try await model.qa.frames.image(api: model.api, base: base, fid: fid)

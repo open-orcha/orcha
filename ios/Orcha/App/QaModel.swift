@@ -47,23 +47,45 @@ struct QaResource<T: Sendable>: Sendable {
     /// asked for under an older number is out of date: it is dropped, and the newer load
     /// owns the resource (a slow older answer never shows under a newer chip).
     var generation = 0
+    /// The server chips `value` was loaded with, and the ones `error` came back for (empty
+    /// when the server filters nothing). `under(_:)` gives each out only under those chips.
+    var valueQuery: [String?] = []
+    var errorQuery: [String?] = []
 
     var isOffline: Bool { error == .offline }
 
-    /// Land one load's answer. An answer from an older generation changes nothing. A
-    /// cancelled call (leaving the screen) only clears `loading`; a failure keeps the value.
-    mutating func finish(_ result: Result<T, Error>, generation: Int) {
-        guard generation == self.generation else { return }
+    /// Land one load's answer, asked for with the server chips `query`. An answer from an
+    /// older generation changes nothing. A cancelled call (leaving the screen) only clears
+    /// `loading`; a failure keeps the value.
+    /// True when a new value landed.
+    @discardableResult
+    mutating func finish(_ result: Result<T, Error>, generation: Int, query: [String?] = []) -> Bool {
+        guard generation == self.generation else { return false }
         loading = false
         switch result {
         case let .success(v):
             value = v
+            valueQuery = query
             loadedAt = Date()
             error = nil
+            return true
         case let .failure(e):
-            if e is CancellationError || (e as? URLError)?.code == .cancelled { return }
+            if e is CancellationError || (e as? URLError)?.code == .cancelled { return false }
             error = QaLoadError.classify(e)
+            errorQuery = query
+            return false
         }
+    }
+
+    /// This resource as the chips `query` may show it. Rows loaded with other chips stay held
+    /// but are not given out, and neither is another chip's failure: under a new chip the
+    /// skeleton shows while its load runs, then its rows or its own failed state. The held
+    /// rows show again when the chips go back (same rule on Android).
+    func under(_ query: [String?]) -> QaResource<T> {
+        var r = self
+        if valueQuery != query { r.value = nil; r.loadedAt = nil }
+        if errorQuery != query { r.error = nil }
+        return r
     }
 
     /// First load still out: draw the skeleton.
@@ -164,6 +186,11 @@ struct QaProjectState: Sendable {
     var scenarios: [String: QaResource<QaScenarioDto>] = [:]
     var requestDetails: [String: QaResource<QaRequestDto>] = [:]
     var taskQa: [String: QaResource<QaTaskDto>] = [:]
+
+    /// Runs and Drafts as the chips on screen may show them. The rows, the pill number, the
+    /// "Loading more" row, the poll and "Draft 1 of 6" all read these, never `runs` / `drafts`.
+    var runsShown: QaResource<[QaSessionDto]> { runs.under(filters.serverQuery(.runs)) }
+    var draftsShown: QaResource<[QaScenarioDto]> { drafts.under(filters.serverQuery(.drafts)) }
 }
 
 /// Quality's read state. Data loads only while a Quality screen, the Home card or the task
@@ -177,7 +204,10 @@ final class QaModel {
     private let api: OrchaApiClient
     private(set) var projects: [String: QaProjectState] = [:]
 
-    init(api: OrchaApiClient) { self.api = api }
+    init(api: OrchaApiClient, projects: [String: QaProjectState] = [:]) {
+        self.api = api
+        self.projects = projects
+    }
 
     func state(_ cid: String) -> QaProjectState { projects[cid] ?? QaProjectState() }
 
@@ -211,10 +241,12 @@ final class QaModel {
 
     /// Run one load into a resource: keep the old value on failure, stamp the time on success.
     /// Each load takes a new generation; an answer (or failure) that comes back after a newer
-    /// load started is dropped.
+    /// load started is dropped. `landed` runs with the new value, in the same change.
     private func load<T: Sendable>(
         _ cid: String,
         _ path: WritableKeyPath<QaProjectState, QaResource<T>>,
+        query: [String?] = [],
+        landed: (inout QaProjectState) -> Void = { _ in },
         _ fetch: () async throws -> T
     ) async {
         var generation = 0
@@ -225,7 +257,9 @@ final class QaModel {
         }
         let result: Result<T, Error>
         do { result = .success(try await fetch()) } catch { result = .failure(error) }
-        update(cid) { $0[keyPath: path].finish(result, generation: generation) }
+        update(cid) {
+            if $0[keyPath: path].finish(result, generation: generation, query: query) { landed(&$0) }
+        }
     }
 
     // MARK: Home card
@@ -281,8 +315,12 @@ final class QaModel {
     func loadRuns(base: String, cid: String, limit: Int? = nil) async {
         let f = state(cid).filters
         let lim = limit ?? state(cid).runsLimit
-        update(cid) { $0.runsLimit = lim }
-        await load(cid, \.runs) {
+        let query = f.serverQuery(.runs)
+        // The limit moves with the rows it loaded: until then, and when "load more" fails, 50
+        // rows of 50 are still not the whole list (no "Runs 50", the last row stays).
+        await load(cid, \.runs, query: query, landed: {
+            if $0.filters.serverQuery(.runs) == query { $0.runsLimit = lim }
+        }) {
             try await api.qaSessions(base, cid, kind: f.runsKind, status: f.runsStatus, platform: f.runsPlatform, limit: lim).sessions
         }
     }
@@ -290,7 +328,7 @@ final class QaModel {
     func loadMoreRuns(base: String, cid: String) async {
         let s = state(cid)
         guard !s.runs.loading, let next = QaPaging.next(after: s.runsLimit),
-              QaPaging.mayHaveMore(count: s.runs.value?.count ?? 0, limit: s.runsLimit) else { return }
+              QaPaging.mayHaveMore(count: s.runsShown.value?.count ?? 0, limit: s.runsLimit) else { return }
         await loadRuns(base: base, cid: cid, limit: next)
     }
 
@@ -299,7 +337,7 @@ final class QaModel {
     /// the list once.
     func pollRunningRuns(base: String, cid: String) async {
         let asked = state(cid)
-        guard !asked.runs.loading, let rows = asked.runs.value, rows.contains(where: { $0.status == "running" })
+        guard !asked.runs.loading, let rows = asked.runsShown.value, rows.contains(where: { $0.status == "running" })
         else { return }
         let f = asked.filters
         let fresh: [QaSessionDto]
@@ -308,7 +346,10 @@ final class QaModel {
         } catch {
             // The list keeps its rows; a lost laptop shows the offline banner and age line.
             guard let failure = Self.pollFailure(error), Self.pollStillApplies(asked: asked, now: state(cid)) else { return }
-            update(cid) { $0.runs.error = failure }
+            update(cid) {
+                $0.runs.error = failure
+                $0.runs.errorQuery = f.serverQuery(.runs)
+            }
             return
         }
         // Read the state again after the call: the list may have changed while it was out.
@@ -329,7 +370,7 @@ final class QaModel {
     /// Otherwise it merges into the list as it is NOW, never into the copy read before.
     nonisolated static func applyPoll(_ fresh: [QaSessionDto], asked: QaProjectState, now: QaProjectState)
         -> (rows: [QaSessionDto], left: Bool)? {
-        guard pollStillApplies(asked: asked, now: now), let rows = now.runs.value else { return nil }
+        guard pollStillApplies(asked: asked, now: now), let rows = now.runsShown.value else { return nil }
         return mergeRunning(rows, fresh: fresh, statusFilter: now.filters.runsStatus)
     }
 
@@ -370,7 +411,7 @@ final class QaModel {
 
     func loadDrafts(base: String, cid: String) async {
         let f = state(cid).filters
-        await load(cid, \.drafts) {
+        await load(cid, \.drafts, query: f.serverQuery(.drafts)) {
             try await api.qaScenarios(base, cid, status: f.draftsStatus, platform: f.draftsPlatform).scenarios
         }
     }
@@ -379,8 +420,7 @@ final class QaModel {
     /// exactly) and the chip filters on the phone, as the web does.
     func loadRequests(base: String, cid: String, limit: Int? = nil) async {
         let lim = limit ?? state(cid).requestsLimit
-        update(cid) { $0.requestsLimit = lim }
-        await load(cid, \.requests) { try await api.qaRequests(base, cid, limit: lim).requests }
+        await load(cid, \.requests, landed: { $0.requestsLimit = lim }) { try await api.qaRequests(base, cid, limit: lim).requests }
     }
 
     func loadMoreRequests(base: String, cid: String) async {
