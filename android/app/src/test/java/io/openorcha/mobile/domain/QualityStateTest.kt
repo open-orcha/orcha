@@ -60,6 +60,43 @@ class QualityStateTest {
     }
 
     @Test
+    fun `the Home card keeps the last good numbers with the stale mark after a failed reload`() {
+        val now = 10_000_000L
+        val good = QaResource(QaHomeData(available = true, draftCount = 2, openFindingCount = 1), loadedAtMs = now - 12 * 60_000)
+        // A good load: the numbers, the plain age line, no banner.
+        assertEquals(QaHomeCardView.Numbers(good.value!!, offlineBanner = false, updatedLine = "Updated 12 min ago"), QaHomeCardView.of(good, now))
+        // A server error and an answer with a missing count: the numbers stay, marked stale, with no banner.
+        listOf(QaLoadError.Failed("HTTP 500"), QaLoadError.Failed("The overview answer is incomplete")).forEach { error ->
+            assertEquals(
+                QaHomeCardView.Numbers(good.value!!, offlineBanner = false, updatedLine = "Updated 12 min ago · may be out of date"),
+                QaHomeCardView.of(good.failed(error), now), error.message,
+            )
+        }
+        // An unreachable laptop: the same line, under the warn banner.
+        assertEquals(
+            QaHomeCardView.Numbers(good.value!!, offlineBanner = true, updatedLine = "Updated 12 min ago · may be out of date"),
+            QaHomeCardView.of(good.failed(QaLoadError.Offline), now),
+        )
+        // An ended sign-in keeps the numbers as before (not ruled yet).
+        assertEquals(QaHomeCardView.Numbers(good.value!!, offlineBanner = false, updatedLine = "Updated 12 min ago"), QaHomeCardView.of(good.failed(QaLoadError.SignIn), now))
+    }
+
+    @Test
+    fun `a 404 hides the Home card with or without numbers from an earlier load`() {
+        val empty = QaResource<QaHomeData>()
+        val good = QaResource(QaHomeData(available = true, draftCount = 2), loadedAtMs = 1_000)
+        assertEquals(QaHomeCardView.Hidden, QaHomeCardView.of(empty.failed(QaLoadError.NotFound), 2_000))
+        assertEquals(QaHomeCardView.Hidden, QaHomeCardView.of(good.failed(QaLoadError.NotFound), 2_000))
+        // The next good load shows the card again.
+        assertTrue(QaHomeCardView.of(good.failed(QaLoadError.NotFound).loaded(good.value!!, 3_000), 3_000) is QaHomeCardView.Numbers)
+        // With no good numbers: the error card for each other failure, the skeleton before the first answer.
+        listOf(QaLoadError.Failed("HTTP 500"), QaLoadError.Offline, QaLoadError.SignIn).forEach { error ->
+            assertEquals(QaHomeCardView.Error, QaHomeCardView.of(empty.failed(error), 2_000), error.toString())
+        }
+        assertEquals(QaHomeCardView.Loading, QaHomeCardView.of(empty, 2_000))
+    }
+
+    @Test
     fun `the age line names the age and the offline case`() {
         val now = 10_000_000L
         assertEquals("Updated just now", QaFreshness.updatedLine(now - 20_000, offline = false, nowMs = now))

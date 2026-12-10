@@ -169,7 +169,11 @@ object QaFreshness {
     fun offlineBanner(what: String): String =
         "Can't reach this Embodent. Showing the last loaded $what. Changes are off until it's back."
 
-    /** "Updated just now" / "Updated 12 min ago", plus " · may be out of date" while offline; null before the first load. */
+    /**
+     * "Updated just now" / "Updated 12 min ago"; null before the first load. [offline] adds the
+     * stale mark " · may be out of date": the laptop cannot be reached, or (Home card only) the
+     * last reload failed, so the numbers on screen are older than they look.
+     */
     fun updatedLine(loadedAtMs: Long?, offline: Boolean, nowMs: Long = System.currentTimeMillis()): String? {
         if (loadedAtMs == null) return null
         val mins = (nowMs - loadedAtMs) / 60_000
@@ -180,5 +184,41 @@ object QaFreshness {
             else -> "Updated ${mins / (60 * 24)} d ago"
         }
         return if (offline) "$age · may be out of date" else age
+    }
+}
+
+/**
+ * What the Home card draws (board `home`), from the last Home load. The designer's ruling for
+ * a reload that fails after an earlier good load (2026-12-10, both apps):
+ * - a 404 hides the card, with or without old numbers (README section 4, rule R5);
+ * - a server error, an answer with a missing count or an unreachable laptop keeps the last
+ *   good numbers, and the age line carries the stale mark so old numbers never look current;
+ * - the warn banner (with Try again) stands only for an unreachable laptop;
+ * - with no good numbers, each failed load except a 404 draws the error card.
+ * An ended sign-in with old numbers keeps them without the mark (not ruled yet).
+ */
+sealed interface QaHomeCardView {
+    data object Hidden : QaHomeCardView
+    data object Loading : QaHomeCardView
+    data object Error : QaHomeCardView
+
+    /** The last good answer: the count rows, or "Set up Quality on the web" when [data] says not available. */
+    data class Numbers(val data: QaHomeData, val offlineBanner: Boolean, val updatedLine: String?) : QaHomeCardView
+
+    companion object {
+        fun of(home: QaResource<QaHomeData>, nowMs: Long = System.currentTimeMillis()): QaHomeCardView {
+            val data = home.value
+            val error = home.error
+            return when {
+                error == QaLoadError.NotFound -> Hidden
+                data != null -> Numbers(
+                    data = data,
+                    offlineBanner = home.isOffline,
+                    updatedLine = QaFreshness.updatedLine(home.loadedAtMs, offline = home.isOffline || error is QaLoadError.Failed, nowMs = nowMs),
+                )
+                error != null -> Error
+                else -> Loading
+            }
+        }
     }
 }
