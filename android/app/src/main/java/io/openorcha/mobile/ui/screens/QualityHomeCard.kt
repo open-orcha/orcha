@@ -34,8 +34,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.openorcha.mobile.domain.QaFilters
 import io.openorcha.mobile.domain.QaFreshness
+import io.openorcha.mobile.domain.QaHomeCardView
 import io.openorcha.mobile.domain.QaHomeData
-import io.openorcha.mobile.domain.QaLoadError
 import io.openorcha.mobile.domain.QaWaitingTarget
 import io.openorcha.mobile.ui.QualityController
 import io.openorcha.mobile.ui.components.Banner
@@ -67,7 +67,8 @@ sealed interface QualityHomeOpen {
  * Home: the Quality card (board `home`). It sits after the plan usage card, directly above
  * Needs you. It loads only while Home is on screen and the app is in front (it re-loads on
  * each return to the front); it never joins the main poll. Hidden when the laptop's Orcha
- * has no Quality (readiness answers 404).
+ * has no Quality (a 404, with or without numbers from an earlier load); what each load state
+ * draws is [QaHomeCardView].
  */
 @Composable
 internal fun QualityHomeCard(
@@ -84,16 +85,15 @@ internal fun QualityHomeCard(
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { controller.loadHome(containerId) }
     }
     val reload: () -> Unit = { scope.launch { controller.loadHome(containerId) } }
-    val data = home.value
 
-    when {
-        home.error == QaLoadError.NotFound && data == null -> Unit
-        data != null -> Column(modifier, verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
-            if (home.isOffline) Banner(BannerKind.Warn, QaFreshness.HOME_OFFLINE_BANNER, action = "Try again", onAction = reload)
-            if (data.available) QualityCounts(data, QaFreshness.updatedLine(home.loadedAtMs, home.isOffline), onOpen) else QualityNotSetUp()
+    when (val view = QaHomeCardView.of(home)) {
+        QaHomeCardView.Hidden -> Unit
+        is QaHomeCardView.Numbers -> Column(modifier, verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
+            if (view.offlineBanner) Banner(BannerKind.Warn, QaFreshness.HOME_OFFLINE_BANNER, action = "Try again", onAction = reload)
+            if (view.data.available) QualityCounts(view.data, view.updatedLine, onOpen) else QualityNotSetUp()
         }
-        home.error != null -> QualityErrorCard(reload, modifier)
-        else -> QualityLoadingCard(modifier)
+        QaHomeCardView.Error -> QualityErrorCard(reload, modifier)
+        QaHomeCardView.Loading -> QualityLoadingCard(modifier)
     }
 }
 
