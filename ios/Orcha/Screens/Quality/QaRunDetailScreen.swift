@@ -24,6 +24,9 @@ struct QaRunDetailScreen: View {
     private var findings: [QaFindingDto] { run.value?.findings ?? detail.value?.findings ?? [] }
     private var loadedAt: Date? { [detail.loadedAt, run.loadedAt].compactMap { $0 }.max() }
     private var lastError: QaLoadError? { usesRun ? run.error : detail.error }
+    /// A removed run, an ended sign-in or a failed load wins over cached data; only offline
+    /// keeps the last data on screen (README section 4).
+    private var blockingError: QaLoadError? { lastError == .offline ? nil : lastError }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -32,7 +35,7 @@ struct QaRunDetailScreen: View {
                     if lastError == .offline, session != nil {
                         QaOfflineBanner(text: QaUx.offlineBanner("run")) { Task { await load() } }
                     }
-                    if let session {
+                    if let session, blockingError == nil {
                         header(session)
                         waitingBanner(session)
                         if session.kind == "check" || run.value?.scenarios.isEmpty == false {
@@ -78,7 +81,7 @@ struct QaRunDetailScreen: View {
                 await qa.loadSessionRun(base: base, cid: cid, sid: sid)
             }
         }
-        if session == nil, lastError == .notFound {
+        if lastError == .notFound {
             // A 404 on the run: is Quality itself missing (older Orcha) or only the run?
             do { _ = try await model.api.qaReadiness(base, cid) } catch {
                 qualityMissing = QaLoadError.classify(error) == .notFound

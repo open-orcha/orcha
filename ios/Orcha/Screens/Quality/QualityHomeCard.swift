@@ -15,9 +15,9 @@ struct QualityHomeCard: View {
 
     var body: some View {
         Group {
-            if home.error == .notFound && home.value == nil {
+            if home.error == .notFound {
                 EmptyView()
-            } else if let data = home.value {
+            } else if let data = home.shownValue {
                 VStack(alignment: .leading, spacing: LSpace.s) {
                     if home.isOffline {
                         QaOfflineBanner(text: QaUx.homeOfflineBanner) { reload() }

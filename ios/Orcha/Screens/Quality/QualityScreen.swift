@@ -51,7 +51,7 @@ struct QualityScreen: View {
             applied = true
             if let entry { qa.setFilters(cid) { entry.apply(to: &$0) } }
         }
-        .task(id: LoadKey(cid: cid, section: filters.section)) {
+        .task(id: LoadKey(cid: cid, section: filters.section, query: filters.serverQuery(filters.section))) {
             if state.platforms.isEmpty { await qa.loadPlatforms(base: base, cid: cid) }
             await qa.loadSection(filters.section, base: base, cid: cid)
         }
@@ -60,7 +60,9 @@ struct QualityScreen: View {
         }
     }
 
-    private struct LoadKey: Equatable { let cid: String; let section: QaSection }
+    /// A change of project, section or the section's server filters (from a chip or a link)
+    /// reloads the section; QaModel.setFilters already reset its paging.
+    private struct LoadKey: Equatable { let cid: String; let section: QaSection; let query: [String?] }
 
     /// Runs polls every 8 s only while the Runs section is on screen with a Running row in
     /// its (filtered) list, and only while the app is in front.
@@ -82,15 +84,15 @@ struct QualityScreen: View {
     private func pillTitle(_ s: QaSection) -> String {
         let n: Int? = switch s {
         case .runs:
-            state.runs.value.flatMap { QaUx.wholeCount($0.count, limit: state.runsLimit) }
+            state.runs.shownValue.flatMap { QaUx.wholeCount($0.count, limit: state.runsLimit) }
         case .findings:
-            state.findings.value.flatMap { t in
+            state.findings.shownValue.flatMap { t in
                 QaUx.triageIsWhole(t) ? filteredFindings(t).reduce(0) { $0 + $1.rows.count } : nil
             }
         case .drafts:
-            state.drafts.value?.count
+            state.drafts.shownValue?.count
         case .requests:
-            state.requests.value.flatMap { all in
+            state.requests.shownValue.flatMap { all in
                 QaUx.wholeCount(all.count, limit: state.requestsLimit).map { _ in all.filter(filters.requests.matches).count }
             }
         }
@@ -148,16 +150,10 @@ struct QualityScreen: View {
         }
     }
 
-    /// A server-side filter changed: reload that section from its first page.
+    /// Set a filter. A server-side filter change reloads the section from its first page
+    /// through the load task (its key holds those filters), as a link's change does.
     private func setAndReload(_ change: @escaping (inout QaFilters) -> Void) {
         qa.setFilters(cid, change)
-        Task {
-            switch filters.section {
-            case .runs: await qa.reloadRuns(base: base, cid: cid)
-            case .drafts: await qa.loadDrafts(base: base, cid: cid)
-            default: await reload()
-            }
-        }
     }
 
     private func clearFilters() {
@@ -192,7 +188,7 @@ struct QualityScreen: View {
             QaOfflineBanner(text: QaUx.offlineBanner(what)) { Task { await reload() } }
             if res.value != nil { QaStaleLine(loadedAt: res.loadedAt, offline: true) }
         }
-        if let value = res.value {
+        if let value = res.shownValue {
             rows(value)
         } else if res.error == .notFound {
             QaEmptyState(title: "Update Orcha on your laptop",
