@@ -35,50 +35,56 @@ struct QaScreenshotViewer: View {
 
     private let caption = Color(red: 0xE6 / 255, green: 0xE6 / 255, blue: 0xE9 / 255)
 
+    /// The caption may take at most this share of the viewer's height; a longer caption
+    /// scrolls, so the picture's stage and the bar stay usable at any text size.
+    static let captionShare: CGFloat = 0.3
+
     var body: some View {
         // Bar, stage, caption (board `viewer`): the picture fits the stage between the bar and
         // the caption, so neither covers it.
-        VStack(spacing: 0) {
-            HStack {
-                // Text styles, not fixed sizes: the bar and the caption grow with the text size
-                // (README 5.1); one line each, shrinking before they would cut off.
-                Button("Close") { dismiss() }
-                    .font(.body)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 48, minHeight: 48)
-                    .contentShape(Rectangle())
-                Spacer()
-                QaViewerCounter(page: page, count: frames.count)
-                Spacer()
-                shareButton
-            }
-            .padding(.horizontal, 8)
-
-            TabView(selection: $page) {
-                ForEach(Array(frames.enumerated()), id: \.element.id) { i, frame in
-                    QaViewerPage(fid: frame.id, base: base, zoomed: i == page ? $zoomed : .constant(false), reduceMotion: reduceMotion) { img in
-                        shown[frame.id] = img
-                    }
-                    .tag(i)
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                HStack {
+                    // Text styles, not fixed sizes: the bar and the caption grow with the text size
+                    // (README 5.1); one line each, shrinking before they would cut off.
+                    Button("Close") { dismiss() }
+                        .font(.body)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 48, minHeight: 48)
+                        .contentShape(Rectangle())
+                    Spacer()
+                    QaViewerCounter(page: page, count: frames.count)
+                    Spacer()
+                    shareButton
                 }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            // Paging stops while the picture is zoomed: `QaZoomableImage` turns the page
-            // scroller itself off (`.scrollDisabled` does not reach the page TabView's scroller).
-            // A page change (swipe at fit, or the VoiceOver actions) starts the new page at fit.
-            .onChange(of: page) { zoomed = false }
-            .clipped()
-            .accessibilityElement(children: .contain)
-            .accessibilityAction(named: "Next picture") { if page < frames.count - 1 { page += 1 } }
-            .accessibilityAction(named: "Previous picture") { if page > 0 { page -= 1 } }
+                .padding(.horizontal, 8)
 
-            if let text = frames[safe: page]?.caption {
-                QaViewerCaption(text: text, color: caption)
-                    .padding(.horizontal, LSpace.l)
-                    .padding(.vertical, LSpace.m)
-                    .frame(maxWidth: .infinity)
+                TabView(selection: $page) {
+                    ForEach(Array(frames.enumerated()), id: \.element.id) { i, frame in
+                        QaViewerPage(fid: frame.id, base: base, zoomed: i == page ? $zoomed : .constant(false), reduceMotion: reduceMotion) { img in
+                            shown[frame.id] = img
+                        }
+                        .tag(i)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                // Paging stops while the picture is zoomed: `QaZoomableImage` turns the page
+                // scroller itself off (`.scrollDisabled` does not reach the page TabView's scroller).
+                // A page change (swipe at fit, or the VoiceOver actions) starts the new page at fit.
+                .onChange(of: page) { zoomed = false }
+                .clipped()
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(named: "Next picture") { if page < frames.count - 1 { page += 1 } }
+                .accessibilityAction(named: "Previous picture") { if page > 0 { page -= 1 } }
+
+                if let text = frames[safe: page]?.caption {
+                    QaViewerCaption(text: text, color: caption, maxHeight: geo.size.height * Self.captionShare)
+                        .padding(.horizontal, LSpace.l)
+                        .padding(.vertical, LSpace.m)
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -121,17 +127,52 @@ struct QaViewerCounter: View {
 }
 
 /// The viewer's caption under the picture: a text style that grows with the text size and
-/// wraps; the picture's stage takes the height that is left.
+/// wraps. It is never taller than `maxHeight`: a caption that does not fit scrolls, so the
+/// picture's stage keeps the height that is left.
 struct QaViewerCaption: View {
     let text: String
     var color: Color = .white
+    var maxHeight: CGFloat = .infinity
 
     var body: some View {
+        QaHeightCap(maxHeight: maxHeight) {
+            ViewThatFits(in: .vertical) {
+                label
+                ScrollView {
+                    label.frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicatorsFlash(onAppear: true)
+            }
+        }
+    }
+
+    private var label: some View {
         Text(text)
             .font(.subheadline)
             .foregroundStyle(color)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Offers its one child at most `maxHeight` and takes the child's own height, so a short
+/// child stays short (a `.frame(maxHeight:)` would stretch it to the limit).
+private struct QaHeightCap: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(capped(proposal))
+        return CGSize(width: size.width, height: min(size.height, maxHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width, height: min(proposal.height ?? maxHeight, maxHeight))
     }
 }
 

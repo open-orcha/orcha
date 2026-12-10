@@ -52,7 +52,7 @@ struct QaListRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if typeSize.isAccessibilitySize, let tag { QaTag(tag) }
                 if !leadTags.isEmpty {
-                    FlowTags(tags: leadTags, trailing: lines.first)
+                    FlowTags(tags: leadTags, trailing: lines.first.map(QaUx.keepTogether))
                 }
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     if !(index == 0 && !leadTags.isEmpty) {
