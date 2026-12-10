@@ -97,6 +97,48 @@ class QualityStateTest {
     }
 
     @Test
+    fun `a list with no held rows and no laptop is a landing state without the banner`() {
+        val empty = QaResource<List<String>>()
+        val held = QaResource(listOf("a"), loadedAtMs = 1_000)
+        // No rows held: no banner (nothing was "last loaded"), the landing state with one line per section.
+        assertEquals(QaListState.OfflineEmpty, QaListState.of(empty.failed(QaLoadError.Offline)))
+        assertFalse(QaListState.showsOfflineBanner(empty.failed(QaLoadError.Offline)))
+        assertEquals("Can't reach this Embodent", QaLandingWords.OFFLINE_TITLE)
+        assertEquals(
+            listOf(
+                "Runs show when your laptop is back.", "Findings show when your laptop is back.",
+                "Drafts show when your laptop is back.", "Requests show when your laptop is back.",
+            ),
+            QaSection.entries.map(QaLandingWords::sectionOfflineMessage),
+        )
+        assertEquals("Try again", QaLandingWords.TRY_AGAIN)
+        // A chip with no loaded rows is the same case: the held list of other chips is not shown.
+        assertEquals(QaListState.OfflineEmpty, QaListState.of(held.failed(QaLoadError.Offline).withoutValue()))
+        // Rows held: the rows under the banner and the age line, as before.
+        assertEquals(QaListState.Rows, QaListState.of(held.failed(QaLoadError.Offline)))
+        assertTrue(QaListState.showsOfflineBanner(held.failed(QaLoadError.Offline)))
+        assertFalse(QaListState.showsOfflineBanner(held))
+        // The other states of a list.
+        assertEquals(QaListState.Rows, QaListState.of(held))
+        assertEquals(QaListState.Skeleton, QaListState.of(empty))
+        assertEquals(QaListState.UpdateOrcha, QaListState.of(held.failed(QaLoadError.NotFound)))
+        assertEquals(QaListState.Error, QaListState.of(held.failed(QaLoadError.Failed("HTTP 500"))))
+    }
+
+    @Test
+    fun `a list after an ended sign-in uses the words of the item screens`() {
+        val held = QaResource(listOf("a"), loadedAtMs = 1_000)
+        assertEquals(QaListState.SignIn, QaListState.of(held.failed(QaLoadError.SignIn)))
+        assertEquals(QaListState.SignIn, QaListState.of(QaResource<List<String>>().failed(QaLoadError.SignIn)))
+        assertEquals("Sign in again to open this", QaLandingWords.SIGN_IN_TITLE)
+        assertEquals("Your sign-in for Sample project ended.", QaLandingWords.signInMessage("Sample project"))
+        assertEquals("Your sign-in for this project ended.", QaLandingWords.signInMessage(null))
+        // "Sign in" when the screen can start it; "Try again" only when it cannot.
+        assertEquals("Sign in", QaLandingWords.signInAction(canSignIn = true))
+        assertEquals("Try again", QaLandingWords.signInAction(canSignIn = false))
+    }
+
+    @Test
     fun `the age line names the age and the offline case`() {
         val now = 10_000_000L
         assertEquals("Updated just now", QaFreshness.updatedLine(now - 20_000, offline = false, nowMs = now))

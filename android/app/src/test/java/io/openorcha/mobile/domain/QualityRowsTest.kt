@@ -119,7 +119,7 @@ class QualityRowsTest {
         assertEquals("Scenario", QaRows.draftScreenTitle(b, null))
         assertEquals("Scenario", QaRows.draftScreenTitle(b.copy(status = "validated"), listOf(a, b)))
         assertEquals("Scenario", QaRows.draftScreenTitle(null, listOf(a, b)))
-        // Opened from a link: "Scenario", also while the Drafts list holds the draft (Dana's ruling 3).
+        // Opened from a link: "Scenario", also while the Drafts list holds the draft (the designer's ruling).
         assertEquals("Scenario", QaRows.draftScreenTitle(b, listOf(a, b), fromList = false))
     }
 
