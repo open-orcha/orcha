@@ -333,7 +333,7 @@ struct QaLandingState: View {
                 QaEmptyState(title: "Sign in again to open this",
                              message: "Your sign-in for \(model.selectedContainer?.displayName ?? "this project") ended.",
                              actionTitle: "Sign in") { signIn() }
-            case .failed?:
+            case .incomplete?, .failed?:
                 QaEmptyState(title: errorTitle, message: QaUx.loadErrorHelp, actionTitle: "Try again", action: onRetry)
             }
         }
