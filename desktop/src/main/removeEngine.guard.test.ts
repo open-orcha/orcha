@@ -1,10 +1,10 @@
-/** Remove project: what the cleanup must never delete (GH #289, review round 2).
+/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 and 3).
  *  Real temp folders and the real nodeRemoveFs, so links behave as they do on a Mac. */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { removeProject, type RemoveDeps } from './removeEngine'
+import { planRemoval, removeProject, type RemoveDeps } from './removeEngine'
 import { nodeRemoveFs } from './removeHost'
 import type { RemoveOptions, StackRuntime } from '../shared/types'
 
@@ -229,5 +229,108 @@ describe('Remove project: a linked database is deleted completely, also after a 
     const result = await remove(opts)
     expect(result.dataDeleted).toBe(true)
     expect(isLink(link)).toBe(false)
+  })
+})
+
+describe('Remove project: daemon pid files are deleted only where they are the project’s', () => {
+  const PIDS = ['.claude/.orcha-notifier.pid', '.claude/.orcha-terminal-bridge.pid']
+  const OFF = { deleteData: false, removeFiles: false }
+  /** Every delete the engine asks for, as the place on disk it would hit. */
+  const recordDeletes = (deps: RemoveDeps): string[] => {
+    const seen: string[] = []
+    const real = (p: string): string => path.join(fs.realpathSync.native(path.dirname(p)), path.basename(p))
+    const { rmFile, rmrf } = deps.fs
+    deps.fs.rmFile = (p) => { seen.push(real(p)); rmFile(p) }
+    deps.fs.rmrf = (p) => { seen.push(real(p)); rmrf(p) }
+    return seen
+  }
+  /** Move `.claude` to a folder next to the project and leave a link in its place. */
+  const shareClaude = (root: string, folder: string): string => {
+    const shared = path.join(root, 'shared-claude')
+    fs.renameSync(path.join(folder, '.claude'), shared)
+    fs.symlinkSync(shared, path.join(folder, '.claude'))
+    return shared
+  }
+  const withContainer = (folder: string, runtime: StackRuntime, cid: string): void =>
+    fs.writeFileSync(path.join(folder, '.claude/orcha.json'), JSON.stringify({ runtime, project_name: 'review', current_container_id: cid }))
+
+  for (const runtime of ['native', 'docker'] as const) {
+    for (const removeFiles of [false, true]) {
+      it(`${runtime}, remove files ${removeFiles ? 'on' : 'off'}: pid files behind a linked .claude folder are left, with a warning`, async () => {
+        const { root, folder, put, deps, remove } = fixture(runtime)
+        for (const rel of PIDS) put(rel, 'pid of another project')
+        const shared = shareClaude(root, folder)
+        const plan = await planRemoval('orcha-review', 'review', folder, deps, runtime)
+        expect(plan.folderMatches).toBe(true)
+        expect(plan.daemonPidFiles).toEqual([])
+        const deletes = recordDeletes(deps)
+        const result = await remove({ deleteData: false, removeFiles })
+        if (!removeFiles) expect(deletes, JSON.stringify(result)).toEqual([])
+        expect(deletes.filter((p) => p.startsWith(shared + path.sep))).toEqual([])
+        for (const rel of PIDS) {
+          expect(fs.readFileSync(path.join(shared, path.basename(rel)), 'utf8')).toBe('pid of another project')
+          // Said once, also when the folder cleanup meets the same file again.
+          expect(result.warnings.filter((w) => w === `Left ${rel} untouched — a link puts it outside the project folder.`)).toHaveLength(1)
+        }
+      })
+    }
+
+    it(`${runtime}: an ordinary folder loses its pid files and this container’s home pid file; the plan names the same files`, async () => {
+      const { root, folder, put, deps, remove } = fixture(runtime)
+      withContainer(folder, runtime, 'cid-1')
+      const inFolder = PIDS.map((rel) => put(rel, '123'))
+      const home = path.join(root, 'home/.orcha')
+      fs.mkdirSync(home, { recursive: true })
+      const mine = path.join(home, 'notifier-cid-1.pid')
+      const other = path.join(home, 'notifier-cid-2.pid')
+      for (const p of [mine, other]) fs.writeFileSync(p, '123')
+      const plan = await planRemoval('orcha-review', 'review', folder, deps, runtime)
+      expect(plan.daemonPidFiles).toEqual([...inFolder, mine])
+      const deletes = recordDeletes(deps)
+      const result = await remove(OFF)
+      expect(deletes).toEqual(plan.daemonPidFiles)
+      expect([...inFolder, mine].map((p) => fs.existsSync(p))).toEqual([false, false, false])
+      expect(fs.existsSync(other)).toBe(true)
+      expect(result.warnings).toEqual([])
+    })
+  }
+
+  it('the home pid file follows the container id, not the folder: it goes also when .claude is a link', async () => {
+    const { root, folder, put, deps, remove } = fixture()
+    withContainer(folder, 'native', 'cid-1')
+    put(PIDS[0], 'pid of another project')
+    const shared = shareClaude(root, folder)
+    const home = path.join(root, 'home/.orcha')
+    fs.mkdirSync(home, { recursive: true })
+    const mine = path.join(home, 'notifier-cid-1.pid')
+    fs.writeFileSync(mine, '123')
+    const deletes = recordDeletes(deps)
+    await remove(OFF)
+    expect(deletes).toEqual([mine])
+    expect(fs.existsSync(path.join(shared, '.orcha-notifier.pid'))).toBe(true)
+  })
+
+  it('a pid path that is a link to the database is left: the link and the database stay', async () => {
+    const { folder, deps, remove } = fixture()
+    const link = path.join(folder, PIDS[0])
+    fs.symlinkSync('../.orcha/orcha.db', link)
+    const deletes = recordDeletes(deps)
+    const result = await remove(OFF)
+    expect(deletes).toEqual([])
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+    expect(result.warnings).toContain(`Left ${PIDS[0]} untouched — a link puts it inside data that is kept.`)
+  })
+
+  it('a pid file that is a link to a file somewhere else: only the link goes', async () => {
+    const { root, folder, remove } = fixture()
+    const target = path.join(root, 'elsewhere.pid')
+    fs.writeFileSync(target, '456')
+    const link = path.join(folder, PIDS[1])
+    fs.symlinkSync(target, link)
+    const result = await remove(OFF)
+    expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined()
+    expect(fs.readFileSync(target, 'utf8')).toBe('456')
+    expect(result.warnings).toEqual([])
   })
 })
