@@ -1,0 +1,233 @@
+/** Remove project: what the cleanup must never delete (GH #289, review round 2).
+ *  Real temp folders and the real nodeRemoveFs, so links behave as they do on a Mac. */
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { removeProject, type RemoveDeps } from './removeEngine'
+import { nodeRemoveFs } from './removeHost'
+import type { RemoveOptions, StackRuntime } from '../shared/types'
+
+const roots: string[] = []
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
+})
+
+function fixture(runtime: StackRuntime = 'native', dbPath?: string) {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'gh289-guard-')))
+  roots.push(root)
+  const folder = path.join(root, 'project')
+  const put = (rel: string, data = 'sentinel') => {
+    const file = path.join(folder, rel)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, data)
+    return file
+  }
+  put('.claude/orcha.json', JSON.stringify({ runtime, project_name: 'review', ...(dbPath ? { db_path: dbPath } : {}) }))
+  put('.orcha/orcha.db', 'database')
+  if (runtime === 'docker') put('.orcha/docker-compose.yml', 'name: orcha-review\nservices: {}\n')
+  const calls: string[] = []
+  const deps: RemoveDeps = {
+    fs: { ...nodeRemoveFs },
+    home: path.join(root, 'home'),
+    docker: async () => ({ stdout: '' }),
+    run: async (cmd, args) => {
+      calls.push(`${cmd} ${args.join(' ')}`)
+      if (cmd === 'orcha' && args[0] === 'worktrees') return { stdout: JSON.stringify({ ok: true, items: [] }) }
+      if (cmd === 'orcha' && args[0] === 'down' && args.includes('-v')) {
+        // The CLI deletes the configured path and its companions (a dangling link is skipped).
+        for (const suffix of ['', '-wal', '-shm']) fs.rmSync(path.join(folder, '.orcha/orcha.db' + suffix), { force: true })
+      }
+      return { stdout: '' }
+    },
+    processDeps: { findByCommand: async () => [], cwdOf: async () => null, kill: () => { throw new Error('unexpected kill') } }
+  }
+  const remove = (opts: RemoveOptions = { deleteData: false, removeFiles: true }) =>
+    removeProject('orcha-review', 'review', folder, opts, deps, () => {}, runtime)
+  return { root, folder, put, deps, remove, calls }
+}
+
+describe('Remove project: saved agent output that appears during the removal stays', () => {
+  for (const runtime of ['native', 'docker'] as const) {
+    it(`${runtime}: output first saved when the stopped worktree is removed is kept`, async () => {
+      const { folder, put, deps, remove } = fixture(runtime)
+      const worktree = path.join(folder, '.orcha-worktrees/agent')
+      const original = put('.orcha-worktrees/agent/report.md', 'only copy of report')
+      const saved = path.join(folder, '.orcha/saved-output/agent/report.md')
+      const baseRun = deps.run
+      deps.run = async (cmd, args, cwd) => {
+        if (cmd === 'orcha' && args[0] === 'worktrees') {
+          // In use while the project runs; removable (with output) once it is stopped.
+          if (args[1] === 'list') return { stdout: JSON.stringify({ ok: true, items: [{ path: worktree, state: args.includes('--offline') ? 'has-output' : 'in-use', branch: 'orcha/agent' }] }) }
+          if (args[1] === 'remove') {
+            fs.mkdirSync(path.dirname(saved), { recursive: true })
+            fs.copyFileSync(original, saved)
+            fs.rmSync(worktree, { recursive: true })
+            return { stdout: JSON.stringify({ ok: true, branch_note: 'deleted' }) }
+          }
+          throw new Error(`unexpected worktree operation: ${args.join(' ')}`)
+        }
+        return baseRun(cmd, args, cwd)
+      }
+      const result = await remove()
+      expect(result.filesRemoved).toBe(true)
+      expect(fs.existsSync(original)).toBe(false)
+      expect(fs.readFileSync(saved, 'utf8')).toBe('only copy of report')
+      expect(result.kept).toContain('Saved agent output in .orcha/saved-output')
+      // the rest of .orcha still goes
+      if (runtime === 'docker') expect(fs.existsSync(path.join(folder, '.orcha/orcha.db'))).toBe(false)
+    })
+  }
+})
+
+describe('Remove project: kept data is safe from every path that leads to it', () => {
+  it('keeps an attachment that the commands folder reaches through a link', async () => {
+    const { folder, put, remove } = fixture()
+    const attachment = put('.claude/.orcha-attachments/orcha-report.md', 'user attachment')
+    fs.symlinkSync('.orcha-attachments', path.join(folder, '.claude/commands'))
+    const result = await remove()
+    expect(result.dataDeleted).toBe(false)
+    expect(fs.readFileSync(attachment, 'utf8')).toBe('user attachment')
+    expect(result.warnings.join(' ')).toContain('.claude/commands')
+  })
+
+  it('keeps a backup that a skills folder reaches through a link', async () => {
+    const { folder, put, remove } = fixture()
+    const backup = put('.orcha/backups/orcha-old/data.db', 'backup')
+    fs.mkdirSync(path.join(folder, '.agents'), { recursive: true })
+    fs.symlinkSync(path.join(folder, '.orcha/backups'), path.join(folder, '.agents/skills'))
+    await remove()
+    expect(fs.readFileSync(backup, 'utf8')).toBe('backup')
+  })
+
+  it('keeps a database whose configured path is written in another letter case', async () => {
+    const { folder, put, remove } = fixture('native', '.orcha/DATA/Live.SQLite')
+    const db = put('.orcha/data/live.sqlite', 'custom database')
+    if (!fs.existsSync(path.join(folder, '.orcha/DATA/Live.SQLite'))) return // case-sensitive disk: not the same file
+    put('.orcha/data/cache.tmp')
+    await remove()
+    expect(fs.readFileSync(db, 'utf8')).toBe('custom database')
+    expect(fs.existsSync(path.join(folder, '.orcha/data/cache.tmp'))).toBe(false)
+  })
+})
+
+describe('Remove project: hook edits and tidy-up stay inside the project folder', () => {
+  const orchaOnly = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'orcha unwatch' }] }] } })
+  const mixed = JSON.stringify({
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: 'orcha unwatch' }] }, { hooks: [{ type: 'command', command: 'echo mine' }] }] }
+  })
+
+  for (const [name, text] of [['only Embodent hooks', orchaOnly], ['mixed hooks', mixed]] as const) {
+    for (const runtime of ['native', 'docker'] as const) {
+      it(`${runtime}: a settings file with ${name} in a linked .claude folder outside the project is not touched`, async () => {
+        const { root, folder, put, remove } = fixture(runtime)
+        put('.claude/settings.json', text)
+        fs.mkdirSync(path.join(folder, '.claude/commands'))
+        const external = path.join(root, 'shared-claude')
+        fs.renameSync(path.join(folder, '.claude'), external)
+        fs.symlinkSync(external, path.join(folder, '.claude'))
+        const result = await remove()
+        expect(fs.readFileSync(path.join(external, 'settings.json'), 'utf8')).toBe(text)
+        expect(fs.existsSync(path.join(external, 'commands'))).toBe(true) // empty, but not ours to tidy
+        expect(fs.existsSync(path.join(external, 'orcha.json'))).toBe(true)
+        expect(result.warnings.join(' ')).toContain('Left .claude/settings.json unchanged')
+        expect(result.removed).not.toContain('.claude/settings.json')
+      })
+    }
+  }
+
+  it('a settings file that is itself a link to a file outside the project is not written through', async () => {
+    const { root, folder, remove } = fixture()
+    const external = path.join(root, 'dotfiles-settings.json')
+    fs.writeFileSync(external, mixed)
+    fs.symlinkSync(external, path.join(folder, '.claude/settings.json'))
+    const result = await remove()
+    expect(fs.readFileSync(external, 'utf8')).toBe(mixed)
+    expect(fs.lstatSync(path.join(folder, '.claude/settings.json')).isSymbolicLink()).toBe(true)
+    expect(result.warnings.join(' ')).toContain('Left .claude/settings.json unchanged')
+  })
+
+  it('control: an ordinary settings file still loses only the Embodent hooks', async () => {
+    const { folder, put, remove } = fixture()
+    const settings = put('.claude/settings.json', mixed)
+    const result = await remove()
+    expect(fs.readFileSync(settings, 'utf8')).toContain('echo mine')
+    expect(fs.readFileSync(settings, 'utf8')).not.toContain('orcha unwatch')
+    expect(result.removed.join(' ')).toContain('1 Embodent hook from .claude/settings.json')
+  })
+
+  it('with the data deleted, files in a linked .claude folder outside the project are left, with a warning', async () => {
+    const { root, folder, put, remove } = fixture()
+    put('.claude/.orcha-attachments/a.txt', 'attachment')
+    const external = path.join(root, 'shared-claude')
+    fs.renameSync(path.join(folder, '.claude'), external)
+    fs.symlinkSync(external, path.join(folder, '.claude'))
+    const result = await remove({ deleteData: true, removeFiles: true })
+    expect(fs.existsSync(path.join(folder, '.orcha/orcha.db'))).toBe(false)
+    expect(fs.existsSync(path.join(external, '.orcha-attachments/a.txt'))).toBe(true)
+    expect(fs.existsSync(path.join(external, 'orcha.json'))).toBe(true)
+    expect(result.warnings.join(' ')).toContain('task attachments untouched')
+    expect(result.warnings.join(' ')).toContain('Left .claude/orcha.json untouched')
+    expect(result.removed).not.toContain('Task attachments')
+  })
+})
+
+describe('Remove project: a linked database is deleted completely, also after a failure', () => {
+  function linked() {
+    const f = fixture()
+    const database = f.put('.orcha/live.sqlite', 'database')
+    const wal = f.put('.orcha/live.sqlite-wal', 'wal')
+    const link = path.join(f.folder, '.orcha/orcha.db')
+    fs.rmSync(link)
+    fs.symlinkSync('live.sqlite', link)
+    return { ...f, database, wal, link }
+  }
+  const opts = { deleteData: true, removeFiles: false }
+  const isLink = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+
+  it('deletes the real file, its -wal file and the link; the CLI only stops the project', async () => {
+    const { database, wal, link, folder, remove, calls } = linked()
+    const result = await remove(opts)
+    expect(result.dataDeleted).toBe(true)
+    expect([database, wal].map((p) => fs.existsSync(p))).toEqual([false, false])
+    expect(isLink(link)).toBe(false)
+    expect(calls).toContain('orcha down')
+    expect(calls.some((c) => c.includes('-v'))).toBe(false)
+    expect(fs.existsSync(path.join(folder, '.claude/orcha.json'))).toBe(false)
+  })
+
+  it('a failed delete of the real file keeps the link and the settings file; Try again finishes it', async () => {
+    const { database, wal, link, folder, deps, remove } = linked()
+    const baseRemove = deps.fs.rmFile
+    let first = true
+    deps.fs.rmFile = (file) => {
+      if (file === database && first) { first = false; throw new Error('transient backing-file failure') }
+      baseRemove(file)
+    }
+    await expect(remove(opts)).rejects.toMatchObject({ code: 'ORCHA_FAILED', stderr: expect.stringContaining('transient backing-file failure') })
+    expect(fs.existsSync(database)).toBe(true)
+    expect(isLink(link)).toBe(true) // still leads to what is left
+    expect(fs.existsSync(path.join(folder, '.claude/orcha.json'))).toBe(true)
+    const result = await remove(opts)
+    expect(result.dataDeleted).toBe(true)
+    expect([database, wal].map((p) => fs.existsSync(p))).toEqual([false, false])
+    expect(isLink(link)).toBe(false)
+    expect(result.removed).toContain('Data .orcha/orcha.db')
+  })
+
+  it('a failed delete of the link itself is finished by Try again (the link then leads nowhere)', async () => {
+    const { database, link, deps, remove } = linked()
+    const baseRemove = deps.fs.rmFile
+    let first = true
+    deps.fs.rmFile = (file) => {
+      if (file === link && first) { first = false; throw new Error('link is busy') }
+      baseRemove(file)
+    }
+    await expect(remove(opts)).rejects.toMatchObject({ code: 'ORCHA_FAILED' })
+    expect(fs.existsSync(database)).toBe(false)
+    expect(isLink(link)).toBe(true)
+    const result = await remove(opts)
+    expect(result.dataDeleted).toBe(true)
+    expect(isLink(link)).toBe(false)
+  })
+})

@@ -182,26 +182,38 @@ function keepSet(fs: RemoveFs, paths: string[]): string[] {
   return [...new Set(present.flatMap((p) => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]))]
 }
 
-/** `p` is kept data, or kept data is below it (through a link or not). */
+/** Every place `p` can be: as written, with its parent resolved, with all links resolved. */
+const forms = (fs: RemoveFs, p: string): string[] => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]
+
+/** `p` is kept data or lies inside kept data (also when a link leads there). */
+const insideKept = (fs: RemoveFs, p: string, keep: string[]): boolean => forms(fs, p).some((h) => keep.some((k) => within(h, k)))
+
+/** `p` is kept data, lies inside kept data, or kept data is below it (through a link or not). */
 function holdsKept(fs: RemoveFs, p: string, keep: string[]): boolean {
-  const here = [path.resolve(p), canonical(fs, p)]
-  return keep.some((k) => here.some((h) => within(k, h)))
+  const here = forms(fs, p)
+  return keep.some((k) => here.some((h) => within(k, h) || within(h, k)))
 }
+
+/** `p` is really inside the project `root`: the place its directory entry is in, and (when
+ *  `follow`) the place its content is in once every link is resolved. */
+const insideRoot = (fs: RemoveFs, p: string, root: string, follow = false): boolean =>
+  within(entryPath(fs, p), root) && (!follow || within(canonical(fs, p), root))
 
 type Removal = 'removed' | 'partial' | 'kept' | 'outside'
 
 /** Delete `p` (a file or a directory tree) from the project `root`, with two guarantees (GH #289):
- *  - nothing in `keep` is deleted: a directory that holds kept data is emptied around it, and
- *    a symbolic link that leads to kept data is left whole (the link is never walked);
+ *  - nothing in `keep` is deleted: an entry that is kept data or lies inside it (as written or
+ *    through a link) is left, a directory that holds kept data is emptied around it, and a
+ *    symbolic link that leads to kept data is left whole (the link is never walked);
  *  - nothing outside `root` is deleted: an entry reached through a linked parent is left. */
 function guardedRemove(fs: RemoveFs, p: string, keep: string[], root: string, file = false): Removal {
-  if (!within(entryPath(fs, p), root)) return 'outside'
+  if (!insideRoot(fs, p, root)) return 'outside'
   if (!holdsKept(fs, p, keep)) {
     if (file) fs.rmFile(p)
     else fs.rmrf(p)
     return 'removed'
   }
-  if (fs.isSymlink(p) || [path.resolve(p), entryPath(fs, p), canonical(fs, p)].some((h) => keep.includes(h))) return 'kept'
+  if (fs.isSymlink(p) || insideKept(fs, p, keep)) return 'kept'
   const children = fs.listDir(p)
   if (children === null) return 'kept'
   for (const child of children) guardedRemove(fs, path.join(p, child), keep, root)
@@ -367,7 +379,10 @@ async function removeFolderFiles(
 ): Promise<void> {
   const { fs } = deps
   const root = canonical(fs, folder)
-  const keep = keepSet(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths])
+  // Only what exists is kept, so the list is read again after the worktree step: removing a
+  // worktree can be what first creates .orcha/saved-output.
+  const keepNow = (): string[] => keepSet(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths])
+  let keep = keepNow()
   // 1. agent worktrees — through the CLI's classification when it can give one (Embodent's own
   //    scaffolding is not "uncommitted work"; output is saved before a worktree goes; unmerged
   //    commits, in-use and non-Embodent worktrees are always kept). An old CLI falls back to
@@ -452,6 +467,7 @@ async function removeFolderFiles(
   //    (.orcha/saved-output) is the one thing inside .orcha that is the user's — it stays, and
   //    so does everything in `keepPaths`. guardedRemove never deletes kept data, never walks a
   //    link that leads to it, and never deletes outside the folder.
+  keep = keepNow()
   const outside = (rel: string): void => void result.warnings.push(`Left ${rel} untouched — a link puts it outside the project folder.`)
   for (const rel of ORCHA_DIRS) {
     const p = path.join(folder, rel)
@@ -474,16 +490,26 @@ async function removeFolderFiles(
     if (res === 'removed') result.removed.push(rel)
     else if (res === 'outside') outside(rel)
   }
-  const commandsDir = path.join(folder, '.claude', 'commands')
-  for (const n of (fs.listDir(commandsDir) ?? []).filter((x) => COMMAND_FILE.test(x))) guardedRemove(fs, path.join(commandsDir, n), keep, root, true)
-  const skillsDir = path.join(folder, '.agents', 'skills')
-  for (const n of (fs.listDir(skillsDir) ?? []).filter((x) => SKILL_DIR.test(x))) guardedRemove(fs, path.join(skillsDir, n), keep, root)
+  for (const [rel, pattern, file] of [['.claude/commands', COMMAND_FILE, true], ['.agents/skills', SKILL_DIR, false]] as const) {
+    const dir = path.join(folder, rel)
+    const left = (fs.listDir(dir) ?? [])
+      .filter((n) => pattern.test(n))
+      .map((n) => guardedRemove(fs, path.join(dir, n), keep, root, file))
+    if (left.includes('outside')) outside(rel)
+    else if (left.some((r) => r !== 'removed')) result.warnings.push(`Left ${rel} untouched — a link puts it inside data that is kept.`)
+  }
   // 3. hooks — surgical JSON edit, the user's own hooks stay.
   for (const rel of ['.claude/settings.json', '.codex/hooks.json']) {
     const p = path.join(folder, rel)
     const text = fs.readText(p)
     if (text === null || holdsKept(fs, p, keep)) continue
     const edit = stripManagedHooks(text)
+    // A write goes through a link, so the file must really be in the folder: a linked file,
+    // or a file in a linked folder that is somewhere else, is the user's own to edit.
+    if ((edit.kind === 'write' || edit.kind === 'delete') && (fs.isSymlink(p) || !insideRoot(fs, p, root, true))) {
+      result.warnings.push(`Left ${rel} unchanged — a link puts it outside the project folder. It still holds Embodent hooks.`)
+      continue
+    }
     if (edit.kind === 'write') {
       fs.writeText(p, edit.text)
       result.removed.push(`${edit.removed} Embodent hook${edit.removed === 1 ? '' : 's'} from ${rel}`)
@@ -495,7 +521,14 @@ async function removeFolderFiles(
     }
   }
   // 4. tidy directories the cleanup emptied (rmdir only — never a non-empty dir).
-  for (const rel of MAYBE_EMPTY_DIRS) fs.rmdirIfEmpty(path.join(folder, rel))
+  for (const rel of MAYBE_EMPTY_DIRS) tidyDir(fs, path.join(folder, rel), keep, root)
+}
+
+/** Remove the directory `p` when it is empty — only a real directory of the project `root`
+ *  (never a link, never a place a link leads to outside, never kept data). */
+function tidyDir(fs: RemoveFs, p: string, keep: string[], root: string): void {
+  if (fs.isSymlink(p) || !insideRoot(fs, p, root, true) || insideKept(fs, p, keep)) return
+  fs.rmdirIfEmpty(p)
 }
 
 /** Steps 2-3 of a removal, for what Docker holds: containers (sandboxes first: they hold the
@@ -599,7 +632,8 @@ async function removeNative(
   const { fs } = deps
   const folder = facts.matches ? facts.folder : null
   const nf = nativeFacts(folder, projectShort, deps)
-  const dbBefore = nf.dbPaths.filter((p) => fs.exists(p))
+  // A link that leads nowhere counts: it is what a failed earlier attempt can leave.
+  const dbBefore = nf.dbPaths.filter((p) => fs.exists(p) || fs.isSymlink(p))
   const dbName = dbBefore.length > 0 ? shown(folder, nf.dbPaths[0]) : null
   const hadAttachments = !!nf.attachments && fs.exists(nf.attachments)
   const backups = nf.backups ? (fs.listDir(nf.backups) ?? []).length : 0
@@ -608,8 +642,12 @@ async function removeNative(
   //    the database), so its failure is the load-bearing one: the dialog offers Try again.
   //    --yes: without a terminal the CLI refuses `down -v` before it stops anything.
   onPhase('stopping')
+  // A database path that is a link: the CLI's `down -v` would delete the link first, and a
+  // failure after that could not find the real file again. So the CLI only stops the project
+  // and step 3 deletes the real file first and the link last (a Try again still finds it).
+  const linkedDb = nf.backing.length > 0
   if (folder) {
-    const args = opts.deleteData ? ['down', '-v', '--yes'] : ['down']
+    const args = opts.deleteData && !linkedDb ? ['down', '-v', '--yes'] : ['down']
     try {
       await deps.run('orcha', args, folder)
       log(`orcha ${args.join(' ')} in ${folder}`)
@@ -656,20 +694,37 @@ async function removeNative(
   // 3. data — only on the explicit, typed confirmation.
   if (opts.deleteData) {
     onPhase('deleting-data')
-    // `orcha down -v` unlinked the configured path. When that was a link, the file behind it
-    // is the database the person asked to delete: it goes too.
-    for (const p of nf.backing) {
-      if (fs.exists(p)) {
-        fs.rmFile(p)
+    if (linkedDb && folder) {
+      // The file behind the link is the database the person asked to delete. Order: its
+      // -wal / -shm files, the file, and only then the link — so after a failure the link
+      // still leads to what is left and a Try again finishes the deletion.
+      const [db, wal, shm] = nf.dbPaths
+      const [real, realWal, realShm] = nf.backing
+      for (const p of [realWal, realShm, real, wal, shm, db]) {
+        if (!fs.exists(p) && !fs.isSymlink(p)) continue
+        try {
+          fs.rmFile(p)
+        } catch (err) {
+          throw { code: 'ORCHA_FAILED', stderr: `The project database could not be deleted: ${p} (${stderrTail(err)})` } as const
+        }
         log(`removed ${p}`)
       }
     }
-    const left = nf.dbPaths.filter((p) => fs.exists(p))
+    const left = nf.dbPaths.filter((p) => fs.exists(p) || fs.isSymlink(p))
     if (left.length > 0) throw { code: 'ORCHA_FAILED', stderr: `The project database is still on disk: ${left.join(', ')}` } as const
     if (dbName) result.removed.push(`Data ${dbName}`)
-    if (hadAttachments && nf.attachments) {
-      fs.rmrf(nf.attachments)
-      result.removed.push('Task attachments')
+    if (hadAttachments && nf.attachments && folder) {
+      // Attachments are deleted only where they really are in the folder. A linked folder is
+      // the user's arrangement: the link goes, the files behind it are named and left.
+      const root = canonical(fs, folder)
+      const behind = fs.isSymlink(nf.attachments) ? canonical(fs, nf.attachments) : null
+      if (guardedRemove(fs, nf.attachments, [], root) === 'outside') {
+        result.warnings.push('Left the task attachments untouched — a link puts them outside the project folder.')
+      } else if (behind) {
+        result.warnings.push(`The task attachments folder was a link: the link is removed, the files in ${behind} are left.`)
+      } else {
+        result.removed.push('Task attachments')
+      }
     }
   } else {
     if (dbName) result.kept.push(`Data ${dbName}`)
@@ -696,11 +751,12 @@ async function removeNative(
   if (opts.deleteData && folder) {
     // Last, so a Try again after a failure above still recognises the folder.
     const cfg = path.join(folder, '.claude', 'orcha.json')
-    if (fs.exists(cfg)) {
-      fs.rmFile(cfg)
-      result.removed.push('.claude/orcha.json')
+    const root = canonical(fs, folder)
+    if (fs.exists(cfg) || fs.isSymlink(cfg)) {
+      if (guardedRemove(fs, cfg, [], root, true) === 'removed') result.removed.push('.claude/orcha.json')
+      else result.warnings.push('Left .claude/orcha.json untouched — a link puts it outside the project folder.')
     }
-    if (opts.removeFiles) fs.rmdirIfEmpty(path.join(folder, '.claude'))
+    if (opts.removeFiles) tidyDir(fs, path.join(folder, '.claude'), [], root)
     if (!opts.removeFiles && backups > 0) result.kept.push(`${backups} database backup${backups === 1 ? '' : 's'} in .orcha/backups`)
   }
   if (facts.folder) result.kept.push(`Your code in ${facts.folder}`)

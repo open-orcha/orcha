@@ -77,7 +77,8 @@ export const nodeRemoveFs: RemoveFs = {
   },
   realPath: (p) => {
     try {
-      return realpathSync(p)
+      // .native: the names as the disk has them (letter case on macOS), so one file has one path.
+      return realpathSync.native(p)
     } catch {
       return null
     }
