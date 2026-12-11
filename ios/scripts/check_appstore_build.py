@@ -22,9 +22,8 @@ APP_GROUP = "group.io.openorcha.mobile"
 USER_DEFAULTS = "NSPrivacyAccessedAPICategoryUserDefaults"
 REASONS = {APP_ID: {"CA92.1", "1C8F.1"}, WIDGET_ID: {"1C8F.1"}}
 GROUPS_KEY = "com.apple.security.application-groups"
-# What a store-signed build carries by itself. Anything else is a right nobody asked for.
-EXPECTED_RIGHTS = {"application-identifier", "com.apple.developer.team-identifier",
-                   "beta-reports-active", "get-task-allow", GROUPS_KEY}
+TEAM_KEY = "com.apple.developer.team-identifier"
+KEYCHAIN_KEY = "keychain-access-groups"
 
 
 def load(path):
@@ -66,6 +65,60 @@ def check_content(bundle, bundle_id, problems):
     return version, build
 
 
+def allowed_by(claim, grant):
+    """Does the profile value `grant` allow the signed value `claim`? A profile may end a name in *."""
+    if isinstance(claim, list):
+        return isinstance(grant, list) and all(any(allowed_by(c, g) for g in grant) for c in claim)
+    if isinstance(claim, str) and isinstance(grant, str) and grant.endswith("*"):
+        return claim.startswith(grant[:-1])
+    return type(claim) is type(grant) and claim == grant
+
+
+def check_rights(name, bundle_id, team, rights, profile, certificate, problems):
+    """The signed rights, the store profile and the signing certificate must belong together."""
+    app_id = "%s.%s" % (team, bundle_id)
+    required = {"application-identifier": app_id, TEAM_KEY: team, GROUPS_KEY: [APP_GROUP]}
+    # Added by Xcode or by the App Store profile. The Keychain group is the bundle's own private one.
+    optional = {KEYCHAIN_KEY: [app_id], "beta-reports-active": True, "get-task-allow": False}
+    for key, value in required.items():
+        if rights.get(key) != value:
+            problems.append("%s: right %s is %r, expected %r" % (name, key, rights.get(key), value))
+    for key, value in optional.items():
+        if key in rights and rights[key] != value:
+            problems.append("%s: right %s is %r, expected %r" % (name, key, rights[key], value))
+    extra = sorted(set(rights) - set(required) - set(optional))
+    if extra:
+        problems.append("%s: rights that are not expected: %s" % (name, ", ".join(extra)))
+
+    granted = profile.get("Entitlements", {})
+    for key, value in sorted(rights.items()):
+        if value is not False and not allowed_by(value, granted.get(key)):
+            problems.append("%s: the profile does not allow %s = %r" % (name, key, value))
+    if granted.get("application-identifier") != app_id:
+        problems.append("%s: profile is for %s" % (name, granted.get("application-identifier")))
+    if profile.get("TeamIdentifier") != [team]:
+        problems.append("%s: profile team is %s" % (name, profile.get("TeamIdentifier")))
+    if granted.get("get-task-allow") or "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices"):
+        problems.append("%s: profile is not an App Store profile" % name)
+    if not certificate or certificate not in profile.get("DeveloperCertificates", []):
+        problems.append("%s: the signing certificate is not in the profile" % name)
+    expires = profile.get("ExpirationDate")
+    if not expires or expires <= datetime.datetime.utcnow():
+        problems.append("%s: profile ended on %s" % (name, expires))
+
+
+def signing_certificate(bundle):
+    """The certificate that signed the bundle, as DER bytes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        prefix = os.path.join(tmp, "cert")
+        run("codesign", "-d", "--extract-certificates=" + prefix, bundle)
+        try:
+            with open(prefix + "0", "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+
 def check_signature(bundle, bundle_id, identity, problems):
     """Certificate, rights and store profile of one bundle."""
     name = os.path.basename(bundle)
@@ -84,35 +137,14 @@ def check_signature(bundle, bundle_id, identity, problems):
 
     raw = run("codesign", "-d", "--entitlements", "-", "--xml", bundle).stdout
     rights = plistlib.loads(raw) if raw else {}
-    if rights.get("get-task-allow"):
-        problems.append("%s: debug access (get-task-allow) is on" % name)
-    if rights.get(GROUPS_KEY) != [APP_GROUP]:
-        problems.append("%s: app groups are %s" % (name, rights.get(GROUPS_KEY)))
-    if rights.get("application-identifier") != "%s.%s" % (team, bundle_id):
-        problems.append("%s: application-identifier is %s" % (name, rights.get("application-identifier")))
-    extra = sorted(set(rights) - EXPECTED_RIGHTS)
-    if extra:
-        problems.append("%s: rights that are not expected: %s" % (name, ", ".join(extra)))
-
     cms = run("security", "cms", "-D", "-i", os.path.join(bundle, "embedded.mobileprovision")).stdout
     if not cms:
         problems.append("%s: no readable store profile" % name)
         return
     profile = plistlib.loads(cms)
-    allowed = profile.get("Entitlements", {})
     print("%s: profile %r, team %s, valid to %s" % (name, profile.get("Name"), profile.get("TeamIdentifier"),
                                                     profile.get("ExpirationDate")))
-    if profile.get("TeamIdentifier") != [team]:
-        problems.append("%s: profile team is %s" % (name, profile.get("TeamIdentifier")))
-    if allowed.get("application-identifier") != "%s.%s" % (team, bundle_id):
-        problems.append("%s: profile is for %s" % (name, allowed.get("application-identifier")))
-    if allowed.get("get-task-allow") or "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices"):
-        problems.append("%s: profile is not an App Store profile" % name)
-    if APP_GROUP not in allowed.get(GROUPS_KEY, []):
-        problems.append("%s: profile does not allow the app group" % name)
-    expires = profile.get("ExpirationDate")
-    if not expires or expires <= datetime.datetime.utcnow():
-        problems.append("%s: profile ended on %s" % (name, expires))
+    check_rights(name, bundle_id, team, rights, profile, signing_certificate(bundle), problems)
 
 
 def check_app(app, identity, problems):
