@@ -1,10 +1,10 @@
-/** Remove project: what the cleanup must never delete (GH #289, review rounds 2, 3 and 4).
+/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 to 5).
  *  Real temp folders and the real nodeRemoveFs, so links behave as they do on a Mac. */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { planRemoval, removeProject, type RemoveDeps } from './removeEngine'
+import { KEEP_WALK_LIMIT, planRemoval, removeProject, type RemoveDeps } from './removeEngine'
 import { nodeRemoveFs } from './removeHost'
 import type { RemoveOptions, StackRuntime } from '../shared/types'
 
@@ -416,8 +416,11 @@ describe('Remove project: deleting the data never deletes what the dialog says i
       rmFile(p)
     }
     await expect(remove(DATA_ONLY)).rejects.toThrow('EBUSY')
-    expect(fs.existsSync(real)).toBe(true)
+    // The link became a real file before the attachments went, so the folder is still known.
+    expect(fs.lstatSync(cfg).isSymbolicLink()).toBe(false)
+    expect(JSON.parse(fs.readFileSync(cfg, 'utf8')).project_name).toBe('review')
     const result = await remove(DATA_ONLY)
+    expect(gone(real)).toBe(true)
     expect(gone(cfg)).toBe(true)
     expect(gone(path.join(folder, '.claude/.orcha-attachments'))).toBe(true)
     expect(result.removed).toContain('.claude/orcha.json')
@@ -470,4 +473,143 @@ describe('Remove project: deleting the data never deletes what the dialog says i
     expect(result.removed).toEqual(['Background services', 'Data .orcha/orcha.db', 'Task attachments', '.claude/orcha.json'])
     expect(result.warnings).toEqual([])
   })
+})
+
+describe('Remove project: what a link below kept data leads to is kept too (review round 5)', () => {
+  const BOTH: RemoveOptions = { deleteData: true, removeFiles: true }
+  const ONLY_DATA: RemoveOptions = { deleteData: true, removeFiles: false }
+
+  for (const kept of ['backups', 'saved-output'] as const) {
+    for (const shape of ['file', 'directory'] as const) {
+      it(`${kept}: a ${shape} link into the attachments folder keeps its content`, async () => {
+        const { folder, put, remove } = fixture()
+        const payload = put('.claude/.orcha-attachments/archive/report.md', 'only retained copy')
+        const disposable = put('.claude/.orcha-attachments/disposable.txt', 'delete me')
+        fs.mkdirSync(path.join(folder, '.orcha', kept), { recursive: true })
+        const link = path.join(folder, '.orcha', kept, shape === 'file' ? 'report.md' : 'archive')
+        fs.symlinkSync(shape === 'file' ? payload : path.dirname(payload), link)
+        const result = await remove(ONLY_DATA)
+        expect(fs.readFileSync(shape === 'file' ? link : path.join(link, 'report.md'), 'utf8')).toBe('only retained copy')
+        expect(fs.existsSync(disposable)).toBe(false)
+        expect(result.removed).toContain('Task attachments (except the data that is kept)')
+        expect(result.removed).not.toContain('Task attachments')
+        expect(result.warnings.join(' ')).toContain(`it holds data that is kept (.orcha/${kept})`)
+        expect(fs.existsSync(path.join(folder, '.claude/orcha.json'))).toBe(false)
+      })
+    }
+  }
+
+  it('saved output with a link deep below it stays with both choices on', async () => {
+    const { folder, put, remove } = fixture()
+    const payload = put('.claude/.orcha-attachments/archive/report.md', 'only retained copy')
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output/agent'), { recursive: true })
+    const link = path.join(folder, '.orcha/saved-output/agent/report')
+    fs.symlinkSync(path.dirname(payload), link)
+    const result = await remove(BOTH)
+    expect(fs.readFileSync(path.join(link, 'report.md'), 'utf8')).toBe('only retained copy')
+    expect(result.kept).toContain('Saved agent output in .orcha/saved-output')
+    expect(result.warnings.join(' ')).toContain('it holds data that is kept (.orcha/saved-output)')
+  })
+
+  it('a chain of links (kept data -> another folder -> attachments) is followed, and a loop of links ends', async () => {
+    const { folder, put, remove } = fixture()
+    const payload = put('.claude/.orcha-attachments/report.md', 'only retained copy')
+    const disposable = put('.claude/.orcha-attachments/disposable.txt', 'delete me')
+    put('shelf/note.txt', 'the user’s own')
+    fs.symlinkSync(payload, path.join(folder, 'shelf/report.md'))
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    fs.symlinkSync(path.join(folder, 'shelf'), path.join(folder, '.orcha/saved-output/shelf'))
+    // a loop: shelf/back -> saved-output -> shelf -> ...
+    fs.symlinkSync(path.join(folder, '.orcha/saved-output'), path.join(folder, 'shelf/back'))
+    await remove(ONLY_DATA)
+    expect(fs.readFileSync(path.join(folder, '.orcha/saved-output/shelf/report.md'), 'utf8')).toBe('only retained copy')
+    expect(fs.existsSync(disposable)).toBe(false)
+  })
+
+  it('too many files below the kept data to read every link: nothing is deleted, and the result says so', async () => {
+    const { folder, put, deps, remove, calls } = fixture()
+    const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    const saved = fs.realpathSync.native(path.dirname(put('.orcha/saved-output/agent/report.md', 'report')))
+    const listDir = deps.fs.listDir
+    deps.fs.listDir = (p) => (p === saved ? Array.from({ length: KEEP_WALK_LIMIT + 1 }, (_, i) => `file-${i}`) : listDir(p))
+    const result = await remove(BOTH)
+    expect(result.dataDeleted).toBe(false)
+    expect(result.filesRemoved).toBe(false)
+    expect(calls).not.toContain('orcha down -v --yes')
+    expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+    expect(fs.readFileSync(upload, 'utf8')).toBe('attachment')
+    expect(fs.existsSync(path.join(folder, '.claude/orcha.json'))).toBe(true)
+    expect(result.warnings.join(' ')).toContain('too many files to check for links')
+  }, 30_000)
+})
+
+describe('Remove project: the settings file goes last, after the attachments (review round 5)', () => {
+  const ONLY_DATA: RemoveOptions = { deleteData: true, removeFiles: false }
+
+  it('a failed attachment delete with the settings linked into the attachments: Try again finishes', async () => {
+    const { folder, put, deps, remove } = fixture()
+    const cfg = path.join(folder, '.claude/orcha.json')
+    const attachments = path.join(folder, '.claude/.orcha-attachments')
+    const target = put('.claude/.orcha-attachments/settings.json', fs.readFileSync(cfg, 'utf8'))
+    put('.claude/.orcha-attachments/disposable.txt', 'delete me')
+    fs.rmSync(cfg)
+    fs.symlinkSync(target, cfg)
+    const rmrf = deps.fs.rmrf
+    let failed = false
+    deps.fs.rmrf = (p) => {
+      if (p === attachments && !failed) {
+        failed = true
+        throw new Error('one-time EBUSY')
+      }
+      rmrf(p)
+    }
+    await expect(remove(ONLY_DATA)).rejects.toThrow('one-time EBUSY')
+    expect(JSON.parse(fs.readFileSync(cfg, 'utf8')).project_name).toBe('review')
+    const retried = await remove(ONLY_DATA)
+    expect(fs.existsSync(target)).toBe(false)
+    expect(fs.existsSync(attachments)).toBe(false)
+    expect(fs.existsSync(cfg)).toBe(false)
+    expect(retried.removed).toEqual(expect.arrayContaining(['Task attachments', '.claude/orcha.json']))
+    expect(retried.warnings.join(' ')).not.toContain('folder isn’t known')
+  })
+
+  it('no delete runs after the settings file is gone', async () => {
+    const { folder, put, deps, remove } = fixture()
+    const cfg = path.join(folder, '.claude/orcha.json')
+    const target = put('.claude/.orcha-attachments/settings.json', fs.readFileSync(cfg, 'utf8'))
+    fs.rmSync(cfg)
+    fs.symlinkSync(target, cfg)
+    const late: string[] = []
+    for (const op of ['rmrf', 'rmFile', 'writeText'] as const) {
+      const real = deps.fs[op] as (...a: string[]) => void
+      ;(deps.fs[op] as unknown) = (...a: string[]) => {
+        const before = fs.existsSync(cfg)
+        real(...a)
+        if (!before) late.push(`${op} ${a[0]}`)
+      }
+    }
+    await remove(ONLY_DATA)
+    expect(fs.existsSync(cfg)).toBe(false)
+    expect(late).toEqual([])
+  })
+
+  for (const removeFiles of [false, true]) {
+    it(`a linked attachments folder that also holds the settings: the link goes, the files are named and left (remove files ${removeFiles})`, async () => {
+      const { folder, put, remove } = fixture()
+      const cfg = path.join(folder, '.claude/orcha.json')
+      const target = put('uploads/settings.json', fs.readFileSync(cfg, 'utf8'))
+      const upload = put('uploads/private-document.txt', 'private attachment')
+      fs.symlinkSync(path.dirname(target), path.join(folder, '.claude/.orcha-attachments'))
+      fs.rmSync(cfg)
+      fs.symlinkSync(target, cfg)
+      const result = await remove({ deleteData: true, removeFiles })
+      expect(fs.readFileSync(upload, 'utf8')).toBe('private attachment')
+      expect(fs.readFileSync(target, 'utf8')).toContain('review')
+      expect(fs.lstatSync(path.join(folder, '.claude/.orcha-attachments'), { throwIfNoEntry: false })).toBeUndefined()
+      expect(result.warnings).toContain(`The task attachments folder was a link: the link is removed, the files in ${path.dirname(target)} are left.`)
+      expect(result.warnings.join(' ')).not.toContain('untouched')
+      expect(result.removed).not.toContain('Task attachments')
+      expect(result.removed).toContain('.claude/orcha.json')
+    })
+  }
 })
