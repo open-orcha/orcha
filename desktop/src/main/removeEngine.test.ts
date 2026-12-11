@@ -25,6 +25,8 @@ function memFs(files: Record<string, string>, dirs: string[] = []) {
     listDir: (p) => (d.has(p) ? [...new Set(under(p).map((x) => x.slice(p.length + 1).split('/')[0]))] : null),
     isSymlink: () => false,
     realPath: (p) => (f.has(p) || d.has(p) ? p : null),
+    kind: (p) => (d.has(p) ? 'dir' : f.has(p) ? 'file' : 'missing'),
+    readLink: () => null,
     writeText: (p, t) => void f.set(p, t),
     rmrf: (p) => {
       f.delete(p)

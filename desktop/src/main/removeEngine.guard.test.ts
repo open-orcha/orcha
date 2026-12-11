@@ -1,4 +1,4 @@
-/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 to 5).
+/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 to 6).
  *  Real temp folders and the real nodeRemoveFs, so links behave as they do on a Mac. */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -612,4 +612,263 @@ describe('Remove project: the settings file goes last, after the attachments (re
       expect(result.removed).toContain('.claude/orcha.json')
     })
   }
+})
+
+describe('Remove project: kept data that cannot be read for certain stops every delete (review round 6)', () => {
+  const ONLY_DATA: RemoveOptions = { deleteData: true, removeFiles: false }
+  const BOTH: RemoveOptions = { deleteData: true, removeFiles: true }
+  const ONLY_FILES: RemoveOptions = { deleteData: false, removeFiles: true }
+  // An administrator account reads every folder, so a locked folder proves nothing there.
+  const locked = process.getuid?.() === 0 ? it.skip : it
+
+  for (const kept of ['backups', 'saved-output'] as const) {
+    for (const [label, opts] of [['delete data', ONLY_DATA], ['both', BOTH]] as const) {
+      // With both options the backups are not kept (they go with the files), so only saved output counts.
+      if (kept === 'backups' && opts === BOTH) continue
+      locked(`${label}: a folder below ${kept} that cannot be opened — nothing is deleted, the result says why`, async () => {
+        const { folder, put, remove, calls } = fixture()
+        const target = put('.claude/.orcha-attachments/report.md', 'retained content')
+        const dir = path.join(folder, '.orcha', kept, 'private')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.symlinkSync(target, path.join(dir, 'report.md'))
+        fs.chmodSync(dir, 0o000)
+        try {
+          const result = await remove(opts)
+          expect(fs.readFileSync(target, 'utf8')).toBe('retained content')
+          expect(result.dataDeleted).toBe(false)
+          expect(result.filesRemoved).toBe(false)
+          expect(calls).not.toContain('orcha down -v --yes')
+          expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+          expect(fs.existsSync(path.join(folder, '.claude/orcha.json'))).toBe(true)
+          expect(result.removed).not.toContain('Task attachments')
+          expect(result.warnings.join(' ')).toContain('cannot be read')
+        } finally {
+          fs.chmodSync(dir, 0o700)
+        }
+      })
+    }
+  }
+
+  locked('remove files, data kept: a saved-output folder that cannot be opened — no file of the folder is deleted', async () => {
+    const { folder, put, remove } = fixture('docker')
+    const tab = put('.claude/orcha-tabs/report.md', 'retained content')
+    const dir = path.join(folder, '.orcha/saved-output/private')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.symlinkSync(tab, path.join(dir, 'report.md'))
+    fs.chmodSync(dir, 0o000)
+    try {
+      const result = await remove(ONLY_FILES)
+      expect(result.filesRemoved).toBe(false)
+      expect(fs.readFileSync(tab, 'utf8')).toBe('retained content')
+      expect(fs.existsSync(path.join(folder, '.orcha/docker-compose.yml'))).toBe(true)
+      expect(result.warnings.join(' ')).toContain('cannot be read')
+    } finally {
+      fs.chmodSync(dir, 0o700)
+    }
+  })
+
+  locked('a link below kept data that leads into a folder that cannot be opened — nothing is deleted', async () => {
+    const { folder, put, remove } = fixture()
+    const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    const vault = path.join(folder, 'vault')
+    put('vault/report.md', 'report')
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    fs.symlinkSync(path.join(vault, 'report.md'), path.join(folder, '.orcha/saved-output/report.md'))
+    fs.chmodSync(vault, 0o000)
+    try {
+      const result = await remove(ONLY_DATA)
+      expect(result.dataDeleted).toBe(false)
+      expect(fs.readFileSync(upload, 'utf8')).toBe('attachment')
+      expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+      expect(result.warnings.join(' ')).toContain('cannot be read')
+    } finally {
+      fs.chmodSync(vault, 0o700)
+    }
+  })
+
+  it('a link below kept data that leads nowhere is no reason to stop: the data is deleted', async () => {
+    const { folder, put, remove } = fixture()
+    const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    fs.symlinkSync(path.join(folder, 'no-such-place/report.md'), path.join(folder, '.orcha/saved-output/report.md'))
+    put('.orcha/saved-output/plain.md', 'a plain file is not a folder that cannot be read')
+    const result = await remove(ONLY_DATA)
+    expect(result.dataDeleted).toBe(true)
+    expect(result.warnings).toEqual([])
+    expect(fs.existsSync(upload)).toBe(false)
+    expect(fs.readFileSync(path.join(folder, '.orcha/saved-output/plain.md'), 'utf8')).toContain('plain file')
+  })
+
+  it('a link below kept data that only leads back to itself cannot be followed: nothing is deleted', async () => {
+    const { folder, put, remove } = fixture()
+    const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    const a = path.join(folder, '.orcha/saved-output/a')
+    const b = path.join(folder, '.orcha/saved-output/b')
+    fs.symlinkSync(b, a)
+    fs.symlinkSync(a, b)
+    const result = await remove(ONLY_DATA)
+    expect(result.dataDeleted).toBe(false)
+    expect(fs.readFileSync(upload, 'utf8')).toBe('attachment')
+    expect(result.warnings.join(' ')).toContain('cannot be read')
+  })
+})
+
+describe('Remove project: the links on the way to kept content stay (review round 6)', () => {
+  const BOTH: RemoveOptions = { deleteData: true, removeFiles: true }
+  const ONLY_FILES: RemoveOptions = { deleteData: false, removeFiles: true }
+
+  /** saved-output/report.md -> .orcha/<via>/report.md, .orcha/via -> shelf/, shelf/report.md -> `target`. */
+  function chain(folder: string, target: string, text: (viaFile: string, shelf: string) => [string, string] = (v, s) => [v, s]) {
+    const shelf = path.join(folder, 'shelf')
+    fs.mkdirSync(shelf)
+    fs.symlinkSync(target, path.join(shelf, 'report.md'))
+    const via = path.join(folder, '.orcha/via')
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    const saved = path.join(folder, '.orcha/saved-output/report.md')
+    const [savedText, viaText] = text(path.join(via, 'report.md'), shelf)
+    fs.symlinkSync(viaText, via)
+    fs.symlinkSync(savedText, saved)
+    expect(fs.readFileSync(saved, 'utf8')).toBe('retained content')
+    return { saved, via }
+  }
+
+  it('both options: a saved report reached through a linked folder keeps that link and its content', async () => {
+    const { folder, put, remove } = fixture()
+    const target = put('.claude/.orcha-attachments/report.md', 'retained content')
+    const disposable = put('.claude/.orcha-attachments/disposable.txt', 'delete me')
+    const { saved, via } = chain(folder, target)
+    const result = await remove(BOTH)
+    expect(fs.readFileSync(saved, 'utf8')).toBe('retained content')
+    expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+    expect(fs.existsSync(disposable)).toBe(false)
+    expect(fs.existsSync(path.join(folder, '.orcha/orcha.db'))).toBe(false)
+    expect(result.removed).toContain('.orcha (except saved-output, via)')
+    expect(result.removed).toContain('Task attachments (except the data that is kept)')
+    expect(result.removed).not.toContain('Task attachments')
+    expect(result.kept).toContain('Saved agent output in .orcha/saved-output')
+  })
+
+  it('relative link texts: the same report stays readable', async () => {
+    const { folder, put, remove } = fixture()
+    const target = put('.claude/.orcha-attachments/report.md', 'retained content')
+    const { saved, via } = chain(folder, target, () => ['../via/report.md', '../shelf'])
+    await remove(BOTH)
+    expect(fs.readFileSync(saved, 'utf8')).toBe('retained content')
+    expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+  })
+
+  it('a link text in another letter case (a Mac ignores the case): the same report stays readable', async (ctx) => {
+    const { folder, put, remove } = fixture()
+    if (!fs.existsSync(path.join(folder, '.ORCHA'))) return ctx.skip()
+    const target = put('.claude/.orcha-attachments/report.md', 'retained content')
+    const { saved, via } = chain(folder, target, () => [path.join(folder, '.ORCHA/VIA/report.md'), path.join(folder, 'SHELF')])
+    await remove(BOTH)
+    expect(fs.readFileSync(saved, 'utf8')).toBe('retained content')
+    expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+  })
+
+  it('Docker project, remove files: the link on the way and the content in an Embodent folder stay', async () => {
+    const { folder, put, remove } = fixture('docker')
+    const target = put('.claude/orcha-tabs/report.md', 'retained content')
+    const disposable = put('.claude/orcha-tabs/disposable.txt', 'delete me')
+    const { saved, via } = chain(folder, target)
+    const result = await remove(ONLY_FILES)
+    expect(result.filesRemoved).toBe(true)
+    expect(fs.readFileSync(saved, 'utf8')).toBe('retained content')
+    expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+    expect(fs.existsSync(disposable)).toBe(false)
+    expect(fs.existsSync(path.join(folder, '.orcha/docker-compose.yml'))).toBe(false)
+  })
+
+  it('a backup reached through a linked folder keeps that link when the data is kept', async () => {
+    const { folder, put, remove } = fixture()
+    const target = put('.claude/orcha-tabs/backup.db', 'retained content')
+    fs.mkdirSync(path.join(folder, 'shelf'))
+    fs.symlinkSync(target, path.join(folder, 'shelf/backup.db'))
+    fs.symlinkSync(path.join(folder, 'shelf'), path.join(folder, '.orcha/via'))
+    fs.mkdirSync(path.join(folder, '.orcha/backups'))
+    const backup = path.join(folder, '.orcha/backups/backup.db')
+    fs.symlinkSync(path.join(folder, '.orcha/via/backup.db'), backup)
+    await remove(ONLY_FILES)
+    expect(fs.readFileSync(backup, 'utf8')).toBe('retained content')
+    expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+  })
+})
+
+describe('Remove project: what one worktree saves protects the worktrees after it (review round 6)', () => {
+  function twoWorktrees(save: (saved: string, second: string) => void) {
+    const fx = fixture()
+    const { folder, put, deps } = fx
+    const first = path.join(folder, '.orcha-worktrees/agent-a')
+    const second = path.join(folder, '.orcha-worktrees/agent-b')
+    put('.orcha-worktrees/agent-a/result.md', 'result')
+    const report = put('.orcha-worktrees/agent-b/report.md', 'tracked report')
+    const saved = path.join(folder, '.orcha/saved-output/agent-a')
+    const removedTrees: string[] = []
+    const baseRun = deps.run
+    deps.run = async (cmd, args, cwd) => {
+      if (cmd === 'orcha' && args[0] === 'worktrees') {
+        if (args[1] === 'list') {
+          const state = (i: number): string => (!args.includes('--offline') ? 'in-use' : i === 0 ? 'has-output' : 'clean')
+          return { stdout: JSON.stringify({ ok: true, items: [first, second].map((p, i) => ({ path: p, state: state(i), branch: `orcha/agent-${i === 0 ? 'a' : 'b'}` })) }) }
+        }
+        if (args[1] === 'remove') {
+          if (args[2] === first) save(saved, second)
+          fs.rmSync(args[2], { recursive: true })
+          removedTrees.push(path.basename(args[2]))
+          return { stdout: JSON.stringify({ ok: true, branch_note: 'deleted' }) }
+        }
+        throw new Error(`unexpected worktree operation: ${args.join(' ')}`)
+      }
+      return baseRun(cmd, args, cwd)
+    }
+    return { ...fx, second, report, saved, removedTrees }
+  }
+
+  it('the first removal saves a link into the second worktree: the second worktree is kept, with a warning', async () => {
+    const { remove, report, saved, removedTrees } = twoWorktrees((dir, second) => {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.symlinkSync(path.join(second, 'report.md'), path.join(dir, 'result.md'))
+    })
+    const result = await remove()
+    expect(removedTrees).toEqual(['agent-a'])
+    expect(fs.readFileSync(path.join(saved, 'result.md'), 'utf8')).toBe('tracked report')
+    expect(fs.readFileSync(report, 'utf8')).toBe('tracked report')
+    expect(result.removed).toContain('Worktree agent-a')
+    expect(result.removed).not.toContain('Worktree agent-b')
+    expect(result.warnings).toContain('Kept worktree agent-b — it holds data that is kept.')
+    expect(result.kept).toContain('Saved agent output in .orcha/saved-output')
+  })
+
+  it('the first removal saves plain files: the second worktree goes as before', async () => {
+    const { remove, saved, removedTrees } = twoWorktrees((dir) => {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'result.md'), 'result')
+    })
+    const result = await remove()
+    expect(removedTrees).toEqual(['agent-a', 'agent-b'])
+    expect(fs.readFileSync(path.join(saved, 'result.md'), 'utf8')).toBe('result')
+    expect(result.warnings).toEqual([])
+  })
+
+  it('the first removal saves a folder that cannot be opened: no more worktree and no file is deleted', async () => {
+    if (process.getuid?.() === 0) return
+    let lockedDir = ''
+    const { folder, remove, report, removedTrees } = twoWorktrees((dir) => {
+      lockedDir = path.join(dir, 'private')
+      fs.mkdirSync(lockedDir, { recursive: true })
+      fs.chmodSync(lockedDir, 0o000)
+    })
+    try {
+      const result = await remove()
+      expect(removedTrees).toEqual(['agent-a'])
+      expect(fs.readFileSync(report, 'utf8')).toBe('tracked report')
+      expect(result.filesRemoved).toBe(false)
+      expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+      expect(result.warnings.join(' ')).toContain('cannot be read')
+    } finally {
+      if (lockedDir) fs.chmodSync(lockedDir, 0o700)
+    }
+  })
 })
