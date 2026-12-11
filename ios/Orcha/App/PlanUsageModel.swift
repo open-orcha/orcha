@@ -19,7 +19,7 @@ final class PlanUsageModel {
     /// so a poll racing the PUT can't flip the switch back.
     private var pendingDisplay: PlanUsageUx.Display?
     private var inFlight = false
-    nonisolated private static let log = Logger(subsystem: "io.openorcha.mobile.ios", category: "plan-usage")
+    nonisolated private static let log = Logger(subsystem: "io.openorcha.mobile", category: "plan-usage")
 
     private let api: OrchaApiClient
 

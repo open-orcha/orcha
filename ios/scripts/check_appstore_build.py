@@ -16,9 +16,9 @@ import subprocess
 import sys
 import tempfile
 
-APP_ID = "io.openorcha.mobile.ios"
-WIDGET_ID = "io.openorcha.mobile.ios.widgets"
-APP_GROUP = "group.io.openorcha.mobile"
+APP_ID = "io.openorcha.mobile"
+WIDGET_ID = "io.openorcha.mobile.widgets"
+APP_GROUP = "group.io.openorcha.mobile.fx6lq4m698"
 USER_DEFAULTS = "NSPrivacyAccessedAPICategoryUserDefaults"
 REASONS = {APP_ID: {"CA92.1", "1C8F.1"}, WIDGET_ID: {"1C8F.1"}}
 GROUPS_KEY = "com.apple.security.application-groups"

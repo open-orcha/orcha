@@ -45,7 +45,7 @@ expose it plaintext off-host.
    APNS_KEY_ID=<KEYID>
    APNS_TEAM_ID=<your team id>
    APNS_KEY_P8=/opt/orcha-push-relay/AuthKey_<KEYID>.p8
-   APNS_TOPIC=io.openorcha.mobile.ios
+   APNS_TOPIC=io.openorcha.mobile
    APNS_ENV=sandbox        # development/TestFlight-sandbox builds; production for App Store
    ```
 
