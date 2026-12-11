@@ -26,8 +26,9 @@ import {
   PS_FORMAT,
   SAFE_PROJECT,
   SKILL_DIR,
-  daemonPidFiles,
   folderBelongsTo,
+  folderPidFiles,
+  homePidFile,
   isQuorateBranch,
   isSafeFolder,
   nativeFolderBelongsTo,
@@ -275,6 +276,75 @@ function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDe
   }
 }
 
+/** What guardedRemove does with the single file `p`, without doing it. */
+const fileFate = (fs: RemoveFs, p: string, keep: string[], root: string): 'removed' | 'kept' | 'outside' =>
+  !insideRoot(fs, p, root) ? 'outside' : holdsKept(fs, p, keep) ? 'kept' : 'removed'
+
+/** What a pid-file cleanup must never delete: the project's data and the files that prove the
+ *  folder is the project's (a pid path can be a link to any of them). */
+function pidKeep(fs: RemoveFs, folder: string | null, nf: NativeFacts | null): string[] {
+  if (!folder) return []
+  return keepSet(fs, [
+    path.join(folder, '.claude', 'orcha.json'),
+    path.join(folder, '.orcha', 'docker-compose.yml'),
+    path.join(folder, '.orcha', 'saved-output'),
+    ...(nf ? [...nf.dbPaths, ...(nf.backups ? [nf.backups] : []), ...(nf.attachments ? [nf.attachments] : [])] : [])
+  ])
+}
+
+interface PidFile {
+  path: string
+  /** As the dialog names it. */
+  name: string
+  fate: 'removed' | 'kept' | 'outside'
+}
+
+/** The daemon pid files a stopped project left behind, and what a removal does with each
+ *  (GH #289). Two ownership rules:
+ *  - in the folder (`.claude/.orcha-*.pid`): deleted only where the file really is in the
+ *    project folder and is not kept data. A linked `.claude` puts these files in a folder that
+ *    is not this project's, so they are left ('outside');
+ *  - in the home folder (`~/.orcha/notifier-<container id>.pid`): not in the project folder on
+ *    purpose. The container id in its name is what makes it this project's, so there is no
+ *    folder boundary; it is left only when a link makes it kept data. */
+function pidFiles(folder: string | null, cid: string | null, deps: RemoveDeps, nf: NativeFacts | null): PidFile[] {
+  const { fs } = deps
+  const present = (p: string): boolean => fs.exists(p) || fs.isSymlink(p)
+  const keep = pidKeep(fs, folder, nf)
+  const out: PidFile[] = []
+  if (folder) {
+    const root = canonical(fs, folder)
+    for (const p of folderPidFiles(folder).filter(present)) out.push({ path: p, name: path.relative(folder, p), fate: fileFate(fs, p, keep, root) })
+  }
+  const inHome = homePidFile(cid, deps.home)
+  if (inHome && present(inHome)) out.push({ path: inHome, name: inHome, fate: insideKept(fs, inHome, keep) ? 'kept' : 'removed' })
+  return out
+}
+
+/** Add a warning unless the same text is already there (two steps can meet the same file). */
+const warnOnce = (result: RemoveResult, text: string): void => void (result.warnings.includes(text) || result.warnings.push(text))
+
+/** Delete the daemon pid files of a project (see pidFiles); what is left gets a warning. */
+function removePidFiles(
+  folder: string | null,
+  cid: string | null,
+  deps: RemoveDeps,
+  nf: NativeFacts | null,
+  result: RemoveResult,
+  log: (line: string) => void
+): void {
+  for (const f of pidFiles(folder, cid, deps, nf)) {
+    if (f.fate === 'removed') {
+      deps.fs.rmFile(f.path)
+      log(`removed pid file ${f.path}`)
+    } else if (f.fate === 'outside') {
+      warnOnce(result, `Left ${f.name} untouched — a link puts it outside the project folder.`)
+    } else {
+      warnOnce(result, `Left ${f.name} untouched — a link puts it inside data that is kept.`)
+    }
+  }
+}
+
 /** A path as the dialog shows it: relative when it is inside the project folder. */
 const shown = (folder: string | null, p: string): string => (folder && p.startsWith(`${folder}${path.sep}`) ? path.relative(folder, p) : p)
 
@@ -332,7 +402,8 @@ export async function planRemoval(
   // The CLI's classification (Embodent scaffolding is never a "change"); absent on an old CLI.
   const classified = facts.folder && facts.matches && worktrees.length ? await classifyFolder(facts.folder, deps.run) : null
   const byPath = new Map((classified ?? []).map((c) => [c.path, c]))
-  const pidFiles = daemonPidFiles(facts.matches ? facts.folder : null, facts.cid, deps.home).filter((p) => deps.fs.exists(p))
+  // Only the pid files a removal deletes (one behind a linked folder is not this project's).
+  const stalePids = pidFiles(facts.matches ? facts.folder : null, facts.cid, deps, nf).filter((f) => f.fate === 'removed').map((f) => f.path)
   return {
     project,
     projectShort,
@@ -355,7 +426,7 @@ export async function planRemoval(
     networks: inv.networks,
     images: inv.images.map((name) => ({ name, size: sizes.images.get(name) ?? null })),
     volumes: inv.volumes.map((name) => ({ name, size: sizes.volumes.get(name) ?? null })),
-    daemonPidFiles: pidFiles,
+    daemonPidFiles: stalePids,
     folderFiles: facts.folder && facts.matches ? existingFolderFiles(facts.folder, deps.fs) : [],
     worktrees: worktrees.map((w) => {
       const c = byPath.get(w.path)
@@ -468,7 +539,7 @@ async function removeFolderFiles(
   //    so does everything in `keepPaths`. guardedRemove never deletes kept data, never walks a
   //    link that leads to it, and never deletes outside the folder.
   keep = keepNow()
-  const outside = (rel: string): void => void result.warnings.push(`Left ${rel} untouched — a link puts it outside the project folder.`)
+  const outside = (rel: string): void => warnOnce(result, `Left ${rel} untouched — a link puts it outside the project folder.`)
   for (const rel of ORCHA_DIRS) {
     const p = path.join(folder, rel)
     if (!fs.exists(p)) continue
@@ -674,12 +745,7 @@ async function removeNative(
     )
   }
   await killLingeringDaemons(folder, facts.cid, deps.processDeps ?? nodeProcessDeps)
-  for (const p of daemonPidFiles(folder, facts.cid, deps.home)) {
-    if (fs.exists(p)) {
-      fs.rmFile(p)
-      log(`removed pid file ${p}`)
-    }
-  }
+  removePidFiles(folder, facts.cid, deps, nf, result, log)
 
   // 2. Docker items left from before a move off Docker (exact label only). Never fatal here.
   onPhase('removing')
@@ -823,12 +889,7 @@ export async function removeProject(
     }
   }
   await killLingeringDaemons(facts.matches ? facts.folder : null, facts.cid, deps.processDeps ?? nodeProcessDeps)
-  for (const p of daemonPidFiles(facts.matches ? facts.folder : null, facts.cid, deps.home)) {
-    if (deps.fs.exists(p)) {
-      deps.fs.rmFile(p)
-      log(`removed pid file ${p}`)
-    }
-  }
+  removePidFiles(facts.matches ? facts.folder : null, facts.cid, deps, null, result, log)
 
   // 2-3. containers, network, image, then the data volume (only on the typed confirmation).
   onPhase('removing')
