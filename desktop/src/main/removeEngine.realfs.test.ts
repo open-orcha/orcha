@@ -167,7 +167,8 @@ describe('Remove project, no-Docker: keep-data boundaries on the real filesystem
     const plan = await planRemoval('orcha-review', 'review', folder, fixtureDeps(folder), 'native')
     expect(plan.native?.dbFiles.map((f) => path.basename(f.name)).sort()).toEqual(['live.sqlite', 'live.sqlite-wal', 'orcha.db'])
     const result = await remove({ deleteData: true, removeFiles: false })
-    expect(cli[0]).toEqual(['down', '-v', '--yes'])
+    // A linked database: the CLI only stops the project; the engine deletes the real file, then the link.
+    expect(cli[0]).toEqual(['down'])
     expect(result.dataDeleted).toBe(true)
     expect(fs.existsSync(database)).toBe(false)
     expect(fs.existsSync(`${database}-wal`)).toBe(false)
