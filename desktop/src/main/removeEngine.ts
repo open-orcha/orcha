@@ -56,8 +56,12 @@ export interface RemoveFs {
    *  Optional: without it the dialog shows native data without a size. */
   size?(p: string): number | null
   listDir(p: string): string[] | null
+  /** True when `p` itself is a symbolic link (the link is not followed). */
+  isSymlink(p: string): boolean
+  /** `p` with every symbolic link resolved; null when it does not exist. */
+  realPath(p: string): string | null
   writeText(p: string, text: string): void
-  /** Recursive remove (missing is fine). */
+  /** Recursive remove (missing is fine). A symbolic link goes as a link: never what it points at. */
   rmrf(p: string): void
   /** Single-file remove (missing is fine). */
   rmFile(p: string): void
@@ -152,13 +156,66 @@ function folderFacts(project: string, folder: string | null, fs: RemoveFs, runti
   return { folder, matches, cid: matches ? cid : null }
 }
 
+/** `a` is `b`, or lies below it. */
+const within = (a: string, b: string): boolean => a === b || a.startsWith(b.endsWith(path.sep) ? b : `${b}${path.sep}`)
+
+/** `p` with every symbolic link resolved, also when its last parts do not exist. */
+function canonical(fs: RemoveFs, p: string): string {
+  let cur = path.resolve(p)
+  const tail: string[] = []
+  for (;;) {
+    const real = fs.realPath(cur)
+    if (real !== null) return path.join(real, ...tail)
+    const parent = path.dirname(cur)
+    if (parent === cur) return path.resolve(p)
+    tail.unshift(path.basename(cur))
+    cur = parent
+  }
+}
+
+/** Where the directory entry `p` really is: its parent resolved, its own name as written. */
+const entryPath = (fs: RemoveFs, p: string): string => path.join(canonical(fs, path.dirname(p)), path.basename(p))
+
+/** What a cleanup must not delete, as written and with links resolved. Only what exists counts. */
+function keepSet(fs: RemoveFs, paths: string[]): string[] {
+  const present = paths.filter((p) => fs.exists(p) || fs.isSymlink(p))
+  return [...new Set(present.flatMap((p) => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]))]
+}
+
+/** `p` is kept data, or kept data is below it (through a link or not). */
+function holdsKept(fs: RemoveFs, p: string, keep: string[]): boolean {
+  const here = [path.resolve(p), canonical(fs, p)]
+  return keep.some((k) => here.some((h) => within(k, h)))
+}
+
+type Removal = 'removed' | 'partial' | 'kept' | 'outside'
+
+/** Delete `p` (a file or a directory tree) from the project `root`, with two guarantees (GH #289):
+ *  - nothing in `keep` is deleted: a directory that holds kept data is emptied around it, and
+ *    a symbolic link that leads to kept data is left whole (the link is never walked);
+ *  - nothing outside `root` is deleted: an entry reached through a linked parent is left. */
+function guardedRemove(fs: RemoveFs, p: string, keep: string[], root: string, file = false): Removal {
+  if (!within(entryPath(fs, p), root)) return 'outside'
+  if (!holdsKept(fs, p, keep)) {
+    if (file) fs.rmFile(p)
+    else fs.rmrf(p)
+    return 'removed'
+  }
+  if (fs.isSymlink(p) || [path.resolve(p), entryPath(fs, p), canonical(fs, p)].some((h) => keep.includes(h))) return 'kept'
+  const children = fs.listDir(p)
+  if (children === null) return 'kept'
+  for (const child of children) guardedRemove(fs, path.join(p, child), keep, root)
+  return 'partial'
+}
+
 /** What a no-Docker project keeps on disk (orcha-cli: cli_runtime_mode.db_path, cli_service
  *  plist_path, cli_serve state.json). `folder` is null when it is unknown or not this project's. */
 interface NativeFacts {
-  /** The SQLite database and its `-wal` / `-shm` companions (absolute; may not exist). */
+  /** The SQLite database and its `-wal` / `-shm` companions (absolute; may not exist). When the
+   *  configured path is a symbolic link, the file behind it and its companions follow. */
   dbPaths: string[]
-  /** Children of `.orcha/` that hold the database — kept when the data is kept. */
-  dbChildren: string[]
+  /** The files behind a database path that is a symbolic link (also part of `dbPaths`). */
+  backing: string[]
   attachments: string | null
   backups: string | null
   /** `~/Library/LaunchAgents/io.openorcha.<name>.plist` (the start-at-login service). */
@@ -170,7 +227,7 @@ interface NativeFacts {
 function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDeps): NativeFacts {
   const { fs } = deps
   const plist = path.join(deps.home, 'Library', 'LaunchAgents', `io.openorcha.${projectShort}.plist`)
-  if (!folder) return { dbPaths: [], dbChildren: [], attachments: null, backups: null, plist, services: [] }
+  if (!folder) return { dbPaths: [], backing: [], attachments: null, backups: null, plist, services: [] }
   let raw: unknown = null
   try {
     raw = (JSON.parse(fs.readText(path.join(folder, '.claude', 'orcha.json')) ?? 'null') as { db_path?: unknown } | null)?.db_path
@@ -181,9 +238,14 @@ function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDe
   if (db === '~' || db.startsWith('~/')) db = path.join(deps.home, db.slice(1))
   if (!path.isAbsolute(db)) db = path.join(folder, db)
   db = path.normalize(db)
-  const dbPaths = [db, `${db}-wal`, `${db}-shm`]
-  const orchaDir = `${path.join(folder, '.orcha')}${path.sep}`
-  const dbChildren = [...new Set(dbPaths.filter((p) => p.startsWith(orchaDir)).map((p) => p.slice(orchaDir.length).split(path.sep)[0]))]
+  // `orcha down -v` unlinks the configured path. When that path is a link, the database is the
+  // file behind it (SQLite keeps the -wal / -shm files next to that file).
+  let backing: string[] = []
+  if (fs.isSymlink(db)) {
+    const real = canonical(fs, db)
+    backing = [real, `${real}-wal`, `${real}-shm`]
+  }
+  const dbPaths = [...new Set([db, `${db}-wal`, `${db}-shm`, ...backing])]
   let services: string[] = []
   try {
     const st = JSON.parse(fs.readText(path.join(folder, '.orcha', 'state.json')) ?? 'null') as { status?: unknown; children?: unknown } | null
@@ -193,7 +255,7 @@ function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDe
   }
   return {
     dbPaths,
-    dbChildren,
+    backing,
     attachments: path.join(folder, '.claude', '.orcha-attachments'),
     backups: path.join(folder, '.orcha', 'backups'),
     plist,
@@ -299,11 +361,13 @@ async function removeFolderFiles(
   deps: RemoveDeps,
   result: RemoveResult,
   saveOutputFirst = true,
-  /** What stays although it is Embodent's: a no-Docker project's data when the data is kept
-   *  (children of `.orcha/`, and fixed relative paths from ORCHA_DIRS / ORCHA_FILES). */
-  preserve: { orchaChildren: string[]; paths: string[] } = { orchaChildren: [], paths: [] }
+  /** What stays although it is Embodent's (absolute paths): a no-Docker project's data when
+   *  the data is kept, and its settings file. Saved agent output always stays. */
+  keepPaths: string[] = []
 ): Promise<void> {
   const { fs } = deps
+  const root = canonical(fs, folder)
+  const keep = keepSet(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths])
   // 1. agent worktrees — through the CLI's classification when it can give one (Embodent's own
   //    scaffolding is not "uncommitted work"; output is saved before a worktree goes; unmerged
   //    commits, in-use and non-Embodent worktrees are always kept). An old CLI falls back to
@@ -313,6 +377,10 @@ async function removeFolderFiles(
   if (classified !== null) {
     for (const wt of classified) {
       const name = path.basename(wt.path)
+      if (holdsKept(fs, wt.path, keep)) {
+        result.warnings.push(`Kept worktree ${name} — it holds data that is kept.`)
+        continue
+      }
       if (wt.state === 'not-quorate') {
         result.warnings.push(`Kept ${name} in .orcha-worktrees — it isn't a Embodent worktree.`)
         continue
@@ -344,6 +412,10 @@ async function removeFolderFiles(
   } else {
     for (const wt of trees) {
       const name = path.basename(wt.path)
+      if (holdsKept(fs, wt.path, keep)) {
+        result.warnings.push(`Kept worktree ${name} — it holds data that is kept.`)
+        continue
+      }
       try {
         await deps.run('git', ['-C', folder, 'worktree', 'remove', wt.path], folder)
         result.removed.push(`Worktree ${name}`)
@@ -377,36 +449,40 @@ async function removeFolderFiles(
     }
   }
   // 2. Embodent's directories and files (fixed relative paths only). Saved agent output
-  //    (.orcha/saved-output) is the one thing inside .orcha that is the user's — it stays.
+  //    (.orcha/saved-output) is the one thing inside .orcha that is the user's — it stays, and
+  //    so does everything in `keepPaths`. guardedRemove never deletes kept data, never walks a
+  //    link that leads to it, and never deletes outside the folder.
+  const outside = (rel: string): void => void result.warnings.push(`Left ${rel} untouched — a link puts it outside the project folder.`)
   for (const rel of ORCHA_DIRS) {
     const p = path.join(folder, rel)
-    if (!fs.exists(p) || preserve.paths.includes(rel)) continue
-    const keep = rel === '.orcha' ? ['saved-output', ...preserve.orchaChildren].filter((c) => fs.exists(path.join(p, c))) : []
-    if (keep.length > 0) {
-      for (const child of fs.listDir(p) ?? []) if (!keep.includes(child)) fs.rmrf(path.join(p, child))
-      result.removed.push(`.orcha (except ${keep.join(', ')})`)
-      if (keep.includes('saved-output')) result.kept.push('Saved agent output in .orcha/saved-output')
-      continue
+    if (!fs.exists(p)) continue
+    const res = guardedRemove(fs, p, keep, root)
+    if (res === 'removed') result.removed.push(rel)
+    else if (res === 'outside') outside(rel)
+    else if (res === 'partial') {
+      const left = (fs.listDir(p) ?? []).sort((a, b) => (a === 'saved-output' ? -1 : b === 'saved-output' ? 1 : a.localeCompare(b)))
+      result.removed.push(`${rel} (except ${left.join(', ')})`)
+    } else if (fs.isSymlink(p)) {
+      result.warnings.push(`Left ${rel} untouched — it is a link to a place that holds data to keep.`)
     }
-    fs.rmrf(p)
-    result.removed.push(rel)
+    if (rel === '.orcha' && res !== 'removed' && fs.exists(path.join(p, 'saved-output'))) result.kept.push('Saved agent output in .orcha/saved-output')
   }
   for (const rel of ORCHA_FILES) {
     const p = path.join(folder, rel)
-    if (fs.exists(p) && !preserve.paths.includes(rel)) {
-      fs.rmFile(p)
-      result.removed.push(rel)
-    }
+    if (!fs.exists(p)) continue
+    const res = guardedRemove(fs, p, keep, root, true)
+    if (res === 'removed') result.removed.push(rel)
+    else if (res === 'outside') outside(rel)
   }
   const commandsDir = path.join(folder, '.claude', 'commands')
-  for (const n of (fs.listDir(commandsDir) ?? []).filter((x) => COMMAND_FILE.test(x))) fs.rmFile(path.join(commandsDir, n))
+  for (const n of (fs.listDir(commandsDir) ?? []).filter((x) => COMMAND_FILE.test(x))) guardedRemove(fs, path.join(commandsDir, n), keep, root, true)
   const skillsDir = path.join(folder, '.agents', 'skills')
-  for (const n of (fs.listDir(skillsDir) ?? []).filter((x) => SKILL_DIR.test(x))) fs.rmrf(path.join(skillsDir, n))
+  for (const n of (fs.listDir(skillsDir) ?? []).filter((x) => SKILL_DIR.test(x))) guardedRemove(fs, path.join(skillsDir, n), keep, root)
   // 3. hooks — surgical JSON edit, the user's own hooks stay.
   for (const rel of ['.claude/settings.json', '.codex/hooks.json']) {
     const p = path.join(folder, rel)
     const text = fs.readText(p)
-    if (text === null) continue
+    if (text === null || holdsKept(fs, p, keep)) continue
     const edit = stripManagedHooks(text)
     if (edit.kind === 'write') {
       fs.writeText(p, edit.text)
@@ -580,6 +656,14 @@ async function removeNative(
   // 3. data — only on the explicit, typed confirmation.
   if (opts.deleteData) {
     onPhase('deleting-data')
+    // `orcha down -v` unlinked the configured path. When that was a link, the file behind it
+    // is the database the person asked to delete: it goes too.
+    for (const p of nf.backing) {
+      if (fs.exists(p)) {
+        fs.rmFile(p)
+        log(`removed ${p}`)
+      }
+    }
     const left = nf.dbPaths.filter((p) => fs.exists(p))
     if (left.length > 0) throw { code: 'ORCHA_FAILED', stderr: `The project database is still on disk: ${left.join(', ')}` } as const
     if (dbName) result.removed.push(`Data ${dbName}`)
@@ -597,10 +681,12 @@ async function removeNative(
   if (opts.removeFiles && facts.folder) {
     onPhase('removing-files')
     if (folder) {
-      const preserve = opts.deleteData
-        ? undefined
-        : { orchaChildren: [...nf.dbChildren, 'backups'], paths: ['.claude/.orcha-attachments', '.claude/orcha.json'] }
-      await removeFolderFiles(folder, deps, result, opts.saveOutput !== false, preserve)
+      // The settings file stays through the whole helper in both modes: it is what proves the
+      // folder is this project's, so a Try again after a failure still works. With the data
+      // deleted it goes in the last step below.
+      const keep = [path.join(folder, '.claude', 'orcha.json')]
+      if (!opts.deleteData) keep.push(...nf.dbPaths, ...(nf.backups ? [nf.backups] : []), ...(nf.attachments ? [nf.attachments] : []))
+      await removeFolderFiles(folder, deps, result, opts.saveOutput !== false, keep)
       result.filesRemoved = true
       if (!opts.deleteData) result.kept.push('Project settings in .claude/orcha.json (needed to add the folder again)')
     } else {
@@ -614,6 +700,7 @@ async function removeNative(
       fs.rmFile(cfg)
       result.removed.push('.claude/orcha.json')
     }
+    if (opts.removeFiles) fs.rmdirIfEmpty(path.join(folder, '.claude'))
     if (!opts.removeFiles && backups > 0) result.kept.push(`${backups} database backup${backups === 1 ? '' : 's'} in .orcha/backups`)
   }
   if (facts.folder) result.kept.push(`Your code in ${facts.folder}`)

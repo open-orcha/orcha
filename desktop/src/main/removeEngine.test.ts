@@ -23,6 +23,8 @@ function memFs(files: Record<string, string>, dirs: string[] = []) {
     exists: (p) => f.has(p) || d.has(p),
     size: (p) => (f.has(p) ? f.get(p)!.length : d.has(p) ? under(p).reduce((t, x) => t + (f.get(x)?.length ?? 0), 0) : null),
     listDir: (p) => (d.has(p) ? [...new Set(under(p).map((x) => x.slice(p.length + 1).split('/')[0]))] : null),
+    isSymlink: () => false,
+    realPath: (p) => (f.has(p) || d.has(p) ? p : null),
     writeText: (p, t) => void f.set(p, t),
     rmrf: (p) => {
       f.delete(p)
@@ -558,7 +560,7 @@ describe('removeProject — no-Docker project (GH #289)', () => {
       expect(mem.files.has(gone), gone).toBe(false)
     }
     expect(r.filesRemoved).toBe(true)
-    expect(r.removed).toContain('.orcha (except orcha.db, orcha.db-wal, backups)')
+    expect(r.removed).toContain('.orcha (except backups, orcha.db, orcha.db-wal)')
     expect(r.removed).not.toContain('.claude/orcha.json')
     expect(r.kept).toEqual(expect.arrayContaining(['Data .orcha/orcha.db', 'Project settings in .claude/orcha.json (needed to add the folder again)']))
   })
