@@ -194,3 +194,73 @@ describe('RemoveProjectDialog', () => {
     expect(p.onConfirm).toHaveBeenCalledWith({ deleteData: false, removeFiles: true, saveOutput: false })
   })
 })
+
+describe('RemoveProjectDialog — no-Docker project (GH #289)', () => {
+  const NATIVE: RemovePlan = {
+    ...PLAN,
+    runtime: 'native',
+    native: {
+      services: ['api', 'notifier'],
+      serviceInstalled: true,
+      dbFiles: [
+        { name: '.orcha/orcha.db', size: 4_000_000 },
+        { name: '.orcha/orcha.db-wal', size: 100_000 }
+      ],
+      attachmentsSize: 900_000,
+      backups: 2
+    },
+    containers: [],
+    sandboxes: [],
+    networks: [],
+    images: [],
+    volumes: [],
+    worktrees: []
+  }
+  const native = (over: Partial<RemoveProjectDialogProps> = {}) => setup({ runtime: 'native', loadPlan: vi.fn().mockResolvedValue(NATIVE), ...over })
+
+  it('shows services and files, never containers, a Docker network or a portal image', async () => {
+    native()
+    const summary = screen.getByTestId('remove-summary')
+    // before the summary loads, the runtime prop already decides the rows
+    expect(summary).not.toHaveTextContent(/container|Docker|image/i)
+    expect(await screen.findByTestId('remove-services-row')).toHaveTextContent('Background services (api, notifier)')
+    expect(screen.getByTestId('remove-login-row')).toHaveTextContent('Start at login for this project')
+    expect(screen.getByTestId('keep-data-row')).toHaveTextContent('Project data: tasks, agents, history · 5 MB')
+    expect(summary).not.toHaveTextContent(/container|Docker|image/i)
+  })
+
+  it('names old Docker items only when the summary found some', async () => {
+    native({ loadPlan: vi.fn().mockResolvedValue({ ...NATIVE, containers: ['orcha-acme-db-1'], networks: ['orcha-acme_default'] }) })
+    expect(await screen.findByTestId('remove-docker-leftovers-row')).toHaveTextContent('Old Docker items of this project (2)')
+  })
+
+  it('delete data: says the settings file goes too, and that backups stay', async () => {
+    const p = native()
+    const user = userEvent.setup()
+    await screen.findByTestId('remove-services-row')
+    await user.click(screen.getByRole('checkbox', { name: /Also delete all project data/ }))
+    expect(screen.getByTestId('remove-data-row')).toHaveTextContent('All project data: tasks, agents, history · 5 MB')
+    expect(screen.getByTestId('remove-settings-row')).toHaveTextContent('project settings file')
+    expect(screen.getByTestId('keep-backups-row')).toHaveTextContent('2 database backups in .orcha/backups')
+    expect(confirmButton()).toBeDisabled()
+    await user.type(screen.getByLabelText('Type the project name to confirm deleting its data'), 'acme')
+    await user.click(confirmButton())
+    expect(p.onConfirm).toHaveBeenCalledWith({ deleteData: true, removeFiles: false })
+  })
+
+  it('remove files with the data kept: says the database, attachments, backups and settings stay', async () => {
+    native()
+    const user = userEvent.setup()
+    await screen.findByTestId('remove-services-row')
+    await user.click(screen.getByRole('checkbox', { name: /Remove Embodent’s files from the folder/ }))
+    expect(screen.getByTestId('keep-native-files-row')).toHaveTextContent('The database, attachments, backups and project settings file in the folder')
+    expect(screen.queryByTestId('keep-backups-row')).toBeNull()
+  })
+
+  it('a Docker project keeps its rows (unchanged)', async () => {
+    setup()
+    await screen.findByText('Portal image · 347 MB')
+    expect(screen.queryByTestId('remove-services-row')).toBeNull()
+    expect(screen.getByText('Its Docker network')).toBeInTheDocument()
+  })
+})
