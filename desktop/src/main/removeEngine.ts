@@ -62,6 +62,9 @@ export interface RemoveFs {
   /** `p` with every symbolic link resolved; null when it does not exist. */
   realPath(p: string): string | null
   writeText(p: string, text: string): void
+  /** Write `text` to `p` in one step. A symbolic link at `p` is replaced by a real file; what
+   *  the link pointed at is not touched. Optional: without it the link is removed, then written. */
+  replaceText?(p: string, text: string): void
   /** Recursive remove (missing is fine). A symbolic link goes as a link: never what it points at. */
   rmrf(p: string): void
   /** Single-file remove (missing is fine). */
@@ -177,10 +180,55 @@ function canonical(fs: RemoveFs, p: string): string {
 /** Where the directory entry `p` really is: its parent resolved, its own name as written. */
 const entryPath = (fs: RemoveFs, p: string): string => path.join(canonical(fs, path.dirname(p)), path.basename(p))
 
-/** What a cleanup must not delete, as written and with links resolved. Only what exists counts. */
+/** How many directory entries the search for links below kept data may read (see linkTargets). */
+export const KEEP_WALK_LIMIT = 20_000
+
+/** Where the links below the kept places `paths` lead, every link resolved: kept data can have
+ *  its content somewhere else through a link (a backup or a saved report that is a link into
+ *  the attachments folder), and that content is kept data too. Every kept place is read, and
+ *  every directory a link leads to (each place once, so a loop of links ends). `complete` is
+ *  false when there are more than KEEP_WALK_LIMIT entries to read. */
+function linkTargets(fs: RemoveFs, paths: string[]): { targets: string[]; complete: boolean } {
+  const targets = new Set<string>()
+  const seen = new Set<string>()
+  let left = KEEP_WALK_LIMIT
+  const walk = (real: string): void => {
+    if (left < 0 || seen.has(real)) return
+    seen.add(real)
+    for (const name of fs.listDir(real) ?? []) {
+      if (--left < 0) return
+      const child = path.join(real, name)
+      if (!fs.isSymlink(child)) {
+        walk(child)
+        continue
+      }
+      const target = fs.realPath(child)
+      if (target === null) continue // a link that leads nowhere
+      targets.add(target)
+      walk(target)
+    }
+  }
+  for (const p of paths) {
+    const real = fs.realPath(p)
+    if (real !== null) walk(real)
+  }
+  return { targets: [...targets], complete: left >= 0 }
+}
+
+const presentPaths = (fs: RemoveFs, paths: string[]): string[] => paths.filter((p) => fs.exists(p) || fs.isSymlink(p))
+
+/** The links below the kept places `paths` could all be read (see linkTargets). */
+const keepComplete = (fs: RemoveFs, paths: string[]): boolean => linkTargets(fs, presentPaths(fs, paths)).complete
+
+/** What a cleanup must not delete, as written and with links resolved, and what the links
+ *  below it lead to. Only what exists counts. When there is too much below the kept places to
+ *  read every link, everything counts as kept: a cleanup then deletes nothing. */
 function keepSet(fs: RemoveFs, paths: string[]): string[] {
-  const present = paths.filter((p) => fs.exists(p) || fs.isSymlink(p))
-  return [...new Set(present.flatMap((p) => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]))]
+  const present = presentPaths(fs, paths)
+  const below = linkTargets(fs, present)
+  const all = [...present.flatMap((p) => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]), ...below.targets]
+  if (!below.complete) all.push(path.parse(path.resolve(present[0])).root)
+  return [...new Set(all)]
 }
 
 /** Every place `p` can be: as written, with its parent resolved, with all links resolved. */
@@ -438,7 +486,13 @@ export async function planRemoval(
   }
 }
 
-/** Remove Embodent's own files from `folder` (only called when it belongs to the project). */
+const TOO_MUCH_KEPT_FILES =
+  'Left Embodent’s files in the folder — the data that is kept holds too many files to check for links into them.'
+const TOO_MUCH_KEPT_DATA =
+  'The data was not deleted — the data that is kept holds too many files to check for links into what would be deleted.'
+
+/** Remove Embodent's own files from `folder` (only called when it belongs to the project).
+ *  False when nothing was removed because the kept data could not be checked. */
 async function removeFolderFiles(
   folder: string,
   deps: RemoveDeps,
@@ -446,10 +500,16 @@ async function removeFolderFiles(
   saveOutputFirst = true,
   /** What stays although it is Embodent's (absolute paths): a no-Docker project's data when
    *  the data is kept, and its settings file. Saved agent output always stays. */
-  keepPaths: string[] = []
-): Promise<void> {
+  keepPaths: string[] = [],
+  /** Directories of ORCHA_DIRS that the caller removes itself (relative paths). */
+  skipDirs: string[] = []
+): Promise<boolean> {
   const { fs } = deps
   const root = canonical(fs, folder)
+  if (!keepComplete(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths])) {
+    result.warnings.push(TOO_MUCH_KEPT_FILES)
+    return false
+  }
   // Only what exists is kept, so the list is read again after the worktree step: removing a
   // worktree can be what first creates .orcha/saved-output.
   const keepNow = (): string[] => keepSet(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths])
@@ -542,7 +602,7 @@ async function removeFolderFiles(
   const outside = (rel: string): void => warnOnce(result, `Left ${rel} untouched — a link puts it outside the project folder.`)
   for (const rel of ORCHA_DIRS) {
     const p = path.join(folder, rel)
-    if (!fs.exists(p)) continue
+    if (!fs.exists(p) || skipDirs.includes(rel)) continue
     const res = guardedRemove(fs, p, keep, root)
     if (res === 'removed') result.removed.push(rel)
     else if (res === 'outside') outside(rel)
@@ -593,6 +653,7 @@ async function removeFolderFiles(
   }
   // 4. tidy directories the cleanup emptied (rmdir only — never a non-empty dir).
   for (const rel of MAYBE_EMPTY_DIRS) tidyDir(fs, path.join(folder, rel), keep, root)
+  return true
 }
 
 /** Remove the directory `p` when it is empty — only a real directory of the project `root`
@@ -723,9 +784,14 @@ async function removeNative(
   // A database that is inside promised data (its path, or a link, puts it in the backups
   // folder or in saved output) cannot be deleted without breaking that promise. What is kept
   // wins: nothing of the data is deleted and the result says why.
-  const dbHeld = opts.deleteData ? dbBefore.filter((p) => insideKept(fs, p, promised(false))) : []
-  const deleteData = opts.deleteData && dbHeld.length === 0
-  if (dbHeld.length > 0) {
+  // The same when the promised data holds too many files to find every link below it.
+  const unchecked = opts.deleteData && !keepComplete(fs, cfg ? [...promisedPaths, cfg] : promisedPaths)
+  const dbHeld = opts.deleteData && !unchecked ? dbBefore.filter((p) => insideKept(fs, p, promised(false))) : []
+  const deleteData = opts.deleteData && dbHeld.length === 0 && !unchecked
+  if (unchecked) {
+    result.dataDeleted = false
+    result.warnings.push(TOO_MUCH_KEPT_DATA)
+  } else if (dbHeld.length > 0) {
     result.dataDeleted = false
     result.warnings.push(
       `The data was not deleted — the database ${shown(folder, dbHeld[0])} is inside ${promisedAt(dbHeld[0])}, which is kept. Move the database out of there to delete it.`
@@ -784,7 +850,6 @@ async function removeNative(
   }
 
   // 3. data — only on the explicit, typed confirmation.
-  let attachmentsGone: Removal | null = null
   let attachmentsSlot = 0
   if (deleteData) {
     onPhase('deleting-data')
@@ -807,21 +872,20 @@ async function removeNative(
     const left = nf.dbPaths.filter((p) => fs.exists(p) || fs.isSymlink(p))
     if (left.length > 0) throw { code: 'ORCHA_FAILED', stderr: `The project database is still on disk: ${left.join(', ')}` } as const
     if (dbName) result.removed.push(`Data ${dbName}`)
-    if (hadAttachments && nf.attachments && folder) {
-      // Attachments are deleted only where they really are in the folder. A linked folder is
-      // the user's arrangement: the link goes, the files behind it are named and left.
-      // Promised data that a link puts inside the attachments folder stays (and the settings
-      // file, until the last step): the folder is emptied around it, and the last step
-      // reports what was left.
-      const behind = fs.isSymlink(nf.attachments) ? canonical(fs, nf.attachments) : null
-      attachmentsSlot = result.removed.length
-      attachmentsGone = guardedRemove(fs, nf.attachments, promised(true), root)
-      if (attachmentsGone === 'outside') {
-        result.warnings.push('Left the task attachments untouched — a link puts them outside the project folder.')
-      } else if (attachmentsGone === 'removed' && behind) {
-        result.warnings.push(`The task attachments folder was a link: the link is removed, the files in ${behind} are left.`)
-      } else if (attachmentsGone === 'removed') {
-        result.removed.push('Task attachments')
+    attachmentsSlot = result.removed.length
+    // The settings file must stay to the very end (a Try again needs it to recognise the
+    // folder), and the attachments go before it. So a settings file that is a link stops
+    // being one here: its content could be inside the attachments folder, and then the
+    // attachments could not go while it stays. The file the link pointed at is not touched.
+    if (cfg && fs.isSymlink(cfg) && fileFate(fs, cfg, promised(false), root) === 'removed') {
+      const text = fs.readText(cfg)
+      if (text !== null) {
+        if (fs.replaceText) fs.replaceText(cfg, text)
+        else {
+          fs.rmFile(cfg)
+          fs.writeText(cfg, text)
+        }
+        log(`settings link ${cfg} replaced by a real file`)
       }
     }
   } else {
@@ -839,32 +903,44 @@ async function removeNative(
       // deleted it goes in the last step below.
       const keep = [path.join(folder, '.claude', 'orcha.json')]
       if (!deleteData) keep.push(...nf.dbPaths, ...(nf.backups ? [nf.backups] : []), ...(nf.attachments ? [nf.attachments] : []))
-      await removeFolderFiles(folder, deps, result, opts.saveOutput !== false, keep)
-      result.filesRemoved = true
+      // With the data deleted the attachments go in the last step, after this one: removing a
+      // worktree here can still save output, and saved output is kept by whatever path.
+      result.filesRemoved = await removeFolderFiles(folder, deps, result, opts.saveOutput !== false, keep, deleteData ? ['.claude/.orcha-attachments'] : [])
       if (!deleteData) result.kept.push('Project settings in .claude/orcha.json (needed to add the folder again)')
     } else {
       result.warnings.push('Left the folder untouched — it no longer belongs to this project.')
     }
   }
   if (deleteData && folder && cfg) {
-    // Last, so a Try again after a failure above still recognises the folder.
+    if (hadAttachments && nf.attachments && present(nf.attachments)) {
+      // Attachments are deleted only where they really are in the folder. A linked folder is
+      // the user's arrangement: the link goes, the files behind it are named and left.
+      // Promised data that a link puts inside the attachments folder stays, and so does what a
+      // link below promised data leads to: the folder is emptied around it. The list is read
+      // here, after every step that can save output.
+      const behind = fs.isSymlink(nf.attachments) ? canonical(fs, nf.attachments) : null
+      const held = promisedAt(nf.attachments) || '.claude/orcha.json'
+      const gone = guardedRemove(fs, nf.attachments, promised(true), root)
+      if (gone === 'outside') {
+        result.warnings.push('Left the task attachments untouched — a link puts them outside the project folder.')
+      } else if (gone === 'removed' && behind) {
+        result.warnings.push(`The task attachments folder was a link: the link is removed, the files in ${behind} are left.`)
+      } else if (gone === 'removed') {
+        result.removed.splice(attachmentsSlot, 0, 'Task attachments')
+      } else if (gone === 'partial') {
+        result.removed.splice(attachmentsSlot, 0, 'Task attachments (except the data that is kept)')
+        result.warnings.push(`Left part of the task attachments folder in place — it holds data that is kept (${held}).`)
+      } else {
+        result.warnings.push(`Left the task attachments untouched — a link puts them inside data that is kept (${held}).`)
+      }
+    }
+    // The settings file is the last thing that can fail: until it is gone a Try again still
+    // recognises the folder and finishes what is left.
     if (present(cfg)) {
       const res = guardedRemove(fs, cfg, promised(false), root, true)
       if (res === 'removed') result.removed.push('.claude/orcha.json')
       else if (res === 'outside') result.warnings.push('Left .claude/orcha.json untouched — a link puts it outside the project folder.')
       else result.warnings.push('Left .claude/orcha.json untouched — a link puts it inside data that is kept.')
-    }
-    if (nf.attachments && (attachmentsGone === 'partial' || attachmentsGone === 'kept')) {
-      // With the settings file gone, what only it held back in the attachments folder goes too.
-      if (!present(cfg)) attachmentsGone = guardedRemove(fs, nf.attachments, promised(false), root)
-      if (attachmentsGone === 'removed') {
-        result.removed.splice(attachmentsSlot, 0, 'Task attachments')
-      } else if (attachmentsGone === 'partial') {
-        result.removed.splice(attachmentsSlot, 0, 'Task attachments (except the data that is kept)')
-        result.warnings.push(`Left part of the task attachments folder in place — it holds data that is kept (${promisedAt(nf.attachments) || '.claude/orcha.json'}).`)
-      } else if (attachmentsGone === 'kept') {
-        result.warnings.push(`Left the task attachments untouched — a link puts them inside data that is kept (${promisedAt(nf.attachments) || '.claude/orcha.json'}).`)
-      }
     }
     if (opts.removeFiles) tidyDir(fs, path.join(folder, '.claude'), promised(false), root)
     if (!opts.removeFiles && backups > 0) result.kept.push(`${backups} database backup${backups === 1 ? '' : 's'} in .orcha/backups`)
@@ -943,8 +1019,7 @@ export async function removeProject(
   if (opts.removeFiles && facts.folder) {
     onPhase('removing-files')
     if (facts.matches) {
-      await removeFolderFiles(facts.folder, deps, result, opts.saveOutput !== false)
-      result.filesRemoved = true
+      result.filesRemoved = await removeFolderFiles(facts.folder, deps, result, opts.saveOutput !== false)
     } else {
       result.warnings.push('Left the folder untouched — it no longer belongs to this project.')
     }

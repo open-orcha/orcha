@@ -88,6 +88,17 @@ export const nodeRemoveFs: RemoveFs = {
     writeFileSync(tmp, text)
     renameSync(tmp, p)
   },
+  // rename puts the new file in the place of a link at `p`: the link's target is not written.
+  replaceText: (p, text) => {
+    const tmp = `${p}.${process.pid}.tmp`
+    try {
+      writeFileSync(tmp, text)
+      renameSync(tmp, p)
+    } catch (err) {
+      rmSync(tmp, { force: true })
+      throw err
+    }
+  },
   rmrf: (p) => rmSync(p, { recursive: true, force: true }),
   rmFile: (p) => rmSync(p, { force: true }),
   rmdirIfEmpty: (p) => {
