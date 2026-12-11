@@ -153,6 +153,21 @@ export function rememberNativeFolder(userDataDir: string, folder: string): void 
   }
 }
 
+/** Take `folder` out of the app's known native folders, so a removed project's "Stopped" card
+ *  does not come back (GH #289). Atomic write; best-effort, never throws. */
+export function forgetNativeFolder(userDataDir: string, folder: string): void {
+  const known = readKnownFolders(userDataDir)
+  if (!known.includes(folder)) return
+  try {
+    const file = knownFoldersPath(userDataDir)
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(known.filter((f) => f !== folder), null, 2) + '\n')
+    renameSync(tmp, file)
+  } catch {
+    /* a kept entry only shows the card again while .claude/orcha.json still says native */
+  }
+}
+
 export const defaultProbe: Probe = async (apiPort) => {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS)

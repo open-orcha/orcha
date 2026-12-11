@@ -8,6 +8,7 @@ import {
   STATE_FRESH_MS,
   defaultProbe,
   healthOf,
+  forgetNativeFolder,
   listNativeStacks,
   readKnownFolders,
   readRegistry,
@@ -209,5 +210,16 @@ describe('known native folders', () => {
     rememberNativeFolder(dir, '/Users/me/notes')
     rememberNativeFolder(dir, '/Users/me/archive')
     expect(readKnownFolders(dir)).toEqual(['/Users/me/notes', '/Users/me/archive'])
+  })
+
+  it('forgets exactly one folder (GH #289: a removed project must not come back)', () => {
+    const dir = path.join(root, 'userData')
+    forgetNativeFolder(dir, '/Users/me/notes') // no file yet: no throw
+    rememberNativeFolder(dir, '/Users/me/notes')
+    rememberNativeFolder(dir, '/Users/me/notes-web')
+    forgetNativeFolder(dir, '/Users/me/notes')
+    expect(readKnownFolders(dir)).toEqual(['/Users/me/notes-web'])
+    forgetNativeFolder(dir, '/Users/me/notes')
+    expect(readKnownFolders(dir)).toEqual(['/Users/me/notes-web'])
   })
 })

@@ -21,7 +21,12 @@ function memFs(files: Record<string, string>, dirs: string[] = []) {
   const fs: RemoveFs = {
     readText: (p) => f.get(p) ?? null,
     exists: (p) => f.has(p) || d.has(p),
+    size: (p) => (f.has(p) ? f.get(p)!.length : d.has(p) ? under(p).reduce((t, x) => t + (f.get(x)?.length ?? 0), 0) : null),
     listDir: (p) => (d.has(p) ? [...new Set(under(p).map((x) => x.slice(p.length + 1).split('/')[0]))] : null),
+    isSymlink: () => false,
+    realPath: (p) => (f.has(p) || d.has(p) ? p : null),
+    kind: (p) => (d.has(p) ? 'dir' : f.has(p) ? 'file' : 'missing'),
+    readLink: () => null,
     writeText: (p, t) => void f.set(p, t),
     rmrf: (p) => {
       f.delete(p)
@@ -399,5 +404,223 @@ describe('removeProject — agent worktrees through the CLI classification', () 
     ])
     expect(plan.worktrees[1].files).toEqual(['qa-runs/report.md'])
     expect(orchaCalls(run).every((c) => c.startsWith('worktrees list'))).toBe(true) // planning changes nothing
+  })
+})
+
+// ---- no-Docker (native) projects — GH #289 -------------------------------------------------
+
+const PLIST = `${HOME}/Library/LaunchAgents/io.openorcha.acme.plist`
+const DB = `${FOLDER}/.orcha/orcha.db`
+
+const nativeFiles = (): Record<string, string> => ({
+  [`${FOLDER}/src/index.ts`]: 'user code',
+  [`${FOLDER}/.git/HEAD`]: 'ref: refs/heads/main',
+  [DB]: 'x'.repeat(4000),
+  [`${DB}-wal`]: 'x'.repeat(96),
+  [`${FOLDER}/.orcha/state.json`]: JSON.stringify({ runtime: 'native', status: 'running', children: { api: { pid: 1 }, notifier: { pid: 2 } } }),
+  [`${FOLDER}/.orcha/logs/serve.log`]: 'log',
+  [`${FOLDER}/.orcha/backups/orcha-20261201.db`]: 'backup',
+  [`${FOLDER}/.claude/orcha.json`]: JSON.stringify({ project_name: 'acme', runtime: 'native', current_container_id: 'cid-acme' }),
+  [`${FOLDER}/.claude/.orcha-attachments/t1/shot.png`]: 'x'.repeat(900),
+  [`${FOLDER}/.claude/orcha-tabs/lead.json`]: '{}',
+  [`${FOLDER}/.claude/commands/orcha-inbox.md`]: '# inbox',
+  [`${FOLDER}/.claude/commands/my-own.md`]: '# mine',
+  [`${FOLDER}/.claude/CLAUDE.md`]: 'my notes',
+  [PLIST]: '<plist/>'
+})
+
+const dockerAbsent = (): RemoveDeps['docker'] =>
+  vi.fn(async () => {
+    throw Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' })
+  })
+
+/** A no-Docker project. Docker is ABSENT unless `docker` is given. The fake CLI does to the
+ *  files what the real one does: `down -v` refuses without --yes and else deletes the
+ *  database; `service uninstall` deletes the start-at-login file. */
+function nativeDeps(opts: { files?: Record<string, string>; docker?: RemoveDeps['docker']; downFails?: boolean; dbSurvives?: boolean } = {}) {
+  const mem = memFs(opts.files ?? nativeFiles())
+  const run = vi.fn(async (cmd: string, args: string[]) => {
+    if (cmd === 'git' && args.includes('list')) return { stdout: `worktree ${FOLDER}\nbranch refs/heads/main\n` }
+    if (cmd === 'orcha' && args[0] === 'down') {
+      if (opts.downFails) throw Object.assign(new Error('exit 1'), { stderr: 'orcha: could not stop the project' })
+      if (args.includes('-v')) {
+        if (!args.includes('--yes')) throw Object.assign(new Error('exit 1'), { stderr: 'refusing to delete the database without --yes' })
+        if (!opts.dbSurvives) for (const sfx of ['', '-wal', '-shm']) mem.files.delete(`${DB}${sfx}`)
+      }
+    }
+    if (cmd === 'orcha' && args[0] === 'service' && args[1] === 'uninstall') mem.files.delete(PLIST)
+    return { stdout: '' }
+  })
+  const d: RemoveDeps = { docker: opts.docker ?? dockerAbsent(), run, fs: mem.fs, home: HOME, processDeps: noProcs() }
+  /** The CLI lifecycle calls made (not the read-only `orcha worktrees …`). */
+  const cli = (): string[] => run.mock.calls.filter((c) => c[0] === 'orcha' && c[1][0] !== 'worktrees').map((c) => c[1].join(' '))
+  return { d, mem, run, cli }
+}
+
+describe('planRemoval — no-Docker project (GH #289)', () => {
+  it('needs no Docker: lists services, the start-at-login service and the data files with sizes', async () => {
+    const { d, mem } = nativeDeps()
+    const before = new Map(mem.files)
+    const plan = await planRemoval('orcha-acme', 'acme', FOLDER, d, 'native')
+    expect(plan.runtime).toBe('native')
+    expect(plan.folderMatches).toBe(true)
+    expect(plan.native).toEqual({
+      services: ['api', 'notifier'],
+      serviceInstalled: true,
+      dbFiles: [
+        { name: '.orcha/orcha.db', size: 4000 },
+        { name: '.orcha/orcha.db-wal', size: 96 }
+      ],
+      attachmentsSize: 900,
+      backups: 1
+    })
+    expect([plan.containers, plan.sandboxes, plan.networks, plan.images, plan.volumes]).toEqual([[], [], [], [], []])
+    expect(mem.files).toEqual(before) // planning changes nothing
+  })
+
+  it('reads a custom db_path from .claude/orcha.json', async () => {
+    const files = nativeFiles()
+    delete files[DB]
+    delete files[`${DB}-wal`]
+    files[`${FOLDER}/.claude/orcha.json`] = JSON.stringify({ project_name: 'acme', runtime: 'native', db_path: 'data/main.db' })
+    files[`${FOLDER}/data/main.db`] = 'x'.repeat(10)
+    const plan = await planRemoval('orcha-acme', 'acme', FOLDER, nativeDeps({ files }).d, 'native')
+    expect(plan.native?.dbFiles).toEqual([{ name: 'data/main.db', size: 10 }])
+  })
+
+  it('lists Docker items left from before the move off Docker, by exact label only', async () => {
+    const dk = fakeDocker()
+    const plan = await planRemoval('orcha-acme', 'acme', FOLDER, nativeDeps({ docker: dk.docker }).d, 'native')
+    expect(plan.containers).toEqual(['orcha-acme-portal-1', 'orcha-acme-db-1'])
+    expect(plan.volumes).toEqual([{ name: 'orcha-acme_pgdata', size: 66_800_000 }])
+  })
+
+  it('a Docker project still needs Docker (unchanged)', async () => {
+    const { d } = nativeDeps({ files: projectFiles() })
+    await expect(planRemoval('orcha-acme', 'acme', FOLDER, d)).rejects.toEqual({ code: 'DOCKER_UNAVAILABLE' })
+  })
+})
+
+describe('removeProject — no-Docker project (GH #289)', () => {
+  it('default: `orcha down` then `orcha service uninstall`, with Docker absent; every data file is kept', async () => {
+    const { d, mem, cli } = nativeDeps()
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, KEEP, d, () => {}, 'native')
+    expect(cli()).toEqual(['down', 'service uninstall'])
+    expect(mem.files.has(PLIST)).toBe(false)
+    for (const kept of [DB, `${DB}-wal`, `${FOLDER}/.orcha/backups/orcha-20261201.db`, `${FOLDER}/.claude/.orcha-attachments/t1/shot.png`, `${FOLDER}/.claude/orcha.json`, `${FOLDER}/.orcha/logs/serve.log`, `${FOLDER}/src/index.ts`]) {
+      expect(mem.files.has(kept), kept).toBe(true)
+    }
+    expect(r).toMatchObject({ dataDeleted: false, filesRemoved: false, warnings: [] })
+    expect(r.removed).toEqual(['Background services (api, notifier)', 'Start-at-login service'])
+    expect(r.kept).toEqual(['Data .orcha/orcha.db', 'Task attachments in .claude/.orcha-attachments', '1 database backup in .orcha/backups', `Your code in ${FOLDER}`])
+  })
+
+  it('deleteData: `orcha down -v --yes`; the database, attachments and .claude/orcha.json go; backups stay', async () => {
+    const { d, mem, cli } = nativeDeps()
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, { deleteData: true, removeFiles: false }, d, () => {}, 'native')
+    expect(cli()).toEqual(['down -v --yes', 'service uninstall'])
+    for (const gone of [DB, `${DB}-wal`, `${FOLDER}/.claude/.orcha-attachments/t1/shot.png`, `${FOLDER}/.claude/orcha.json`]) {
+      expect(mem.files.has(gone), gone).toBe(false)
+    }
+    for (const kept of [`${FOLDER}/.orcha/backups/orcha-20261201.db`, `${FOLDER}/.orcha/logs/serve.log`, `${FOLDER}/.claude/commands/orcha-inbox.md`, `${FOLDER}/src/index.ts`]) {
+      expect(mem.files.has(kept), kept).toBe(true)
+    }
+    expect(r.dataDeleted).toBe(true)
+    expect(r.removed).toEqual(expect.arrayContaining(['Data .orcha/orcha.db', 'Task attachments', '.claude/orcha.json']))
+    expect(r.kept).toContain('1 database backup in .orcha/backups')
+  })
+
+  it('deleteData: a database still on disk is an error, and nothing else is deleted (Try again is safe)', async () => {
+    const { d, mem } = nativeDeps({ dbSurvives: true })
+    await expect(removeProject('orcha-acme', 'acme', FOLDER, { deleteData: true, removeFiles: true }, d, () => {}, 'native')).rejects.toMatchObject({
+      code: 'ORCHA_FAILED',
+      stderr: expect.stringContaining(`still on disk: ${DB}`)
+    })
+    for (const kept of [`${FOLDER}/.claude/orcha.json`, `${FOLDER}/.claude/.orcha-attachments/t1/shot.png`, `${FOLDER}/.orcha/logs/serve.log`]) {
+      expect(mem.files.has(kept), kept).toBe(true)
+    }
+  })
+
+  it('a failing `orcha down` is the error (ORCHA_FAILED); nothing is removed', async () => {
+    const { d, mem, cli } = nativeDeps({ downFails: true })
+    const before = new Map(mem.files)
+    await expect(removeProject('orcha-acme', 'acme', FOLDER, KEEP, d, () => {}, 'native')).rejects.toEqual({
+      code: 'ORCHA_FAILED',
+      stderr: 'orcha: could not stop the project'
+    })
+    expect(cli()).toEqual(['down'])
+    expect(mem.files).toEqual(before)
+  })
+
+  it('removeFiles with the data kept: the database, backups, attachments and orcha.json stay; other Embodent files go', async () => {
+    const { d, mem } = nativeDeps()
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, { deleteData: false, removeFiles: true }, d, () => {}, 'native')
+    for (const kept of [DB, `${DB}-wal`, `${FOLDER}/.orcha/backups/orcha-20261201.db`, `${FOLDER}/.claude/.orcha-attachments/t1/shot.png`, `${FOLDER}/.claude/orcha.json`, `${FOLDER}/.claude/commands/my-own.md`, `${FOLDER}/.claude/CLAUDE.md`, `${FOLDER}/src/index.ts`, `${FOLDER}/.git/HEAD`]) {
+      expect(mem.files.has(kept), kept).toBe(true)
+    }
+    for (const gone of [`${FOLDER}/.orcha/state.json`, `${FOLDER}/.orcha/logs/serve.log`, `${FOLDER}/.claude/orcha-tabs/lead.json`, `${FOLDER}/.claude/commands/orcha-inbox.md`]) {
+      expect(mem.files.has(gone), gone).toBe(false)
+    }
+    expect(r.filesRemoved).toBe(true)
+    expect(r.removed).toContain('.orcha (except backups, orcha.db, orcha.db-wal)')
+    expect(r.removed).not.toContain('.claude/orcha.json')
+    expect(r.kept).toEqual(expect.arrayContaining(['Data .orcha/orcha.db', 'Project settings in .claude/orcha.json (needed to add the folder again)']))
+  })
+
+  it('removeFiles + deleteData: every Embodent file goes, the user’s code stays', async () => {
+    const { d, mem } = nativeDeps()
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, { deleteData: true, removeFiles: true }, d, () => {}, 'native')
+    expect([...mem.files.keys()].filter((p) => p.startsWith(`${FOLDER}/`)).sort()).toEqual(
+      [`${FOLDER}/.claude/CLAUDE.md`, `${FOLDER}/.claude/commands/my-own.md`, `${FOLDER}/.git/HEAD`, `${FOLDER}/src/index.ts`].sort()
+    )
+    expect(r).toMatchObject({ dataDeleted: true, filesRemoved: true })
+  })
+
+  it('never runs the CLI or touches files in a folder that is not this no-Docker project', async () => {
+    const files = nativeFiles()
+    files[`${FOLDER}/.claude/orcha.json`] = JSON.stringify({ project_name: 'acme-web', runtime: 'native' })
+    const { d, mem, cli } = nativeDeps({ files })
+    const before = new Map(mem.files)
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, { deleteData: true, removeFiles: true }, d, () => {}, 'native')
+    expect(cli()).toEqual([])
+    expect(mem.files).toEqual(before)
+    expect(r).toMatchObject({ filesRemoved: false, dataDeleted: false }) // the toast must not claim a delete
+    expect(r.warnings).toEqual(expect.arrayContaining([expect.stringContaining('Nothing was stopped or deleted'), expect.stringContaining('Left the folder untouched')]))
+  })
+
+  it('a folder whose orcha.json is a Docker project is not treated as this no-Docker project', async () => {
+    const { d, cli } = nativeDeps({ files: projectFiles() })
+    await removeProject('orcha-acme', 'acme', FOLDER, KEEP, d, () => {}, 'native')
+    expect(cli()).toEqual([])
+  })
+
+  it('removes Docker items left from before the move, by exact label; the old volume only with deleteData', async () => {
+    const dk = fakeDocker()
+    const { d } = nativeDeps({ docker: dk.docker })
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, KEEP, d, () => {}, 'native')
+    expect(dk.calls).toContainEqual(['compose', '-p', 'orcha-acme', 'down'])
+    expect(dk.state().volumes).toEqual(['orcha-acme_pgdata\torcha-acme', 'orcha-acme-web_pgdata\torcha-acme-web'])
+    expect(dk.state().containers.every((c) => c.includes('orcha-acme-web'))).toBe(true)
+    expect(r.kept).toContain('Data orcha-acme_pgdata')
+  })
+
+  it('a Docker failure on those leftovers is a warning, never the error', async () => {
+    const dk = fakeDocker()
+    let down = false
+    const docker: RemoveDeps['docker'] = async (args) => {
+      if (args[0] === 'compose') down = true
+      if (down) throw Object.assign(new Error('x'), { stderr: 'Cannot connect to the Docker daemon' })
+      return dk.docker(args)
+    }
+    const { d, mem } = nativeDeps({ docker })
+    const r = await removeProject('orcha-acme', 'acme', FOLDER, KEEP, d, () => {}, 'native')
+    expect(r.warnings).toContain('Some old Docker items of this project could not be removed.')
+    expect(mem.files.has(PLIST)).toBe(false)
+  })
+
+  it('reports phases in order', async () => {
+    const phases: string[] = []
+    await removeProject('orcha-acme', 'acme', FOLDER, { deleteData: true, removeFiles: true }, nativeDeps().d, (p) => phases.push(p), 'native')
+    expect(phases).toEqual(['stopping', 'removing', 'deleting-data', 'removing-files', 'cleaning'])
   })
 })

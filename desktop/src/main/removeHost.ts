@@ -5,7 +5,7 @@
  *  add it again to bring it back" instead of calling that volume an orphan. An entry is
  *  dropped when the data is deleted or the project is added back. */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { dockerPath } from './dockerExec'
@@ -49,9 +49,53 @@ export const nodeRemoveFs: RemoveFs = {
     }
   },
   exists: (p) => existsSync(p),
+  size: (p) => {
+    const walk = (q: string): number => {
+      const st = lstatSync(q)
+      if (!st.isDirectory()) return st.size
+      return readdirSync(q).reduce((t, n) => t + walk(path.join(q, n)), 0)
+    }
+    try {
+      return walk(p)
+    } catch {
+      return null
+    }
+  },
   listDir: (p) => {
     try {
       return readdirSync(p)
+    } catch {
+      return null
+    }
+  },
+  isSymlink: (p) => {
+    try {
+      return lstatSync(p).isSymbolicLink()
+    } catch {
+      return false
+    }
+  },
+  realPath: (p) => {
+    try {
+      // .native: the names as the disk has them (letter case on macOS), so one file has one path.
+      return realpathSync.native(p)
+    } catch {
+      return null
+    }
+  },
+  kind: (p) => {
+    try {
+      return statSync(p).isDirectory() ? 'dir' : 'file'
+    } catch (err) {
+      // Only "no such file" proves that nothing is there; anything else (no permission, a
+      // loop of links) leaves it open.
+      const code = (err as NodeJS.ErrnoException | null)?.code
+      return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unreadable'
+    }
+  },
+  readLink: (p) => {
+    try {
+      return readlinkSync(p)
     } catch {
       return null
     }
@@ -60,6 +104,17 @@ export const nodeRemoveFs: RemoveFs = {
     const tmp = `${p}.${process.pid}.tmp`
     writeFileSync(tmp, text)
     renameSync(tmp, p)
+  },
+  // rename puts the new file in the place of a link at `p`: the link's target is not written.
+  replaceText: (p, text) => {
+    const tmp = `${p}.${process.pid}.tmp`
+    try {
+      writeFileSync(tmp, text)
+      renameSync(tmp, p)
+    } catch (err) {
+      rmSync(tmp, { force: true })
+      throw err
+    }
   },
   rmrf: (p) => rmSync(p, { recursive: true, force: true }),
   rmFile: (p) => rmSync(p, { force: true }),
