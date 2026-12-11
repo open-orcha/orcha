@@ -1,4 +1,4 @@
-/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 to 6).
+/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 to 7).
  *  Real temp folders and the real nodeRemoveFs, so links behave as they do on a Mac. */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -871,4 +871,166 @@ describe('Remove project: what one worktree saves protects the worktrees after i
       if (lockedDir) fs.chmodSync(lockedDir, 0o700)
     }
   })
+})
+
+describe('Remove project: a ".." in a link text is taken where the system takes it (review round 7)', () => {
+  for (const dotdot of [true, false]) {
+    it(`a saved report through a linked folder ${dotdot ? 'and ".."' : '(control: no "..")'} keeps the link and the content, with the data deleted`, async () => {
+      const { folder, put, remove } = fixture()
+      const target = put('.claude/.orcha-attachments/report.md', 'retained content')
+      put('.claude/.orcha-attachments/other.png', 'attachment')
+      fs.mkdirSync(path.join(folder, 'shelf/deep'), { recursive: true })
+      fs.symlinkSync(target, path.join(folder, 'shelf/report.md'))
+      const via = path.join(folder, '.orcha/via')
+      fs.symlinkSync(path.join(folder, 'shelf', dotdot ? 'deep' : ''), via)
+      const saved = put('.orcha/saved-output/keep.txt', 'plain')
+      const link = path.join(folder, '.orcha/saved-output/report.md')
+      fs.symlinkSync(via + (dotdot ? '/../report.md' : '/report.md'), link)
+      const result = await remove({ deleteData: true, removeFiles: true })
+      expect(fs.readFileSync(link, 'utf8')).toBe('retained content')
+      expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+      expect(fs.readFileSync(saved, 'utf8')).toBe('plain')
+      expect(fs.existsSync(path.join(folder, '.claude/.orcha-attachments/other.png'))).toBe(false)
+      expect(result.removed).toContain('Task attachments (except the data that is kept)')
+      expect(result.kept).toContain('Saved agent output in .orcha/saved-output')
+    })
+  }
+
+  it('the folder that a ".." leaves stays, and the cleanup still empties what is around it', async () => {
+    const { folder, put, remove } = fixture()
+    const content = put('.claude/orcha-tabs/a/report.md', 'retained content')
+    put('.claude/orcha-tabs/a/deep/scratch.txt', 'scratch')
+    put('.claude/orcha-tabs/tab.json', '{}')
+    fs.symlinkSync(path.join(folder, '.claude/orcha-tabs/a/deep'), path.join(folder, '.orcha/via'))
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    const link = path.join(folder, '.orcha/saved-output/report.md')
+    fs.symlinkSync(path.join(folder, '.orcha/via') + '/../report.md', link)
+    expect(fs.readFileSync(link, 'utf8')).toBe('retained content')
+    await remove()
+    expect(fs.readFileSync(link, 'utf8')).toBe('retained content')
+    expect(fs.readFileSync(content, 'utf8')).toBe('retained content')
+    expect(fs.statSync(path.join(folder, '.claude/orcha-tabs/a/deep')).isDirectory()).toBe(true)
+    expect(fs.existsSync(path.join(folder, '.claude/orcha-tabs/tab.json'))).toBe(false)
+  })
+
+  it('a link text that goes up with ".." from saved output does not stop the cleanup of .orcha', async () => {
+    const { folder, put, remove } = fixture()
+    const content = put('.claude/orcha-tabs/report.md', 'retained content')
+    fs.mkdirSync(path.join(folder, '.claude/orcha-tabs/x'), { recursive: true })
+    put('.orcha/state.json', '{}')
+    fs.mkdirSync(path.join(folder, '.orcha/saved-output'), { recursive: true })
+    const link = path.join(folder, '.orcha/saved-output/report.md')
+    fs.symlinkSync('../../.claude/orcha-tabs/x/../report.md', link)
+    expect(fs.readFileSync(link, 'utf8')).toBe('retained content')
+    const result = await remove()
+    expect(fs.readFileSync(link, 'utf8')).toBe('retained content')
+    expect(fs.readFileSync(content, 'utf8')).toBe('retained content')
+    expect(fs.statSync(path.join(folder, '.claude/orcha-tabs/x')).isDirectory()).toBe(true)
+    expect(fs.existsSync(path.join(folder, '.orcha/state.json'))).toBe(false)
+    expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+    expect(result.filesRemoved).toBe(true)
+  })
+
+  it('a database path set with ".." after a linked folder: the real file is the data, and the link on its way stays', async () => {
+    const { folder, put, deps, remove } = fixture('native', '.orcha/via/../live.db')
+    const db = put('store/live.db', 'custom database')
+    fs.mkdirSync(path.join(folder, 'store/deep'))
+    const via = path.join(folder, '.orcha/via')
+    fs.symlinkSync(path.join(folder, 'store/deep'), via)
+    const asSet = path.join(folder, '.orcha/via') + '/../live.db'
+    expect(fs.readFileSync(asSet, 'utf8')).toBe('custom database')
+    const plan = await planRemoval('orcha-review', 'review', folder, deps, 'native')
+    expect(plan.native?.dbFiles.length).toBe(1)
+    await remove()
+    expect(fs.readFileSync(asSet, 'utf8')).toBe('custom database')
+    expect(fs.readFileSync(db, 'utf8')).toBe('custom database')
+    expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+  })
+})
+
+describe('Remove project: the links in the path above a kept place stay (review round 7)', () => {
+  for (const arrangement of ['direct', 'via', 'multi'] as const) {
+    it(`.orcha is a link (${arrangement}): the database and saved output stay reachable by their set paths`, async () => {
+      const { folder, put, remove } = fixture()
+      put('.orcha/saved-output/report.md', 'retained report')
+      const dataRoot = path.join(folder, 'data-root')
+      fs.renameSync(path.join(folder, '.orcha'), dataRoot)
+      put('.claude/orcha-tabs/tab.json', '{}')
+      const via = path.join(folder, '.claude/orcha-tabs/via')
+      if (arrangement === 'multi') {
+        fs.mkdirSync(path.join(folder, 'shelf'))
+        fs.symlinkSync(dataRoot, path.join(folder, 'shelf/content'))
+        fs.symlinkSync(path.join(folder, 'shelf'), via)
+        fs.symlinkSync(via + '/content', path.join(folder, '.orcha'))
+      } else if (arrangement === 'via') {
+        fs.symlinkSync(dataRoot, via)
+        fs.symlinkSync(via, path.join(folder, '.orcha'))
+      } else {
+        fs.symlinkSync(dataRoot, path.join(folder, '.orcha'))
+      }
+      const result = await remove()
+      expect(fs.readFileSync(path.join(folder, '.orcha/orcha.db'), 'utf8')).toBe('database')
+      expect(fs.readFileSync(path.join(folder, '.orcha/saved-output/report.md'), 'utf8')).toBe('retained report')
+      // The cleanup still does its work around the links that stay.
+      expect(fs.existsSync(path.join(folder, '.claude/orcha-tabs/tab.json'))).toBe(false)
+      if (arrangement !== 'direct') expect(fs.lstatSync(via).isSymbolicLink()).toBe(true)
+      expect(result.kept).toContain('Data .orcha/orcha.db')
+    })
+  }
+
+  it('a kept link is only the link: .claude as a link to a folder inside the project is still cleaned', async () => {
+    const { folder, put, remove } = fixture()
+    fs.renameSync(path.join(folder, '.claude'), path.join(folder, 'dot-claude'))
+    fs.symlinkSync(path.join(folder, 'dot-claude'), path.join(folder, '.claude'))
+    put('dot-claude/orcha-tabs/tab.json', '{}')
+    const result = await remove()
+    expect(fs.existsSync(path.join(folder, 'dot-claude/orcha-tabs'))).toBe(false)
+    expect(fs.lstatSync(path.join(folder, '.claude')).isSymbolicLink()).toBe(true)
+    expect(JSON.parse(fs.readFileSync(path.join(folder, '.claude/orcha.json'), 'utf8')).project_name).toBe('review')
+    expect(result.removed).toContain('.claude/orcha-tabs')
+  })
+})
+
+describe('Remove project: the kept list is read again after a worktree removal that fails (review round 7)', () => {
+  for (const failFirst of [true, false]) {
+    it(`the first removal saves a link into the second worktree and ${failFirst ? 'then fails' : 'succeeds (control)'}: the second worktree is kept`, async () => {
+      const { folder, put, deps, remove } = fixture()
+      const first = path.join(folder, '.orcha-worktrees/agent-a')
+      const second = path.join(folder, '.orcha-worktrees/agent-b')
+      put('.orcha-worktrees/agent-a/result.md', 'result')
+      const report = put('.orcha-worktrees/agent-b/report.md', 'tracked report')
+      const saved = path.join(folder, '.orcha/saved-output/agent-a/result.md')
+      const asked: string[] = []
+      const baseRun = deps.run
+      deps.run = async (cmd, args, cwd) => {
+        if (cmd === 'orcha' && args[0] === 'worktrees') {
+          if (args[1] === 'list') {
+            const state = (i: number): string => (!args.includes('--offline') ? 'in-use' : i === 0 ? 'has-output' : 'clean')
+            return { stdout: JSON.stringify({ ok: true, items: [first, second].map((p, i) => ({ path: p, state: state(i), branch: `orcha/agent-${i === 0 ? 'a' : 'b'}` })) }) }
+          }
+          if (args[1] === 'remove') {
+            asked.push(path.basename(args[2]))
+            if (args[2] === first) {
+              // As the CLI does: the output is saved first, the worktree goes last.
+              fs.mkdirSync(path.dirname(saved), { recursive: true })
+              fs.symlinkSync(path.join(second, 'report.md'), saved)
+              if (failFirst) return { stdout: JSON.stringify({ ok: false, reason: 'git could not remove it' }) }
+            }
+            fs.rmSync(args[2], { recursive: true })
+            return { stdout: JSON.stringify({ ok: true, branch_note: 'deleted' }) }
+          }
+          throw new Error(`unexpected worktree operation: ${args.join(' ')}`)
+        }
+        return baseRun(cmd, args, cwd)
+      }
+      const result = await remove()
+      expect(asked).toEqual(['agent-a'])
+      expect(fs.readFileSync(saved, 'utf8')).toBe('tracked report')
+      expect(fs.readFileSync(report, 'utf8')).toBe('tracked report')
+      expect(fs.existsSync(first)).toBe(failFirst)
+      expect(result.warnings).toContain('Kept worktree agent-b — it holds data that is kept.')
+      if (failFirst) expect(result.warnings).toContain('Kept worktree agent-a — git could not remove it.')
+      expect(result.removed).not.toContain('Worktree agent-b')
+    })
+  }
 })

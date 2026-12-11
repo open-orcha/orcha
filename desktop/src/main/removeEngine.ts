@@ -170,8 +170,11 @@ function folderFacts(project: string, folder: string | null, fs: RemoveFs, runti
 /** `a` is `b`, or lies below it. */
 const within = (a: string, b: string): boolean => a === b || a.startsWith(b.endsWith(path.sep) ? b : `${b}${path.sep}`)
 
-/** `p` with every symbolic link resolved, also when its last parts do not exist. */
+/** `p` with every symbolic link resolved, also when its last parts do not exist. A path that
+ *  exists is resolved by the system as written (a `..` after a link is not shortened first). */
 function canonical(fs: RemoveFs, p: string): string {
+  const direct = fs.realPath(p)
+  if (direct !== null) return direct
   let cur = path.resolve(p)
   const tail: string[] = []
   for (;;) {
@@ -193,29 +196,43 @@ export const KEEP_WALK_LIMIT = 20_000
 /** How many links one path may go through (the system's own limit is lower). */
 const MAX_LINK_HOPS = 40
 
-/** The way from the directory entry `start` (its parent has no link in it) to where it really
- *  is, one link at a time: every link entry on the way, each as its real parent plus its own
- *  name. `ok` is false when a link on the way cannot be read or the way does not end. */
-function linkChain(fs: RemoveFs, start: string): { links: string[]; ok: boolean } {
+/** The way from the path `start` to where it really is, one part at a time, as the system
+ *  goes: every link entry on the way (each as its real parent plus its own name), also the links
+ *  in the folders above `start`. A `..` is taken where it stands: it is the parent of the place
+ *  the parts before it really lead to, so a link text is never shortened before its links are
+ *  followed. `stops` are the folders a `..` step leaves: they must stay for the way to work.
+ *  `ok` is false when a link on the way cannot be read or the way does not end. */
+function linkChain(fs: RemoveFs, start: string): { links: string[]; stops: string[]; ok: boolean } {
   const links: string[] = []
-  const parts = (abs: string, root: string): string[] => abs.slice(root.length).split(path.sep).filter(Boolean)
-  const abs = path.resolve(start)
-  let cur = path.parse(abs).root
-  let todo = parts(abs, cur)
+  const stops: string[] = []
+  const parts = (text: string): string[] => text.split(path.sep).filter((s) => s !== '' && s !== '.')
+  const top = (abs: string): string => path.parse(abs).root
+  const abs = path.isAbsolute(start) ? start : `${process.cwd()}${path.sep}${start}`
+  let cur = top(abs)
+  let todo = parts(abs.slice(cur.length))
   while (todo.length > 0) {
-    const next = path.join(cur, todo.shift() as string)
+    const part = todo.shift() as string
+    if (part === '..') {
+      if (path.dirname(cur) !== cur) stops.push(cur)
+      cur = path.dirname(cur)
+      continue
+    }
+    const next = path.join(cur, part)
     if (!fs.isSymlink(next)) {
       cur = next
       continue
     }
     const text = fs.readLink(next)
-    if (text === null || links.length >= MAX_LINK_HOPS) return { links, ok: false }
+    if (text === null || text === '' || links.length >= MAX_LINK_HOPS) return { links, stops, ok: false }
     links.push(next)
-    const dest = path.resolve(cur, text)
-    cur = path.parse(dest).root
-    todo = [...parts(dest, cur), ...todo]
+    if (path.isAbsolute(text)) {
+      cur = top(text)
+      todo = [...parts(text.slice(cur.length)), ...todo]
+    } else {
+      todo = [...parts(text), ...todo]
+    }
   }
-  return { links, ok: true }
+  return { links, stops, ok: true }
 }
 
 /** The link entry `p` with its parent resolved and its name as the disk has it (a link text can
@@ -234,24 +251,35 @@ function diskEntry(fs: RemoveFs, p: string): string {
  *  every directory a link leads to (each place once, so a loop of links ends).
  *  A link can lead to its content through other links (a saved report that is a link to
  *  `.orcha/via/report.md`, where `via` is a link to a folder): each link on that way that is
- *  inside the project `root` is in the result too, because the content cannot be reached
- *  without it.
+ *  inside the project `root` is in `links`, because the content cannot be reached without it.
+ *  The same for the links in the folders above a kept place (`.orcha` can be a link to a
+ *  link). `stops` are the folders inside `root` that a `..` on such a way leaves.
  *  `complete` is false when the answer is not certain: there are more than KEEP_WALK_LIMIT
  *  entries to read, a folder cannot be read, or a link cannot be followed for a reason other
  *  than "nothing is there". A cleanup must then delete nothing. */
-function linkTargets(fs: RemoveFs, paths: string[], root: string | null): { targets: string[]; complete: boolean } {
+function linkTargets(
+  fs: RemoveFs,
+  paths: string[],
+  root: string | null
+): { targets: string[]; links: string[]; stops: string[]; complete: boolean } {
   const targets = new Set<string>()
+  const links = new Set<string>()
+  const stops = new Set<string>()
   const seen = new Set<string>()
   let left = KEEP_WALK_LIMIT
   let certain = true
-  /** Where the entry `p` (its parent is resolved) really is; null when nothing is there. */
+  /** Where the path `p` really is; null when nothing is there. */
   const follow = (p: string): string | null => {
     const chain = linkChain(fs, p)
     left -= chain.links.length
     if (root !== null) {
       for (const link of chain.links) {
         const entry = diskEntry(fs, link)
-        if (within(entry, root)) targets.add(entry)
+        if (within(entry, root)) links.add(entry)
+      }
+      for (const stop of chain.stops) {
+        const entry = diskEntry(fs, stop)
+        if (within(entry, root)) stops.add(entry)
       }
     }
     const real = fs.realPath(p)
@@ -287,10 +315,12 @@ function linkTargets(fs: RemoveFs, paths: string[], root: string | null): { targ
       if (fs.kind(p) === 'unreadable') certain = false
       continue
     }
-    const real = follow(entryPath(fs, p))
+    // From the path as written (a `..` in it stays where it is): a link in a folder above the
+    // kept place is on the way too.
+    const real = follow(path.isAbsolute(p) ? p : path.resolve(p))
     if (real !== null) walk(real)
   }
-  return { targets: [...targets], complete: certain && left >= 0 }
+  return { targets: [...targets], links: [...links], stops: [...stops], complete: certain && left >= 0 }
 }
 
 const presentPaths = (fs: RemoveFs, paths: string[]): string[] => paths.filter((p) => fs.exists(p) || fs.isSymlink(p))
@@ -298,30 +328,49 @@ const presentPaths = (fs: RemoveFs, paths: string[]): string[] => paths.filter((
 /** The links below the kept places `paths` could all be read and followed (see linkTargets). */
 const keepComplete = (fs: RemoveFs, paths: string[]): boolean => linkTargets(fs, paths, null).complete
 
+/** What a cleanup must not delete. */
+interface Keep {
+  /** Kept places: each one and everything below it. */
+  whole: string[]
+  /** Link entries on the way to kept places: the entry itself only. What is written below a
+   *  link is somewhere else, and that place is in `whole` when it is kept. */
+  links: string[]
+}
+
+const NO_KEEP: Keep = { whole: [], links: [] }
+
 /** What a cleanup must not delete, as written and with links resolved, what the links below it
  *  lead to, and the links inside the project `root` on the way there. Only what exists counts.
  *  When that cannot be established for certain (see linkTargets), everything counts as kept: a
  *  cleanup then deletes nothing. */
-function keepInfo(fs: RemoveFs, paths: string[], root: string | null): { keep: string[]; complete: boolean } {
+function keepInfo(fs: RemoveFs, paths: string[], root: string | null): { keep: Keep; complete: boolean } {
   const present = presentPaths(fs, paths)
   const below = linkTargets(fs, paths, root)
-  const all = [...present.flatMap((p) => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]), ...below.targets]
-  if (!below.complete) all.push(path.parse(path.resolve(paths[0] ?? path.sep)).root)
-  return { keep: [...new Set(all)], complete: below.complete }
+  const whole = [...present.flatMap((p) => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]), ...below.targets]
+  // A folder that a `..` leaves must stay a folder. One that holds kept data or a kept link
+  // stays anyway (a cleanup empties a folder around them, it never removes it), and so does
+  // one inside kept data; any other is kept whole.
+  for (const stop of [...below.stops].sort((a, b) => b.length - a.length)) {
+    if (![...whole, ...below.links].some((k) => within(k, stop)) && !whole.some((k) => within(stop, k))) whole.push(stop)
+  }
+  if (!below.complete) whole.push(path.parse(path.resolve(paths[0] ?? path.sep)).root)
+  return { keep: { whole: [...new Set(whole)], links: below.links }, complete: below.complete }
 }
 
-const keepSet = (fs: RemoveFs, paths: string[], root: string | null): string[] => keepInfo(fs, paths, root).keep
+const keepSet = (fs: RemoveFs, paths: string[], root: string | null): Keep => keepInfo(fs, paths, root).keep
 
 /** Every place `p` can be: as written, with its parent resolved, with all links resolved. */
 const forms = (fs: RemoveFs, p: string): string[] => [path.resolve(p), entryPath(fs, p), canonical(fs, p)]
 
-/** `p` is kept data or lies inside kept data (also when a link leads there). */
-const insideKept = (fs: RemoveFs, p: string, keep: string[]): boolean => forms(fs, p).some((h) => keep.some((k) => within(h, k)))
+/** `p` is kept data or lies inside kept data (also when a link leads there), or is a kept link. */
+const insideKept = (fs: RemoveFs, p: string, keep: Keep): boolean =>
+  forms(fs, p).some((h) => keep.whole.some((k) => within(h, k)) || keep.links.includes(h))
 
-/** `p` is kept data, lies inside kept data, or kept data is below it (through a link or not). */
-function holdsKept(fs: RemoveFs, p: string, keep: string[]): boolean {
+/** `p` is kept data, lies inside kept data, or kept data or a kept link is below it (through a
+ *  link or not). */
+function holdsKept(fs: RemoveFs, p: string, keep: Keep): boolean {
   const here = forms(fs, p)
-  return keep.some((k) => here.some((h) => within(k, h) || within(h, k)))
+  return here.some((h) => keep.whole.some((k) => within(k, h) || within(h, k)) || keep.links.some((l) => within(l, h)))
 }
 
 /** `p` is really inside the project `root`: the place its directory entry is in, and (when
@@ -336,7 +385,7 @@ type Removal = 'removed' | 'partial' | 'kept' | 'outside'
  *    through a link) is left, a directory that holds kept data is emptied around it, and a
  *    symbolic link that leads to kept data is left whole (the link is never walked);
  *  - nothing outside `root` is deleted: an entry reached through a linked parent is left. */
-function guardedRemove(fs: RemoveFs, p: string, keep: string[], root: string, file = false): Removal {
+function guardedRemove(fs: RemoveFs, p: string, keep: Keep, root: string, file = false): Removal {
   if (!insideRoot(fs, p, root)) return 'outside'
   if (!holdsKept(fs, p, keep)) {
     if (file) fs.rmFile(p)
@@ -377,9 +426,12 @@ function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDe
     raw = null
   }
   let db = typeof raw === 'string' && raw ? raw : path.join('.orcha', 'orcha.db')
-  if (db === '~' || db.startsWith('~/')) db = path.join(deps.home, db.slice(1))
-  if (!path.isAbsolute(db)) db = path.join(folder, db)
-  db = path.normalize(db)
+  if (db === '~' || db.startsWith('~/')) db = `${deps.home}${db.slice(1)}`
+  if (!path.isAbsolute(db)) db = `${folder}${path.sep}${db}`
+  // A `..` in the set path means what the system says (the CLI opens the path as written): it
+  // is the parent of the place the parts before it really lead to, and a link before it changes
+  // that. So such a path stays as written, and the links on its way are kept with the data.
+  if (!db.split(path.sep).includes('..')) db = path.normalize(db)
   // `orcha down -v` unlinks the configured path. When that path is a link, the database is the
   // file behind it (SQLite keeps the -wal / -shm files next to that file).
   let backing: string[] = []
@@ -406,13 +458,13 @@ function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDe
 }
 
 /** What guardedRemove does with the single file `p`, without doing it. */
-const fileFate = (fs: RemoveFs, p: string, keep: string[], root: string): 'removed' | 'kept' | 'outside' =>
+const fileFate = (fs: RemoveFs, p: string, keep: Keep, root: string): 'removed' | 'kept' | 'outside' =>
   !insideRoot(fs, p, root) ? 'outside' : holdsKept(fs, p, keep) ? 'kept' : 'removed'
 
 /** What a pid-file cleanup must never delete: the project's data and the files that prove the
  *  folder is the project's (a pid path can be a link to any of them). */
-function pidKeep(fs: RemoveFs, folder: string | null, nf: NativeFacts | null): string[] {
-  if (!folder) return []
+function pidKeep(fs: RemoveFs, folder: string | null, nf: NativeFacts | null): Keep {
+  if (!folder) return NO_KEEP
   return keepSet(
     fs,
     [
@@ -591,10 +643,10 @@ async function removeFolderFiles(
 ): Promise<boolean> {
   const { fs } = deps
   const root = canonical(fs, folder)
-  // Only what exists is kept, so the list is read again after every worktree that is removed:
-  // removing a worktree can be what first creates .orcha/saved-output, and what it saves can
-  // be a link into a worktree that comes later.
-  const keepNow = (): { keep: string[]; complete: boolean } => keepInfo(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths], root)
+  // Only what exists is kept, so the list is read again after every attempt to remove a
+  // worktree (also one that fails): removing a worktree can be what first creates
+  // .orcha/saved-output, and what it saves can be a link into a worktree that comes later.
+  const keepNow = (): { keep: Keep; complete: boolean } => keepInfo(fs, [path.join(folder, '.orcha', 'saved-output'), ...keepPaths], root)
   let now = keepNow()
   if (!now.complete) {
     result.warnings.push(TOO_MUCH_KEPT_FILES)
@@ -631,13 +683,15 @@ async function removeFolderFiles(
         continue
       }
       const res = await removeOne(folder, wt.path, deps.run)
+      // Also after an attempt that failed: the CLI saves the output first, so a removal that
+      // fails at its last step has already changed what is kept.
+      now = keepNow()
       if (!res.ok) {
         result.warnings.push(`Kept worktree ${name} — ${res.reason || 'it could not be removed safely'}.`)
         continue
       }
       result.removed.push(`Worktree ${name}`)
       if (res.branchNote === 'deleted' && wt.branch) result.removed.push(`Branch ${wt.branch}`)
-      now = keepNow()
     }
   } else if (trees === null) {
     if ((fs.listDir(path.join(folder, '.orcha-worktrees')) ?? []).length > 0) {
@@ -657,6 +711,7 @@ async function removeFolderFiles(
         now = keepNow()
       } catch {
         result.warnings.push(`Kept worktree ${name} — it has uncommitted changes.`)
+        now = keepNow()
         continue
       }
       if (!isQuorateBranch(wt.branch)) continue
@@ -754,7 +809,7 @@ async function removeFolderFiles(
 
 /** Remove the directory `p` when it is empty — only a real directory of the project `root`
  *  (never a link, never a place a link leads to outside, never kept data). */
-function tidyDir(fs: RemoveFs, p: string, keep: string[], root: string): void {
+function tidyDir(fs: RemoveFs, p: string, keep: Keep, root: string): void {
   if (fs.isSymlink(p) || !insideRoot(fs, p, root, true) || insideKept(fs, p, keep)) return
   fs.rmdirIfEmpty(p)
 }
@@ -871,7 +926,7 @@ async function removeNative(
     : []
   /** The promise as a keep list. `settings` adds the settings file: it stays until the last
    *  step, because a Try again needs it to recognise the folder. */
-  const promised = (settings: boolean): string[] => keepSet(fs, [...promisedPaths, ...(settings && cfg ? [cfg] : [])], folder ? root : null)
+  const promised = (settings: boolean): Keep => keepSet(fs, [...promisedPaths, ...(settings && cfg ? [cfg] : [])], folder ? root : null)
   /** The promised places that `p` is in, or that are inside `p` (as the dialog names them). */
   const promisedAt = (p: string): string =>
     promisedPaths.filter((k) => present(k) && holdsKept(fs, p, keepSet(fs, [k], folder ? root : null))).map((k) => shown(folder, k)).join(', ')
