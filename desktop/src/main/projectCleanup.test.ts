@@ -5,6 +5,7 @@ import {
   folderBelongsTo,
   isQuorateBranch,
   isSafeFolder,
+  nativeFolderBelongsTo,
   parseContainers,
   parseDiskSizes,
   parseImages,
@@ -206,5 +207,17 @@ describe('sizes', () => {
     expect(s.images.get('orcha-acme-portal:latest')).toBe(24_900_000)
     expect(s.volumes.get('orcha-acme_pgdata')).toBe(66_800_000)
     expect(parseDiskSizes('not json').images.size).toBe(0)
+  })
+})
+
+describe('nativeFolderBelongsTo (GH #289)', () => {
+  it('needs runtime native AND this exact project name (project_name, else the folder name)', () => {
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme', '{"runtime":"native","project_name":"acme"}')).toBe(true)
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme', '{"runtime":"native"}')).toBe(true)
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme', '{"runtime":"native","project_name":"acme-web"}')).toBe(false)
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme-web', '{"runtime":"native"}')).toBe(false)
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme', '{"project_name":"acme"}')).toBe(false) // a Docker project
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme', null)).toBe(false)
+    expect(nativeFolderBelongsTo('orcha-acme', '/Users/me/acme', 'not json')).toBe(false)
   })
 })

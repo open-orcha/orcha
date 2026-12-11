@@ -5,7 +5,7 @@
  *  add it again to bring it back" instead of calling that volume an orphan. An entry is
  *  dropped when the data is deleted or the project is added back. */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { dockerPath } from './dockerExec'
@@ -49,6 +49,18 @@ export const nodeRemoveFs: RemoveFs = {
     }
   },
   exists: (p) => existsSync(p),
+  size: (p) => {
+    const walk = (q: string): number => {
+      const st = lstatSync(q)
+      if (!st.isDirectory()) return st.size
+      return readdirSync(q).reduce((t, n) => t + walk(path.join(q, n)), 0)
+    }
+    try {
+      return walk(p)
+    } catch {
+      return null
+    }
+  },
   listDir: (p) => {
     try {
       return readdirSync(p)

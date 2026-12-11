@@ -13,7 +13,7 @@
  *  Every docker call is an argv array (never a shell string) naming exact resources selected
  *  by projectCleanup.ts. Electron-free, deps injected — removeEngine.test.ts. */
 import path from 'node:path'
-import type { RemoveOptions, RemovePhase, RemovePlan, RemoveResult } from '../shared/types'
+import type { RemoveOptions, RemovePhase, RemovePlan, RemoveResult, StackRuntime } from '../shared/types'
 import { killLingeringDaemons, nodeProcessDeps, type ProcessDeps } from './daemonCleanup'
 import { classifyFolder, removeOne, saveOutput } from './agentWorktrees'
 import {
@@ -30,6 +30,7 @@ import {
   folderBelongsTo,
   isQuorateBranch,
   isSafeFolder,
+  nativeFolderBelongsTo,
   parseContainers,
   parseDiskSizes,
   parseImages,
@@ -51,6 +52,9 @@ const STDERR_TAIL = 500
 export interface RemoveFs {
   readText(p: string): string | null
   exists(p: string): boolean
+  /** Bytes of a file, or of everything under a directory; null when missing / unreadable.
+   *  Optional: without it the dialog shows native data without a size. */
+  size?(p: string): number | null
   listDir(p: string): string[] | null
   writeText(p: string, text: string): void
   /** Recursive remove (missing is fine). */
@@ -111,6 +115,21 @@ async function inventory(project: string, cid: string | null, deps: RemoveDeps):
   }
 }
 
+const EMPTY_INVENTORY: Inventory = { containers: [], sandboxes: [], networks: [], volumes: [], images: [] }
+
+const hasDockerItems = (inv: Inventory): boolean =>
+  inv.containers.length + inv.sandboxes.length + inv.networks.length + inv.volumes.length + inv.images.length > 0
+
+/** A no-Docker project never needs Docker (GH #289). Items left from before a move off Docker
+ *  are listed when Docker answers; when it does not, there is nothing to act on. */
+async function leftoverInventory(project: string, cid: string | null, deps: RemoveDeps): Promise<Inventory> {
+  try {
+    return await inventory(project, cid, deps)
+  } catch {
+    return EMPTY_INVENTORY
+  }
+}
+
 interface FolderFacts {
   folder: string | null
   /** The folder demonstrably belongs to this project (safe to `orcha down` / clean). */
@@ -118,7 +137,7 @@ interface FolderFacts {
   cid: string | null
 }
 
-function folderFacts(project: string, folder: string | null, fs: RemoveFs): FolderFacts {
+function folderFacts(project: string, folder: string | null, fs: RemoveFs, runtime: StackRuntime = 'docker'): FolderFacts {
   if (!isSafeFolder(folder)) return { folder: null, matches: false, cid: null }
   const compose = fs.readText(path.join(folder, '.orcha', 'docker-compose.yml'))
   const cfgText = fs.readText(path.join(folder, '.claude', 'orcha.json'))
@@ -129,9 +148,64 @@ function folderFacts(project: string, folder: string | null, fs: RemoveFs): Fold
   } catch {
     cid = null
   }
-  const matches = folderBelongsTo(project, compose, cfgText)
+  const matches = runtime === 'native' ? nativeFolderBelongsTo(project, folder, cfgText) : folderBelongsTo(project, compose, cfgText)
   return { folder, matches, cid: matches ? cid : null }
 }
+
+/** What a no-Docker project keeps on disk (orcha-cli: cli_runtime_mode.db_path, cli_service
+ *  plist_path, cli_serve state.json). `folder` is null when it is unknown or not this project's. */
+interface NativeFacts {
+  /** The SQLite database and its `-wal` / `-shm` companions (absolute; may not exist). */
+  dbPaths: string[]
+  /** Children of `.orcha/` that hold the database — kept when the data is kept. */
+  dbChildren: string[]
+  attachments: string | null
+  backups: string | null
+  /** `~/Library/LaunchAgents/io.openorcha.<name>.plist` (the start-at-login service). */
+  plist: string
+  /** The background processes a running `orcha serve` reports. */
+  services: string[]
+}
+
+function nativeFacts(folder: string | null, projectShort: string, deps: RemoveDeps): NativeFacts {
+  const { fs } = deps
+  const plist = path.join(deps.home, 'Library', 'LaunchAgents', `io.openorcha.${projectShort}.plist`)
+  if (!folder) return { dbPaths: [], dbChildren: [], attachments: null, backups: null, plist, services: [] }
+  let raw: unknown = null
+  try {
+    raw = (JSON.parse(fs.readText(path.join(folder, '.claude', 'orcha.json')) ?? 'null') as { db_path?: unknown } | null)?.db_path
+  } catch {
+    raw = null
+  }
+  let db = typeof raw === 'string' && raw ? raw : path.join('.orcha', 'orcha.db')
+  if (db === '~' || db.startsWith('~/')) db = path.join(deps.home, db.slice(1))
+  if (!path.isAbsolute(db)) db = path.join(folder, db)
+  db = path.normalize(db)
+  const dbPaths = [db, `${db}-wal`, `${db}-shm`]
+  const orchaDir = `${path.join(folder, '.orcha')}${path.sep}`
+  const dbChildren = [...new Set(dbPaths.filter((p) => p.startsWith(orchaDir)).map((p) => p.slice(orchaDir.length).split(path.sep)[0]))]
+  let services: string[] = []
+  try {
+    const st = JSON.parse(fs.readText(path.join(folder, '.orcha', 'state.json')) ?? 'null') as { status?: unknown; children?: unknown } | null
+    if (st?.status === 'running' && st.children && typeof st.children === 'object') services = Object.keys(st.children as object)
+  } catch {
+    services = []
+  }
+  return {
+    dbPaths,
+    dbChildren,
+    attachments: path.join(folder, '.claude', '.orcha-attachments'),
+    backups: path.join(folder, '.orcha', 'backups'),
+    plist,
+    services
+  }
+}
+
+/** A path as the dialog shows it: relative when it is inside the project folder. */
+const shown = (folder: string | null, p: string): string => (folder && p.startsWith(`${folder}${path.sep}`) ? path.relative(folder, p) : p)
+
+const stderrTail = (err: unknown): string =>
+  String((err as { stderr?: unknown } | null)?.stderr || (err as { message?: unknown } | null)?.message || '').slice(-STDERR_TAIL)
 
 /** Embodent's files that exist in the folder (relative paths, for the dialog's summary). */
 function existingFolderFiles(folder: string, fs: RemoveFs): string[] {
@@ -160,16 +234,26 @@ async function listWorktrees(folder: string, deps: RemoveDeps): Promise<Worktree
 }
 
 /** What a removal would touch, with the sizes docker can report — the dialog's summary. */
-export async function planRemoval(project: string, projectShort: string, folder: string | null, deps: RemoveDeps): Promise<RemovePlan> {
+export async function planRemoval(
+  project: string,
+  projectShort: string,
+  folder: string | null,
+  deps: RemoveDeps,
+  runtime: StackRuntime = 'docker'
+): Promise<RemovePlan> {
   if (!SAFE_PROJECT.test(project)) throw { code: 'UNKNOWN_STACK' } as const
-  const facts = folderFacts(project, folder, deps.fs)
-  const inv = await inventory(project, facts.cid, deps)
+  const native = runtime === 'native'
+  const facts = folderFacts(project, folder, deps.fs, runtime)
+  const inv = native ? await leftoverInventory(project, facts.cid, deps) : await inventory(project, facts.cid, deps)
   let sizes = parseDiskSizes('')
-  try {
-    sizes = parseDiskSizes((await deps.docker(['system', 'df', '-v', '--format', '{{json .}}'])).stdout)
-  } catch {
-    // sizes are a nicety — the plan stands without them
+  if (!native || hasDockerItems(inv)) {
+    try {
+      sizes = parseDiskSizes((await deps.docker(['system', 'df', '-v', '--format', '{{json .}}'])).stdout)
+    } catch {
+      // sizes are a nicety — the plan stands without them
+    }
   }
+  const nf = native ? nativeFacts(facts.matches ? facts.folder : null, projectShort, deps) : null
   const worktrees = facts.folder && facts.matches ? ((await listWorktrees(facts.folder, deps)) ?? []) : []
   // The CLI's classification (Embodent scaffolding is never a "change"); absent on an old CLI.
   const classified = facts.folder && facts.matches && worktrees.length ? await classifyFolder(facts.folder, deps.run) : null
@@ -178,6 +262,18 @@ export async function planRemoval(project: string, projectShort: string, folder:
   return {
     project,
     projectShort,
+    runtime,
+    ...(nf
+      ? {
+          native: {
+            services: nf.services,
+            serviceInstalled: deps.fs.exists(nf.plist),
+            dbFiles: nf.dbPaths.filter((p) => deps.fs.exists(p)).map((p) => ({ name: shown(facts.folder, p), size: deps.fs.size?.(p) ?? null })),
+            attachmentsSize: nf.attachments && deps.fs.exists(nf.attachments) ? (deps.fs.size?.(nf.attachments) ?? null) : null,
+            backups: nf.backups ? (deps.fs.listDir(nf.backups) ?? []).length : 0
+          }
+        }
+      : {}),
     folder: facts.folder,
     folderMatches: facts.matches,
     containers: inv.containers.map((c) => c.name),
@@ -198,7 +294,15 @@ export async function planRemoval(project: string, projectShort: string, folder:
 }
 
 /** Remove Embodent's own files from `folder` (only called when it belongs to the project). */
-async function removeFolderFiles(folder: string, deps: RemoveDeps, result: RemoveResult, saveOutputFirst = true): Promise<void> {
+async function removeFolderFiles(
+  folder: string,
+  deps: RemoveDeps,
+  result: RemoveResult,
+  saveOutputFirst = true,
+  /** What stays although it is Embodent's: a no-Docker project's data when the data is kept
+   *  (children of `.orcha/`, and fixed relative paths from ORCHA_DIRS / ORCHA_FILES). */
+  preserve: { orchaChildren: string[]; paths: string[] } = { orchaChildren: [], paths: [] }
+): Promise<void> {
   const { fs } = deps
   // 1. agent worktrees — through the CLI's classification when it can give one (Embodent's own
   //    scaffolding is not "uncommitted work"; output is saved before a worktree goes; unmerged
@@ -276,11 +380,12 @@ async function removeFolderFiles(folder: string, deps: RemoveDeps, result: Remov
   //    (.orcha/saved-output) is the one thing inside .orcha that is the user's — it stays.
   for (const rel of ORCHA_DIRS) {
     const p = path.join(folder, rel)
-    if (!fs.exists(p)) continue
-    if (rel === '.orcha' && fs.exists(path.join(p, 'saved-output'))) {
-      for (const child of fs.listDir(p) ?? []) if (child !== 'saved-output') fs.rmrf(path.join(p, child))
-      result.removed.push('.orcha (except saved-output)')
-      result.kept.push('Saved agent output in .orcha/saved-output')
+    if (!fs.exists(p) || preserve.paths.includes(rel)) continue
+    const keep = rel === '.orcha' ? ['saved-output', ...preserve.orchaChildren].filter((c) => fs.exists(path.join(p, c))) : []
+    if (keep.length > 0) {
+      for (const child of fs.listDir(p) ?? []) if (!keep.includes(child)) fs.rmrf(path.join(p, child))
+      result.removed.push(`.orcha (except ${keep.join(', ')})`)
+      if (keep.includes('saved-output')) result.kept.push('Saved agent output in .orcha/saved-output')
       continue
     }
     fs.rmrf(p)
@@ -288,7 +393,7 @@ async function removeFolderFiles(folder: string, deps: RemoveDeps, result: Remov
   }
   for (const rel of ORCHA_FILES) {
     const p = path.join(folder, rel)
-    if (fs.exists(p)) {
+    if (fs.exists(p) && !preserve.paths.includes(rel)) {
       fs.rmFile(p)
       result.removed.push(rel)
     }
@@ -317,65 +422,20 @@ async function removeFolderFiles(folder: string, deps: RemoveDeps, result: Remov
   for (const rel of MAYBE_EMPTY_DIRS) fs.rmdirIfEmpty(path.join(folder, rel))
 }
 
-/** Remove a project. Throws a BridgeError ({code}) when the load-bearing step fails, so the
- *  dialog can offer Retry; a retry is safe (every step is idempotent). */
-export async function removeProject(
+/** Steps 2-3 of a removal, for what Docker holds: containers (sandboxes first: they hold the
+ *  network), the stack, its network, its image, then the data volumes. Throws a BridgeError
+ *  when a load-bearing docker call fails. */
+async function removeDockerItems(
   project: string,
-  projectShort: string,
-  folder: string | null,
+  cid: string | null,
+  inv: Inventory,
   opts: RemoveOptions,
   deps: RemoveDeps,
-  onPhase: (phase: RemovePhase) => void = () => {}
-): Promise<RemoveResult> {
-  if (!SAFE_PROJECT.test(project)) throw { code: 'UNKNOWN_STACK' } as const
-  const log = deps.log ?? (() => {})
-  const result: RemoveResult = {
-    project,
-    projectShort,
-    dataDeleted: opts.deleteData,
-    filesRemoved: false,
-    removed: [],
-    kept: [],
-    warnings: []
-  }
-  const facts = folderFacts(project, folder, deps.fs)
-  const inv = await inventory(project, facts.cid, deps)
-
-  // 0. save agent output while the portal still runs (it is attached to its task; with no
-  //    task it is copied to .orcha/saved-output, which the file removal keeps).
-  if (opts.removeFiles && opts.saveOutput !== false && facts.folder && facts.matches) {
-    const rows = await classifyFolder(facts.folder, deps.run)
-    for (const wt of (rows ?? []).filter((r) => r.state === 'has-output')) {
-      if (await saveOutput(facts.folder, wt.path, deps.run)) {
-        result.removed.push(`Saved the output of ${path.basename(wt.path)}`)
-      } else {
-        result.warnings.push(`Couldn't save the output of ${path.basename(wt.path)} — its worktree is kept.`)
-      }
-    }
-  }
-
-  // 1. stop: the CLI's own `orcha down` from the folder stops the notifier + terminal bridge
-  //    via their pid files (exactly like a Terminal `orcha down`), then the belt-and-braces
-  //    process match. Only for a folder that demonstrably belongs to this project.
-  onPhase('stopping')
-  if (facts.folder && facts.matches) {
-    try {
-      await deps.run('orcha', opts.deleteData ? ['down', '-v'] : ['down'], facts.folder)
-      log(`orcha down${opts.deleteData ? ' -v' : ''} in ${facts.folder}`)
-    } catch {
-      // missing CLI / nonzero exit — the docker steps below still do the teardown
-    }
-  }
-  await killLingeringDaemons(facts.matches ? facts.folder : null, facts.cid, deps.processDeps ?? nodeProcessDeps)
-  for (const p of daemonPidFiles(facts.matches ? facts.folder : null, facts.cid, deps.home)) {
-    if (deps.fs.exists(p)) {
-      deps.fs.rmFile(p)
-      log(`removed pid file ${p}`)
-    }
-  }
-
+  result: RemoveResult,
+  log: (line: string) => void,
+  onPhase: (phase: RemovePhase) => void
+): Promise<void> {
   // 2. containers (sandboxes first: they hold the network), the stack, its network, its image.
-  onPhase('removing')
   if (inv.sandboxes.length > 0) {
     try {
       // -v: the sandbox's own anonymous volumes only (named volumes are never removed by rm).
@@ -396,7 +456,7 @@ export async function removeProject(
   }
   // Anything still carrying this project's exact label: stop gracefully (the db flushes),
   // then remove — so a compose hiccup never leaves the stack half there.
-  const after = await inventory(project, facts.cid, deps)
+  const after = await inventory(project, cid, deps)
   if (after.containers.length > 0) {
     const names = after.containers.map((c) => c.name)
     try {
@@ -429,7 +489,7 @@ export async function removeProject(
   // 3. data — only on the explicit, typed confirmation.
   if (opts.deleteData) {
     onPhase('deleting-data')
-    const left = (await inventory(project, facts.cid, deps)).volumes
+    const left = (await inventory(project, cid, deps)).volumes
     if (left.length > 0) {
       try {
         await deps.docker(['volume', 'rm', ...left])
@@ -441,6 +501,195 @@ export async function removeProject(
   } else {
     for (const v of inv.volumes) result.kept.push(`Data ${v}`)
   }
+}
+
+/** Remove a no-Docker (native) project (GH #289). Docker is never required: the CLI stops the
+ *  project (`orcha down`) and removes its start-at-login service; the data is the SQLite file.
+ *  - data kept: the database, task attachments, backups and `.claude/orcha.json` all stay (the
+ *    settings file is what lets the folder be added again with its data), also with removeFiles;
+ *  - deleteData: `orcha down -v --yes` deletes the database; attachments and the settings file
+ *    (it would point at a database that no longer exists) go too. Backups go only with removeFiles. */
+async function removeNative(
+  project: string,
+  projectShort: string,
+  facts: FolderFacts,
+  inv: Inventory,
+  opts: RemoveOptions,
+  deps: RemoveDeps,
+  onPhase: (phase: RemovePhase) => void,
+  result: RemoveResult,
+  log: (line: string) => void
+): Promise<RemoveResult> {
+  const { fs } = deps
+  const folder = facts.matches ? facts.folder : null
+  const nf = nativeFacts(folder, projectShort, deps)
+  const dbBefore = nf.dbPaths.filter((p) => fs.exists(p))
+  const dbName = dbBefore.length > 0 ? shown(folder, nf.dbPaths[0]) : null
+  const hadAttachments = !!nf.attachments && fs.exists(nf.attachments)
+  const backups = nf.backups ? (fs.listDir(nf.backups) ?? []).length : 0
+
+  // 1. stop. `orcha down` is the only thing that stops `orcha serve` (and, with -v, deletes
+  //    the database), so its failure is the load-bearing one: the dialog offers Try again.
+  //    --yes: without a terminal the CLI refuses `down -v` before it stops anything.
+  onPhase('stopping')
+  if (folder) {
+    const args = opts.deleteData ? ['down', '-v', '--yes'] : ['down']
+    try {
+      await deps.run('orcha', args, folder)
+      log(`orcha ${args.join(' ')} in ${folder}`)
+    } catch (err) {
+      throw { code: 'ORCHA_FAILED', stderr: stderrTail(err) } as const
+    }
+    result.removed.push(nf.services.length > 0 ? `Background services (${nf.services.join(', ')})` : 'Background services')
+    const hadService = fs.exists(nf.plist)
+    try {
+      await deps.run('orcha', ['service', 'uninstall'], folder)
+      log(`orcha service uninstall in ${folder}`)
+    } catch {
+      // no service installed (or not macOS) — checked below
+    }
+    if (hadService) {
+      if (fs.exists(nf.plist)) result.warnings.push('The start-at-login service could not be removed. Run `orcha service uninstall` in the folder.')
+      else result.removed.push('Start-at-login service')
+    }
+  } else {
+    // Without the folder there is no CLI to run and no file that is safely this project's.
+    result.dataDeleted = false
+    result.warnings.push(
+      `Nothing was stopped${opts.deleteData ? ' or deleted' : ''} — the folder isn’t known or no longer belongs to this project.`
+    )
+  }
+  await killLingeringDaemons(folder, facts.cid, deps.processDeps ?? nodeProcessDeps)
+  for (const p of daemonPidFiles(folder, facts.cid, deps.home)) {
+    if (fs.exists(p)) {
+      fs.rmFile(p)
+      log(`removed pid file ${p}`)
+    }
+  }
+
+  // 2. Docker items left from before a move off Docker (exact label only). Never fatal here.
+  onPhase('removing')
+  if (hasDockerItems(inv)) {
+    try {
+      await removeDockerItems(project, facts.cid, inv, opts, deps, result, log, () => {})
+    } catch {
+      result.warnings.push('Some old Docker items of this project could not be removed.')
+    }
+  }
+
+  // 3. data — only on the explicit, typed confirmation.
+  if (opts.deleteData) {
+    onPhase('deleting-data')
+    const left = nf.dbPaths.filter((p) => fs.exists(p))
+    if (left.length > 0) throw { code: 'ORCHA_FAILED', stderr: `The project database is still on disk: ${left.join(', ')}` } as const
+    if (dbName) result.removed.push(`Data ${dbName}`)
+    if (hadAttachments && nf.attachments) {
+      fs.rmrf(nf.attachments)
+      result.removed.push('Task attachments')
+    }
+  } else {
+    if (dbName) result.kept.push(`Data ${dbName}`)
+    if (hadAttachments) result.kept.push('Task attachments in .claude/.orcha-attachments')
+    if (backups > 0) result.kept.push(`${backups} database backup${backups === 1 ? '' : 's'} in .orcha/backups`)
+  }
+
+  // 4. Embodent's files in the folder (opt-in). With the data kept, the data files stay.
+  if (opts.removeFiles && facts.folder) {
+    onPhase('removing-files')
+    if (folder) {
+      const preserve = opts.deleteData
+        ? undefined
+        : { orchaChildren: [...nf.dbChildren, 'backups'], paths: ['.claude/.orcha-attachments', '.claude/orcha.json'] }
+      await removeFolderFiles(folder, deps, result, opts.saveOutput !== false, preserve)
+      result.filesRemoved = true
+      if (!opts.deleteData) result.kept.push('Project settings in .claude/orcha.json (needed to add the folder again)')
+    } else {
+      result.warnings.push('Left the folder untouched — it no longer belongs to this project.')
+    }
+  }
+  if (opts.deleteData && folder) {
+    // Last, so a Try again after a failure above still recognises the folder.
+    const cfg = path.join(folder, '.claude', 'orcha.json')
+    if (fs.exists(cfg)) {
+      fs.rmFile(cfg)
+      result.removed.push('.claude/orcha.json')
+    }
+    if (!opts.removeFiles && backups > 0) result.kept.push(`${backups} database backup${backups === 1 ? '' : 's'} in .orcha/backups`)
+  }
+  if (facts.folder) result.kept.push(`Your code in ${facts.folder}`)
+
+  onPhase('cleaning')
+  log(
+    `removed ${project} (native): ${result.removed.join('; ') || 'nothing'} | kept: ${result.kept.join('; ') || 'nothing'}` +
+      (result.warnings.length ? ` | warnings: ${result.warnings.join(' ')}` : '')
+  )
+  return result
+}
+
+/** Remove a project. Throws a BridgeError ({code}) when the load-bearing step fails, so the
+ *  dialog can offer Retry; a retry is safe (every step is idempotent). */
+export async function removeProject(
+  project: string,
+  projectShort: string,
+  folder: string | null,
+  opts: RemoveOptions,
+  deps: RemoveDeps,
+  onPhase: (phase: RemovePhase) => void = () => {},
+  runtime: StackRuntime = 'docker'
+): Promise<RemoveResult> {
+  if (!SAFE_PROJECT.test(project)) throw { code: 'UNKNOWN_STACK' } as const
+  const log = deps.log ?? (() => {})
+  const result: RemoveResult = {
+    project,
+    projectShort,
+    dataDeleted: opts.deleteData,
+    filesRemoved: false,
+    removed: [],
+    kept: [],
+    warnings: []
+  }
+  const native = runtime === 'native'
+  const facts = folderFacts(project, folder, deps.fs, runtime)
+  const inv = native ? await leftoverInventory(project, facts.cid, deps) : await inventory(project, facts.cid, deps)
+
+  // 0. save agent output while the portal still runs (it is attached to its task; with no
+  //    task it is copied to .orcha/saved-output, which the file removal keeps).
+  if (opts.removeFiles && opts.saveOutput !== false && facts.folder && facts.matches) {
+    const rows = await classifyFolder(facts.folder, deps.run)
+    for (const wt of (rows ?? []).filter((r) => r.state === 'has-output')) {
+      if (await saveOutput(facts.folder, wt.path, deps.run)) {
+        result.removed.push(`Saved the output of ${path.basename(wt.path)}`)
+      } else {
+        result.warnings.push(`Couldn't save the output of ${path.basename(wt.path)} — its worktree is kept.`)
+      }
+    }
+  }
+
+  if (native) return removeNative(project, projectShort, facts, inv, opts, deps, onPhase, result, log)
+
+  // 1. stop: the CLI's own `orcha down` from the folder stops the notifier + terminal bridge
+  //    via their pid files (exactly like a Terminal `orcha down`), then the belt-and-braces
+  //    process match. Only for a folder that demonstrably belongs to this project.
+  onPhase('stopping')
+  if (facts.folder && facts.matches) {
+    try {
+      await deps.run('orcha', opts.deleteData ? ['down', '-v'] : ['down'], facts.folder)
+      log(`orcha down${opts.deleteData ? ' -v' : ''} in ${facts.folder}`)
+    } catch {
+      // missing CLI / nonzero exit — the docker steps below still do the teardown
+    }
+  }
+  await killLingeringDaemons(facts.matches ? facts.folder : null, facts.cid, deps.processDeps ?? nodeProcessDeps)
+  for (const p of daemonPidFiles(facts.matches ? facts.folder : null, facts.cid, deps.home)) {
+    if (deps.fs.exists(p)) {
+      deps.fs.rmFile(p)
+      log(`removed pid file ${p}`)
+    }
+  }
+
+  // 2-3. containers, network, image, then the data volume (only on the typed confirmation).
+  onPhase('removing')
+  await removeDockerItems(project, facts.cid, inv, opts, deps, result, log, onPhase)
 
   // 4. Embodent's files in the folder (opt-in).
   if (opts.removeFiles && facts.folder) {

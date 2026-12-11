@@ -199,6 +199,21 @@ export function folderBelongsTo(project: string, composeText: string | null, orc
   }
 }
 
+/** The no-Docker (native) variant (GH #289): `.claude/orcha.json` must say `runtime: "native"`
+ *  and name this project (`project_name`, else the folder's own name — the same rule as
+ *  nativeStacks.readNativeConfig). A compose file left from before a move off Docker is not
+ *  what starts the project any more, so it is not consulted. */
+export function nativeFolderBelongsTo(project: string, folder: string, orchaJson: string | null): boolean {
+  try {
+    const cfg = JSON.parse(orchaJson ?? 'null') as { runtime?: unknown; project_name?: unknown } | null
+    if (!cfg || cfg.runtime !== 'native') return false
+    const name = typeof cfg.project_name === 'string' && cfg.project_name ? cfg.project_name : path.basename(folder)
+    return `orcha-${name}` === project
+  } catch {
+    return false
+  }
+}
+
 /** A folder the cleanup may touch: absolute, normalised, not the filesystem root. */
 export function isSafeFolder(folder: string | null): folder is string {
   return (

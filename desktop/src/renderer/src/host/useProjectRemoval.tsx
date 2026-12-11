@@ -118,6 +118,7 @@ export function useProjectRemoval(deps: RemovalDeps): { request(row: ProjectRow)
           name={target.row.name}
           project={target.row.stack.project}
           projectShort={target.row.stack.projectShort}
+          runtime={target.row.stack.runtime}
           siblings={target.siblings}
           liveTerminals={projectTerminals(deps.tabs, target.row.stack.project).live}
           loadPlan={loadPlan}
