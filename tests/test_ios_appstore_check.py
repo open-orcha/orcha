@@ -1,4 +1,5 @@
-"""The content checks on an iPhone App Store build (ios/scripts/check_appstore_build.py)."""
+"""The checks on an iPhone App Store build (ios/scripts/check_appstore_build.py)."""
+import datetime
 import importlib.util
 import plistlib
 import shutil
@@ -78,3 +79,82 @@ def test_build_script_cannot_change_the_apple_account():
     commands = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
     for forbidden in ("-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration", "altool", "upload</string>"):
         assert forbidden not in commands
+
+
+TEAM = "ABCDE12345"
+CERTIFICATE = b"signing certificate"
+
+
+def signed(bundle_id):
+    """Rights and profile as Xcode makes them for a store build, its Keychain group included."""
+    app_id = "%s.%s" % (TEAM, bundle_id)
+    rights = {
+        "application-identifier": app_id,
+        "com.apple.developer.team-identifier": TEAM,
+        "com.apple.security.application-groups": [check.APP_GROUP],
+        "keychain-access-groups": [app_id],
+        "beta-reports-active": True,
+        "get-task-allow": False,
+    }
+    profile = {
+        "TeamIdentifier": [TEAM],
+        "DeveloperCertificates": [CERTIFICATE],
+        "ExpirationDate": datetime.datetime.utcnow() + datetime.timedelta(days=300),
+        "Entitlements": dict(rights, **{"keychain-access-groups": [TEAM + ".*", "com.apple.token"]}),
+    }
+    return rights, profile
+
+
+def rights_problems(rights, profile, bundle_id=check.APP_ID, certificate=CERTIFICATE):
+    problems = []
+    check.check_rights("Orcha.app", bundle_id, TEAM, rights, profile, certificate, problems)
+    return problems
+
+
+@pytest.mark.parametrize("bundle_id", [check.APP_ID, check.WIDGET_ID])
+def test_normal_store_signature_passes(bundle_id):
+    assert rights_problems(*signed(bundle_id), bundle_id=bundle_id) == []
+
+
+@pytest.mark.parametrize("key, value, words", [
+    ("com.apple.developer.team-identifier", "ZZZZZ99999", "team-identifier is 'ZZZZZ99999'"),
+    ("com.apple.developer.team-identifier", None, "team-identifier is None"),
+    ("application-identifier", TEAM + ".io.example.other", "application-identifier is"),
+    ("com.apple.security.application-groups", ["group.example"], "application-groups is"),
+    ("keychain-access-groups", [TEAM + "." + check.APP_ID, TEAM + ".shared"], "keychain-access-groups is"),
+    ("get-task-allow", True, "get-task-allow is True"),
+    ("aps-environment", "production", "rights that are not expected: aps-environment"),
+])
+def test_wrong_rights_are_reported(key, value, words):
+    rights, profile = signed(check.APP_ID)
+    rights[key] = value
+    if value is None:
+        del rights[key]
+    assert any(words in p for p in rights_problems(rights, profile))
+
+
+@pytest.mark.parametrize("key", ["beta-reports-active", "keychain-access-groups",
+                                 "com.apple.security.application-groups"])
+def test_right_that_the_profile_does_not_allow_is_reported(key):
+    rights, profile = signed(check.APP_ID)
+    del profile["Entitlements"][key]
+    assert any("profile does not allow %s" % key in p for p in rights_problems(rights, profile))
+
+
+@pytest.mark.parametrize("in_profile, signer", [([], CERTIFICATE), ([b"older certificate"], CERTIFICATE),
+                                                ([CERTIFICATE], None)])
+def test_profile_for_another_certificate_is_reported(in_profile, signer):
+    rights, profile = signed(check.APP_ID)
+    profile["DeveloperCertificates"] = in_profile
+    assert any("not in the profile" in p for p in rights_problems(rights, profile, certificate=signer))
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"TeamIdentifier": ["ZZZZZ99999"]}, "profile team"),
+    ({"ProvisionedDevices": ["one phone"]}, "not an App Store profile"),
+    ({"ExpirationDate": datetime.datetime(2020, 1, 1)}, "profile ended"),
+])
+def test_wrong_profile_is_reported(changes, words):
+    rights, profile = signed(check.APP_ID)
+    profile.update(changes)
+    assert any(words in p for p in rights_problems(rights, profile))
