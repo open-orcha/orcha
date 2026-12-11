@@ -703,8 +703,34 @@ async function removeNative(
   const { fs } = deps
   const folder = facts.matches ? facts.folder : null
   const nf = nativeFacts(folder, projectShort, deps)
+  const root = folder ? canonical(fs, folder) : ''
+  const cfg = folder ? path.join(folder, '.claude', 'orcha.json') : null
+  const present = (p: string): boolean => fs.exists(p) || fs.isSymlink(p)
+  // What a removal that deletes the data still promises to keep, by whatever path a delete
+  // reaches it (a link can put it inside the attachments folder, or put the database inside
+  // it): saved agent output always, the backups unless the files go too.
+  const promisedPaths = folder
+    ? [path.join(folder, '.orcha', 'saved-output'), ...(nf.backups && !opts.removeFiles ? [nf.backups] : [])]
+    : []
+  /** The promise as a keep list. `settings` adds the settings file: it stays until the last
+   *  step, because a Try again needs it to recognise the folder. */
+  const promised = (settings: boolean): string[] => keepSet(fs, [...promisedPaths, ...(settings && cfg ? [cfg] : [])])
+  /** The promised places that `p` is in, or that are inside `p` (as the dialog names them). */
+  const promisedAt = (p: string): string =>
+    promisedPaths.filter((k) => present(k) && holdsKept(fs, p, keepSet(fs, [k]))).map((k) => shown(folder, k)).join(', ')
   // A link that leads nowhere counts: it is what a failed earlier attempt can leave.
-  const dbBefore = nf.dbPaths.filter((p) => fs.exists(p) || fs.isSymlink(p))
+  const dbBefore = nf.dbPaths.filter(present)
+  // A database that is inside promised data (its path, or a link, puts it in the backups
+  // folder or in saved output) cannot be deleted without breaking that promise. What is kept
+  // wins: nothing of the data is deleted and the result says why.
+  const dbHeld = opts.deleteData ? dbBefore.filter((p) => insideKept(fs, p, promised(false))) : []
+  const deleteData = opts.deleteData && dbHeld.length === 0
+  if (dbHeld.length > 0) {
+    result.dataDeleted = false
+    result.warnings.push(
+      `The data was not deleted — the database ${shown(folder, dbHeld[0])} is inside ${promisedAt(dbHeld[0])}, which is kept. Move the database out of there to delete it.`
+    )
+  }
   const dbName = dbBefore.length > 0 ? shown(folder, nf.dbPaths[0]) : null
   const hadAttachments = !!nf.attachments && fs.exists(nf.attachments)
   const backups = nf.backups ? (fs.listDir(nf.backups) ?? []).length : 0
@@ -718,7 +744,7 @@ async function removeNative(
   // and step 3 deletes the real file first and the link last (a Try again still finds it).
   const linkedDb = nf.backing.length > 0
   if (folder) {
-    const args = opts.deleteData && !linkedDb ? ['down', '-v', '--yes'] : ['down']
+    const args = deleteData && !linkedDb ? ['down', '-v', '--yes'] : ['down']
     try {
       await deps.run('orcha', args, folder)
       log(`orcha ${args.join(' ')} in ${folder}`)
@@ -758,7 +784,9 @@ async function removeNative(
   }
 
   // 3. data — only on the explicit, typed confirmation.
-  if (opts.deleteData) {
+  let attachmentsGone: Removal | null = null
+  let attachmentsSlot = 0
+  if (deleteData) {
     onPhase('deleting-data')
     if (linkedDb && folder) {
       // The file behind the link is the database the person asked to delete. Order: its
@@ -782,13 +810,17 @@ async function removeNative(
     if (hadAttachments && nf.attachments && folder) {
       // Attachments are deleted only where they really are in the folder. A linked folder is
       // the user's arrangement: the link goes, the files behind it are named and left.
-      const root = canonical(fs, folder)
+      // Promised data that a link puts inside the attachments folder stays (and the settings
+      // file, until the last step): the folder is emptied around it, and the last step
+      // reports what was left.
       const behind = fs.isSymlink(nf.attachments) ? canonical(fs, nf.attachments) : null
-      if (guardedRemove(fs, nf.attachments, [], root) === 'outside') {
+      attachmentsSlot = result.removed.length
+      attachmentsGone = guardedRemove(fs, nf.attachments, promised(true), root)
+      if (attachmentsGone === 'outside') {
         result.warnings.push('Left the task attachments untouched — a link puts them outside the project folder.')
-      } else if (behind) {
+      } else if (attachmentsGone === 'removed' && behind) {
         result.warnings.push(`The task attachments folder was a link: the link is removed, the files in ${behind} are left.`)
-      } else {
+      } else if (attachmentsGone === 'removed') {
         result.removed.push('Task attachments')
       }
     }
@@ -806,23 +838,35 @@ async function removeNative(
       // folder is this project's, so a Try again after a failure still works. With the data
       // deleted it goes in the last step below.
       const keep = [path.join(folder, '.claude', 'orcha.json')]
-      if (!opts.deleteData) keep.push(...nf.dbPaths, ...(nf.backups ? [nf.backups] : []), ...(nf.attachments ? [nf.attachments] : []))
+      if (!deleteData) keep.push(...nf.dbPaths, ...(nf.backups ? [nf.backups] : []), ...(nf.attachments ? [nf.attachments] : []))
       await removeFolderFiles(folder, deps, result, opts.saveOutput !== false, keep)
       result.filesRemoved = true
-      if (!opts.deleteData) result.kept.push('Project settings in .claude/orcha.json (needed to add the folder again)')
+      if (!deleteData) result.kept.push('Project settings in .claude/orcha.json (needed to add the folder again)')
     } else {
       result.warnings.push('Left the folder untouched — it no longer belongs to this project.')
     }
   }
-  if (opts.deleteData && folder) {
+  if (deleteData && folder && cfg) {
     // Last, so a Try again after a failure above still recognises the folder.
-    const cfg = path.join(folder, '.claude', 'orcha.json')
-    const root = canonical(fs, folder)
-    if (fs.exists(cfg) || fs.isSymlink(cfg)) {
-      if (guardedRemove(fs, cfg, [], root, true) === 'removed') result.removed.push('.claude/orcha.json')
-      else result.warnings.push('Left .claude/orcha.json untouched — a link puts it outside the project folder.')
+    if (present(cfg)) {
+      const res = guardedRemove(fs, cfg, promised(false), root, true)
+      if (res === 'removed') result.removed.push('.claude/orcha.json')
+      else if (res === 'outside') result.warnings.push('Left .claude/orcha.json untouched — a link puts it outside the project folder.')
+      else result.warnings.push('Left .claude/orcha.json untouched — a link puts it inside data that is kept.')
     }
-    if (opts.removeFiles) tidyDir(fs, path.join(folder, '.claude'), [], root)
+    if (nf.attachments && (attachmentsGone === 'partial' || attachmentsGone === 'kept')) {
+      // With the settings file gone, what only it held back in the attachments folder goes too.
+      if (!present(cfg)) attachmentsGone = guardedRemove(fs, nf.attachments, promised(false), root)
+      if (attachmentsGone === 'removed') {
+        result.removed.splice(attachmentsSlot, 0, 'Task attachments')
+      } else if (attachmentsGone === 'partial') {
+        result.removed.splice(attachmentsSlot, 0, 'Task attachments (except the data that is kept)')
+        result.warnings.push(`Left part of the task attachments folder in place — it holds data that is kept (${promisedAt(nf.attachments) || '.claude/orcha.json'}).`)
+      } else if (attachmentsGone === 'kept') {
+        result.warnings.push(`Left the task attachments untouched — a link puts them inside data that is kept (${promisedAt(nf.attachments) || '.claude/orcha.json'}).`)
+      }
+    }
+    if (opts.removeFiles) tidyDir(fs, path.join(folder, '.claude'), promised(false), root)
     if (!opts.removeFiles && backups > 0) result.kept.push(`${backups} database backup${backups === 1 ? '' : 's'} in .orcha/backups`)
   }
   if (facts.folder) result.kept.push(`Your code in ${facts.folder}`)

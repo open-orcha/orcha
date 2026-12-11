@@ -1,4 +1,4 @@
-/** Remove project: what the cleanup must never delete (GH #289, review rounds 2 and 3).
+/** Remove project: what the cleanup must never delete (GH #289, review rounds 2, 3 and 4).
  *  Real temp folders and the real nodeRemoveFs, so links behave as they do on a Mac. */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -331,6 +331,143 @@ describe('Remove project: daemon pid files are deleted only where they are the p
     const result = await remove(OFF)
     expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined()
     expect(fs.readFileSync(target, 'utf8')).toBe('456')
+    expect(result.warnings).toEqual([])
+  })
+})
+
+describe('Remove project: deleting the data never deletes what the dialog says is kept', () => {
+  const DATA_ONLY: RemoveOptions = { deleteData: true, removeFiles: false }
+  const DATA_AND_FILES: RemoveOptions = { deleteData: true, removeFiles: true }
+  const gone = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) === undefined
+
+  it('backups that a link puts inside the attachments folder stay; the rest of the attachments go', async () => {
+    const { folder, put, deps, remove } = fixture()
+    const backup = put('.claude/.orcha-attachments/archive/backup.sqlite', 'only backup')
+    const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    fs.symlinkSync(path.dirname(backup), path.join(folder, '.orcha/backups'))
+    const plan = await planRemoval('orcha-review', 'review', folder, deps, 'native')
+    expect(plan.native?.backups).toBe(1)
+    const result = await remove(DATA_ONLY)
+    expect(fs.readFileSync(backup, 'utf8')).toBe('only backup')
+    expect(fs.readlinkSync(path.join(folder, '.orcha/backups'))).toBe(path.dirname(backup))
+    expect(gone(upload)).toBe(true)
+    expect(gone(path.join(folder, '.orcha/orcha.db'))).toBe(true)
+    expect(gone(path.join(folder, '.claude/orcha.json'))).toBe(true)
+    expect(result.dataDeleted).toBe(true)
+    expect(result.kept).toContain('1 database backup in .orcha/backups')
+    expect(result.removed).toContain('Task attachments (except the data that is kept)')
+    expect(result.removed).not.toContain('Task attachments')
+    expect(result.warnings).toEqual(['Left part of the task attachments folder in place — it holds data that is kept (.orcha/backups).'])
+  })
+
+  for (const opts of [DATA_ONLY, DATA_AND_FILES]) {
+    it(`saved output that a link puts inside the attachments folder stays (remove files ${opts.removeFiles})`, async () => {
+      const { folder, put, remove } = fixture()
+      const report = put('.claude/.orcha-attachments/out/report.md', 'only report')
+      const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+      fs.symlinkSync(path.dirname(report), path.join(folder, '.orcha/saved-output'))
+      const result = await remove(opts)
+      expect(fs.readFileSync(report, 'utf8')).toBe('only report')
+      expect(fs.readFileSync(path.join(folder, '.orcha/saved-output/report.md'), 'utf8')).toBe('only report')
+      expect(gone(upload)).toBe(true)
+      expect(result.removed).toContain('Task attachments (except the data that is kept)')
+      expect(result.warnings).toContain('Left part of the task attachments folder in place — it holds data that is kept (.orcha/saved-output).')
+    })
+  }
+
+  it('with the files removed too, backups are not promised: backups inside the attachments folder go', async () => {
+    const { folder, put, remove } = fixture()
+    const backup = put('.claude/.orcha-attachments/archive/backup.sqlite', 'backup')
+    fs.symlinkSync(path.dirname(backup), path.join(folder, '.orcha/backups'))
+    const result = await remove(DATA_AND_FILES)
+    expect(gone(backup)).toBe(true)
+    expect(result.removed).toContain('Task attachments')
+    expect(result.kept.join(' ')).not.toContain('backup')
+  })
+
+  it('an attachments folder that is a link into the backups folder is left whole', async () => {
+    const { folder, put, remove } = fixture()
+    const backup = put('.orcha/backups/uploads/backup.sqlite', 'only backup')
+    fs.symlinkSync(path.dirname(backup), path.join(folder, '.claude/.orcha-attachments'))
+    const result = await remove(DATA_ONLY)
+    expect(fs.readFileSync(backup, 'utf8')).toBe('only backup')
+    expect(fs.lstatSync(path.join(folder, '.claude/.orcha-attachments')).isSymbolicLink()).toBe(true)
+    expect(result.removed.join(' ')).not.toContain('Task attachments')
+    expect(result.warnings).toEqual(['Left the task attachments untouched — a link puts them inside data that is kept (.orcha/backups).'])
+  })
+
+  it('a settings file that is a link into the attachments folder stays until the last step, then both go', async () => {
+    const { folder, put, deps, remove } = fixture()
+    const cfg = path.join(folder, '.claude/orcha.json')
+    const real = put('.claude/.orcha-attachments/settings.json', fs.readFileSync(cfg, 'utf8'))
+    put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    fs.rmSync(cfg)
+    fs.symlinkSync(real, cfg)
+    // The settings file must still be readable when the attachments have been deleted:
+    // the next step (the settings delete) is made to fail once, and Try again must still work.
+    const rmFile = deps.fs.rmFile
+    let failed = false
+    deps.fs.rmFile = (p) => {
+      if (p === cfg && !failed) {
+        failed = true
+        expect(JSON.parse(fs.readFileSync(cfg, 'utf8')).project_name).toBe('review')
+        throw new Error('EBUSY')
+      }
+      rmFile(p)
+    }
+    await expect(remove(DATA_ONLY)).rejects.toThrow('EBUSY')
+    expect(fs.existsSync(real)).toBe(true)
+    const result = await remove(DATA_ONLY)
+    expect(gone(cfg)).toBe(true)
+    expect(gone(path.join(folder, '.claude/.orcha-attachments'))).toBe(true)
+    expect(result.removed).toContain('.claude/orcha.json')
+    expect(result.warnings.join(' ')).not.toContain('folder isn’t known')
+  })
+
+  it('a settings file inside saved output (linked .claude) is left, with a warning', async () => {
+    const { folder, remove } = fixture()
+    const archive = path.join(folder, '.orcha/saved-output')
+    fs.mkdirSync(archive, { recursive: true })
+    fs.renameSync(path.join(folder, '.claude'), path.join(archive, 'claude'))
+    fs.symlinkSync(path.join(archive, 'claude'), path.join(folder, '.claude'))
+    const result = await remove(DATA_ONLY)
+    expect(fs.existsSync(path.join(archive, 'claude/orcha.json'))).toBe(true)
+    expect(result.removed).not.toContain('.claude/orcha.json')
+    expect(result.warnings).toContain('Left .claude/orcha.json untouched — a link puts it inside data that is kept.')
+  })
+
+  for (const [name, link] of [['a link into the backups folder', true], ['a path inside the backups folder', false]] as const) {
+    it(`a database that is ${name} is not deleted: what is kept wins, and the result says so`, async () => {
+      const { folder, put, remove, calls } = link ? fixture() : fixture('native', '.orcha/backups/main.db')
+      const real = put('.orcha/backups/main.db', 'database and backup')
+      const db = path.join(folder, '.orcha/orcha.db')
+      fs.rmSync(db)
+      if (link) fs.symlinkSync(real, db)
+      const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+      const result = await remove(DATA_ONLY)
+      expect(fs.readFileSync(real, 'utf8')).toBe('database and backup')
+      expect(fs.existsSync(upload)).toBe(true)
+      expect(fs.existsSync(path.join(folder, '.claude/orcha.json'))).toBe(true)
+      expect(calls.filter((c) => c.startsWith('orcha down'))).toEqual(['orcha down'])
+      expect(result.dataDeleted).toBe(false)
+      expect(result.removed.join(' ')).not.toContain('Data ')
+      expect(result.kept).toContain('1 database backup in .orcha/backups')
+      expect(result.warnings[0]).toContain('The data was not deleted')
+      expect(result.warnings[0]).toContain('.orcha/backups, which is kept')
+    })
+  }
+
+  it('control: ordinary backups and saved output stay, the attachments and the database go, no warning', async () => {
+    const { folder, put, remove } = fixture()
+    const backup = put('.orcha/backups/backup.sqlite', 'backup')
+    const report = put('.orcha/saved-output/report.md', 'report')
+    const upload = put('.claude/.orcha-attachments/upload.txt', 'attachment')
+    const result = await remove(DATA_ONLY)
+    expect(fs.readFileSync(backup, 'utf8')).toBe('backup')
+    expect(fs.readFileSync(report, 'utf8')).toBe('report')
+    expect(gone(upload)).toBe(true)
+    expect(gone(path.join(folder, '.orcha/orcha.db'))).toBe(true)
+    expect(result.removed).toEqual(['Background services', 'Data .orcha/orcha.db', 'Task attachments', '.claude/orcha.json'])
     expect(result.warnings).toEqual([])
   })
 })
