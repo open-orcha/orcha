@@ -19,8 +19,8 @@ set -euo pipefail
 identity="${EMBODENT_SIGN_IDENTITY:-Apple Distribution: Quantal Labs LLC (FX6LQ4M698)}"
 app_profile="${EMBODENT_APP_PROFILE:-Embodent App Store}"
 widget_profile="${EMBODENT_WIDGET_PROFILE:-Embodent Widgets App Store}"
-app_id="io.openorcha.mobile.ios"
-widget_id="io.openorcha.mobile.ios.widgets"
+app_id="io.openorcha.mobile"
+widget_id="io.openorcha.mobile.widgets"
 
 fail() { echo "appstore-build: $*" >&2; exit 1; }
 

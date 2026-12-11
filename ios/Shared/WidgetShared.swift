@@ -26,7 +26,7 @@ struct WidgetWorkspace: Codable, Identifiable, Hashable {
 }
 
 enum WidgetStore {
-    static let appGroup = "group.io.openorcha.mobile"
+    static let appGroup = "group.io.openorcha.mobile.fx6lq4m698"
     private static let key = "orcha_widget_state"
 
     /// Most-recently-viewed workspace first — the widget's primary.

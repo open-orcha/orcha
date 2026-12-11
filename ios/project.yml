@@ -36,7 +36,7 @@ targets:
     entitlements:
       path: Orcha/Orcha.entitlements
       properties:
-        com.apple.security.application-groups: [group.io.openorcha.mobile]
+        com.apple.security.application-groups: [group.io.openorcha.mobile.fx6lq4m698]
     info:
       path: Orcha/Info.plist
       properties:
@@ -79,12 +79,12 @@ targets:
         # (orcha://auth/callback — intercepted by ASWebAuthenticationSession,
         # guarded as a no-op in onOpenURL if it ever reaches the app).
         CFBundleURLTypes:
-          - CFBundleURLName: io.openorcha.mobile.ios
+          - CFBundleURLName: io.openorcha.mobile
             CFBundleURLSchemes:
               - orcha
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.openorcha.mobile.ios
+        PRODUCT_BUNDLE_IDENTIFIER: io.openorcha.mobile
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme:
@@ -110,10 +110,10 @@ targets:
     entitlements:
       path: Widgets/OrchaWidgetsExt.entitlements
       properties:
-        com.apple.security.application-groups: [group.io.openorcha.mobile]
+        com.apple.security.application-groups: [group.io.openorcha.mobile.fx6lq4m698]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.openorcha.mobile.ios.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: io.openorcha.mobile.widgets
         TARGETED_DEVICE_FAMILY: "1"
   OrchaTests:
     type: bundle.unit-test

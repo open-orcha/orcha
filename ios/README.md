@@ -23,10 +23,10 @@ every build that goes to Apple, then run `xcodegen generate` and commit.
 
 | Target | App id | Profile name |
 | --- | --- | --- |
-| App | `io.openorcha.mobile.ios` | `Embodent App Store` |
-| Widget | `io.openorcha.mobile.ios.widgets` | `Embodent Widgets App Store` |
+| App | `io.openorcha.mobile` | `Embodent App Store` |
+| Widget | `io.openorcha.mobile.widgets` | `Embodent Widgets App Store` |
 
-Both app ids need the app group `group.io.openorcha.mobile`. Other names can be given with
+Both app ids need the app group `group.io.openorcha.mobile.fx6lq4m698`. Other names can be given with
 `EMBODENT_SIGN_IDENTITY`, `EMBODENT_APP_PROFILE` and `EMBODENT_WIDGET_PROFILE`.
 
 ### Build
