@@ -9,13 +9,19 @@
  */
 import { useEffect, useState } from "react";
 
-const ENTRY_RE = /\/assets\/dist\/assets\/(index-[A-Za-z0-9_-]+\.js)/;
+// The shipped bundle lives at /assets/dist/. A source install that ran `orcha update`
+// serves its own build from /assets/dist-local/<build>/ (orcha_cli/cli_portal_build.py).
+const ENTRY_RE = /\/assets\/dist(?:-local\/[A-Za-z0-9_-]+)?\/assets\/index-[A-Za-z0-9_-]+\.js/;
 export const UPDATE_CHECK_MS = 60_000;
 
-/** The hashed entry bundle a page-shell HTML loads, or null (dev server, unexpected shape). */
+/**
+ * The hashed entry bundle a page-shell HTML loads, or null (dev server, unexpected shape).
+ * The whole path is the identity: a move between the shipped bundle and a local build, or
+ * from one local build to the next, is an update even if the file name stays the same.
+ */
 export function entryScriptOf(html: string): string | null {
   const m = ENTRY_RE.exec(html);
-  return m ? m[1] : null;
+  return m ? m[0] : null;
 }
 
 /** The entry bundle this page is running. */

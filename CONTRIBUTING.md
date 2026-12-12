@@ -18,6 +18,11 @@ project:
 uv tool install --editable ~/src/orcha/orcha-cli
 ```
 
+With an editable install, `orcha update` also rebuilds the portal screens from
+the checkout when their source changed (it needs Node.js). The build goes to
+the git-ignored `static/dist-local`, never to the tracked `static/dist`; see
+`orcha-cli/orcha_cli/templates/portal/frontend/README.md`.
+
 ### The uv wheel-cache footgun
 
 uv caches the built wheel **by version number** — editing source without
