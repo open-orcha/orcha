@@ -411,6 +411,27 @@ async def test_unknown_model_effort_schedule_and_dangling_refs_degrade_with_note
     assert r.status_code == 200, r.text
 
 
+async def test_removed_codex_model_imports_as_its_codex_replacement(client, seeded, db):
+    """A project file saved before the Codex picker update keeps a removed Codex id. Import
+    moves that agent to the Codex replacement (llm_catalog.MODEL_REPLACEMENTS), never to the
+    Claude default, and keeps an effort the replacement supports."""
+    b = await _ok(await _export(client, seeded["cid"], seeded["owner"]))
+    by = {a["alias"]: a for a in b["roster"]}
+    by["Forge"]["model"] = "gpt-6-astra"
+    by["Forge"]["reasoning_effort"] = "max"
+    cid2, me = await _new_project(client, "copy")
+    p = await _ok(await _preview(client, cid2, b, me))
+    forge = next(i for i in p["sections"]["roster"] if i["alias"] == "Forge")
+    assert forge["model"] == "gpt-6.3-astra" and forge["reasoning_effort"] == "max"
+    assert "model 'gpt-6-astra' isn't available here — uses GPT-6.3 Astra" in forge["notes"]
+    assert not any("reasoning effort" in n for n in forge["notes"])
+    r = await _import(client, cid2, b, p["preview_digest"], me)
+    assert r.status_code == 200, r.text
+    row = db.execute(
+        "SELECT model, reasoning_effort FROM agents WHERE container_id=%s AND alias='Forge'", (cid2,))[0]
+    assert row == {"model": "gpt-6.3-astra", "reasoning_effort": "max"}
+
+
 # --------------------------------------------------------------------------- authority
 @pytest.fixture
 def trust_proxy(monkeypatch):

@@ -30,6 +30,7 @@ missing.
   GPT-6 Astra, GPT-5.6 Sol/Terra/Luna, GPT-5.5, GPT-5.4, GPT-5.4 mini and GPT-5.3 Codex Spark are
   removed. An agent saved on a removed model launches on its Codex replacement at once and moves
   to it at the next idle boundary, with the change recorded once; it never falls back to Claude.
+  A project file saved with a removed Codex model imports that agent on the Codex replacement.
   Historical runs, usage and prices are untouched. The web portal, iOS and Android apps all read
   the list from the server.
 - Fable 5.1 is no longer offered for new model selections. Saved agents move to the supported
