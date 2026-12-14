@@ -127,6 +127,21 @@ async def test_claim_moves_a_codex_agent_and_returns_a_cold_codex_launch(client,
     assert saved(db, aid)["model"] == "gpt-6.3-astra"
 
 
+async def test_effort_on_a_not_yet_moved_codex_agent_is_checked_against_the_replacement(
+    client, make_agent, db,
+):
+    """Before the idle scan moves it, an agent still saved on a removed Codex id launches on the
+    replacement, so an effort change is checked against the replacement's efforts, not Claude's."""
+    aid = await agent_on(make_agent, db, "gpt-6-astra", "high")
+    response = await client.post(f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "ultra"})
+    assert response.status_code == 200, response.text
+    assert saved(db, aid) == {"model": "gpt-6-astra", "reasoning_effort": "ultra"}
+    luna = await agent_on(make_agent, db, "gpt-5.4-mini", "low")
+    response = await client.post(f"/api/agents/{luna}/reasoning-effort", json={"reasoning_effort": "ultra"})
+    assert response.status_code == 400, response.text  # GPT-6 Luna goes up to max only
+    assert "'max'" in response.json()["detail"]
+
+
 async def test_restore_of_a_removed_codex_model_is_blocked(client, container, make_agent, db):
     aid = await agent_on(make_agent, db, "gpt-6-astra", "max")
     await scan(client, container)  # revision 1 = gpt-6-astra, revision 2 = gpt-6.3-astra

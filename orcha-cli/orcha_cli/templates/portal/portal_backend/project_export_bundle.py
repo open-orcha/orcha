@@ -50,6 +50,7 @@ from portal_backend.model_policy import (
     MODEL_IDS,
     MODELS_BY_ID,
     REASONING_EFFORT_IDS_BY_MODEL,
+    resolve_model,
 )
 from portal_backend import routine_schedule as sched
 
@@ -573,8 +574,10 @@ def plan_import(b: ProjectTemplateBundle, opts: ImportOptions, target: dict) -> 
                 if not model:
                     model = DEFAULT_MODEL
                 elif model not in MODEL_IDS:
-                    notes.append(f"model '{a.model}' isn't available here — uses {MODELS_BY_ID[DEFAULT_MODEL]['name']}")
-                    model = DEFAULT_MODEL
+                    # A superseded Codex id moves to its Codex replacement (MODEL_REPLACEMENTS),
+                    # never to the Claude default; only an unknown id falls back to DEFAULT_MODEL.
+                    model = resolve_model(model)
+                    notes.append(f"model '{a.model}' isn't available here — uses {MODELS_BY_ID[model]['name']}")
                 effort = a.reasoning_effort
                 if effort is not None and effort not in REASONING_EFFORT_IDS_BY_MODEL.get(model, set()):
                     notes.append(f"reasoning effort '{effort}' isn't supported by this model — left unset")
