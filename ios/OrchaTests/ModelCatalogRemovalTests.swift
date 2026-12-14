@@ -5,11 +5,14 @@ import Testing
 /// GH #432 — Fable 5.1 leaves the offered catalog (`/api/models`), but agents, runs and
 /// config history that already used it must still read as a Claude model with a readable
 /// name. The picker offers exactly the server catalog; nothing re-inserts a saved model.
+/// Task cbba072e — the same holds for the superseded Codex models (gpt-6-astra, gpt-5.6-*,
+/// gpt-5.5, gpt-5.4, gpt-5.4-mini, gpt-5.3-codex-spark): the catalog offers only the newest
+/// Codex model of each line, and old ids in history keep their OpenAI mark.
 @MainActor
 @Suite("Model catalog removal (GH #432)")
 struct ModelCatalogRemovalTests {
-    /// `/api/models` as the server returns it after the removal (the live shape, extra
-    /// `reasoning_efforts` key included, with `claude-fable-5-1` gone).
+    /// `/api/models` as the server returns it after the removals (the live shape, extra
+    /// `reasoning_efforts` key included, with `claude-fable-5-1` and the old Codex ids gone).
     private static let catalogJson = #"""
     {"models":[
      {"id":"claude-fable-5-2","name":"Fable 5.2","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
@@ -17,7 +20,10 @@ struct ModelCatalogRemovalTests {
      {"id":"claude-sonnet-5-5","name":"Sonnet 5.5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
      {"id":"claude-fable-5","name":"Fable 5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
      {"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","runtime":"claude","reasoning_efforts":["low","medium","high"]},
-     {"id":"gpt-5.5","name":"GPT-5.5","runtime":"codex","reasoning_efforts":["low","medium","high"]}
+     {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
+     {"id":"gpt-6.2-sol","name":"GPT-6.2 Sol","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
+     {"id":"gpt-6.1-terra","name":"GPT-6.1 Terra","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
+     {"id":"gpt-6-luna","name":"GPT-6 Luna","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max"]}
     ]}
     """#
 
@@ -56,5 +62,31 @@ struct ModelCatalogRemovalTests {
         #expect(UsageUx.modelName("claude-fable-5-2", catalog: models) == "Fable 5.2")
         #expect(UsageUx.modelName("claude-fable-5", catalog: models) == "Fable 5")
         #expect(AgentConfigHistoryUx.value("model", .string("claude-fable-5-1")) == "claude-fable-5-1")
+    }
+
+    private static let removedCodex = [
+        "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+        "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex-spark",
+    ]
+
+    @Test func openAIGroupOffersOnlyTheNewestCodexModels() throws {
+        let groups = ModelPickerSheet.groups(try catalog())
+        let openAI = groups.first { $0.0 == "OpenAI" }?.1.map(\.id) ?? []
+        #expect(openAI == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"])
+        let offered = Set(groups.flatMap { $0.1.map(\.id) })
+        #expect(offered.isDisjoint(with: Self.removedCodex))
+    }
+
+    @Test func historicalCodexIdsKeepTheOpenAIMarkAndRawId() throws {
+        let models = try catalog()
+        for id in Self.removedCodex {
+            #expect(ModelProvider.for(id) == .openai)
+            #expect(AgentConfigHistoryUx.value("model", .string(id)) == id)
+            // Not in the catalog → a readable id, never the replacement's catalog name.
+            let name = UsageUx.modelName(id, catalog: models)
+            #expect(name != nil)
+            #expect(!models.contains { $0.name == name })
+        }
+        #expect(UsageUx.modelName("gpt-6.3-astra", catalog: models) == "GPT-6.3 Astra")
     }
 }

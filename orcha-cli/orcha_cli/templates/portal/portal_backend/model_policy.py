@@ -3,9 +3,9 @@
 from typing import Optional
 
 try:  # Rendered portal modules sit beside llm_catalog; native installs use the package.
-    from llm_catalog import RETIRED_MODEL_IDS
+    from llm_catalog import MODEL_REPLACEMENTS, RETIRED_MODEL_IDS
 except ImportError:
-    from orcha_cli.llm_catalog import RETIRED_MODEL_IDS
+    from orcha_cli.llm_catalog import MODEL_REPLACEMENTS, RETIRED_MODEL_IDS
 
 _STANDARD_EFFORTS = ["low", "medium", "high", "xhigh"]
 _MAX_EFFORTS = [*_STANDARD_EFFORTS, "max"]
@@ -55,52 +55,28 @@ AVAILABLE_MODELS = [
         "reasoning_efforts": [],
     },
     {
-        "id": "gpt-6-astra",
-        "name": "GPT-6 Astra",
-        "runtime": "codex",
-        "reasoning_efforts": _MAX_EFFORTS,
-    },
-    {
-        "id": "gpt-5.6-sol",
-        "name": "GPT-5.6 Sol",
+        "id": "gpt-6.3-astra",
+        "name": "GPT-6.3 Astra",
         "runtime": "codex",
         "reasoning_efforts": _ULTRA_EFFORTS,
     },
     {
-        "id": "gpt-5.6-terra",
-        "name": "GPT-5.6 Terra",
+        "id": "gpt-6.2-sol",
+        "name": "GPT-6.2 Sol",
         "runtime": "codex",
         "reasoning_efforts": _ULTRA_EFFORTS,
     },
     {
-        "id": "gpt-5.6-luna",
-        "name": "GPT-5.6 Luna",
+        "id": "gpt-6.1-terra",
+        "name": "GPT-6.1 Terra",
+        "runtime": "codex",
+        "reasoning_efforts": _ULTRA_EFFORTS,
+    },
+    {
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna",
         "runtime": "codex",
         "reasoning_efforts": _MAX_EFFORTS,
-    },
-    {
-        "id": "gpt-5.5",
-        "name": "GPT-5.5",
-        "runtime": "codex",
-        "reasoning_efforts": _STANDARD_EFFORTS,
-    },
-    {
-        "id": "gpt-5.4",
-        "name": "GPT-5.4",
-        "runtime": "codex",
-        "reasoning_efforts": _STANDARD_EFFORTS,
-    },
-    {
-        "id": "gpt-5.4-mini",
-        "name": "GPT-5.4 mini",
-        "runtime": "codex",
-        "reasoning_efforts": _STANDARD_EFFORTS,
-    },
-    {
-        "id": "gpt-5.3-codex-spark",
-        "name": "GPT-5.3 Codex Spark",
-        "runtime": "codex",
-        "reasoning_efforts": _STANDARD_EFFORTS,
     },
 ]
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -123,7 +99,15 @@ REASONING_EFFORT_IDS_BY_MODEL = {
 
 
 def resolve_model(model: Optional[str], supported: set[str] = MODEL_IDS) -> str:
-    """Return a supported model, falling back without mutating persisted state."""
+    """Return a supported model, falling back without mutating persisted state.
+
+    A retired id with a named replacement resolves to that replacement, so an agent saved on a
+    superseded Codex model keeps running on Codex instead of silently becoming a Claude agent.
+    """
+    seen = set()
+    while model not in supported and model in MODEL_REPLACEMENTS and model not in seen:
+        seen.add(model)
+        model = MODEL_REPLACEMENTS[model]
     return model if model in supported else DEFAULT_MODEL
 
 

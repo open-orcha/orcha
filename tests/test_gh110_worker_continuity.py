@@ -605,7 +605,7 @@ async def test_tick_spawned_task_worker_bound_release_preserves_real_cursor(
     task = await make_task("flaky tick task", "dod", assignee_alias="TickAndy")
     tid = task["id"]
     # Codex runtime so a 429 log classifies the drain rate_limited (the GH#110 failure path)
-    r = await client.post(f"/api/agents/{andy['agent_id']}/model", json={"model": "gpt-5.5"})
+    r = await client.post(f"/api/agents/{andy['agent_id']}/model", json={"model": "gpt-6.2-sol"})
     assert r.status_code == 200, r.text
     # a teammate's task-thread note → a task_message event for TickAndy (a task-linked code wake)
     db.execute("INSERT INTO agent_tasks (agent_id, task_id, assignment_status) "

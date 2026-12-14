@@ -25,6 +25,13 @@ missing.
   "not a bug" is remembered.
 
 ### Changed
+- The Codex model picker offers only the newest Codex models: GPT-6.3 Astra, GPT-6.2 Sol,
+  GPT-6.1 Terra and GPT-6 Luna (source: the installed Codex CLI's model list, 2026-12-14).
+  GPT-6 Astra, GPT-5.6 Sol/Terra/Luna, GPT-5.5, GPT-5.4, GPT-5.4 mini and GPT-5.3 Codex Spark are
+  removed. An agent saved on a removed model launches on its Codex replacement at once and moves
+  to it at the next idle boundary, with the change recorded once; it never falls back to Claude.
+  Historical runs, usage and prices are untouched. The web portal, iOS and Android apps all read
+  the list from the server.
 - Fable 5.1 is no longer offered for new model selections. Saved agents move to the supported
   default at an idle launch boundary, with the change recorded once. Active runs and historical
   model labels, usage and cost estimates are preserved; Fable 5.2 remains available (GH #432).

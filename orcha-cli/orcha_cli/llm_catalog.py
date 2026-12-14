@@ -16,7 +16,21 @@ MODEL_OPUS = "claude-opus-5-5"
 MODEL_GROK_4_3 = "grok-4.3"
 MODEL_GROK_4_20_REASONING = "grok-4.20-0309-reasoning"
 MODEL_GROK_4_20_NONREASONING = "grok-4.20-0309-non-reasoning"
-RETIRED_MODEL_IDS = frozenset({"claude-fable-5-1"})
+# Retired worker model -> the current model an agent saved on it moves to. Codex ids were
+# superseded on 2026-12-14 (installed Codex CLI model list: OpenAI's own upgrade targets where
+# it names one, else the nearest current model of the same line). A retired id with no entry
+# here (claude-fable-5-1) moves to the portal's DEFAULT_MODEL.
+MODEL_REPLACEMENTS: dict[str, str] = {
+    "gpt-6-astra": "gpt-6.3-astra",
+    "gpt-5.6-sol": "gpt-6.2-sol",
+    "gpt-5.6-terra": "gpt-6.1-terra",
+    "gpt-5.6-luna": "gpt-6-luna",
+    "gpt-5.5": "gpt-6.2-sol",
+    "gpt-5.4": "gpt-6.2-sol",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.3-codex-spark": "gpt-6-luna",
+}
+RETIRED_MODEL_IDS = frozenset({"claude-fable-5-1", *MODEL_REPLACEMENTS})
 
 # Claude models that reject a forced tool_choice ({"type": "tool"|"any"}) with a
 # 400. The provider translates a forced choice into {"type": "auto"} plus a

@@ -57,7 +57,7 @@ describe("config history formatting", () => {
       revision_no: 3, kind: "change", source: "model", actor: null, restored_from: null, reason: null,
       redacted_fields: [], created_at: null,
       changes: [
-        { field: "model", before: "claude-opus-5", after: "gpt-5.6-sol" },
+        { field: "model", before: "claude-opus-5", after: "gpt-6.2-sol" },
         { field: "provider", before: "claude", after: "codex", derived: true },
       ],
     };

@@ -46,7 +46,7 @@ from portal_backend.identity_routes import (
     require_member_read,
     trusted_actor,
 )
-from portal_backend.model_policy import MODELS_BY_ID, RETIRED_MODEL_IDS
+from portal_backend.model_policy import MODELS_BY_ID, RETIRED_MODEL_IDS, resolve_model
 
 # The agent config a revision captures — and the ONLY columns ever stored.
 CAPTURED_FIELDS = (
@@ -97,7 +97,9 @@ def redact(value):
 
 def _provider(model):
     if model in RETIRED_MODEL_IDS:
-        return "claude"  # historical snapshots retain their original provider
+        # Historical snapshots retain their original provider: a retired Codex id resolves to
+        # its Codex replacement, a retired Claude id (no replacement) to the Claude default.
+        return MODELS_BY_ID.get(resolve_model(model), {}).get("runtime", "claude")
     return MODELS_BY_ID.get(model, {}).get("runtime") if model else None
 
 

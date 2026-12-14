@@ -407,7 +407,7 @@ async def test_setup_click_recovers_through_the_real_path_with_one_reply(
     human = await make_agent("KedarSetupE2E", "human", kind="human")
     ai = await make_agent("AtlasSetupE2E")
     aid = ai["agent_id"]
-    model = {"claude": "claude-opus-5-5", "codex": "gpt-6-astra"}[runtime]
+    model = {"claude": "claude-opus-5-5", "codex": "gpt-6.3-astra"}[runtime]
     selected = await client.post(f"/api/agents/{aid}/model", json={"model": model})
     assert selected.status_code == 200, selected.text
     started = await client.post(

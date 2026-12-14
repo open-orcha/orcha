@@ -9,7 +9,7 @@ from portal_backend import sql
 from portal_backend.agent_config_history_routes import config_before, record_config_change
 from portal_backend.agent_status import log_event
 from portal_backend.model_policy import (
-    DEFAULT_MODEL, RETIRED_MODEL_IDS, resolve_model, resolve_model_runtime, resolve_reasoning_effort,
+    RETIRED_MODEL_IDS, resolve_model, resolve_model_runtime, resolve_reasoning_effort,
 )
 from portal_backend.workflow_service import lock_container_graph
 
@@ -59,8 +59,11 @@ def migrate_retired_models(cur, cid, *, agent_id=None, admitting_execution_id=No
         )
         if cur.fetchone():
             continue  # a terminal run status alone cannot prove this worker stopped
-        effort = resolve_reasoning_effort(before["reasoning_effort"], DEFAULT_MODEL)
-        cur.execute("UPDATE agents SET model=%s,reasoning_effort=%s WHERE id=%s", (DEFAULT_MODEL, effort, aid))
+        # A named replacement keeps the agent on its own runtime (a superseded Codex model
+        # moves to the current Codex model of that line); otherwise the portal default.
+        target = resolve_model(before["model"])
+        effort = resolve_reasoning_effort(before["reasoning_effort"], target)
+        cur.execute("UPDATE agents SET model=%s,reasoning_effort=%s WHERE id=%s", (target, effort, aid))
         # Only current idle pins change. Closed conversations and every historical
         # run, output, token count and cost remain untouched.
         cur.execute(
@@ -70,7 +73,7 @@ def migrate_retired_models(cur, cid, *, agent_id=None, admitting_execution_id=No
         cold_reset = [str(c["id"]) for c in cur.fetchall()]
         record_config_change(cur, aid, before, source="model_retired")
         log_event(cur, cid, "system", None, "agent", aid, "model_changed", {
-            "model": DEFAULT_MODEL, "previous_model": before["model"],
+            "model": target, "previous_model": before["model"],
             "reason": "model_retired", "reasoning_effort": effort,
             "previous_reasoning_effort": before["reasoning_effort"],
             "cold_reset_conversations": cold_reset,

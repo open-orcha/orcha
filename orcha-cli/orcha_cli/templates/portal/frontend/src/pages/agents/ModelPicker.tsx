@@ -7,7 +7,7 @@
  * marks Settings → Models & providers uses). Picking a model from the OTHER
  * runtime switches the agent's provider: the runtime follows the model, so the
  * switch goes through the SAME authorized POST /api/agents/{id}/model the parent
- * already uses — after an inline confirm ("Switch forge to Codex · GPT-5.5?").
+ * already uses — after an inline confirm ("Switch forge to Codex · GPT-6 Luna?").
  *
  * Truthfulness: only runtimes the backend can wake a managed agent on are
  * selectable; desktop-only terminal CLIs (Gemini, Copilot, Cursor…) are not

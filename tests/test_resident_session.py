@@ -96,14 +96,14 @@ def test_spawn_resident_dry_run_and_missing_claude(monkeypatch, tmp_path):
 
 
 def test_spawn_resident_codex_runtime_is_unsupported(tmp_path):
-    ok, repr_, proc = notifier.spawn_resident(str(tmp_path), runtime="codex", model="gpt-5.5")
+    ok, repr_, proc = notifier.spawn_resident(str(tmp_path), runtime="codex", model="gpt-6.2-sol")
     assert ok is False and proc is None
     assert "codex resident" in repr_ and "unsupported" in repr_
 
 
 def test_service_residents_starts_codex_conversation_worker(monkeypatch, tmp_path):
     conv = {"conversation_id": "c1", "agent_id": "a1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": None, "pending_human": True, "last_turn_seq": 1,
             "conversation_ack_ts": 42.0}
     turns = [{"seq": 1, "role": "human", "content": "hello"}]
@@ -117,7 +117,7 @@ def test_service_residents_starts_codex_conversation_worker(monkeypatch, tmp_pat
     notifier.service_residents("http://x", "cid", live, quiet=True, base_cwd=str(tmp_path))
 
     assert spawned and spawned[0][1]["runtime"] == "codex"
-    assert spawned[0][1]["model"] == "gpt-5.5"
+    assert spawned[0][1]["model"] == "gpt-6.2-sol"
     assert spawned[0][1]["last_message_path"] is not None
     assert any("wake-claim" in u and b.get("kind") == "conversation" for u, b in posts)
     run_post = next(b for u, b in posts if u.endswith("/runs"))
@@ -147,7 +147,7 @@ def test_service_residents_starts_codex_conversation_worker(monkeypatch, tmp_pat
 
 def _codex_resume_conv(**over):
     conv = {"conversation_id": "c1", "agent_id": "a1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": "11111111-2222-3333-4444-555555555555", "cold_required": False,
             "pending_human": True, "last_turn_seq": 3, "conversation_ack_ts": 42.0}
     conv.update(over)
@@ -282,7 +282,7 @@ def test_conversation_prompts_preserve_self_referential_context_slice():
 
 def test_reconcile_codex_conversation_runs_reattaches_live_pid(monkeypatch, tmp_path):
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "pending_human": True, "last_turn_seq": 2, "conversation_ack_ts": 88.0}
     log = tmp_path / "c.ndjson"
     reply = tmp_path / "c.ndjson.reply.txt"
@@ -317,7 +317,7 @@ def test_reconcile_codex_conversation_runs_reattaches_live_pid(monkeypatch, tmp_
 
 def test_reconcile_codex_conversation_runs_recovers_dead_pid_reply(monkeypatch, tmp_path):
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "pending_human": True, "last_turn_seq": 2, "conversation_ack_ts": 88.0}
     log = tmp_path / "c.ndjson"
     log.write_text('{"type":"agent_message","message":"draft"}\n')
@@ -773,7 +773,7 @@ def test_service_residents_posts_codex_conversation_reply_on_exit(monkeypatch, t
     log = tmp_path / "c.ndjson"
     log.write_text('{"type":"agent_message","message":"streamed draft"}\n')
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": None, "pending_human": True, "last_turn_seq": 1}
     posts = _wire(monkeypatch, active=[conv])
     live = {"C1": {"runtime": "codex", "proc": ResidentProc(alive=False),
@@ -814,7 +814,7 @@ def test_service_residents_codex_captures_and_pins_session_on_reply(monkeypatch,
     log.write_text('{"id":"0","msg":{"type":"session_configured",'
                    '"session_id":"99999999-8888-7777-6666-555555555555"}}\n')
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": None, "pending_human": True, "last_turn_seq": 1}
     posts = _wire(monkeypatch, active=[conv])
     live = {"C1": {"runtime": "codex", "proc": ResidentProc(alive=False),
@@ -843,7 +843,7 @@ def test_service_residents_codex_resume_failure_falls_back_to_cold(monkeypatch, 
     log = tmp_path / "c.ndjson"
     log.write_text('{"type":"token_count","n":5}\n')     # no reply, no result
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": "sid-x", "pending_human": True, "last_turn_seq": 1}
     posts = _wire(monkeypatch, active=[conv])
     live = {"C1": {"runtime": "codex", "proc": ResidentProc(alive=False),
@@ -1061,7 +1061,7 @@ def test_service_residents_retires_idle_claude_resident_when_conversation_now_co
     """Regression: a pre-existing Claude resident for a conversation that now resolves to Codex must
     release its resident lease so the Codex one-shot conversation worker can claim and answer."""
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": None, "pending_human": True, "last_turn_seq": 3,
             "conversation_ack_ts": 77.0}
     posts = _wire(monkeypatch, active=[conv],
@@ -1082,7 +1082,7 @@ def test_service_residents_retires_idle_claude_resident_when_conversation_now_co
     assert release_ack["release_lease"] is True
     assert len(spawns) == 1
     assert spawns[0]["kw"]["runtime"] == notifier.RUNTIME_CODEX
-    assert spawns[0]["kw"]["model"] == "gpt-5.5"
+    assert spawns[0]["kw"]["model"] == "gpt-6.2-sol"
     run_post = next(b for u, b in posts if u.endswith("/runs"))
     assert run_post["runtime"] == notifier.RUNTIME_CODEX
     assert run_post["conversation_ack_ts"] == 77.0
@@ -1096,7 +1096,7 @@ def test_service_residents_defers_runtime_change_while_claude_turn_inflight(monk
     log = tmp_path / "c.ndjson"
     log.write_text('{"type":"assistant","message":{"content":[]}}\n')   # no terminal result yet
     conv = {"conversation_id": "C1", "agent_id": "A1", "agent_alias": "Vox",
-            "model": "gpt-5.5", "model_runtime": "codex",
+            "model": "gpt-6.2-sol", "model_runtime": "codex",
             "session_id": None, "pending_human": True, "last_turn_seq": 3}
     posts = _wire(monkeypatch, active=[conv],
                   turns=[{"seq": 3, "role": "human", "content": "next turn"}])

@@ -19,8 +19,8 @@ const MODELS: PickerModel[] = [
   { id: "claude-opus-5", name: "Opus 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-sonnet-5", name: "Sonnet 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", runtime: "claude", reasoning_efforts: [] },
-  { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id: "gpt-5.5", name: "GPT-5.5", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "gemini-3-pro", name: "Gemini 3 Pro", runtime: "gemini", reasoning_efforts: [] },
 ];
 const EFF: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra-high", max: "Maximum", ultra: "Ultra" };
@@ -80,7 +80,7 @@ const modelPosts = () => calls.filter((c) => c.url === "/api/agents/a1/model" &&
 async function openFetched(c: HTMLElement) {
   await waitFor(() => expect(trigger(c)).toBeTruthy());
   fireEvent.click(trigger(c));
-  await waitFor(() => expect(optionIds()).toEqual(["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "gpt-5.6-sol", "gpt-5.5"]));
+  await waitFor(() => expect(optionIds()).toEqual(["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "gpt-6.2-sol", "gpt-6-luna"]));
 }
 
 beforeEach(() => {
@@ -140,9 +140,9 @@ describe("model picker lists every supported model from GET /api/models, grouped
     expect(opus.querySelector(".mpk-check svg")).toBeTruthy();
     expect(opus.querySelector(".mpk-id")?.textContent).toBe("claude-opus-5");
     expect(opus.querySelector(".mpk-hint")?.textContent).toBe("Effort to Maximum");
-    expect(list().querySelector('[data-model="gpt-5.6-sol"] .mpk-hint')?.textContent).toBe("Effort to Ultra");
+    expect(list().querySelector('[data-model="gpt-6.2-sol"] .mpk-hint')?.textContent).toBe("Effort to Ultra");
     expect(list().querySelector('[data-model="claude-haiku-4-5-20251001"] .mpk-hint')?.textContent).toBe("No effort control");
-    expect(list().querySelector('[data-model="gpt-5.5"]')?.getAttribute("aria-selected")).toBe("false");
+    expect(list().querySelector('[data-model="gpt-6-luna"]')?.getAttribute("aria-selected")).toBe("false");
   });
 
   it("managedRuntimeOf keeps only the backend's managed runtimes", () => {
@@ -162,17 +162,17 @@ describe("switching models", () => {
     expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull();
   });
 
-  it("other runtime: confirms inline ('Switch atlas to Codex · GPT-5.5?'), then POSTs through /model; the provider follows", async () => {
+  it("other runtime: confirms inline ('Switch atlas to Codex · GPT-6 Luna?'), then POSTs through /model; the provider follows", async () => {
     const { container } = mount();
     await openFetched(container);
-    fireEvent.click(within(list()).getByText("GPT-5.5"));
+    fireEvent.click(within(list()).getByText("GPT-6 Luna"));
     const conf = screen.getByRole("group", { name: "Confirm provider switch" });
-    expect(conf.textContent).toContain("Switch atlas to Codex · GPT-5.5?");
+    expect(conf.textContent).toContain("Switch atlas to Codex · GPT-6 Luna?");
     expect(conf.querySelector("svg")?.getAttribute("data-brand")).toBe("openai");
     expect(modelPosts()).toEqual([]); // nothing sent before the confirm
     expect(document.activeElement?.textContent).toBe("Switch");
     fireEvent.click(within(conf).getByRole("button", { name: "Switch" }));
-    await waitFor(() => expect(modelPosts().map((c) => c.init!.body)).toEqual([JSON.stringify({ model: "gpt-5.5" })]));
+    await waitFor(() => expect(modelPosts().map((c) => c.init!.body)).toEqual([JSON.stringify({ model: "gpt-6-luna" })]));
     // no invented provider endpoint
     expect(calls.some((c) => /\/(runtime|provider)\b/.test(c.url) && c.init?.method)).toBe(false);
     // optimistic: Codex is now the pressed provider and the trigger wears the OpenAI mark
@@ -184,10 +184,10 @@ describe("switching models", () => {
   it("Cancel / Escape back out of the confirm without a POST; Escape again closes", async () => {
     const { container } = mount();
     await openFetched(container);
-    fireEvent.click(within(list()).getByText("GPT-5.6 Sol"));
+    fireEvent.click(within(list()).getByText("GPT-6.2 Sol"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("group", { name: "Confirm provider switch" })).toBeNull();
-    fireEvent.click(within(list()).getByText("GPT-5.6 Sol"));
+    fireEvent.click(within(list()).getByText("GPT-6.2 Sol"));
     fireEvent.keyDown(screen.getByRole("button", { name: "Switch" }), { key: "Escape" });
     expect(screen.queryByRole("group", { name: "Confirm provider switch" })).toBeNull();
     expect(list()).toBeInTheDocument(); // still open
@@ -204,7 +204,7 @@ describe("switching models", () => {
     const combo = await screen.findByRole("combobox");
     await waitFor(() => expect(combo.getAttribute("aria-activedescendant")).toBeTruthy());
     const act = document.getElementById(combo.getAttribute("aria-activedescendant")!)!;
-    expect(act.getAttribute("data-model")).toBe("gpt-5.6-sol");
+    expect(act.getAttribute("data-model")).toBe("gpt-6.2-sol");
     expect(modelPosts()).toEqual([]);
   });
 });
@@ -216,18 +216,18 @@ describe("keyboard: type-to-filter, arrows, Enter", () => {
     const combo = screen.getByRole("combobox");
     expect(document.activeElement).toBe(combo); // focus lands in the filter
     fireEvent.change(combo, { target: { value: "gpt" } });
-    expect(optionIds()).toEqual(["gpt-5.6-sol", "gpt-5.5"]);
+    expect(optionIds()).toEqual(["gpt-6.2-sol", "gpt-6-luna"]);
     expect(list().querySelectorAll("[role=group]").length).toBe(1);
     const activeId = () => document.getElementById(combo.getAttribute("aria-activedescendant") || "")?.getAttribute("data-model");
-    await waitFor(() => expect(activeId()).toBe("gpt-5.6-sol"));
+    await waitFor(() => expect(activeId()).toBe("gpt-6.2-sol"));
     fireEvent.keyDown(combo, { key: "ArrowDown" });
-    expect(activeId()).toBe("gpt-5.5");
+    expect(activeId()).toBe("gpt-6-luna");
     fireEvent.keyDown(combo, { key: "ArrowDown" }); // wraps
-    expect(activeId()).toBe("gpt-5.6-sol");
+    expect(activeId()).toBe("gpt-6.2-sol");
     fireEvent.keyDown(combo, { key: "ArrowUp" });
-    expect(activeId()).toBe("gpt-5.5");
+    expect(activeId()).toBe("gpt-6-luna");
     fireEvent.keyDown(combo, { key: "Enter" }); // cross-runtime → confirm
-    expect(screen.getByRole("group", { name: "Confirm provider switch" }).textContent).toContain("Codex · GPT-5.5?");
+    expect(screen.getByRole("group", { name: "Confirm provider switch" }).textContent).toContain("Codex · GPT-6 Luna?");
     fireEvent.keyDown(screen.getByRole("button", { name: "Switch" }), { key: "Escape" });
 
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "haiku" } });
@@ -244,7 +244,7 @@ describe("keyboard: type-to-filter, arrows, Enter", () => {
     const { container } = mount();
     await openFetched(container);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "codex" } });
-    expect(optionIds()).toEqual(["gpt-5.6-sol", "gpt-5.5"]);
+    expect(optionIds()).toEqual(["gpt-6.2-sol", "gpt-6-luna"]);
   });
 });
 
@@ -261,7 +261,7 @@ describe("gating: members without manage_agents / viewers", () => {
     expect(opts.every((o) => o.getAttribute("aria-disabled") === "true")).toBe(true);
     expect(opts[3].getAttribute("title")).toContain("manage_agents");
     expect(screen.getByText(/manage_agents/, { selector: ".mpk-lock" })).toBeInTheDocument();
-    fireEvent.click(opts[3]); // GPT-5.6 Sol
+    fireEvent.click(opts[3]); // GPT-6.2 Sol
     expect(screen.queryByRole("group", { name: "Confirm provider switch" })).toBeNull();
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
     await new Promise((r) => setTimeout(r, 20));
