@@ -95,7 +95,7 @@ async def test_effort_validation_is_model_specific(client, make_agent):
     aid = a["agent_id"]
 
     assert (await client.post(
-        f"/api/agents/{aid}/model", json={"model": "gpt-6-astra"}
+        f"/api/agents/{aid}/model", json={"model": "gpt-6-luna"}
     )).status_code == 200
     assert (await client.post(
         f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "max"}
@@ -104,10 +104,10 @@ async def test_effort_validation_is_model_specific(client, make_agent):
         f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "ultra"}
     )
     assert rejected.status_code == 400
-    assert "not valid for model 'gpt-6-astra'" in rejected.text
+    assert "not valid for model 'gpt-6-luna'" in rejected.text
 
     assert (await client.post(
-        f"/api/agents/{aid}/model", json={"model": "gpt-5.6-sol"}
+        f"/api/agents/{aid}/model", json={"model": "gpt-6.2-sol"}
     )).status_code == 200
     assert (await client.post(
         f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "ultra"}
@@ -145,11 +145,14 @@ async def test_model_change_clears_an_incompatible_effort(client, container, mak
     a = await make_agent("ResetEffort", "eng")
     aid = a["agent_id"]
     assert (await client.post(
-        f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "max"}
+        f"/api/agents/{aid}/model", json={"model": "gpt-6.2-sol"}
+    )).status_code == 200
+    assert (await client.post(
+        f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "ultra"}
     )).status_code == 200
 
     changed = await client.post(
-        f"/api/agents/{aid}/model", json={"model": "gpt-5.5"}
+        f"/api/agents/{aid}/model", json={"model": "gpt-6-luna"}  # Luna has no "ultra"
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["reasoning_effort"] is None
@@ -163,8 +166,11 @@ def test_resolve_reasoning_effort_falls_back(monkeypatch):
     assert main.resolve_reasoning_effort("xhigh") == "xhigh"
     assert main.resolve_reasoning_effort(None) is None
     assert main.resolve_reasoning_effort("bogus") == main.DEFAULT_REASONING_EFFORT
-    assert main.resolve_reasoning_effort("max", "gpt-6-astra") == "max"
-    assert main.resolve_reasoning_effort("ultra", "gpt-6-astra") == main.DEFAULT_REASONING_EFFORT
+    assert main.resolve_reasoning_effort("max", "gpt-6-luna") == "max"
+    assert main.resolve_reasoning_effort("ultra", "gpt-6-luna") == main.DEFAULT_REASONING_EFFORT
+    assert main.resolve_reasoning_effort("ultra", "gpt-6.3-astra") == "ultra"
+    # A saved superseded id resolves to its replacement's efforts (gpt-6-astra -> gpt-6.3-astra).
+    assert main.resolve_reasoning_effort("ultra", "gpt-6-astra") == "ultra"
     assert main.resolve_reasoning_effort("low", "claude-haiku-4-5-20251001") is None
 
 

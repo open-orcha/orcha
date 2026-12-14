@@ -53,6 +53,7 @@ from portal_backend.model_policy import (
     MODEL_IDS as _MODEL_IDS,
     REASONING_EFFORT_IDS_BY_MODEL as _REASONING_EFFORT_IDS_BY_MODEL,
     REASONING_EFFORT_IDS as _REASONING_EFFORT_IDS,
+    resolve_model as _policy_resolve_model,
     resolve_reasoning_effort,
 )
 from portal_backend.notification_formatting import (
@@ -108,7 +109,7 @@ ATTACHMENTS_DIR = pathlib.Path(
 
 def resolve_model(model: Optional[str]) -> str:
     """Resolve through the facade-owned model catalog for monkeypatch compatibility."""
-    return model if model in _MODEL_IDS else DEFAULT_MODEL
+    return _policy_resolve_model(model, _MODEL_IDS)
 
 
 def resolve_model_runtime(model: Optional[str]) -> str:

@@ -113,7 +113,7 @@ async def test_model_change_records_model_effort_and_derived_provider(client, bo
     assert r.status_code == 200, r.text
     r = await client.post(f"/api/agents/{aid}/model", json={"model": "claude-haiku-4-5-20251001"})
     assert r.status_code == 200, r.text
-    r = await client.post(f"/api/agents/{aid}/model", json={"model": "gpt-5.6-sol"})
+    r = await client.post(f"/api/agents/{aid}/model", json={"model": "gpt-6.2-sol"})
     assert r.status_code == 200, r.text
     revs = (await _history(client, aid))["revisions"]
     effort, haiku = revs[2], revs[1]
@@ -128,7 +128,7 @@ async def test_model_change_records_model_effort_and_derived_provider(client, bo
     }
     gpt = revs[0]
     c = {x["field"]: x for x in gpt["changes"]}
-    assert c["model"]["after"] == "gpt-5.6-sol"
+    assert c["model"]["after"] == "gpt-6.2-sol"
     assert c["provider"] == {"field": "provider", "before": "claude", "after": "codex", "derived": True}
 
 

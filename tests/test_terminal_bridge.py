@@ -271,7 +271,7 @@ async def test_handle_connection_passes_target_model_runtime_to_spawn(monkeypatc
             return {"agent_id": "HUMAN", "kind": "human", "alias": "Boss"}
         if url.endswith("/agents/AID/persona"):
             return {"agent_id": "AID", "kind": "ai", "alias": "Vault",
-                    "model": "gpt-5.5", "model_runtime": "codex"}
+                    "model": "gpt-6.2-sol", "model_runtime": "codex"}
         return None
     monkeypatch.setattr(notifier, "_get_json", _get)
     captured = {}
@@ -281,7 +281,7 @@ async def test_handle_connection_passes_target_model_runtime_to_spawn(monkeypatc
     ws = _FakeWS("/terminal?agent_id=AID&actor_agent_id=HUMAN")
     await tb.handle_connection(ws, "http://x", "/base", quiet=True)
     assert captured["alias"] == "Vault"
-    assert captured["model"] == "gpt-5.5"             # the resolved model flows to the PTY
+    assert captured["model"] == "gpt-6.2-sol"             # the resolved model flows to the PTY
     assert captured["runtime"] == "codex"             # ...as does the runtime (Codex resumes as codex)
 
 

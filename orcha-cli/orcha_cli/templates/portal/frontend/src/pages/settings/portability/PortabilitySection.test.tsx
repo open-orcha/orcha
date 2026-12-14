@@ -35,7 +35,7 @@ function plan(opts: any = {}, over: any = {}) {
   const forgeItem = {
     alias: "Forge", final_alias: renamed ? (forge.rename_to || "Forge-2") : "Forge",
     action: renamed ? "rename" : "skip", collision: true, suggested_alias: "Forge-2",
-    notes: renamed ? [] : ["'Forge' already exists here — kept as is"], role: "backend", model: "gpt-5.6-sol",
+    notes: renamed ? [] : ["'Forge' already exists here — kept as is"], role: "backend", model: "gpt-6.2-sol",
   };
   const roster = [
     { alias: "Atlas", final_alias: "Atlas", action: "create", collision: false, suggested_alias: null, notes: [], role: "lead", model: "claude-opus-5" },
@@ -96,7 +96,7 @@ function install() {
     if (url === "/api/containers/c1/skills") return res({ items: [] });
     if (url.startsWith("/api/me")) return res({ identity: null, trusted: false });
     if (url === "/api/prefs") return res({ prefs: null });
-    if (url === "/api/models") return res({ models: [{ id: "claude-opus-5", name: "Opus 5" }, { id: "gpt-5.6-sol", name: "GPT-5.6 Sol" }] });
+    if (url === "/api/models") return res({ models: [{ id: "claude-opus-5", name: "Opus 5" }, { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }] });
     return res({});
   }));
 }
@@ -189,7 +189,7 @@ describe("Settings → General › Template", () => {
     // Forge collides: kept by default; switch to "Import as…" with the suggested name
     const seg = within(dialog).getByRole("radiogroup", { name: "Forge already exists here" });
     expect(within(seg).getByRole("radio", { name: "Keep existing" })).toHaveAttribute("aria-checked", "true");
-    expect(within(dialog).getByText("GPT-5.6 Sol", { exact: false })).toBeTruthy();
+    expect(within(dialog).getByText("GPT-6.2 Sol", { exact: false })).toBeTruthy();
     // the prompt the file carries is reviewable before import (created agents only)
     expect(within(dialog).getByText("You lead. Ask [member] before merging.")).toBeTruthy();
     expect(within(dialog).queryByText("Backend.")).toBeNull();

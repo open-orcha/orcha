@@ -291,7 +291,7 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     vi.restoreAllMocks();
   });
 
-  it("contains Fable 5.2, Opus 5.5, Sonnet 5.5 and GPT-6 Astra alongside the current model families", async () => {
+  it("contains Fable 5.2, Opus 5.5, Sonnet 5.5 and only the newest Codex models alongside the current model families", async () => {
     stubFetch(); // /api/models returns { models: [] } — the seed stays in effect
     const { container } = mount("/agents?tab=config");
     await screen.findByText("Roster · 3");
@@ -303,7 +303,11 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     expect(all).toContain("Opus 5.5");
     expect(all).toContain("Sonnet 5.5");
     expect(all).toContain("Opus 5");
-    expect(all).toContain("GPT-6 Astra");
+    // Codex: only the newest model of each line (superseded ids left the seed with the backend list)
+    expect(all).toEqual(expect.arrayContaining(["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"]));
+    for (const old of ["GPT-6 Astra", "GPT-5.6 Sol", "GPT-5.6 Terra", "GPT-5.6 Luna", "GPT-5.5", "GPT-5.4", "GPT-5.4 mini", "GPT-5.3 Codex Spark"]) {
+      expect(all).not.toContain(old);
+    }
     expect(all).not.toContain("Opus 4.8");
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
@@ -330,11 +334,11 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     expect(efforts()).not.toContain("Ultra");
 
     // a Codex model from a Claude agent is a provider switch: confirm inline first
-    fireEvent.click(within(openModels(container)).getByText("GPT-5.6 Sol"));
+    fireEvent.click(within(openModels(container)).getByText("GPT-6.2 Sol"));
     fireEvent.click(screen.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(efforts()).toContain("Ultra"));
 
-    fireEvent.click(within(openModels(container)).getByText("GPT-6 Astra")); // same runtime now: no confirm
+    fireEvent.click(within(openModels(container)).getByText("GPT-6 Luna")); // same runtime now: no confirm
     await waitFor(() => expect(efforts()).not.toContain("Ultra"));
     expect(efforts()).toContain("Maximum");
   });

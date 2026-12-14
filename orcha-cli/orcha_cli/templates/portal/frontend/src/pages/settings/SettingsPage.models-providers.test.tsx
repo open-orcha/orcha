@@ -36,7 +36,7 @@ const API_MODELS = {
   models: [
     { id: "claude-opus-5", name: "Opus 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
     { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", runtime: "claude", reasoning_efforts: [] },
-    { id: "gpt-5.5", name: "GPT-5.5", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
   ],
 };
 const EFFORTS = {
@@ -352,7 +352,7 @@ describe("Models & providers — gating and failures", () => {
 
 describe("groupRuntimes", () => {
   it("groups by runtime in server order and marks the runtime hosting the default model", () => {
-    const g = groupRuntimes(API_MODELS.models, "gpt-5.5");
+    const g = groupRuntimes(API_MODELS.models, "gpt-6.2-sol");
     expect(g.map((x) => [x.runtime, x.models.length, x.isDefault])).toEqual([["claude", 2, false], ["codex", 1, true]]);
     expect(groupRuntimes([{ id: "x" }], null)[0].runtime).toBe("claude"); // absent runtime = the worker default
   });

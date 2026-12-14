@@ -85,14 +85,10 @@ const SEED_MODELS: ModelInfo[] = [
   { id: "claude-opus-5", name: "Opus 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-sonnet-5", name: "Sonnet 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", runtime: "claude", reasoning_efforts: [] },
-  { id: "gpt-6-astra", name: "GPT-6 Astra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id: "gpt-5.6-terra", name: "GPT-5.6 Terra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "gpt-5.5", name: "GPT-5.5", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.4", name: "GPT-5.4", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.4-mini", name: "GPT-5.4 mini", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.3-codex-spark", name: "GPT-5.3 Codex Spark", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
+  { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
 ];
 const MODEL_RUNTIMES = [
   { id: "claude", name: "Claude" },

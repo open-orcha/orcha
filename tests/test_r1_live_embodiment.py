@@ -77,12 +77,12 @@ def test_argv_warm_never_pins_model():
 
 
 def test_argv_codex_cold_uses_initial_prompt():
-    argv = cli._build_live_argv(True, None, "BOOT", "gpt-5.5", "codex")
-    assert argv == ["codex", "--model", "gpt-5.5", "BOOT"]
+    argv = cli._build_live_argv(True, None, "BOOT", "gpt-6.2-sol", "codex")
+    assert argv == ["codex", "--model", "gpt-6.2-sol", "BOOT"]
 
 
 def test_argv_codex_warm_resumes_session():
-    argv = cli._build_live_argv(False, "sess-123", "SHOULD-NOT-APPEAR", "gpt-5.5", "codex")
+    argv = cli._build_live_argv(False, "sess-123", "SHOULD-NOT-APPEAR", "gpt-6.2-sol", "codex")
     assert argv == ["codex", "resume", "sess-123"]
     assert "SHOULD-NOT-APPEAR" not in argv
 
@@ -108,14 +108,14 @@ def test_live_agent_model_reads_resolved_persona(monkeypatch):
 
 def test_live_agent_launch_reads_codex_runtime(monkeypatch):
     monkeypatch.setattr(cli, "_get_json",
-                        lambda url, timeout=4.0: {"model": "gpt-5.5", "model_runtime": "codex"})
-    assert cli._live_agent_launch("http://test:8000", AID) == ("gpt-5.5", "codex")
+                        lambda url, timeout=4.0: {"model": "gpt-6.2-sol", "model_runtime": "codex"})
+    assert cli._live_agent_launch("http://test:8000", AID) == ("gpt-6.2-sol", "codex")
 
 
 def test_live_agent_launch_infers_codex_runtime_for_old_portal(monkeypatch):
     monkeypatch.setattr(cli, "_get_json",
-                        lambda url, timeout=4.0: {"model": "gpt-5.5"})
-    assert cli._live_agent_launch("http://test:8000", AID) == ("gpt-5.5", "codex")
+                        lambda url, timeout=4.0: {"model": "gpt-6.2-sol"})
+    assert cli._live_agent_launch("http://test:8000", AID) == ("gpt-6.2-sol", "codex")
 
 
 def test_live_agent_model_none_for_human(monkeypatch):
@@ -207,13 +207,13 @@ def test_cmd_use_live_cold_execs_codex_as_agent(tmp_path, monkeypatch):
     _bind(tmp_path)
     monkeypatch.setattr(cli.shutil, "which", lambda x: f"/usr/bin/{x}")
     monkeypatch.setattr(cli, "_live_boot_prefix", lambda api, aid: "BOOT")
-    monkeypatch.setattr(cli, "_live_agent_launch", lambda api, aid: ("gpt-5.5", "codex"))
+    monkeypatch.setattr(cli, "_live_agent_launch", lambda api, aid: ("gpt-6.2-sol", "codex"))
     captured = {}
     monkeypatch.setattr(cli.os, "execvpe",
                         lambda f, a, e: captured.update(file=f, argv=a, env=e))
     cli.cmd_use(argparse.Namespace(alias="Vault"))
     assert captured["file"] == "codex"
-    assert captured["argv"] == ["codex", "--model", "gpt-5.5", "BOOT"]
+    assert captured["argv"] == ["codex", "--model", "gpt-6.2-sol", "BOOT"]
     assert captured["env"]["ORCHA_ALIAS"] == "Vault"
     assert captured["env"]["ORCHA_AGENT_RUNTIME"] == "codex"
 
@@ -230,13 +230,13 @@ def test_cmd_use_live_cold_execs_codex_app_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.shutil, "which", lambda x: None)
     monkeypatch.setattr(cli, "_CODEX_EXEC_FALLBACKS", (str(codex),))
     monkeypatch.setattr(cli, "_live_boot_prefix", lambda api, aid: "BOOT")
-    monkeypatch.setattr(cli, "_live_agent_launch", lambda api, aid: ("gpt-5.5", "codex"))
+    monkeypatch.setattr(cli, "_live_agent_launch", lambda api, aid: ("gpt-6.2-sol", "codex"))
     captured = {}
     monkeypatch.setattr(cli.os, "execvpe",
                         lambda f, a, e: captured.update(file=f, argv=a, env=e))
     cli.cmd_use(argparse.Namespace(alias="Vault"))
     assert captured["file"] == str(codex)
-    assert captured["argv"] == [str(codex), "--model", "gpt-5.5", "BOOT"]
+    assert captured["argv"] == [str(codex), "--model", "gpt-6.2-sol", "BOOT"]
 
 
 def test_cmd_use_live_warm_resumes(tmp_path, monkeypatch):
@@ -266,7 +266,7 @@ def test_cmd_use_live_warm_resumes_codex(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.shutil, "which", lambda x: f"/usr/bin/{x}")
     monkeypatch.setattr(cli, "_live_boot_prefix",
                         lambda api, aid: (_ for _ in ()).throw(AssertionError("must not build prefix when warm")))
-    monkeypatch.setattr(cli, "_live_agent_launch", lambda api, aid: ("gpt-5.5", "codex"))
+    monkeypatch.setattr(cli, "_live_agent_launch", lambda api, aid: ("gpt-6.2-sol", "codex"))
     captured = {}
     monkeypatch.setattr(cli.os, "execvpe",
                         lambda f, a, e: captured.update(file=f, argv=a, env=e))
@@ -306,7 +306,7 @@ def test_cmd_use_live_prefers_bridge_env_codex_runtime(tmp_path, monkeypatch):
     """ORCHA_LIVE_RUNTIME=codex from the bridge → boot codex (not the claude fallback), no refetch."""
     monkeypatch.setenv("ORCHA_LIVE", "1")
     monkeypatch.setenv("ORCHA_LIVE_COLD", "1")
-    monkeypatch.setenv("ORCHA_LIVE_MODEL", "gpt-5.5")
+    monkeypatch.setenv("ORCHA_LIVE_MODEL", "gpt-6.2-sol")
     monkeypatch.setenv("ORCHA_LIVE_RUNTIME", "codex")
     monkeypatch.chdir(tmp_path)
     _bind(tmp_path)
@@ -318,7 +318,7 @@ def test_cmd_use_live_prefers_bridge_env_codex_runtime(tmp_path, monkeypatch):
                         lambda f, a, e: captured.update(file=f, argv=a, env=e))
     cli.cmd_use(argparse.Namespace(alias="Vault"))
     assert captured["file"] == "codex"
-    assert captured["argv"] == ["codex", "--model", "gpt-5.5", "BOOT"]
+    assert captured["argv"] == ["codex", "--model", "gpt-6.2-sol", "BOOT"]
     assert captured["env"]["ORCHA_AGENT_RUNTIME"] == "codex"
 
 

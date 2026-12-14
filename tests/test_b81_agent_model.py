@@ -78,11 +78,13 @@ async def test_new_models_listed_with_efforts_and_selectable(client, container, 
     r = await client.get("/api/models")
     models = r.json()["models"]
     ids = {m["id"] for m in models}
-    assert {"claude-fable-5-2", "gpt-6-astra"} <= ids
-    assert "gpt-5.5" in ids and "gpt-5.3-codex-spark" in ids
-    assert {"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"} <= ids
-    assert "gpt-5.6" not in ids
-    assert "gpt-5.6-tera" not in ids
+    assert "claude-fable-5-2" in ids
+    codex_ids = [m["id"] for m in models if m["runtime"] == "codex"]
+    # Only the newest model of each Codex line (installed Codex CLI model list, 2026-12-14).
+    assert codex_ids == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]
+    superseded = {"gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+                  "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex-spark"}
+    assert not superseded & ids
     by_id = {m["id"]: m for m in models}
     assert "claude-fable-5-1" not in by_id
     assert by_id["claude-fable-5-2"] == {
@@ -91,20 +93,25 @@ async def test_new_models_listed_with_efforts_and_selectable(client, container, 
         "runtime": "claude",
         "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
     }
-    assert by_id["gpt-6-astra"]["runtime"] == "codex"
-    assert by_id["gpt-6-astra"]["reasoning_efforts"] == [
-        "low", "medium", "high", "xhigh", "max",
-    ]
-    assert by_id["gpt-5.5"]["runtime"] == "codex"
-    assert by_id["gpt-5.6-terra"]["reasoning_efforts"][-2:] == ["max", "ultra"]
-    assert by_id["gpt-5.6-luna"]["runtime"] == "codex"
+    ultra = ["low", "medium", "high", "xhigh", "max", "ultra"]
+    assert by_id["gpt-6.3-astra"] == {
+        "id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "runtime": "codex", "reasoning_efforts": ultra,
+    }
+    assert by_id["gpt-6.2-sol"]["name"] == "GPT-6.2 Sol"
+    assert by_id["gpt-6.2-sol"]["reasoning_efforts"] == ultra
+    assert by_id["gpt-6.1-terra"]["name"] == "GPT-6.1 Terra"
+    assert by_id["gpt-6.1-terra"]["reasoning_efforts"] == ultra
+    assert by_id["gpt-6-luna"]["name"] == "GPT-6 Luna"
+    assert by_id["gpt-6-luna"]["reasoning_efforts"] == ultra[:-1]  # no "ultra" on Luna
     a = await make_agent("Faby", "eng")
     r = await client.post(f"/api/agents/{a['agent_id']}/model", json={"model": "claude-fable-5-2"})
     assert r.status_code == 200, r.text
     assert await _agent_model_in_payload(client, container["id"], "Faby") == "claude-fable-5-2"
-    r = await client.post(f"/api/agents/{a['agent_id']}/model", json={"model": "gpt-6-astra"})
+    r = await client.post(f"/api/agents/{a['agent_id']}/model", json={"model": "gpt-6.3-astra"})
     assert r.status_code == 200, r.text
-    assert await _agent_model_in_payload(client, container["id"], "Faby") == "gpt-6-astra"
+    assert await _agent_model_in_payload(client, container["id"], "Faby") == "gpt-6.3-astra"
+    r = await client.post(f"/api/agents/{a['agent_id']}/model", json={"model": "gpt-6-astra"})
+    assert r.status_code == 400, r.text  # superseded: no longer selectable
 
 
 def test_resolve_model_falls_back_when_retired(monkeypatch):
@@ -121,13 +128,30 @@ def test_resolve_model_falls_back_when_retired(monkeypatch):
 
 def test_resolve_model_runtime_matches_curated_runtime(monkeypatch):
     assert main.resolve_model_runtime("claude-fable-5") == "claude"
-    assert main.resolve_model_runtime("gpt-5.6-sol") == "codex"
-    assert main.resolve_model_runtime("gpt-5.6-terra") == "codex"
-    assert main.resolve_model_runtime("gpt-5.6-luna") == "codex"
-    assert main.resolve_model_runtime("gpt-5.5") == "codex"
+    assert main.resolve_model_runtime("gpt-6.3-astra") == "codex"
+    assert main.resolve_model_runtime("gpt-6.2-sol") == "codex"
+    assert main.resolve_model_runtime("gpt-6.1-terra") == "codex"
+    assert main.resolve_model_runtime("gpt-6-luna") == "codex"
     assert main.resolve_model_runtime("some-old-id") == "claude"
-    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-5.5"})
-    assert main.resolve_model_runtime("gpt-5.5") == "claude"
+    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-6.2-sol"})
+    assert main.resolve_model_runtime("gpt-6.2-sol") == "claude"  # no replacement named
+
+
+@pytest.mark.parametrize("old,new", [
+    ("gpt-6-astra", "gpt-6.3-astra"), ("gpt-5.6-sol", "gpt-6.2-sol"),
+    ("gpt-5.6-terra", "gpt-6.1-terra"), ("gpt-5.6-luna", "gpt-6-luna"),
+    ("gpt-5.5", "gpt-6.2-sol"), ("gpt-5.4", "gpt-6.2-sol"),
+    ("gpt-5.4-mini", "gpt-6-luna"), ("gpt-5.3-codex-spark", "gpt-6-luna"),
+])
+def test_superseded_codex_ids_resolve_to_their_codex_replacement(old, new):
+    """A saved superseded Codex id launches on its Codex replacement, never on the Claude default."""
+    assert main.resolve_model(old) == new
+    assert main.resolve_model_runtime(old) == "codex"
+
+
+def test_replacement_falls_back_to_default_when_the_replacement_is_gone(monkeypatch):
+    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-6.3-astra"})
+    assert main.resolve_model("gpt-6-astra") == main.DEFAULT_MODEL
 
 
 @pytest.mark.asyncio
@@ -140,13 +164,13 @@ async def test_wake_scan_candidate_carries_resolved_model(client, container, mak
     cand = next(c for c in r.json()["candidates"] if c["agent_id"] == aid)
     assert cand["model"] == "claude-fable-5"
     assert cand["model_runtime"] == "claude"
-    await client.post(f"/api/agents/{aid}/model", json={"model": "gpt-5.5"})
+    await client.post(f"/api/agents/{aid}/model", json={"model": "gpt-6.2-sol"})
     r = await client.get(f"/api/containers/{container['id']}/wake-scan")
     cand = next(c for c in r.json()["candidates"] if c["agent_id"] == aid)
-    assert cand["model"] == "gpt-5.5"
+    assert cand["model"] == "gpt-6.2-sol"
     assert cand["model_runtime"] == "codex"
     # retired → candidate auto-falls-back to the default (never an invalid --model id)
-    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-5.5"})
+    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-6.2-sol"})
     r = await client.get(f"/api/containers/{container['id']}/wake-scan")
     cand = next(c for c in r.json()["candidates"] if c["agent_id"] == aid)
     assert cand["model"] == main.DEFAULT_MODEL
@@ -169,13 +193,13 @@ async def test_persona_carries_resolved_model_for_live_terminal(client, containe
 
     await client.post(f"/api/agents/{aid}/model", json={"model": "claude-fable-5"})
     assert (await client.get(f"/api/agents/{aid}/persona")).json()["model"] == "claude-fable-5"
-    await client.post(f"/api/agents/{aid}/model", json={"model": "gpt-5.5"})
+    await client.post(f"/api/agents/{aid}/model", json={"model": "gpt-6.2-sol"})
     codex_persona = (await client.get(f"/api/agents/{aid}/persona")).json()
-    assert codex_persona["model"] == "gpt-5.5"
+    assert codex_persona["model"] == "gpt-6.2-sol"
     assert codex_persona["model_runtime"] == "codex"
 
     # retired → /persona auto-falls-back to the default (never an invalid --model id)
-    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-5.5"})
+    monkeypatch.setattr(main, "_MODEL_IDS", main._MODEL_IDS - {"gpt-6.2-sol"})
     assert (await client.get(f"/api/agents/{aid}/persona")).json()["model"] == main.DEFAULT_MODEL
 
 
