@@ -60,11 +60,17 @@ const sharedCssPlugin = () => ({
   },
 });
 
+// `orcha update` on a source install builds into a git-ignored folder next to the
+// shipped bundle (static/dist-local, served at /assets/dist-local/*) and sets both
+// variables (orcha_cli/cli_portal_build.py). Without them the build is the shipped one.
+const OUT_DIR = process.env.ORCHA_PORTAL_OUT_DIR || "../static/dist";
+const BASE = process.env.ORCHA_PORTAL_BASE || "/assets/dist/";
+
 export default defineConfig({
   plugins: [react(), pageRoutesPlugin(), sharedCssPlugin()],
-  base: "/assets/dist/",
+  base: BASE,
   build: {
-    outDir: "../static/dist",
+    outDir: OUT_DIR,
     emptyOutDir: true,
   },
   server: {

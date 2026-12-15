@@ -169,6 +169,8 @@ def _rerun_updated_cli(args: Any) -> None:
     forward = [executable, "update", "--no-self"]
     if args.no_bridge:
         forward.append("--no-bridge")
+    if getattr(args, "no_build", False):
+        forward.append("--no-build")
     sys.exit(subprocess.run(forward).returncode)
 
 
@@ -247,6 +249,7 @@ def update_command(
     upgrade: Callable[[Any], None],
     ensure_notifier: Callable[..., None],
     frozen_checkout: Callable[[], pathlib.Path | None] | None = None,
+    build_portal: Callable[..., str] | None = None,
 ) -> None:
     """Apply an idempotent host and project update without changing project data."""
     cwd = pathlib.Path.cwd()
@@ -267,6 +270,11 @@ def update_command(
             brew_upgrade=brew_upgrade,
             frozen_checkout=frozen_checkout,
         )
+
+    if build_portal is not None:
+        # Source installs only: rebuild the portal screens before the project upgrade
+        # copies them (Docker) or `orcha serve` restarts on them (native).
+        build_portal(args, source_root=source_root)
 
     upgrade(args)
     if runtime == cli_runtime_mode.NATIVE:

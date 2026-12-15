@@ -43,6 +43,10 @@ if os.environ.get("ORCHA_TEST_BACKEND", "sqlite") != "sqlite":
 # A worker can inherit the live installation's migration directory. Always test
 # this checkout's schema, just as we always use an isolated database below.
 os.environ["MIGRATIONS_DIR"] = str(MIGRATIONS_DIR / "sqlite")
+# `orcha update` rebuilds the portal screens on a source install, and the suite runs from
+# one. No test may start a real npm build in this checkout: the tests of that step
+# (test_cli_portal_build.py) remove this variable and use a fake checkout and a fake npm.
+os.environ["ORCHA_UPDATE_NO_BUILD"] = "1"
 
 # Run once at collection, BEFORE importing main (which binds the database at import).
 TEST_DB_PATH = str(pathlib.Path(tempfile.mkdtemp(prefix="orcha-test-")) / "orcha.db")
