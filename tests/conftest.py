@@ -121,6 +121,17 @@ def _isolate_persona_cache():
 
 
 @pytest.fixture(autouse=True)
+def _no_host_agy(monkeypatch):
+    """Gemini runs take the Google One path through agy when agy is installed and no project
+    key is on. Keep tests independent of whether the test machine has agy: no agy unless a
+    test opts in by patching ``notifier_runtime._resolve_agy_executable`` itself."""
+    from orcha_cli import notifier_runtime
+
+    monkeypatch.setattr(notifier_runtime, "_resolve_agy_executable", lambda: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _isolate_startup_backoff():
     """GH #301: the conversation-startup backoff is a process-global dict keyed by
     conversation id; most resident tests reuse "C1"/"c1", so one test's recorded startup

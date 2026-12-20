@@ -30,6 +30,15 @@ _GEMINI_EXEC_FALLBACKS = (
     "~/.volta/bin/gemini",
 )
 _GEMINI_NVM_GLOB = "~/.nvm/versions/node/*/bin/gemini"
+# Antigravity CLI (agy): the Google One / personal-account path for Gemini agents (Google
+# moved those accounts from Gemini CLI to agy on 2026-06-18). Its official installer puts
+# the native binary in ~/.local/bin, which a launchd-started notifier may lack on PATH.
+ORCHA_AGY_EXEC = "ORCHA_AGY_EXEC"
+_AGY_EXEC_FALLBACKS = (
+    "~/.local/bin/agy",
+    "/opt/homebrew/bin/agy",
+    "/usr/local/bin/agy",
+)
 # Codex accepts these values verbatim; per-model validation happens in the portal catalog.
 _CODEX_EFFORT = {
     effort: effort for effort in ("low", "medium", "high", "xhigh", "max", "ultra")
@@ -105,6 +114,20 @@ def _resolve_runtime_executable(
     elif runtime == RUNTIME_GEMINI:
         candidates = fallbacks or _gemini_exec_fallbacks()
     for candidate in candidates:
+        p = pathlib.Path(candidate).expanduser()
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    return None
+
+
+def _resolve_agy_executable() -> Optional[str]:
+    """agy for a Gemini agent on the Google One path: override, PATH, then install spots."""
+    override = _executable_override(ORCHA_AGY_EXEC)
+    if override:
+        return override
+    if shutil.which("agy"):
+        return "agy"
+    for candidate in _AGY_EXEC_FALLBACKS:
         p = pathlib.Path(candidate).expanduser()
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)

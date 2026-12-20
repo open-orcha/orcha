@@ -9,7 +9,10 @@ from typing import Optional
 
 # Remote-runner spec §3.2–3.4: sandbox wake execution. Imported as a module so
 # tests can monkeypatch `_sandbox.preflight` etc. (attribute lookup at call time).
+from . import agy_bridge as _agy_bridge
+from . import notifier_agy as _agy
 from . import notifier_gemini as _gemini
+from . import notifier_runtime as _runtime
 from . import personal_session
 from . import sandbox as _sandbox
 
@@ -50,6 +53,22 @@ def codex_supports_hook_trust_bypass(executable, services) -> bool:
     return _CODEX_HOOK_TRUST_BYPASS[key]
 
 
+def _gemini_agy_executable(services, runtime: str, cwd: str) -> Optional[str]:
+    """The agy executable when this Gemini run takes the Google One path, else None.
+
+    The project's Gemini key switch ON with a key that opens -> Gemini CLI (None here).
+    Otherwise agy, on the person's own Google sign-in, when it is installed. A sandboxed
+    run keeps Gemini CLI: the runner image has no agy and no keychain sign-in."""
+    if runtime != services.RUNTIME_GEMINI or not cwd:
+        return None
+    if _sandbox.SandboxConfig.load(cwd).enabled:
+        return None
+    inject_key = getattr(services, "_inject_agent_key", None)
+    if inject_key is not None and inject_key({}, runtime, cwd):
+        return None
+    return _runtime._resolve_agy_executable()
+
+
 def spawn_headless(
     cwd: str,
     prompt: str,
@@ -87,7 +106,23 @@ def spawn_headless(
         services._resolve_runtime_executable(runtime)
         or services._runtime_executable(runtime)
     )
-    if runtime == services.RUNTIME_GEMINI:
+    agy_executable = _gemini_agy_executable(services, runtime, cwd)
+    if agy_executable:
+        # Google One path: agy, its stream rewritten into Gemini CLI's shape by the bridge
+        # (a stdlib-only file run isolated, so the run folder cannot shadow an import).
+        argv = [
+            sys.executable, "-I", str(pathlib.Path(_agy_bridge.__file__).resolve()), "--",
+            *_agy.build_argv(
+                agy_executable,
+                prompt,
+                system_prompt=system_prompt,
+                model=model,
+                reasoning_effort=reasoning_effort,
+                resume_conversation_id=_agy.resume_conversation_id(resume_session_id),
+                extra=extra,
+            ),
+        ]
+    elif runtime == services.RUNTIME_GEMINI:
         argv = _gemini.build_argv(
             executable,
             prompt,
@@ -175,7 +210,18 @@ def spawn_headless(
     last_note = (
         f" --output-last-message {last_message_path}" if last_message_path else ""
     )
-    if runtime == services.RUNTIME_GEMINI:
+    if agy_executable:
+        repr_ = _agy.describe(
+            cwd,
+            alias=alias,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            system_prompt=system_prompt,
+            resume_conversation_id=_agy.resume_conversation_id(resume_session_id),
+            extra=extra,
+            log_path=log_path,
+        )
+    elif runtime == services.RUNTIME_GEMINI:
         repr_ = _gemini.describe(
             cwd,
             alias=alias,
@@ -294,13 +340,19 @@ def spawn_headless(
     # In sandbox mode docker IS the executable (preflight already validated it);
     # a cloud VM has no host claude/codex install, so only host mode requires one.
     if (
-        (not sandbox_cfg.enabled and not services._resolve_runtime_executable(runtime))
+        (
+            not sandbox_cfg.enabled
+            and not agy_executable
+            and not services._resolve_runtime_executable(runtime)
+        )
         or not cwd
         or not pathlib.Path(cwd).is_dir()
     ):
         return False, repr_, None
 
-    if runtime == services.RUNTIME_GEMINI:
+    if agy_executable:
+        _agy.note_model_fallback(model)
+    elif runtime == services.RUNTIME_GEMINI:
         # Gemini reads hooks and tool servers only from settings files: bring Orcha's entries
         # in the run folder's .gemini/settings.json to what this run wants (file-lock hooks
         # unless a workflow launch, the QA tool server when QA is on and not sandboxed), the
@@ -334,8 +386,13 @@ def spawn_headless(
     # key goes into THIS child env only (opened in memory; sandbox mode forwards it with `-e`).
     # Off → env untouched (subscription). Never in argv, the repr, or any log line.
     inject_key = getattr(services, "_inject_agent_key", None)
-    key_injected = bool(inject_key(env, runtime, cwd)) if inject_key is not None else False
-    if runtime == services.RUNTIME_GEMINI:
+    key_injected = (
+        bool(inject_key(env, runtime, cwd))
+        if inject_key is not None and not agy_executable else False
+    )
+    if agy_executable:
+        _agy.prepare_env(env, agy_executable)
+    elif runtime == services.RUNTIME_GEMINI:
         _gemini.prepare_env(
             env, None if sandbox_cfg.enabled else executable, key_injected=key_injected
         )

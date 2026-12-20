@@ -1,0 +1,207 @@
+"""Gemini agents on Google One: the Antigravity CLI (agy) path.
+
+Pins the path choice (key switch ON -> Gemini CLI, else agy), the agy argv (model+effort
+slug, no prompts, time cap, resume), the env (no API key reaches agy), and the stream
+bridge that rewrites agy's events into Gemini CLI's shape for every Orcha log reader.
+The agy event samples are trimmed from real agy 1.6.1 runs (2026-12-20).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+import pytest
+
+from orcha_cli import agy_bridge
+from orcha_cli import notifier_agy as agy
+from orcha_cli import notifier_gemini_events as events
+from orcha_cli import notifier_process
+from orcha_cli import notifier_runtime
+
+CONV = "dfb3956f-fe96-4f34-8f60-fae771978b48"
+AGY_RUN = [
+    {"event": "init", "conversation_id": CONV,
+     "init": {"model": "gemini-helium-low", "cwd": "/w", "tools": ["run_command"], "permission_mode": "always-proceed"}},
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 0, "state": "DONE", "step_type": "user_input"}},
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 2, "state": "ACTIVE", "step_type": "tool",
+     "tool_name": "run_command", "tool_info": {"name": "run_command", "parameters": {"CommandLine": "pytest -q"}}}},
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 2, "state": "DONE", "step_type": "tool",
+     "tool_name": "run_command", "tool_info": {"name": "run_command", "parameters": {"CommandLine": "pytest -q"},
+                                               "output": "Command exited with code 1.\n\n1 failed"}}},
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 3, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "DO"}},
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 3, "state": "DONE", "step_type": "agent_response", "text_delta": "NE\n"}},
+    {"event": "result", "result": {"conversation_id": CONV, "status": "SUCCESS", "response": "DONE\n", "num_turns": 1,
+     "usage": {"input_tokens": 18947, "output_tokens": 96, "thinking_tokens": 47, "cache_read_tokens": 14404, "total_tokens": 19043}}},
+]
+
+
+def _bridged(tmp_path, rows, *, plain=()):
+    raw = [*plain, *(json.dumps(r) for r in rows)]
+    path = tmp_path / "run.log"
+    path.write_bytes(b"".join(agy_bridge.translate_lines(line.encode() + b"\n" for line in raw)))
+    return path
+
+
+# ---- path choice + argv ----------------------------------------------------------------
+
+
+def test_model_slug_carries_effort_and_falls_back_to_helium():
+    assert agy.model_slug("gemini-helium", "xhigh") == "gemini-helium-xhigh"
+    assert agy.model_slug("gemini-helium", None) == "gemini-helium-high"
+    assert agy.model_slug("gemini-helium", "max") == "gemini-helium-high"  # not an agy level
+    assert agy.model_slug("gemini-4-carbon", "low") == "gemini-helium-low"  # API-key-only model
+
+
+def test_argv_has_no_prompts_a_time_cap_and_persona_in_the_prompt():
+    argv = agy.build_argv("/u/.local/bin/agy", "wake!", system_prompt="You are Gem.", model="gemini-helium",
+                          reasoning_effort="medium", resume_conversation_id=None, extra=[])
+    assert argv[:2] == ["/u/.local/bin/agy", "-p"]
+    assert argv[2].startswith("You are Gem.") and "## Orcha Wake Instruction\nwake!" in argv[2]
+    assert "--dangerously-skip-permissions" in argv
+    assert argv[argv.index("--output-format") + 1] == "stream-json"
+    assert argv[argv.index("--model") + 1] == "gemini-helium-medium"
+    assert argv[argv.index("--print-timeout") + 1] == "1200s"
+    assert "--conversation" not in argv
+
+
+def test_resume_takes_only_agy_session_ids():
+    assert agy.resume_conversation_id(f"agy:{CONV}") == CONV
+    assert agy.resume_conversation_id("3f1c2a9e-0000-4000-8000-000000000001") is None  # Gemini CLI id
+    argv = agy.build_argv("agy", "wake!", system_prompt="You are Gem.", model="gemini-helium",
+                          reasoning_effort=None, resume_conversation_id=CONV, extra=[])
+    assert argv[2] == "wake!" and argv[argv.index("--conversation") + 1] == CONV
+    from orcha_cli import notifier_gemini as gemini
+    g = gemini.build_argv("gemini", "wake!", system_prompt="You are Gem.", model="gemini-helium",
+                          resume_session_id=f"agy:{CONV}", extra=[])
+    assert "--resume" not in g and g[2].startswith("You are Gem.")  # agy id: fresh Gemini CLI run
+
+
+def test_describe_never_prints_the_prompt():
+    text = agy.describe("/w", alias="Gem", model="gemini-helium", reasoning_effort="low",
+                        system_prompt="SECRET PERSONA", resume_conversation_id=None, extra=[], log_path=None)
+    assert "SECRET PERSONA" not in text and "agy -p <prompt>" in text and "gemini-helium-low" in text
+
+
+def test_prepare_env_keeps_api_keys_away_from_agy():
+    env = {"PATH": "/bin", "GEMINI_API_KEY": "k", "GOOGLE_API_KEY": "g"}
+    agy.prepare_env(env, "/Users/k/.local/bin/agy")
+    assert "GEMINI_API_KEY" not in env and "GOOGLE_API_KEY" not in env
+    assert env["PATH"].split(":")[0] == "/Users/k/.local/bin"
+
+
+def test_agy_lookup_honours_override_then_local_bin(tmp_path, monkeypatch):
+    monkeypatch.undo()  # drop the conftest "no host agy" stub for this test
+    exe = tmp_path / "agy"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    monkeypatch.setenv("ORCHA_AGY_EXEC", str(exe))
+    assert notifier_runtime._resolve_agy_executable() == str(exe)
+    monkeypatch.delenv("ORCHA_AGY_EXEC")
+    monkeypatch.setattr(notifier_runtime.shutil, "which", lambda name: None)
+    monkeypatch.setattr(notifier_runtime, "_AGY_EXEC_FALLBACKS", (str(exe),))
+    assert notifier_runtime._resolve_agy_executable() == str(exe)
+
+
+def _spawn(monkeypatch, tmp_path, *, key_on, agy_path="/Users/k/.local/bin/agy"):
+    from orcha_cli import notifier
+
+    captured = {}
+
+    class FakePopen:
+        def __init__(self, argv, cwd=None, env=None, **kw):
+            captured.update(argv=argv, env=env)
+            self.pid = 9
+
+    monkeypatch.setattr(notifier.shutil, "which", lambda x: f"/usr/bin/{x}")
+    monkeypatch.setattr(notifier.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(notifier_runtime, "_resolve_agy_executable", lambda: agy_path)
+
+    def inject(env, runtime, cwd, **kw):
+        if key_on:
+            env["GEMINI_API_KEY"] = "sealed-key"
+        return key_on
+
+    monkeypatch.setattr(notifier, "_inject_agent_key", inject)
+    sent, repr_, _ = notifier.spawn_headless(
+        str(tmp_path), "wake!", "", dry_run=False, alias="Gem", system_prompt="You are Gem.",
+        model="gemini-helium", reasoning_effort="xhigh", runtime="gemini", run_token="tok",
+    )
+    return sent, repr_, captured
+
+
+def test_key_switch_off_runs_agy_through_the_bridge(monkeypatch, tmp_path):
+    sent, repr_, cap = _spawn(monkeypatch, tmp_path, key_on=False)
+    assert sent is True
+    argv = cap["argv"]
+    assert argv[0] == sys.executable and argv[1] == "-I" and argv[2].endswith("agy_bridge.py")
+    assert argv[3] == "--" and argv[4] == "/Users/k/.local/bin/agy"
+    assert argv[argv.index("--model") + 1] == "gemini-helium-xhigh"
+    env = cap["env"]
+    assert "GEMINI_API_KEY" not in env and env["ORCHA_RUN_TOKEN"] == "tok"
+    assert env["ORCHA_AGENT_RUNTIME"] == "gemini"
+    assert "tok" not in " ".join(argv) and "agy -p <prompt>" in repr_
+    assert not (tmp_path / ".gemini").exists()  # Gemini CLI settings are not written for agy
+
+
+def test_key_switch_on_runs_gemini_cli_with_the_key(monkeypatch, tmp_path):
+    monkeypatch.setattr("orcha_cli.notifier_gemini.qa_mcp_servers", lambda *a, **k: None)
+    sent, _, cap = _spawn(monkeypatch, tmp_path, key_on=True)
+    assert sent is True and cap["argv"][0].endswith("gemini")
+    assert cap["env"]["GEMINI_API_KEY"] == "sealed-key"
+    assert cap["env"]["GEMINI_CLI_AUTH_OVERRIDE"] == "gemini-api-key"
+
+
+def test_no_agy_installed_falls_back_to_gemini_cli(monkeypatch, tmp_path):
+    monkeypatch.setattr("orcha_cli.notifier_gemini.qa_mcp_servers", lambda *a, **k: None)
+    sent, _, cap = _spawn(monkeypatch, tmp_path, key_on=False, agy_path=None)
+    assert sent is True and cap["argv"][0].endswith("gemini")
+
+
+# ---- stream bridge -> the Gemini readers ------------------------------------------------
+
+
+def test_bridged_run_reads_as_a_finished_gemini_run(tmp_path):
+    log = _bridged(tmp_path, AGY_RUN)
+    assert events.log_is_gemini(log)
+    assert events.exit_status(log, 0) == "exited"
+    assert events.last_assistant_text(log) == "DONE"
+    usage = notifier_process._usage_from_log(str(log))
+    assert usage["input_tokens"] == 18947 - 14404 and usage["cache_read_input_tokens"] == 14404
+    assert usage["output_tokens"] == 96 and usage["total_cost_usd"] is None  # Google One: no price
+    first = json.loads(log.read_text().splitlines()[0])
+    assert first == {"type": "init", "session_id": f"agy:{CONV}", "model": "gemini-helium-low", "cli": "agy"}
+
+
+def test_bridged_shell_command_carries_its_real_exit_code(tmp_path):
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
+                           / "orcha-cli" / "orcha_cli" / "templates" / "portal"))
+    from portal_backend.evidence_parse import extract_commands
+
+    cmds = extract_commands(_bridged(tmp_path, AGY_RUN).read_text())
+    assert [(c["command"], c["exit_code"], c["is_error"]) for c in cmds] == [("pytest -q", 1, True)]
+
+
+def test_bridged_failure_keeps_the_cause_and_names_a_missing_sign_in(tmp_path):
+    bad = {"event": "result", "result": {"conversation_id": "", "status": "ERROR", "response": "",
+           "error": "invalid model selection: model x is not recognized\nAvailable models:\n  Gemini Helium (High)"}}
+    log = _bridged(tmp_path, [bad], plain=["error: invalid model selection"])
+    assert events.log_is_gemini(log)  # an init is added ahead of an early failure
+    assert events.exit_status(log, 1) == "failed"
+    assert events.result_error(log) == "invalid model selection: model x is not recognized"
+    auth = {"event": "result", "result": {"status": "ERROR", "error": "authentication required"}}
+    assert events.result_error(_bridged(tmp_path, [auth])) == agy_bridge.NOT_SIGNED_IN
+
+
+def test_bridge_runs_a_command_and_returns_its_exit_code(tmp_path, capfdbinary):
+    script = tmp_path / "fake_agy.py"
+    script.write_text(
+        "import json,sys\n"
+        f"print(json.dumps({json.dumps(AGY_RUN[0])}))\n"
+        "print(json.dumps({'event':'result','result':{'status':'ERROR','error':'boom'}}))\n"
+        "sys.exit(3)\n"
+    )
+    assert agy_bridge.main(["--", sys.executable, str(script)]) == 3
+    out = capfdbinary.readouterr().out.decode().splitlines()
+    assert json.loads(out[0])["type"] == "init"
+    assert json.loads(out[-1])["error"]["message"] == "boom"
