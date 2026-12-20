@@ -93,6 +93,7 @@ private fun feedTint(type: String): Color {
         "subagent" -> p.info
         "decision" -> p.violet
         "error" -> p.danger
+        "warning" -> p.warn
         "done" -> p.ok
         else -> p.text // narrate
     }

@@ -4,6 +4,7 @@ import io.openorcha.mobile.data.AgentBudgetDto
 import io.openorcha.mobile.data.BudgetOverride
 import io.openorcha.mobile.data.BudgetUsage
 import io.openorcha.mobile.data.TurnDto
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -99,5 +100,14 @@ class AgentInsightsTest {
         assertEquals("12s", AgentInsights.elapsedLabel(12))
         assertEquals("2m 5s", AgentInsights.elapsedLabel(125))
         assertEquals("1h 1m", AgentInsights.elapsedLabel(3660))
+    }
+
+    @Test
+    fun runtimeLabelNamesEachRuntime() {
+        assertEquals("Claude", AgentConfigHistoryUx.value("provider", JsonPrimitive("claude")))
+        assertEquals("Codex", AgentConfigHistoryUx.value("provider", JsonPrimitive("codex")))
+        assertEquals("Gemini", AgentConfigHistoryUx.value("provider", JsonPrimitive("gemini")))
+        assertEquals("aider", AgentConfigHistoryUx.value("provider", JsonPrimitive("aider")))
+        assertEquals("Unknown", AgentConfigHistoryUx.value("provider", null))
     }
 }

@@ -1,4 +1,4 @@
-"""Build and launch one-shot Claude or Codex notifier workers."""
+"""Build and launch one-shot Claude, Codex or Gemini notifier workers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Optional
 
 # Remote-runner spec §3.2–3.4: sandbox wake execution. Imported as a module so
 # tests can monkeypatch `_sandbox.preflight` etc. (attribute lookup at call time).
+from . import notifier_gemini as _gemini
 from . import personal_session
 from . import sandbox as _sandbox
 
@@ -86,7 +87,26 @@ def spawn_headless(
         services._resolve_runtime_executable(runtime)
         or services._runtime_executable(runtime)
     )
-    if runtime == services.RUNTIME_CODEX:
+    if runtime == services.RUNTIME_GEMINI:
+        argv = _gemini.build_argv(
+            executable,
+            prompt,
+            system_prompt=system_prompt,
+            model=model,
+            resume_session_id=resume_session_id,
+            extra=extra,
+        )
+        # Gemini reads hooks and tool servers only from settings files: merge the file-lock
+        # hooks (not for workflow launches) and the QA tool server into the run folder's
+        # .gemini/settings.json, the way Codex keeps .codex/hooks.json.
+        _gemini.ensure_workspace_settings(
+            cwd,
+            hooks=not workflow_launch,
+            mcp_servers=_gemini.qa_mcp_servers(
+                cwd, sandboxed=_sandbox.SandboxConfig.load(cwd).enabled
+            ),
+        )
+    elif runtime == services.RUNTIME_CODEX:
         argv = [executable, "exec"]
         if resume_session_id:
             argv += ["resume", resume_session_id]
@@ -165,7 +185,17 @@ def spawn_headless(
     last_note = (
         f" --output-last-message {last_message_path}" if last_message_path else ""
     )
-    if runtime == services.RUNTIME_CODEX:
+    if runtime == services.RUNTIME_GEMINI:
+        repr_ = _gemini.describe(
+            cwd,
+            alias=alias,
+            model=model,
+            system_prompt=system_prompt,
+            resume_session_id=resume_session_id,
+            extra=extra,
+            log_path=log_path,
+        )
+    elif runtime == services.RUNTIME_CODEX:
         resume_note = f" resume {resume_session_id}" if resume_session_id else ""
         codex_persona_note = "" if resume_session_id else persona_note
         repr_ = (
@@ -299,6 +329,8 @@ def spawn_headless(
     inject_key = getattr(services, "_inject_agent_key", None)
     if inject_key is not None:
         inject_key(env, runtime, cwd)
+    if runtime == services.RUNTIME_GEMINI:
+        _gemini.prepare_env(env, None if sandbox_cfg.enabled else executable)
     out = services.subprocess.DEVNULL
     if log_path is not None:
         try:

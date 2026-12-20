@@ -147,7 +147,7 @@ function interval(secs: number): string {
 }
 
 const AUTONOMY: Record<string, string> = { plan: "Plan", pr: "PR", full: "Full" };
-const PROVIDER: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const PROVIDER: Record<string, string> = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
 
 /** A value as the Configuration tab would show it. Unset ≠ empty: each field says what null MEANS. */
 export function formatValue(field: string, v: ConfigValue | undefined): string {

@@ -101,6 +101,7 @@ internal fun rememberChatLiveReply(
                 state.startedAtMs = AgentInsights.parseInstant(run.startedAt)?.toEpochMilli() ?: System.currentTimeMillis()
             }
             var maxSeq = 0
+            var lastDelta = false // Gemini text arrives in chunks: join consecutive ones
             var done: RunStreamEvent.Done? = null
             runCatching {
                 api.streamRun(baseUrl, agentId, run.runId).collect { ev ->
@@ -109,13 +110,14 @@ internal fun rememberChatLiveReply(
                             maxSeq = ev.seq
                             RunFeed.classifyLine(ev.line).forEach { row ->
                                 when (row.type) {
-                                    "narrate" -> if (row.label == "narration" && row.text.isNotBlank()) {
-                                        state.text = row.text.takeLast(LIVE_TEXT_CAP)
+                                    "narrate" -> if (row.label == "narration" && (row.delta || row.text.isNotBlank())) {
+                                        state.text = (if (row.delta && lastDelta) state.text + row.text else row.text).takeLast(LIVE_TEXT_CAP)
                                         state.step = null
                                     }
                                     "tool" -> state.step = "Using ${row.text}"
                                     "think" -> state.step = "Thinking"
                                 }
+                                lastDelta = row.delta
                             }
                         }
                         is RunStreamEvent.Done -> done = ev

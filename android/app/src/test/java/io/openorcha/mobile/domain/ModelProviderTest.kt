@@ -22,8 +22,16 @@ class ModelProviderTest {
     }
 
     @Test
+    fun `gemini ids, retired ones too, and the gemini runtime map to Google`() {
+        listOf(
+            "gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite",
+            "gemini-2.5-pro", "gemini-4-hydrogen", "gemini", "GEMINI-HELIUM",
+        ).forEach { assertEquals(ModelProvider.Google, providerFor(it), it) }
+    }
+
+    @Test
     fun `unknown, blank and lookalike ids have no provider`() {
-        listOf(null, "", "  ", "default", "gemini-2.5-pro", "llama3", "foo3", "v10.3", "o10", "pro1").forEach {
+        listOf(null, "", "  ", "default", "gemma-3", "llama3", "foo3", "v10.3", "o10", "pro1").forEach {
             assertNull(providerFor(it), it.toString())
         }
     }
@@ -32,5 +40,6 @@ class ModelProviderTest {
     fun `labels are the user-facing names`() {
         assertEquals("Claude", ModelProvider.Claude.label)
         assertEquals("OpenAI", ModelProvider.OpenAI.label)
+        assertEquals("Google", ModelProvider.Google.label)
     }
 }

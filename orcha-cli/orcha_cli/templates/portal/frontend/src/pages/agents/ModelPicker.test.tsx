@@ -13,15 +13,18 @@ import { SnapshotProvider, _setActingIdentity } from "../../state/SnapshotProvid
 import { AgentsPage } from "./AgentsPage";
 import { ModelPicker, managedRuntimeOf, type PickerModel } from "./ModelPicker";
 
-// the real backend's shape (model_policy.py): both runtimes, plus a row tagged with a
-// runtime the portal cannot wake a managed agent on — it must never be listed
+// the real backend's shape (model_policy.py): all three runtimes (Gemini 4 Carbon listed before
+// the Gemini default, Helium), plus a row tagged with a runtime the portal cannot wake a managed
+// agent on — it must never be listed
 const MODELS: PickerModel[] = [
   { id: "claude-opus-5", name: "Opus 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-sonnet-5", name: "Sonnet 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", runtime: "claude", reasoning_efforts: [] },
   { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
   { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "gemini-3-pro", name: "Gemini 3 Pro", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: [] },
+  { id: "copilot-x", name: "Copilot X", runtime: "copilot", reasoning_efforts: [] },
 ];
 const EFF: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra-high", max: "Maximum", ultra: "Ultra" };
 const effortName = (id: string) => EFF[id] || id;
@@ -80,7 +83,9 @@ const modelPosts = () => calls.filter((c) => c.url === "/api/agents/a1/model" &&
 async function openFetched(c: HTMLElement) {
   await waitFor(() => expect(trigger(c)).toBeTruthy());
   fireEvent.click(trigger(c));
-  await waitFor(() => expect(optionIds()).toEqual(["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "gpt-6.2-sol", "gpt-6-luna"]));
+  await waitFor(() =>
+    expect(optionIds()).toEqual(["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "gpt-6.2-sol", "gpt-6-luna", "gemini-4-carbon", "gemini-helium"]),
+  );
 }
 
 beforeEach(() => {
@@ -99,9 +104,13 @@ describe("Provider control + header chip carry the real marks", () => {
   it("Claude segment shows the Claude mark (brand colour), Codex the OpenAI mark (currentColor); names unchanged", async () => {
     const { container } = mount();
     const seg = await waitFor(() => must(container.querySelector("#modelRuntimeSeg")));
-    const [claude, codex] = Array.from(seg.querySelectorAll("button"));
+    const [claude, codex, gemini, ...rest] = Array.from(seg.querySelectorAll("button"));
+    expect(rest).toEqual([]);
     expect(claude.textContent).toBe("Claude");
     expect(codex.textContent).toBe("Codex");
+    expect(gemini.textContent).toBe("Gemini");
+    expect(gemini.querySelector("svg[data-brand]")?.getAttribute("data-brand")).toBe("gemini");
+    expect(gemini.getAttribute("aria-pressed")).toBe("false");
     const cm = claude.querySelector("svg[data-brand]") as SVGElement;
     const om = codex.querySelector("svg[data-brand]") as SVGElement;
     expect(cm.getAttribute("data-brand")).toBe("claude");
@@ -125,15 +134,19 @@ describe("Provider control + header chip carry the real marks", () => {
 });
 
 describe("model picker lists every supported model from GET /api/models, grouped by runtime", () => {
-  it("groups Claude then Codex, logos on headers + rows, id + effort hint, current check; no unsupported runtime", async () => {
+  it("groups Claude, Codex then Gemini, logos on headers + rows, id + effort hint, current check; no unsupported runtime", async () => {
     const { container } = mount();
     await openFetched(container);
     const groups = Array.from(list().querySelectorAll<HTMLElement>("[role=group]"));
-    expect(groups.map((g) => g.getAttribute("data-runtime"))).toEqual(["claude", "codex"]);
-    expect(groups.map((g) => g.querySelector(".mpk-gh svg")?.getAttribute("data-brand"))).toEqual(["claude", "openai"]);
+    expect(groups.map((g) => g.getAttribute("data-runtime"))).toEqual(["claude", "codex", "gemini"]);
+    expect(groups.map((g) => g.querySelector(".mpk-gh svg")?.getAttribute("data-brand"))).toEqual(["claude", "openai", "gemini"]);
+    expect(groups.map((g) => g.querySelector(".mpk-gh-t")?.textContent)).toEqual(["Claude", "Codex", "Gemini"]);
     expect(within(groups[1]).getAllByRole("option").every((o) => o.querySelector("svg")?.getAttribute("data-brand") === "openai")).toBe(true);
-    // truthfulness: the gemini-tagged row is not a managed runtime → never listed
-    expect(list().textContent).not.toContain("Gemini");
+    expect(within(groups[2]).getAllByRole("option").every((o) => o.querySelector("svg")?.getAttribute("data-brand") === "gemini")).toBe(true);
+    // truthfulness: the copilot-tagged row is not a managed runtime → never listed
+    expect(list().textContent).not.toContain("Copilot");
+    expect(list().querySelector('[data-model="gemini-helium"] .mpk-hint')?.textContent).toBe("No effort control");
+    expect(list().querySelector('[data-model="gemini-4-carbon"] .mpk-hint')?.textContent).toBe("No effort control");
     expect(screen.getByText(/Other agents can be launched in desktop terminals/)).toBeInTheDocument();
     const opus = list().querySelector('[data-model="claude-opus-5"]') as HTMLElement;
     expect(opus.getAttribute("aria-selected")).toBe("true");
@@ -148,8 +161,11 @@ describe("model picker lists every supported model from GET /api/models, grouped
   it("managedRuntimeOf keeps only the backend's managed runtimes", () => {
     expect(managedRuntimeOf({ id: "x", runtime: "codex" })).toBe("codex");
     expect(managedRuntimeOf({ id: "x", runtime: "CLAUDE" })).toBe("claude");
-    expect(managedRuntimeOf({ id: "x", runtime: "gemini" })).toBeNull();
+    expect(managedRuntimeOf({ id: "x", runtime: "gemini" })).toBe("gemini");
+    expect(managedRuntimeOf({ id: "x", runtime: "copilot" })).toBeNull();
     expect(managedRuntimeOf({ id: "gpt-5" })).toBe("codex");
+    expect(managedRuntimeOf({ id: "gemini-2.5-pro" })).toBe("gemini");
+    expect(managedRuntimeOf({ id: "claude-opus-5" })).toBe("claude");
   });
 });
 
@@ -195,6 +211,39 @@ describe("switching models", () => {
     await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
     expect(document.activeElement).toBe(trigger(container));
     expect(modelPosts()).toEqual([]);
+  });
+
+  it("Gemini: confirms inline ('Switch atlas to Gemini · Gemini Helium?') with the Gemini mark, then POSTs; the provider follows", async () => {
+    const { container } = mount();
+    await openFetched(container);
+    fireEvent.click(within(list()).getByText("Gemini Helium"));
+    const conf = screen.getByRole("group", { name: "Confirm provider switch" });
+    expect(conf.textContent).toContain("Switch atlas to Gemini · Gemini Helium?");
+    expect(conf.querySelector("svg")?.getAttribute("data-brand")).toBe("gemini");
+    expect(modelPosts()).toEqual([]);
+    fireEvent.click(within(conf).getByRole("button", { name: "Switch" }));
+    await waitFor(() => expect(modelPosts().map((c) => c.init!.body)).toEqual([JSON.stringify({ model: "gemini-helium" })]));
+    const geminiBtn = within(container.querySelector("#modelRuntimeSeg") as HTMLElement).getByText("Gemini").closest("button")!;
+    await waitFor(() => expect(geminiBtn.getAttribute("aria-pressed")).toBe("true"));
+    expect(trigger(container).querySelector("svg")?.getAttribute("data-brand")).toBe("gemini");
+    expect(container.querySelector(".model-ctrl .desc")?.textContent).toContain("Which Gemini model this agent wakes as");
+  });
+
+  it("the Gemini provider segment opens the picker on gemini-helium (the Gemini default), not the group's first row", async () => {
+    const { container } = mount();
+    await openFetched(container);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
+    fireEvent.click(within(container.querySelector("#modelRuntimeSeg") as HTMLElement).getByText("Gemini"));
+    const combo = await screen.findByRole("combobox");
+    await waitFor(() => expect(combo.getAttribute("aria-activedescendant")).toBeTruthy());
+    const act = document.getElementById(combo.getAttribute("aria-activedescendant")!)!;
+    expect(act.getAttribute("data-model")).toBe("gemini-helium");
+    expect(act.closest("[data-runtime]")?.getAttribute("data-runtime")).toBe("gemini");
+    expect(modelPosts()).toEqual([]);
+    // Enter on it asks to switch to Gemini Helium
+    fireEvent.keyDown(combo, { key: "Enter" });
+    expect(screen.getByRole("group", { name: "Confirm provider switch" }).textContent).toContain("Gemini · Gemini Helium?");
   });
 
   it("the Codex provider segment opens the picker on the Codex group", async () => {
@@ -245,6 +294,8 @@ describe("keyboard: type-to-filter, arrows, Enter", () => {
     await openFetched(container);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "codex" } });
     expect(optionIds()).toEqual(["gpt-6.2-sol", "gpt-6-luna"]);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "gemini" } });
+    expect(optionIds()).toEqual(["gemini-4-carbon", "gemini-helium"]);
   });
 });
 
@@ -282,6 +333,22 @@ describe("ModelPicker (isolated)", () => {
     expect(list().querySelector('[data-model="claude-fable-5-1"]')).toBeNull();
     expect(within(list()).getByRole("option", { name: /Opus 5/ }).getAttribute("aria-selected")).toBe("true");
     expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("an agent still on a retired Gemini id shows its replacement as current, never the retired id", () => {
+    const onPick = vi.fn();
+    render(
+      <ModelPicker
+        agentAlias="atlas" models={MODELS} runtime="gemini" currentId="gemini-2.5-pro" legacyId={null}
+        defaultId="claude-opus-5" label="Gemini Helium" lockReason="" effortName={effortName} onPick={onPick}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Gemini Helium/ }));
+    expect(list().querySelector('[data-model="gemini-2.5-pro"]')).toBeNull();
+    // gemini-2.5-pro → gemini-helium (the server's MODEL_REPLACEMENTS)
+    expect(list().querySelector('[data-model="gemini-helium"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(list().querySelector('[data-model="claude-opus-5"]')?.getAttribute("aria-selected")).toBe("false");
+    expect(list().querySelector('[data-runtime="gemini"] .mpk-gh-cur')?.textContent).toBe("Current provider");
   });
 
   it("a legacy id is listed first in its runtime group, current and not pickable", () => {

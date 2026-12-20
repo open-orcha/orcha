@@ -4,6 +4,7 @@ from fastapi import HTTPException, Request
 
 from portal_backend.agent_status import log_event
 from portal_backend.codex_pricing import estimate_codex_cost_usd
+from portal_backend.gemini_pricing import estimate_gemini_cost_usd
 from portal_backend.model_policy import resolve_model_runtime
 from portal_backend.application import app
 from portal_backend import stream_signal, sql
@@ -36,9 +37,9 @@ def _require_run_machine_lane(cur, request: Request, agent_id) -> None:
 
 
 def _codex_cost_estimate(cur, run, body):
-    """Codex reports tokens but no dollar figure: estimate it from the agent's model
-    (codex_pricing — an ESTIMATE). Only for a Codex run that reported tokens; a Claude run
-    without a CLI-reported cost stays NULL (never a guessed $0)."""
+    """Codex and Gemini report tokens but no dollar figure: estimate it from the agent's model
+    (codex_pricing / gemini_pricing — ESTIMATES). Only for a Codex or Gemini run that reported
+    tokens; a Claude run without a CLI-reported cost stays NULL (never a guessed $0)."""
     if (
         body.input_tokens is None
         and body.output_tokens is None
@@ -49,9 +50,10 @@ def _codex_cost_estimate(cur, run, body):
     agent = cur.fetchone()
     model = agent["model"] if agent else None
     runtime = run.get("runtime") or resolve_model_runtime(model)
-    if runtime != "codex":
+    if runtime not in ("codex", "gemini"):
         return None
-    return estimate_codex_cost_usd(
+    estimate = estimate_gemini_cost_usd if runtime == "gemini" else estimate_codex_cost_usd
+    return estimate(
         model,
         input_tokens=body.input_tokens,
         cache_read_input_tokens=body.cache_read_input_tokens,

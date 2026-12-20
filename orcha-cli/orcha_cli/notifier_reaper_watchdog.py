@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 
-from .notifier_reaper_completion import _save_task_result
+from .notifier_reaper_completion import _runtime_exit_status, _save_task_result
+from .notifier_runtime import _is_one_shot_cli_runtime
 from . import notifier_managed_jobs
 
 
@@ -42,9 +43,9 @@ def handle_terminal_result(
         worker.get("worktree") or worker.get("base_cwd")
     )
     drain_status = "exited"
-    if runtime == services.RUNTIME_CODEX:
-        drain_status = services._codex_exit_status(
-            worker.get("log_path"), proc.returncode
+    if _is_one_shot_cli_runtime(runtime):
+        drain_status = _runtime_exit_status(
+            services, runtime, worker.get("log_path"), proc.returncode
         )
     lane = worker.get("lane", "work")
     is_task_bound = bool(

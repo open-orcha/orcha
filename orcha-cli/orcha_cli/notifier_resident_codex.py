@@ -132,7 +132,7 @@ def _stop_turn(
         resident,
         f"[turn stopped by {stopped_by}]",
         {
-            "runtime": "codex",
+            "runtime": resident.get("runtime") or "codex",
             "stopped": True,
             "by": renew.get("stop_requested_by"),
         },
@@ -151,7 +151,7 @@ def _stop_turn(
                 "cause": "human_stop",
                 "run_id": str(resident.get("current_run_id")),
                 "agent_id": agent_id,
-                "runtime": "codex",
+                "runtime": resident.get("runtime") or "codex",
                 "by": renew.get("stop_requested_by"),
             }
         ),

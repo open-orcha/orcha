@@ -1275,7 +1275,8 @@ struct RunDetailScreen: View {
                             .padding(.bottom, 6)
                         }
                     }
-                    .onChange(of: model.runFeed.count) {
+                    // Last row's length too: joined Gemini text chunks grow it without a new row.
+                    .onChange(of: [model.runFeed.count, model.runFeed.last?.text.count ?? 0]) {
                         if pinned {
                             proxy.scrollTo("log-bottom", anchor: .bottom)
                         }

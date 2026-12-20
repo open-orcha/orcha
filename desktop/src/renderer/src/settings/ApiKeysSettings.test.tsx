@@ -12,14 +12,19 @@ function state(over: Partial<ProviderKeysState> = {}): ProviderKeysState {
   return {
     providers: {
       anthropic: { remembered: false, masked: null, useForAgents: false },
-      openai: { remembered: false, masked: null, useForAgents: false }
+      openai: { remembered: false, masked: null, useForAgents: false },
+      gemini: { remembered: false, masked: null, useForAgents: false }
     },
     projects: [
       {
         cid: 'c1',
         name: 'todo-app',
         stack: 'todo-app',
-        providers: { anthropic: { state: 'no-key', masked: null }, openai: { state: 'off', masked: null } }
+        providers: {
+          anthropic: { state: 'no-key', masked: null },
+          openai: { state: 'off', masked: null },
+          gemini: { state: 'no-key', masked: null }
+        }
       },
       {
         cid: 'c2',
@@ -27,7 +32,8 @@ function state(over: Partial<ProviderKeysState> = {}): ProviderKeysState {
         stack: 'shop',
         providers: {
           anthropic: { state: 'failed', masked: null, reason: 'this project can’t store keys (encrypted storage is off)' },
-          openai: { state: 'no-key', masked: null }
+          openai: { state: 'no-key', masked: null },
+          gemini: { state: 'no-key', masked: null }
         }
       }
     ],
@@ -46,6 +52,13 @@ function api(initial: ProviderKeysState, saved?: ProviderKeysState): ProviderKey
 }
 
 describe('Settings › API keys', () => {
+  it('offers a Gemini key row next to Anthropic and OpenAI (Gemini agent runs)', async () => {
+    render(<ApiKeysSettings api={api(state())} />)
+    expect(await screen.findByText('Gemini API key')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('AIza…')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Gemini' })).toBeInTheDocument()
+  })
+
   it('explains itself and shows each project’s state per provider', async () => {
     render(<ApiKeysSettings api={api(state())} />)
     expect(screen.getByTestId('api-keys-caption')).toHaveTextContent(
@@ -66,14 +79,19 @@ describe('Settings › API keys', () => {
     const after = state({
       providers: {
         anthropic: { remembered: true, masked: 'sk-ant-…wxyz', useForAgents: true },
-        openai: { remembered: false, masked: null, useForAgents: false }
+        openai: { remembered: false, masked: null, useForAgents: false },
+        gemini: { remembered: false, masked: null, useForAgents: false }
       },
       projects: [
         {
           cid: 'c1',
           name: 'todo-app',
           stack: 'todo-app',
-          providers: { anthropic: { state: 'on', masked: 'sk-ant-…wxyz' }, openai: { state: 'off', masked: null } }
+          providers: {
+            anthropic: { state: 'on', masked: 'sk-ant-…wxyz' },
+            openai: { state: 'off', masked: null },
+            gemini: { state: 'no-key', masked: null }
+          }
         }
       ]
     })

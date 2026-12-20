@@ -18,7 +18,7 @@ RUN mkdir -p -m 755 /etc/apt/keyrings \
         > /etc/apt/sources.list.d/github-cli.list \
     && apt-get update && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
-RUN npm install -g @anthropic-ai/claude-code @openai/codex \
+RUN npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli \
     && curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 # Always-fresh gh auth despite hourly token rotation: this POSIX-sh wrapper
 # shadows the real /usr/bin/gh via PATH order (/usr/local/bin precedes /usr/bin

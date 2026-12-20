@@ -11,9 +11,10 @@ except ImportError:
 
 
 # Agent runs on an API key (migration 071): which stored provider key can stand in for which agent
-# runtime's subscription. Only these two pairs are meaningful — Claude Code reads
-# ANTHROPIC_API_KEY, the Codex CLI reads CODEX_API_KEY / OPENAI_API_KEY.
-AGENT_KEY_RUNTIME = {"anthropic": "claude", "openai": "codex"}
+# runtime's subscription. Only these pairs are meaningful — Claude Code reads
+# ANTHROPIC_API_KEY, the Codex CLI reads CODEX_API_KEY / OPENAI_API_KEY, the Gemini CLI reads
+# GEMINI_API_KEY.
+AGENT_KEY_RUNTIME = {"anthropic": "claude", "openai": "codex", "gemini": "gemini"}
 
 
 def provider_stored_row(cur, container_id: str, provider: str):

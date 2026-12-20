@@ -134,6 +134,12 @@ def reply_text(log_path, last_message_path, *, result_after: Callable) -> Option
                 return text
         except OSError:
             pass
+    from . import notifier_gemini_events
+
+    if notifier_gemini_events.log_is_gemini(log_path):
+        # Gemini has no last-message file and its result event carries no text: the reply is
+        # the assistant text after the final tool call.
+        return notifier_gemini_events.last_assistant_text(log_path)
     result = result_after(log_path, 0)
     if result and result.get("text"):
         return str(result["text"]).strip() or None

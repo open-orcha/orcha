@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from . import notifier_deliverables
+from .notifier_runtime import RUNTIME_GEMINI, _is_one_shot_cli_runtime
 from . import notifier_worktree_gc
 from . import notifier_workflow
 from . import notifier_managed_jobs
@@ -63,8 +64,8 @@ def handle_exited(
         (worker.get("respawn_ctx") or {}).get("model_runtime")
     )
     status = "exited"
-    if runtime == services.RUNTIME_CODEX and not worker.get('workflow_checkpoint_finished'):
-        status = services._codex_exit_status(worker.get("log_path"), proc.returncode)
+    if _is_one_shot_cli_runtime(runtime) and not worker.get('workflow_checkpoint_finished'):
+        status = _runtime_exit_status(services, runtime, worker.get("log_path"), proc.returncode)
     is_task_worktree = bool(worker.get("task_worktree"))
     is_task_bound = bool(worker.get("task_bound", is_task_worktree))
     task_id = (worker.get("respawn_ctx") or {}).get("task_id")
@@ -200,3 +201,12 @@ def stop_worker(api_base, aid, worker, live_workers, quiet, services, *, cause, 
             "worktree preserved if dirty, lease released"
         )
     return True
+
+
+def _runtime_exit_status(services, runtime, log_path, returncode) -> str:
+    """'rate_limited' / 'failed' / 'exited' for a finished one-shot Codex or Gemini worker."""
+    if runtime == RUNTIME_GEMINI:
+        from . import notifier_gemini_events
+
+        return notifier_gemini_events.exit_status(log_path, returncode)
+    return services._codex_exit_status(log_path, returncode)

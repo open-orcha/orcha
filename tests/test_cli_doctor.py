@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from orcha_cli import cli_doctor, cli_serve_support, cli_service
+from orcha_cli import cli_doctor, cli_serve_support, cli_service, notifier_runtime
 
 
 def _tool(bindir: pathlib.Path, name: str) -> None:
@@ -30,6 +30,8 @@ def native(tmp_path, monkeypatch):
     for name in ("claude", "git"):
         _tool(bindir, name)
     monkeypatch.setenv("PATH", str(bindir))
+    # Off-PATH Gemini spots (nvm, Homebrew) must not leak in from the machine running the tests.
+    monkeypatch.setattr(notifier_runtime, "_gemini_exec_fallbacks", lambda: ())
     root = tmp_path / "proj"
     (root / ".claude").mkdir(parents=True)
     (root / ".claude" / "orcha.json").write_text(json.dumps(
@@ -46,6 +48,7 @@ def test_healthy_native_project_reports_everything_and_ok(native):
     assert rep["tools"]["claude"] == str(native.bindir / "claude")
     assert rep["tools"]["git"] == str(native.bindir / "git")
     assert rep["tools"]["codex"] is None and rep["tools"]["gh"] is None
+    assert rep["tools"]["gemini"] is None
     assert rep["ports"]["api"] == {"port": 8123, "listening": True, "answers": True}
     assert rep["ports"]["bridge"] == {"port": 8770, "listening": True}
     assert rep["database"]["size_bytes"] == 2048
@@ -64,9 +67,19 @@ def test_problems_are_plain_english(native, monkeypatch):
     rep = cli_doctor.collect(native.root)
     assert rep["ok"] is False
     text = " | ".join(rep["problems"])
-    for needle in ("git was not found", "neither the claude nor the codex",
+    for needle in ("git was not found", "none of the claude, codex or gemini",
                    "SQLite 3.37.2 is too old", "less than 1 GB", "portal is not answering"):
         assert needle in text
+
+
+def test_gemini_is_found_where_npm_puts_it_off_the_path(native, monkeypatch, tmp_path):
+    """npm under nvm installs gemini outside the service PATH; workers look there too."""
+    nvm_bin = tmp_path / "home" / ".nvm" / "versions" / "node" / "v22.18.0" / "bin"
+    _tool(nvm_bin, "gemini")
+    monkeypatch.setattr(notifier_runtime, "_gemini_exec_fallbacks",
+                        lambda: (str(tmp_path / "nowhere" / "gemini"), str(nvm_bin / "gemini")))
+    rep = cli_doctor.collect(native.root)
+    assert rep["tools"]["gemini"] == str(nvm_bin / "gemini")
 
 
 def test_tools_are_looked_up_on_the_service_path(native, monkeypatch, tmp_path):

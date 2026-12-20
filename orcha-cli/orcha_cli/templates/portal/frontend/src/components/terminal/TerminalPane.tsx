@@ -36,6 +36,20 @@ function holderDoing(kind: string | undefined): string {
   return (kind && HOLDER_DOING[kind]) || "in another live session";
 }
 
+/** The runtime CLI an agent pairs through (`claude` / `codex` / `gemini`): product name, the
+ *  provider it signs in to, and the canonical install hint (cli_live.py) when the bridge sends none. */
+export function runtimeCli(runtime: string): { product: string; provider: string; installHint: string } {
+  if (runtime === "codex")
+    return { product: "Codex CLI", provider: "OpenAI", installHint: "Install Codex CLI or set ORCHA_CODEX_EXEC=/absolute/path/to/codex." };
+  if (runtime === "gemini")
+    return {
+      product: "Gemini CLI",
+      provider: "Google",
+      installHint: "Install Gemini CLI (npm install -g @google/gemini-cli) or set ORCHA_GEMINI_EXEC=/absolute/path/to/gemini.",
+    };
+  return { product: "Claude Code", provider: "Claude", installHint: "Install Claude Code or set ORCHA_CLAUDE_EXEC=/absolute/path/to/claude." };
+}
+
 export interface TermCta {
   label: string;
   kind?: string;
@@ -234,14 +248,8 @@ export function usePairing(agent: Agent): Pairing {
       const a = agentRef.current;
       const nm = a ? a.alias : "agent";
       const runtime = info.runtime || (a as Agent & { model_runtime?: string }).model_runtime || "claude";
-      const isCodex = runtime === "codex";
-      const product = isCodex ? "Codex CLI" : "Claude Code";
-      const provider = isCodex ? "OpenAI" : "Claude";
-      const hint =
-        info.install_hint ||
-        (isCodex
-          ? "Install Codex CLI or set ORCHA_CODEX_EXEC=/absolute/path/to/codex."
-          : "Install Claude Code or set ORCHA_CLAUDE_EXEC=/absolute/path/to/claude.");
+      const { product, provider, installHint } = runtimeCli(runtime);
+      const hint = info.install_hint || installHint;
       const detail = info.detail ? String(info.detail) : "";
       const retry: TermCta = { label: "Retry", kind: "approve", onClick: retryPair };
       switch (info.exitClass) {
@@ -508,13 +516,8 @@ export function usePairing(agent: Agent): Pairing {
   let notInstalledModal: ReactNode = null;
   if (notInstalled) {
     const runtime = notInstalled.runtime || (agent as Agent & { model_runtime?: string }).model_runtime || "claude";
-    const isCodex = runtime === "codex";
-    const product = isCodex ? "Codex CLI" : "Claude Code";
-    const hint =
-      notInstalled.install_hint ||
-      (isCodex
-        ? "Install Codex CLI or set ORCHA_CODEX_EXEC=/absolute/path/to/codex."
-        : "Install Claude Code or set ORCHA_CLAUDE_EXEC=/absolute/path/to/claude.");
+    const { product, installHint } = runtimeCli(runtime);
+    const hint = notInstalled.install_hint || installHint;
     notInstalledModal = (
       <Modal
         title={product + " isn't installed"}

@@ -1076,7 +1076,7 @@ struct LTag: View {
     @Environment(\.palette) private var p
     let text: String
     var tint: Color?
-    /// A model id / runtime: shows its provider mark (Claude / OpenAI) before the text.
+    /// A model id / runtime: shows its provider mark (Claude / OpenAI / Gemini) before the text.
     var markModel: String?
 
     init(_ text: String, tint: Color? = nil, markModel: String? = nil) {

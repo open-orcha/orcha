@@ -32,8 +32,13 @@ import time
 from typing import Any, Callable, Optional
 
 # Claude Code edit tools carry one path; Codex edits arrive as one ``apply_patch``
-# call whose patch text names every touched file.
-EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"})
+# call whose patch text names every touched file; Gemini CLI edits with ``replace`` and
+# ``write_file`` (both carry ``file_path``).
+EDIT_TOOLS = frozenset(
+    {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "replace", "write_file"}
+)
+# Gemini CLI hook events -> the Claude/Codex names the guard already handles.
+GEMINI_EVENTS = {"BeforeTool": "PreToolUse", "AfterTool": "PostToolUse"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
 PATCH_FILE_RE = re.compile(
     r"^\*\*\* (?:Update|Add|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$",
@@ -288,13 +293,17 @@ class FileLock:
 def _event_name(payload: dict) -> str:
     event = payload.get("hook_event_name")
     if isinstance(event, str) and event:
-        return event
+        return GEMINI_EVENTS.get(event, event)
     if payload.get("tool_name"):
         return "PostToolUse" if "tool_response" in payload else "PreToolUse"
     return ""
 
 
-def _deny(reason: str) -> None:
+def _deny(reason: str, *, gemini: bool = False) -> None:
+    if gemini:
+        # Gemini CLI reads a top-level decision; "deny" blocks the tool call.
+        print(json.dumps({"decision": "deny", "reason": reason}))
+        return
     print(
         json.dumps(
             {
@@ -339,7 +348,8 @@ def file_guard(services) -> None:
                     lock.release_all()
                     who = (holder or {}).get("alias") or "another agent"
                     _deny(
-                        f"{tool_name} on {path} is waiting on a file lock held by {who} "
+                        gemini=payload.get("hook_event_name") in GEMINI_EVENTS,
+                        reason=f"{tool_name} on {path} is waiting on a file lock held by {who} "
                         f"for more than {int(wait_secs())}s. Work on another file and "
                         "retry this edit shortly; the lock releases when their edit "
                         "finishes."

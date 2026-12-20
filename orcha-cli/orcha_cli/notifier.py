@@ -218,7 +218,7 @@ def service_residents(api_base: str, cid: str, live_residents: dict, *, quiet: b
             continue
         runtime = _normalize_runtime(c.get("model_runtime"))
         try:
-            if runtime == RUNTIME_CODEX:
+            if _is_one_shot_cli_runtime(runtime):
                 _resident_codex_start.start_candidate(
                     sys.modules[__name__], api_base, conv_id, c, live_residents,
                     base_cwd=base_cwd, quiet=quiet, dry_run=dry_run,
@@ -246,7 +246,7 @@ def service_residents(api_base: str, cid: str, live_residents: dict, *, quiet: b
                 )
                 startup.report_failure(
                     sys.modules[__name__], api_base, c, conv_id,
-                    kind="codex_conversation_failed" if runtime == RUNTIME_CODEX else "resident_failed",
+                    kind="codex_conversation_failed" if _is_one_shot_cli_runtime(runtime) else "resident_failed",
                     reason=reason, release_lease=True, quiet=quiet,
                     blocker="checkout_busy" if isinstance(error, CheckoutBusy) else "checkout_startup_failed",
                     setup_available=False,

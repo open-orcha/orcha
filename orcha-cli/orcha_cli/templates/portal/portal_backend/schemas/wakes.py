@@ -104,7 +104,7 @@ class WakeClaim(BaseModel):
     claim_id: Optional[UUID] = Field(
         default=None, description="Launcher-chosen unique admission identity, known even if the claim response is lost")
     expected_model_runtime: Optional[str] = Field(
-        default=None, pattern="^(claude|codex)$",
+        default=None, pattern="^(claude|codex|gemini)$",
         description="Refuse admission if the chosen conversation launcher no longer matches the saved model; pending turns retry through fresh discovery")
     completion: CompletionReason | None = None
     admission_id: Optional[UUID] = Field(

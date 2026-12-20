@@ -27,6 +27,7 @@ from typing import Any, MutableMapping, Optional
 
 RUNTIME_CLAUDE = "claude"
 RUNTIME_CODEX = "codex"
+RUNTIME_GEMINI = "gemini"
 
 # runtime -> (env vars that receive the key, competing credentials to drop)
 _INJECT = {
@@ -37,6 +38,12 @@ _INJECT = {
     RUNTIME_CODEX: (
         ("CODEX_API_KEY", "OPENAI_API_KEY"),
         ("CODEX_ACCESS_TOKEN",),
+    ),
+    # Gemini CLI prefers GOOGLE_API_KEY / Vertex / Code Assist switches over GEMINI_API_KEY,
+    # so an opted-in Gemini key drops them for this run.
+    RUNTIME_GEMINI: (
+        ("GEMINI_API_KEY",),
+        ("GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA"),
     ),
 }
 

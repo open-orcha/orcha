@@ -309,6 +309,11 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
       expect(all).not.toContain(old);
     }
     expect(all).not.toContain("Opus 4.8");
+    // Gemini: the four current models; superseded Gemini ids are not offered
+    expect(all).toEqual(expect.arrayContaining(["Gemini 4 Carbon", "Gemini 4 Neon", "Gemini Helium", "Gemini 3.5 Flash-Lite"]));
+    for (const old of ["Gemini 2.5 Pro", "Gemini 2.5 Flash", "Gemini 3 Pro Preview", "Gemini 3.8 Flash", "Gemini 4 Argon", "Gemini 4 Hydrogen"]) {
+      expect(all).not.toContain(old);
+    }
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
 
@@ -317,6 +322,14 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     const combo = await screen.findByRole("combobox");
     const act = document.getElementById(combo.getAttribute("aria-activedescendant") || "");
     expect(act?.closest("[data-runtime]")?.getAttribute("data-runtime")).toBe("codex");
+    fireEvent.keyDown(combo, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
+
+    // the Gemini provider segment opens the picker on gemini-helium, the model a switch lands on
+    fireEvent.click(within(container.querySelector("#modelRuntimeSeg") as HTMLElement).getByText("Gemini"));
+    const combo2 = await screen.findByRole("combobox");
+    await waitFor(() => expect(combo2.getAttribute("aria-activedescendant")).toBeTruthy());
+    expect(document.getElementById(combo2.getAttribute("aria-activedescendant")!)?.getAttribute("data-model")).toBe("gemini-helium");
     const ids = calls.filter((c) => c.url === "/api/agents/a1/model");
     expect(ids).toEqual([]); // sanity: no accidental POSTs from render
   });
@@ -341,6 +354,12 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     fireEvent.click(within(openModels(container)).getByText("GPT-6 Luna")); // same runtime now: no confirm
     await waitFor(() => expect(efforts()).not.toContain("Ultra"));
     expect(efforts()).toContain("Maximum");
+
+    // Gemini: no effort control (Gemini CLI takes no per-run thinking level), only the default
+    fireEvent.click(within(openModels(container)).getByText("Gemini Helium"));
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+    await waitFor(() => expect(efforts()).not.toContain("Maximum"));
+    expect(efforts()).toEqual(["Default"]);
   });
 });
 

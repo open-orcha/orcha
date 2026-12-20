@@ -1,4 +1,4 @@
-"""Recover and finalize one-shot Codex workers serving conversation turns."""
+"""Recover and finalize one-shot Codex or Gemini workers serving conversation turns."""
 
 from __future__ import annotations
 
@@ -6,6 +6,12 @@ import os
 import time
 
 from .notifier_reply_style import remember_delivered
+from .notifier_runtime import (
+    RUNTIME_CODEX,
+    RUNTIME_GEMINI,
+    _is_one_shot_cli_runtime,
+    _normalize_runtime,
+)
 
 
 def maybe_pin_session(api_base: str, conversation_id: str, resident: dict, services):
@@ -33,6 +39,7 @@ def finish(
     teardown_worktree: bool = False,
 ) -> bool:
     """Publish the final reply, finish its run, and release the conversation lease."""
+    runtime = _one_shot_runtime(resident.get("runtime"), services)
     diff = services._capture_diff(
         resident.get("worktree") or resident.get("base_cwd")
     )
@@ -49,8 +56,9 @@ def finish(
         if not text and resident.get("resume_session_id"):
             services._CODEX_RESUME_FAILED.add(conversation_id)
         elif not text and status == "exited":
+            label = "Gemini" if runtime == RUNTIME_GEMINI else "Codex"
             text = (
-                "Codex completed without producing a final conversation reply. "
+                f"{label} completed without producing a final conversation reply. "
                 f"See worker run {resident.get('current_run_id')} for details."
             )
         if text:
@@ -59,7 +67,7 @@ def finish(
                 conversation_id,
                 resident,
                 text,
-                {"runtime": "codex", "exit_code": exit_code},
+                {"runtime": runtime, "exit_code": exit_code},
             )
     if real_text and posted:
         services._maybe_pin_codex_session(api_base, conversation_id, resident)
@@ -102,7 +110,7 @@ def run_state(conversation: dict, run: dict, services, *, base_cwd=None) -> dict
         last_size = 0
     now = time.time()
     return {
-        "runtime": services.RUNTIME_CODEX,
+        "runtime": _one_shot_runtime(run.get("runtime"), services),
         "proc": services._ExternalProcess(run["pid"]),
         "agent_id": conversation["agent_id"],
         "conversation_id": conversation["conversation_id"],
@@ -147,9 +155,8 @@ def reconcile(
         or {}
     )
     for conversation in scan.get("conversations", []):
-        if (
+        if not _is_one_shot_cli_runtime(
             services._normalize_runtime(conversation.get("model_runtime"))
-            != services.RUNTIME_CODEX
         ):
             continue
         conversation_id = conversation.get("conversation_id")
@@ -206,7 +213,12 @@ def _is_matching_run(run: dict, conversation_id: str, services) -> bool:
     """Return whether a run is the live Codex turn for this conversation."""
     return (
         run.get("status") == "running"
-        and services._normalize_runtime(run.get("runtime")) == services.RUNTIME_CODEX
+        and _is_one_shot_cli_runtime(services._normalize_runtime(run.get("runtime")))
         and run.get("wake_event") == "conversation_turn"
         and run.get("conversation_id") == conversation_id
     )
+
+
+def _one_shot_runtime(runtime, services=None) -> str:
+    """Gemini for a Gemini run, else Codex (older run rows carry no runtime)."""
+    return RUNTIME_GEMINI if _normalize_runtime(runtime) == RUNTIME_GEMINI else RUNTIME_CODEX

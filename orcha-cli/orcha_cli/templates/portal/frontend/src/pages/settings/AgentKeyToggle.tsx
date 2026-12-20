@@ -1,9 +1,10 @@
 /**
  * "Use for agent runs" — the per-provider opt-in that bills this project's
  * agent runs to its stored API key instead of a Claude/ChatGPT subscription
- * (migration 071). Rendered inside the Anthropic and OpenAI key rows only:
+ * (migration 071). Rendered inside the Anthropic, OpenAI and Gemini key rows only:
  *   anthropic → Claude Code runs (ANTHROPIC_API_KEY)
  *   openai    → Codex runs      (CODEX_API_KEY + OPENAI_API_KEY)
+ *   gemini    → Gemini CLI runs (GEMINI_API_KEY; billed per token to the key's Google Cloud project)
  *
  * Wire contract (portal_backend/provider_key_routes.py, in /openapi.json):
  *   GET …/settings/provider-keys  -> {keys:[{provider, stored, use_for_agents, agent_runtime, …}]}
@@ -25,17 +26,28 @@ import "./agentKeyToggle.css";
 export const AGENT_KEY_TITLE = "Use for agent runs";
 export const AGENT_KEY_CAPTION =
   "Agents on this project bill this API key instead of a Claude/ChatGPT subscription.";
+/** The Gemini key serves Gemini agent runs only: there is no subscription to replace, the CLI's
+ *  alternative is its own Google sign-in. */
+export const GEMINI_AGENT_KEY_CAPTION =
+  "Gemini agent runs on this project use this key (GEMINI_API_KEY), billed per token to the key's Google Cloud project.";
 
-const RUNTIME_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
+/** The caption under "Use for agent runs" for a provider's key row. */
+export function agentKeyCaption(provider: string): string {
+  return provider === "gemini" ? GEMINI_AGENT_KEY_CAPTION : AGENT_KEY_CAPTION;
+}
+
+const RUNTIME_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" };
 
 /** The "no key yet" line for a provider's key row. */
 export function providerUnsetCopy(provider: string): string {
   if (provider === "openai") return "Add one to run Codex agents on the OpenAI API instead of a ChatGPT subscription.";
+  if (provider === "gemini")
+    return "Add one to run Gemini agents on the Gemini API (GEMINI_API_KEY), billed per token to the key's Google Cloud project.";
   return "Use-cases on this provider stay off until you add one.";
 }
 
-/** Providers whose key can stand in for an agent runtime's subscription. */
-export const AGENT_KEY_RUNTIME: Record<string, "claude" | "codex"> = { anthropic: "claude", openai: "codex" };
+/** Providers whose key can stand in for an agent runtime's subscription (or, for Gemini, its sign-in). */
+export const AGENT_KEY_RUNTIME: Record<string, "claude" | "codex" | "gemini"> = { anthropic: "claude", openai: "codex", gemini: "gemini" };
 
 export interface AgentKeyEntry {
   provider: string;
@@ -73,7 +85,9 @@ export function agentKeyView(entry: AgentKeyEntry | null, canWrite: boolean): {
   const disabledReason = !stored && !on ? "Save a key on this project first." : !canWrite ? "locked" : null;
   const stateText = on
     ? "On — " + runtimeName + " runs on this project bill this API key."
-    : "Off — " + runtimeName + " runs use the CLI's own Claude/ChatGPT login.";
+    : runtime === "gemini"
+      ? "Off — Gemini runs use the Gemini CLI's own Google sign-in."
+      : "Off — " + runtimeName + " runs use the CLI's own Claude/ChatGPT login.";
   return { on, runtimeName, disabledReason, stateText };
 }
 
@@ -161,7 +175,7 @@ export function AgentKeyToggle({
     <div className={"ak-row" + (view.on ? " is-on" : "")} data-provider={provider} data-agent-key={view.on ? "on" : "off"}>
       <div className="ak-main">
         <div className="ak-title" id={titleId}>{AGENT_KEY_TITLE}</div>
-        <div className="ak-desc" id={descId}>{AGENT_KEY_CAPTION}</div>
+        <div className="ak-desc" id={descId}>{agentKeyCaption(provider)}</div>
         <div className={"ak-state" + (view.on ? " is-on" : "")} role="status">
           {view.stateText}
         </div>

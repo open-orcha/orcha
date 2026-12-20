@@ -29,6 +29,20 @@ MODEL_REPLACEMENTS: dict[str, str] = {
     "gpt-5.4": "gpt-6.2-sol",
     "gpt-5.4-mini": "gpt-6-luna",
     "gpt-5.3-codex-spark": "gpt-6-luna",
+    # Gemini ids with a newer replacement (aistudio.google.com/docs/changelog, checked
+    # 2026-12-20): Google's own successor where it names one, else the nearest picker model.
+    "gemini-4-hydrogen": "gemini-helium",
+    "gemini-4-argon": "gemini-4-carbon",
+    "gemini-3.8-flash": "gemini-helium",
+    "gemini-3.6-flash": "gemini-helium",
+    "gemini-3.5-flash": "gemini-helium",
+    "gemini-3.1-pro-preview": "gemini-4-carbon",
+    "gemini-3-pro-preview": "gemini-4-carbon",
+    "gemini-3-flash-preview": "gemini-helium",
+    "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
+    "gemini-2.5-pro": "gemini-helium",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
 }
 RETIRED_MODEL_IDS = frozenset({"claude-fable-5-1", *MODEL_REPLACEMENTS})
 

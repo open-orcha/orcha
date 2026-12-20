@@ -170,7 +170,7 @@ def render_attachment_feed(attachments, *, api_base=None, runtime=None, extracte
         url = a.get("url") or ""
         full = f"{base}{url}" if (base and url) else url
         lines.append(f"  • {name} — {kind}, {ctype}, {size} — GET {full}")
-        cached = a.get("extracted_text") if runtime == "codex" else ""
+        cached = a.get("extracted_text") if runtime in ("codex", "gemini") else ""
         text = (extracted.get(a.get("id")) or cached or "").strip()
         if text:
             # Inline the OCR/description so a text-only runtime can read content it cannot view. The
@@ -183,6 +183,10 @@ def render_attachment_feed(attachments, *, api_base=None, runtime=None, extracte
                      "You can read text/PDF/CSV/JSON/log/markdown directly; you CANNOT view image "
                      "pixels — for image (and PDF) files the auto-transcribed text above is your "
                      "view of the content.")
+    elif runtime == "gemini":
+        lines.append("Fetch each with your shell (e.g. `curl -s '<url>' -o '<name>'`), then open it "
+                     "with your read_file tool — it reads text, PDF and image files. The "
+                     "auto-transcribed text above is a fallback for anything it cannot open.")
     else:
         lines.append("Fetch each with your shell (e.g. `curl -s '<url>' -o '<name>'`), then open it "
                      "with the Read tool — images render visually (you can SEE them) and documents "

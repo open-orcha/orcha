@@ -421,7 +421,7 @@ function evictBeyondCap(keepAid: string): void {
 }
 
 // Part A (ISS-84 #244): DETERMINISTIC PRE-GATE readiness. Before opening a PTY,
-// ask the bridge whether the agent's selected runtime CLI (`claude`/`codex`) is
+// ask the bridge whether the agent's selected runtime CLI (`claude`/`codex`/`gemini`) is
 // installed on the host. Only the bridge can know — the portal API runs IN the
 // container and can't shutil.which the host PATH. The bridge exposes a cheap
 // HTTP readiness verb on the SAME host as its ws server (Anvil's contract); we

@@ -231,7 +231,12 @@ describe('Settings › API keys (main)', () => {
     const stacks = [stack(8001, 'a')]
     const { keys, billing } = setup(stacks, portals)
     const s = await keys.refresh()
-    expect(s.projects[0].providers).toEqual({ anthropic: { state: 'on', masked: null }, openai: { state: 'no-key', masked: null } })
+    expect(s.projects[0].providers).toEqual({
+      anthropic: { state: 'on', masked: null },
+      openai: { state: 'no-key', masked: null },
+      // a portal without the Gemini key slot predates Gemini agent runs
+      gemini: { state: 'failed', masked: null, reason: 'this project’s Embodent is too old for API-key agent runs — update it' }
+    })
     expect(billing).toEqual([{ claude: true, codex: false }])
     stacks.length = 0
     await keys.refresh()
@@ -265,9 +270,16 @@ describe('provider-key helpers', () => {
   })
 
   it('billing: a CLI bills a key when any project has it on', () => {
-    const p = (a: 'on' | 'off', o: 'on' | 'no-key') => ({ cid: 'c', name: 'n', stack: 's', providers: { anthropic: { state: a, masked: null }, openai: { state: o, masked: null } } })
+    const p = (a: 'on' | 'off', o: 'on' | 'no-key', g: 'on' | 'no-key' = 'no-key') => ({
+      cid: 'c',
+      name: 'n',
+      stack: 's',
+      providers: { anthropic: { state: a, masked: null }, openai: { state: o, masked: null }, gemini: { state: g, masked: null } }
+    })
     expect(apiBillingOf([p('off', 'no-key'), p('on', 'no-key')])).toEqual({ claude: true, codex: false })
     expect(apiBillingOf([p('off', 'on')])).toEqual({ claude: false, codex: true })
+    // a Gemini key has no plan limits to hide: it never marks Claude or Codex as API-billed
+    expect(apiBillingOf([p('off', 'no-key', 'on')])).toEqual({ claude: false, codex: false })
   })
 
   it('a malformed remembered file is ignored field by field', () => {

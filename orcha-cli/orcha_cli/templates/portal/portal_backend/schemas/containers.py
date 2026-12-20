@@ -134,7 +134,7 @@ class ProviderKeyAgentUseOut(BaseModel):
 
     provider: str
     use_for_agents: bool
-    agent_runtime: Optional[Literal["claude", "codex"]] = Field(
+    agent_runtime: Optional[Literal["claude", "codex", "gemini"]] = Field(
         default=None,
         description="the agent runtime this provider's key is injected into, or null if none",
     )
@@ -157,9 +157,9 @@ class ProviderKeyStatus(BaseModel):
         default=False,
         description="agent runs on this project bill this stored key instead of a subscription",
     )
-    agent_runtime: Optional[Literal["claude", "codex"]] = Field(
+    agent_runtime: Optional[Literal["claude", "codex", "gemini"]] = Field(
         default=None,
-        description="the agent runtime this key can serve (anthropic->claude, openai->codex), else null",
+        description="the agent runtime this key can serve (anthropic->claude, openai->codex, gemini->gemini), else null",
     )
     agent_only: bool = Field(
         default=False,
