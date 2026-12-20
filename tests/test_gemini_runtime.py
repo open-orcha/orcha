@@ -224,3 +224,46 @@ def test_cost_estimate_uses_the_model_price_and_unknown_models_have_none():
     assert cost == pytest.approx(1.5 + 0.075 + 7.5)
     assert estimate_gemini_cost_usd("gemini-9-unknown", input_tokens=10) is None
     assert estimate_gemini_cost_usd("gemini-helium") is None
+
+
+def test_exit_hint_names_the_cli_fatal_causes():
+    assert "not signed in" in events.exit_hint(41)
+    assert events.exit_hint(53) == "Gemini CLI stopped at its turn limit."
+    assert events.exit_hint(0) is None
+    assert events.exit_hint(1) is None
+    assert events.exit_hint(None) is None
+
+
+@pytest.mark.parametrize(
+    ("runtime_name", "exit_code", "expected"),
+    [
+        ("gemini", 41, "Gemini CLI is not signed in on this computer."),
+        ("gemini", 1, "Gemini completed without producing a final conversation reply."),
+        ("codex", 41, "Codex completed without producing a final conversation reply."),
+    ],
+)
+def test_conversation_without_reply_names_the_gemini_exit_cause(runtime_name, exit_code, expected):
+    from types import SimpleNamespace
+
+    from orcha_cli import notifier_codex_conversation
+
+    replies = []
+    resident = {"agent_id": "a1", "current_run_id": "run-1", "base_cwd": "/p", "runtime": runtime_name}
+    services = SimpleNamespace(
+        _capture_diff=lambda cwd: "",
+        _conversation_reply_text=lambda *_a: None,
+        _post_conversation_reply=lambda _api, _cid, _res, text, meta: replies.append((text, meta)) or True,
+        _finish_run=lambda *a, **k: True,
+        _reap_sandbox_artifacts=lambda *a: None,
+        _post_json=lambda *a, **k: {},
+        _conversation_ack_body=lambda kind, **kw: {"kind": kind, **kw},
+        _normalize_runtime=runtime._normalize_runtime,
+        _is_one_shot_cli_runtime=runtime._is_one_shot_cli_runtime,
+    )
+
+    notifier_codex_conversation.finish("http://orcha", "c1", resident, services, exit_code=exit_code)
+
+    text, meta = replies[0]
+    assert text.startswith(expected)
+    assert text.endswith("See worker run run-1 for details.")
+    assert meta == {"runtime": runtime_name, "exit_code": exit_code}

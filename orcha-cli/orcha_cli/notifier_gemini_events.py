@@ -121,6 +121,26 @@ def tail_is_rate_limited(log_path) -> bool:
     return False
 
 
+# Gemini CLI 0.74.1 FatalError exit codes (packages/core utils/errors) -> plain cause for a person.
+_EXIT_HINTS = {
+    41: (
+        "Gemini CLI is not signed in on this computer. Run `gemini` once in Terminal and "
+        "sign in, or add a Gemini API key for this agent in Settings, then try again."
+    ),
+    42: "Gemini CLI rejected the run input.",
+    44: "Gemini CLI could not start its sandbox.",
+    52: "Gemini CLI could not read its settings file.",
+    53: "Gemini CLI stopped at its turn limit.",
+    54: "A Gemini CLI tool call failed and ended the run.",
+    55: "Gemini CLI does not trust the run folder.",
+}
+
+
+def exit_hint(returncode) -> Optional[str]:
+    """Plain-language cause for a Gemini CLI fatal exit code, else None."""
+    return _EXIT_HINTS.get(returncode) if isinstance(returncode, int) else None
+
+
 def exit_status(log_path, returncode) -> str:
     """'rate_limited' / 'failed' / 'exited' for a finished Gemini worker."""
     if tail_is_rate_limited(log_path):
