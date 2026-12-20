@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 
+from .notifier_gemini_events import exit_hint as _gemini_exit_hint
 from .notifier_reply_style import remember_delivered
 from .notifier_runtime import (
     RUNTIME_CODEX,
@@ -57,8 +58,11 @@ def finish(
             services._CODEX_RESUME_FAILED.add(conversation_id)
         elif not text and status == "exited":
             label = "Gemini" if runtime == RUNTIME_GEMINI else "Codex"
+            cause = (
+                _gemini_exit_hint(exit_code) if runtime == RUNTIME_GEMINI else None
+            )
             text = (
-                f"{label} completed without producing a final conversation reply. "
+                f"{cause or f'{label} completed without producing a final conversation reply.'} "
                 f"See worker run {resident.get('current_run_id')} for details."
             )
         if text:
