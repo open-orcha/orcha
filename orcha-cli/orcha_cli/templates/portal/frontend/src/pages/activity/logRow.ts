@@ -57,6 +57,7 @@ const LABEL_KIND: Record<string, string> = {
   lifecycle: "System",
   progress: "Progress",
   log: "Output",
+  warning: "Warning", // a Gemini CLI warning event (severity "warning") — not an error
 };
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);

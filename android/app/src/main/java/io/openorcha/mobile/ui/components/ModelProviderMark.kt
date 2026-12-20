@@ -1,8 +1,8 @@
 package io.openorcha.mobile.ui.components
 
-/* The provider's mark (Claude / OpenAI) shown next to a model id or runtime, like the desktop
-   app's launcher marks. Claude keeps its brand colour; OpenAI's monochrome mark takes the
-   palette text colour so it reads in light and dark. Nothing renders for unknown models. */
+/* The provider's mark (Claude / OpenAI / Google) shown next to a model id or runtime, like the
+   desktop app's launcher marks. Claude and Gemini keep their brand colours; OpenAI's monochrome
+   mark takes the palette text colour so it reads in light and dark. Nothing renders for unknown models. */
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -35,6 +35,10 @@ fun ProviderMark(provider: ModelProvider, size: Dp = 14.dp, modifier: Modifier =
         ModelProvider.OpenAI -> Icon(
             painterResource(R.drawable.ic_brand_openai), contentDescription = label,
             tint = Orcha.palette.text, modifier = modifier.size(size),
+        )
+        ModelProvider.Google -> Icon(
+            painterResource(R.drawable.ic_brand_google), contentDescription = label,
+            tint = Color.Unspecified, modifier = modifier.size(size),
         )
     }
 }

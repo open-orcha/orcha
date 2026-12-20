@@ -1329,7 +1329,8 @@
         "active": "bool",
         "agent_keys_enc": {
           "claude": "null",
-          "codex": "null"
+          "codex": "null",
+          "gemini": "null"
         },
         "candidates": [
           {

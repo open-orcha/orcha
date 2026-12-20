@@ -10,6 +10,10 @@ except ImportError:
 _STANDARD_EFFORTS = ["low", "medium", "high", "xhigh"]
 _MAX_EFFORTS = [*_STANDARD_EFFORTS, "max"]
 _ULTRA_EFFORTS = [*_MAX_EFFORTS, "ultra"]
+# Gemini models offer no reasoning effort: Gemini CLI 0.74 sets a thinking level only through
+# a settings file, which it reads per project, never per run (notifier_gemini), so each
+# model thinks at its own default.
+_GEMINI_EFFORTS: list[str] = []
 
 AVAILABLE_MODELS = [
     {
@@ -78,8 +82,36 @@ AVAILABLE_MODELS = [
         "runtime": "codex",
         "reasoning_efforts": _MAX_EFFORTS,
     },
+    # Newest Gemini models only (aistudio.google.com/docs/models + changelog, checked
+    # 2026-12-20). Superseded Gemini ids move to these through MODEL_REPLACEMENTS.
+    {
+        "id": "gemini-4-carbon",
+        "name": "Gemini 4 Carbon",
+        "runtime": "gemini",
+        "reasoning_efforts": _GEMINI_EFFORTS,
+    },
+    {
+        "id": "gemini-4-neon",
+        "name": "Gemini 4 Neon",
+        "runtime": "gemini",
+        "reasoning_efforts": _GEMINI_EFFORTS,
+    },
+    {
+        "id": "gemini-helium",
+        "name": "Gemini Helium",
+        "runtime": "gemini",
+        "reasoning_efforts": _GEMINI_EFFORTS,
+    },
+    {
+        "id": "gemini-3.5-flash-lite",
+        "name": "Gemini 3.5 Flash-Lite",
+        "runtime": "gemini",
+        "reasoning_efforts": _GEMINI_EFFORTS,
+    },
 ]
 DEFAULT_MODEL = "claude-opus-5-5"
+# The model an agent lands on when a person switches it to the Gemini runtime.
+DEFAULT_GEMINI_MODEL = "gemini-helium"
 MODEL_IDS = {model["id"] for model in AVAILABLE_MODELS}
 MODELS_BY_ID = {model["id"]: model for model in AVAILABLE_MODELS}
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from . import notifier_resident_turn as _turn
+from .notifier_runtime import _is_one_shot_cli_runtime
 
 
 def advance_live_resident(
@@ -66,7 +67,7 @@ def advance_live_resident(
         live_residents.pop(conv_id, None)
         return
 
-    if services._resident_runtime(resident) == services.RUNTIME_CODEX:
+    if _is_one_shot_cli_runtime(services._resident_runtime(resident)):
         services._resident_codex.advance_codex_resident(
             services,
             api_base,

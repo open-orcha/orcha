@@ -72,9 +72,14 @@ final class ChatRunStream {
     }
 
     private func append(_ new: [RunFeedRow]) {
-        let visible = new.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.type != "boot" }
+        // A blank Gemini text chunk still counts: it may carry the space between two chunks.
+        let visible = new.filter {
+            ($0.delta || !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) && $0.type != "boot"
+        }
         guard !visible.isEmpty else { return }
-        rows = Array((rows + visible).suffix(Self.maxRows))
+        var merged = rows
+        RunFeed.append(visible, to: &merged)
+        rows = Array(merged.suffix(Self.maxRows))
     }
 
     /// One-line status for the "Working…" row: the newest meaningful step.
@@ -116,7 +121,7 @@ struct ChatLiveSteps: View {
         case "tool": "wrench.and.screwdriver"
         case "think": "brain"
         case "result": "checkmark"
-        case "error": "exclamationmark.triangle"
+        case "error", "warning": "exclamationmark.triangle"
         default: "text.bubble"
         }
     }

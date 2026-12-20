@@ -32,9 +32,13 @@
  *  - OpenAI API: https://developers.openai.com/api/docs (301 target of
  *    platform.openai.com/docs).
  *  - Gemini API: https://ai.google.dev/gemini-api/docs (200).
+ *  - Gemini CLI (added 2026-12-20, not re-fetched): binary `gemini`, install
+ *    `npm install -g @google/gemini-cli` (the install hint cli_live.py prints),
+ *    docs = the github.com/google-gemini/gemini-cli README.
  * The launch commands mirror notifier_headless.py (the headless worker argv):
  * `claude … --dangerously-skip-permissions` / `codex exec
- * --dangerously-bypass-approvals-and-sandbox`.
+ * --dangerously-bypass-approvals-and-sandbox` / `gemini -p … -o stream-json
+ * --approval-mode yolo` (notifier_gemini.build_argv).
  */
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { getJSON } from "../../api/client";
@@ -70,6 +74,12 @@ export const RUNTIME_INFO: Record<string, RuntimeInfo> = {
     command: "codex exec --dangerously-bypass-approvals-and-sandbox",
     install: "npm install -g @openai/codex",
     docs: "https://learn.chatgpt.com/docs/codex/cli",
+  },
+  gemini: {
+    name: "Gemini CLI",
+    command: "gemini -o stream-json --approval-mode yolo",
+    install: "npm install -g @google/gemini-cli",
+    docs: "https://github.com/google-gemini/gemini-cli",
   },
 };
 

@@ -9,6 +9,7 @@
  */
 import { sendJSON } from "../../api/client";
 import { trunc } from "../../lib/format";
+import { isRetiredModel, replacementModel } from "../../lib/models";
 
 /* ---- O3: concierge first-agent system prompt (v1 SEED, verbatim) --------- */
 export const CONCIERGE_TEMPLATE = `You are the concierge agent — the first agent in a brand-new, empty Embodent workspace.
@@ -234,7 +235,8 @@ export function normalizeRoster(payload: unknown, defaultModel: string | null, o
     name: nm(a && a.name),
     role: String((a && a.role) || "").trim(),
     charter: String((a && a.charter) || "").trim(),
-    model: (a && a.model_hint) || defaultModel || null,
+    // a retired hint (gemini-2.5-pro) proposes the model the server would move it to
+    model: (a && a.model_hint ? (isRetiredModel(a.model_hint) ? replacementModel(a.model_hint) : a.model_hint) : null) || defaultModel || null,
   })).filter((a: RosterAgent) => a.name);
   const names: Record<string, boolean> = {};
   agents.forEach((a) => { names[a.name] = true; });

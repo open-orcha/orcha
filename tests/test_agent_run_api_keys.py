@@ -131,12 +131,16 @@ async def test_agent_use_requires_a_stored_key(client, container, make_agent):
     assert r.status_code == 409, r.text
 
 
-async def test_agent_use_only_for_anthropic_and_openai(client, container, make_agent):
+async def test_agent_use_only_for_anthropic_openai_and_gemini(client, container, make_agent):
     hid = await _human(make_agent)
-    for provider in ("xai", "gemini", "nope"):
+    for provider in ("xai", "nope"):
         r = await client.put(f"/api/containers/{container['id']}/settings/provider-keys/{provider}/agent-use",
                              json={"actor_agent_id": hid, "use_for_agents": True})
         assert r.status_code == 400, (provider, r.text)
+    # Gemini serves the Gemini CLI runtime; with no key stored yet it is a 409, not a 400.
+    r = await client.put(f"/api/containers/{container['id']}/settings/provider-keys/gemini/agent-use",
+                         json={"actor_agent_id": hid, "use_for_agents": True})
+    assert r.status_code == 409, r.text
 
 
 async def test_agent_use_is_human_gated(client, container, make_agent, monkeypatch):
@@ -192,7 +196,7 @@ async def test_wake_scan_carries_sealed_agent_key_only_when_on(client, container
     await client.put(f"/api/containers/{cid}/settings/provider-keys/openai",
                      json={"actor_agent_id": hid, "api_key": OPENAI_KEY})
     scan = (await client.get(f"/api/containers/{cid}/wake-scan")).json()
-    assert scan["agent_keys_enc"] == {"claude": None, "codex": None}  # off → nothing
+    assert scan["agent_keys_enc"] == {"claude": None, "codex": None, "gemini": None}  # off → nothing
 
     await client.put(f"/api/containers/{cid}/settings/provider-keys/openai/agent-use",
                      json={"actor_agent_id": hid, "use_for_agents": True})
@@ -409,7 +413,7 @@ def test_tick_remembers_agent_keys_from_the_scan(monkeypatch):
     scan = {"active": False, "container_status": "paused", "agent_keys_enc": {"claude": None, "codex": blob}}
     monkeypatch.setattr(notifier, "_get_json", lambda url, *a, **k: scan)
     notifier.tick("http://portal", "CID-TICK", dry_run=True, cooldown=0, min_idle=0, quiet=True)
-    assert notifier_agent_keys._SEALED["CID-TICK"] == {"claude": None, "codex": blob}
+    assert notifier_agent_keys._SEALED["CID-TICK"] == {"claude": None, "codex": blob, "gemini": None}
 
 
 # =============================================================================================

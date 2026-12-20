@@ -40,7 +40,7 @@ import { Conversation } from "./Conversation";
 import { BringInDialog, type BringInDirection } from "../settings/BringInDialog";
 import type { WorktreeItem, WorktreesPayload } from "../settings/AgentWorktreesSection";
 import { RunsFeed, runReasonText, useAgentRuns } from "./runlog";
-import { isRetiredModel, modelLabel } from "../../lib/models";
+import { isRetiredModel, modelLabel, replacementModel } from "../../lib/models";
 import { agentPresence, humanizeModelId, type ConvPresence } from "./presence";
 import { SortCtl, sortComparator, type SortAcc } from "../../lib/sort";
 import { SnapshotPending } from "../../components/SnapshotPending";
@@ -56,7 +56,7 @@ import { AgentQualityRuns } from "../qa/runTask/AgentQualityRuns";
 import { pausedById, useContainerBudgets } from "./budget/budgetModel";
 import { AgentConfigHistory } from "./history/AgentConfigHistory";
 import { BrandLogo } from "../../components/primitives/BrandLogo";
-import { ModelPicker, type ManagedRuntime } from "./ModelPicker";
+import { MANAGED_RUNTIMES, ModelPicker, managedRuntimeOf, runtimeName, type ManagedRuntime } from "./ModelPicker";
 import "./agents.css";
 
 /* ---------- constants (verbatim from agents.html) ------------------------- */
@@ -89,14 +89,14 @@ const SEED_MODELS: ModelInfo[] = [
   { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
   { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
   { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-4-neon", name: "Gemini 4 Neon", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", runtime: "gemini", reasoning_efforts: [] },
 ];
-const MODEL_RUNTIMES = [
-  { id: "claude", name: "Claude" },
-  { id: "codex", name: "Codex" },
-] as const;
-function modelRuntimeName(runtime: string): string {
-  return runtime === "codex" ? "Codex" : "Claude";
-}
+// the Provider segments: one per managed runtime (ModelPicker.MANAGED_RUNTIMES)
+const MODEL_RUNTIMES = MANAGED_RUNTIMES;
+const modelRuntimeName = runtimeName;
 
 /* ---------- reasoning-effort control (GH #51) ------------------------------
    Labels come from GET /api/reasoning-efforts and are filtered through the
@@ -464,22 +464,18 @@ export function AgentsPage() {
   const [modelOverride, setModelOverride] = useState<{ aid: string; model: string } | null>(null);
   const [effortOverride, setEffortOverride] = useState<{ aid: string; val: string | null } | null>(null);
 
-  const modelRuntimeOf = (modelId: string | null): "claude" | "codex" => {
+  const modelRuntimeOf = (modelId: string | null): ManagedRuntime => {
     const m = models.find((x) => x.id === modelId);
-    if (m && m.runtime) return String(m.runtime).toLowerCase() === "codex" ? "codex" : "claude";
-    return String(modelId || "").startsWith("gpt-") ? "codex" : "claude";
+    return managedRuntimeOf(m && m.runtime ? m : { id: String(modelId || "") }) || "claude";
   };
-  const modelsForRuntime = (runtime: string): ModelInfo[] => {
-    const wanted = runtime === "codex" ? "codex" : "claude";
-    return models.filter((m) => modelRuntimeOf(m.id) === wanted);
-  };
+  const modelsForRuntime = (runtime: ManagedRuntime): ModelInfo[] => models.filter((m) => modelRuntimeOf(m.id) === runtime);
   const reasoningEffortsForModel = (modelId: string | null): ReasoningEffortInfo[] => {
     const model = models.find((m) => m.id === modelId) || models.find((m) => m.id === defaultModel);
     if (!model || !Array.isArray(model.reasoning_efforts)) return reasoningEfforts;
     const supported = new Set(model.reasoning_efforts);
     return reasoningEfforts.filter((effort) => effort.id == null || supported.has(effort.id));
   };
-  const modelRuntimeForAgent = (ag: Agent): "claude" | "codex" => {
+  const modelRuntimeForAgent = (ag: Agent): ManagedRuntime => {
     const effModel = modelOverride && modelOverride.aid === ag.id ? modelOverride.model : ag.model;
     return modelRuntimeOf(effModel);
   };
@@ -620,14 +616,15 @@ export function AgentsPage() {
   }, [a?.id, cfgTabOpen]);
 
   /* ---------- controls (human-gated mutations) ---------- */
-  const onRuntimeClick = (runtime: string) => {
+  const onRuntimeClick = (runtime: ManagedRuntime) => {
     if (agentsDenied) {
       toast(agentsDenied, "danger");
       return;
     }
     // no provider-only write exists: switching provider = picking one of its models
     // (POST /model), so open the picker on that runtime's group
-    setPickerOpenOn((cur) => ({ runtime: runtime === "codex" ? "codex" : "claude", n: (cur ? cur.n : 0) + 1 }));
+    // (Gemini opens on gemini-helium, the model a switch to Gemini lands on)
+    setPickerOpenOn((cur) => ({ runtime, n: (cur ? cur.n : 0) + 1 }));
   };
 
   const onModelClick = (ag: Agent, model: string) => {
@@ -811,9 +808,10 @@ export function AgentsPage() {
     const selectedRuntime = modelRuntimeForAgent(a);
     const modelVal = modelOverride && modelOverride.aid === a.id ? modelOverride.model : a.model;
     // null model = the runtime default: mark (and light) the default model instead of nothing
-    const litModel = isRetiredModel(modelVal) ? defaultModel : modelVal || defaultModel;
+    // a retired id shows the model the server moves it to (gemini-2.5-pro → Gemini Helium)
+    const litModel = isRetiredModel(modelVal) ? replacementModel(modelVal) || defaultModel : modelVal || defaultModel;
     const legacyModel = modelVal && !isRetiredModel(modelVal) && models.length > 0 && !models.some((m) => m.id === modelVal) && modelRuntimeOf(modelVal) === selectedRuntime ? modelVal : null;
-    const visibleReasoningEfforts = reasoningEffortsForModel(modelVal);
+    const visibleReasoningEfforts = reasoningEffortsForModel(litModel); // a retired id: its replacement's efforts
     const awakeVal = awakeOverride && awakeOverride.aid === a.id ? awakeOverride.val : a.auto_wake_interval_secs != null ? a.auto_wake_interval_secs : null;
     const effortVal = effortOverride && effortOverride.aid === a.id ? effortOverride.val : a.reasoning_effort != null ? a.reasoning_effort : null;
     const full = personaFull[a.id];
@@ -1179,7 +1177,7 @@ export function AgentsPage() {
                     <div className="ctrl">
                       <div className="grow">
                         <div className="lbl">Provider</div>
-                        <div className="desc">Claude Code or Codex</div>
+                        <div className="desc">Claude Code, Codex or Gemini CLI</div>
                       </div>
                       <div className="seg v2-seg v2-seg-sm" id="modelRuntimeSeg" role="group" aria-label="Model provider">
                         {MODEL_RUNTIMES.map((r) => (

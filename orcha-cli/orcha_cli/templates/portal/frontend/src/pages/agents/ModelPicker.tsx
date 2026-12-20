@@ -2,7 +2,7 @@
  * ModelPicker — the agent Configuration "Model" control (Linear-style popover).
  *
  * Lists EVERY model GET /api/models returns, grouped by the managed-agent runtime
- * it wakes on (claude → Claude Code, codex → Codex), each group and row carrying
+ * it wakes on (claude → Claude Code, codex → Codex, gemini → Gemini CLI), each group and row carrying
  * the provider's real mark (components/primitives/BrandLogo — the same licensed
  * marks Settings → Models & providers uses). Picking a model from the OTHER
  * runtime switches the agent's provider: the runtime follows the model, so the
@@ -10,8 +10,10 @@
  * already uses — after an inline confirm ("Switch forge to Codex · GPT-6 Luna?").
  *
  * Truthfulness: only runtimes the backend can wake a managed agent on are
- * selectable; desktop-only terminal CLIs (Gemini, Copilot, Cursor…) are not
+ * selectable; desktop-only terminal CLIs (Copilot, Cursor…) are not
  * managed-agent runtimes and are never listed — a muted footnote points there.
+ * Opening on a runtime's group lands on that runtime's default model (Gemini →
+ * gemini-helium, model_policy.DEFAULT_GEMINI_MODEL) when the agent isn't on it yet.
  *
  * Keyboard: type to filter, ↑/↓ (Home/End) move, Enter picks, Escape backs out
  * of the confirm first, then closes and returns focus to the trigger.
@@ -20,19 +22,23 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as Reac
 import { Icon } from "../../components/ui";
 import { Popover } from "../../components/primitives";
 import { BrandLogo } from "../../components/primitives/BrandLogo";
-import { isRetiredModel } from "../../lib/models";
+import { isRetiredModel, replacementModel } from "../../lib/models";
 import "./modelPicker.css";
 
-export type ManagedRuntime = "claude" | "codex";
+export type ManagedRuntime = "claude" | "codex" | "gemini";
 
 /** The managed-agent runtimes the backend wakes agents on (model_policy.py). */
 export const MANAGED_RUNTIMES: { id: ManagedRuntime; name: string; brand: string }[] = [
   { id: "claude", name: "Claude", brand: "claude" },
   { id: "codex", name: "Codex", brand: "codex" },
+  { id: "gemini", name: "Gemini", brand: "gemini" },
 ];
 export function runtimeName(r: string): string {
-  return r === "codex" ? "Codex" : "Claude";
+  return r === "codex" ? "Codex" : r === "gemini" ? "Gemini" : "Claude";
 }
+/** The model an agent lands on when switched to a runtime (model_policy.DEFAULT_GEMINI_MODEL);
+ *  a runtime without an entry opens on its first model. */
+export const RUNTIME_DEFAULT_MODEL: Partial<Record<ManagedRuntime, string>> = { gemini: "gemini-helium" };
 
 export interface PickerModel {
   id: string;
@@ -74,9 +80,10 @@ interface Row {
 export function managedRuntimeOf(m: { id: string; runtime?: string }): ManagedRuntime | null {
   if (m.runtime) {
     const r = String(m.runtime).toLowerCase();
-    return r === "codex" ? "codex" : r === "claude" ? "claude" : null;
+    return r === "codex" || r === "claude" || r === "gemini" ? r : null;
   }
-  return String(m.id).startsWith("gpt-") ? "codex" : "claude";
+  const id = String(m.id).toLowerCase();
+  return id.startsWith("gpt-") ? "codex" : id.startsWith("gemini-") ? "gemini" : "claude";
 }
 
 function effortHint(m: PickerModel, effortName: (id: string) => string): { text: string; title: string } | null {
@@ -89,7 +96,7 @@ function effortHint(m: PickerModel, effortName: (id: string) => string): { text:
 export function ModelPicker(p: ModelPickerProps) {
   const { agentAlias, models, runtime, defaultId, lockReason, effortName, onPick } = p;
   const legacyId = isRetiredModel(p.legacyId) ? null : p.legacyId;
-  const currentId = isRetiredModel(p.currentId) ? defaultId : p.currentId;
+  const currentId = isRetiredModel(p.currentId) ? replacementModel(p.currentId) || defaultId : p.currentId;
   const trigger = useRef<HTMLButtonElement | null>(null);
   const confirmBtn = useRef<HTMLButtonElement | null>(null);
   const uid = useId().replace(/:/g, "");
@@ -125,7 +132,10 @@ export function ModelPicker(p: ModelPickerProps) {
     setConfirm(null);
     const inRt = rt ? all.filter((r) => r.rt === rt && !r.legacy) : [];
     const first = rt
-      ? inRt.find((r) => r.m.id === currentId) || inRt.find((r) => r.m.id === defaultId) || inRt[0]
+      ? inRt.find((r) => r.m.id === currentId) ||
+        inRt.find((r) => r.m.id === defaultId) ||
+        inRt.find((r) => r.m.id === RUNTIME_DEFAULT_MODEL[rt]) ||
+        inRt[0]
       : all.find((r) => r.m.id === currentId && !r.legacy) || all.find((r) => !r.legacy);
     setActive(first ? first.m.id : null);
     setOpen(true);

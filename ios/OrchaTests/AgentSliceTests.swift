@@ -180,6 +180,14 @@ struct AgentSliceTests {
         #expect(AgentConfigHistoryUx.value("role", .string("")) == "Not set")
     }
 
+    @Test func runtimeLabels() {
+        #expect(AgentConfigHistoryUx.value("provider", .string("claude")) == "Claude")
+        #expect(AgentConfigHistoryUx.value("provider", .string("codex")) == "Codex")
+        #expect(AgentConfigHistoryUx.value("provider", .string("gemini")) == "Gemini")
+        #expect(AgentConfigHistoryUx.value("provider", .string("aider")) == "aider")
+        #expect(AgentConfigHistoryUx.value("provider", .null) == "Unknown")
+    }
+
     @Test func decodesRevisionDetail() throws {
         let d = try decode(ConfigRevisionDetailDto.self, """
         {"revision_no":2,"kind":"change","changes":[],"snapshot":{},

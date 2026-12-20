@@ -56,7 +56,7 @@ struct MetaTag: View {
     let text: String
     var mono = false
     var tint: Color?
-    /// A model id / runtime: shows its provider mark (Claude / OpenAI) before the text.
+    /// A model id / runtime: shows its provider mark (Claude / OpenAI / Gemini) before the text.
     var markModel: String?
 
     var body: some View {
@@ -402,6 +402,7 @@ private func feedTint(_ type: String, _ p: Palette) -> Color {
     case "subagent": p.info
     case "decision": p.violet
     case "error": p.danger
+    case "warning": p.warn
     case "done": p.ok
     default: p.text // narrate
     }

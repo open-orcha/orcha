@@ -139,4 +139,164 @@ class RunFeedTest {
         assertTrue(row.text.endsWith("…"))
         assertEquals("\"$result\"", row.detail)
     }
+
+    // ---- Gemini CLI `-o stream-json` (one event per line) ----
+
+    @Test
+    fun geminiInitIsAWakeRowNamingTheModel() {
+        val row = RunFeed.classifyLine(
+            """{"type":"init","timestamp":"2026-12-20T20:00:00Z","session_id":"s-1","model":"gemini-helium"}""",
+        ).single()
+        assertEquals("boot", row.type)
+        assertEquals("wake", row.label)
+        assertEquals("wake start · model gemini-helium", row.text)
+    }
+
+    @Test
+    fun geminiUserMessageIsTheInjectedPromptNotNarration() {
+        val row = RunFeed.classifyLine(
+            """{"type":"message","timestamp":"2026-12-20T20:00:00Z","role":"user","content":"Wake: check your inbox"}""",
+        ).single()
+        assertEquals("boot", row.type)
+        assertEquals("injected prompt", row.label)
+        assertEquals("Wake: check your inbox", row.text)
+    }
+
+    @Test
+    fun geminiAssistantChunksJoinIntoOneNarrationRow() {
+        val feed = mutableListOf<RunFeedRow>()
+        listOf("Looking at", " the four", " issues now.").forEach { chunk ->
+            RunFeed.appendRows(
+                feed,
+                RunFeed.classifyLine("""{"type":"message","timestamp":"t","role":"assistant","content":"$chunk","delta":true}"""),
+            )
+        }
+        val row = feed.single()
+        assertEquals("narrate", row.type)
+        assertEquals("narration", row.label)
+        assertEquals("Looking at the four issues now.", row.text)
+    }
+
+    @Test
+    fun geminiChunksOnlyJoinWhenConsecutive() {
+        val feed = mutableListOf<RunFeedRow>()
+        listOf(
+            """{"type":"message","role":"assistant","content":"Running tests.","delta":true}""",
+            """{"type":"tool_use","tool_name":"run_shell_command","tool_id":"c1","parameters":{"command":"ls"}}""",
+            """{"type":"message","role":"assistant","content":"All green.","delta":true}""",
+        ).forEach { RunFeed.appendRows(feed, RunFeed.classifyLine(it)) }
+        assertEquals(listOf("narrate", "tool", "narrate"), feed.map { it.type })
+        assertEquals("All green.", feed[2].text)
+    }
+
+    @Test
+    fun geminiWhitespaceChunkJoinsButNeverStartsARow() {
+        val feed = mutableListOf<RunFeedRow>()
+        listOf("\\n", "Done.", "\\n\\n", "Next.").forEach { chunk ->
+            RunFeed.appendRows(
+                feed,
+                RunFeed.classifyLine("""{"type":"message","role":"assistant","content":"$chunk","delta":true}"""),
+            )
+        }
+        assertEquals("Done.\n\nNext.", feed.single().text)
+    }
+
+    @Test
+    fun claudeNarrationRowsNeverJoin() {
+        val feed = mutableListOf<RunFeedRow>()
+        repeat(2) {
+            RunFeed.appendRows(
+                feed,
+                RunFeed.classifyLine("""{"type":"assistant","message":{"content":[{"type":"text","text":"Step $it."}]}}"""),
+            )
+        }
+        assertEquals(listOf("Step 0.", "Step 1."), feed.map { it.text })
+    }
+
+    @Test
+    fun geminiToolUseShowsToolNameAndShortParameters() {
+        val row = RunFeed.classifyLine(
+            """{"type":"tool_use","timestamp":"t","tool_name":"run_shell_command","tool_id":"c1",""" +
+                """"parameters":{"command":"ls   -la\n  src","description":"List files"}}""",
+        ).single()
+        assertEquals("tool", row.type)
+        assertEquals("tool", row.label)
+        assertEquals("run_shell_command · ls -la src", row.text)
+        assertTrue(row.detail!!.contains("List files"))
+    }
+
+    @Test
+    fun geminiOrchaSelfActionToolCallIsADecisionRow() {
+        val row = RunFeed.classifyLine(
+            """{"type":"tool_use","tool_name":"run_shell_command","tool_id":"c2","parameters":{"command":"curl /api/tasks/123/done"}}""",
+        ).single()
+        assertEquals("decision", row.type)
+        assertEquals("orcha-action", row.label)
+    }
+
+    @Test
+    fun geminiToolResultSuccessIsAResultRow() {
+        val row = RunFeed.classifyLine(
+            """{"type":"tool_result","timestamp":"t","tool_id":"c1","status":"success","output":"total 12"}""",
+        ).single()
+        assertEquals("result", row.type)
+        assertEquals("tool result", row.label)
+        assertEquals("total 12", row.detail)
+    }
+
+    @Test
+    fun geminiToolResultErrorIsAnErrorRow() {
+        val row = RunFeed.classifyLine(
+            """{"type":"tool_result","timestamp":"t","tool_id":"c1","status":"error","output":"",""" +
+                """"error":{"type":"file_not_found","message":"File not found: /repo/x.txt"}}""",
+        ).single()
+        assertEquals("error", row.type)
+        assertEquals("tool error", row.label)
+        assertEquals("File not found: /repo/x.txt", row.text)
+    }
+
+    @Test
+    fun geminiErrorEventIsAnErrorOrWarningRowBySeverity() {
+        val warning = RunFeed.classifyLine(
+            """{"type":"error","timestamp":"t","severity":"warning","message":"Loop detected, retrying"}""",
+        ).single()
+        assertEquals("warning", warning.type)
+        assertEquals("Loop detected, retrying", warning.text)
+
+        val error = RunFeed.classifyLine(
+            """{"type":"error","timestamp":"t","severity":"error","message":"Quota exceeded"}""",
+        ).single()
+        assertEquals("error", error.type)
+        assertEquals("Quota exceeded", error.text)
+    }
+
+    @Test
+    fun geminiResultIsAFinalSummaryWithStatusAndTokens() {
+        val done = RunFeed.classifyLine(
+            """{"type":"result","timestamp":"t","status":"success","stats":{"total_tokens":12345,""" +
+                """"input_tokens":12000,"output_tokens":345,"cached":0,"input":12000,"duration_ms":4100,"tool_calls":3,"models":{}}}""",
+        ).single()
+        assertEquals("done", done.type)
+        assertEquals("run-complete", done.label)
+        assertEquals("success · 12,345 tokens (12,000 in, 345 out)", done.text)
+
+        val failed = RunFeed.classifyLine(
+            """{"type":"result","status":"error","error":{"type":"turn_limit","message":"Turn limit reached"},""" +
+                """"stats":{"total_tokens":900}}""",
+        ).single()
+        assertEquals("error", failed.type)
+        assertEquals("error · Turn limit reached · 900 tokens", failed.text)
+    }
+
+    @Test
+    fun claudeResultLineStillParsesAsClaude() {
+        // Claude's result has subtype/result/total_cost_usd/usage and no stats/status.
+        val row = RunFeed.classifyLine(
+            """{"type":"result","subtype":"success","is_error":false,"result":"all four fixed",""" +
+                """"total_cost_usd":0.12,"usage":{"input_tokens":10,"output_tokens":5}}""",
+        ).single()
+        assertEquals("done", row.type)
+        assertEquals("run-complete", row.label)
+        assertEquals("\"all four fixed\"", row.text)
+    }
 }

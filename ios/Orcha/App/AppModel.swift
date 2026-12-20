@@ -891,9 +891,10 @@ final class AppModel {
         runStreamNote = nil
     }
 
-    /// Append rows with the shared 400-row retention cap (classify happens at append, never render).
+    /// Append rows with the shared 400-row retention cap (classify happens at append, never render);
+    /// streamed Gemini text chunks join the row before them.
     private func appendFeed(_ rows: [RunFeedRow]) {
-        runFeed.append(contentsOf: rows)
+        RunFeed.append(rows, to: &runFeed)
         if runFeed.count > 400 { runFeed.removeFirst(runFeed.count - 400) }
     }
 
@@ -1287,7 +1288,7 @@ final class AppModel {
             case let .line(seq, line):
                 if seq > maxSeq {
                     maxSeq = seq
-                    rows.append(contentsOf: RunFeed.classifyLine(line))
+                    RunFeed.append(RunFeed.classifyLine(line), to: &rows)
                 }
             case let .done(_, status):
                 rows.append(RunFeedRow(type: "done", label: "run-complete", text: status))

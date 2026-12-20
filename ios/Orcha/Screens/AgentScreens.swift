@@ -487,12 +487,21 @@ struct ModelPickerSheet: View {
     /// The offered rows are exactly the server's `/api/models` catalog, grouped by
     /// provider. Deliberately takes no `current`: an agent's saved model that the server
     /// no longer offers (e.g. a retired id) is never re-inserted as a pickable row.
+    /// Known providers come first in `ModelProvider` order (Claude, OpenAI, Google), then
+    /// any other group A–Z.
     static func groups(_ catalog: [ModelDto]) -> [(String, [ModelDto])] {
         Dictionary(grouping: catalog) { m in
             let raw = m.runtime ?? m.provider
             return ModelProvider.for(raw ?? m.id)?.label ?? raw ?? "Other models"
         }
-        .sorted { $0.key < $1.key }
+        .sorted { a, b in
+            let (ra, rb) = (groupRank(a.key), groupRank(b.key))
+            return ra == rb ? a.key < b.key : ra < rb
+        }
+    }
+
+    private static func groupRank(_ label: String) -> Int {
+        ModelProvider.allCases.firstIndex { $0.label == label } ?? ModelProvider.allCases.count
     }
 
     private var canConfirm: Bool { picked != nil && picked != current && !model.actionInFlight }

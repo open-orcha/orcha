@@ -112,7 +112,9 @@ def install_skill_templates(
     templates,
     codex_skill_body: Callable[[str, str], str],
 ) -> tuple[pathlib.Path, pathlib.Path]:
-    """Install packaged Orcha commands for both Claude Code and Codex."""
+    """Install packaged Orcha commands for Claude Code, and as skills for Codex and Gemini CLI.
+
+    Codex and Gemini CLI both read project skills from <project>/.agents/skills."""
     claude_commands = project_root / ".claude" / "commands"
     codex_skills = project_root / ".agents" / "skills"
     claude_commands.mkdir(parents=True, exist_ok=True)

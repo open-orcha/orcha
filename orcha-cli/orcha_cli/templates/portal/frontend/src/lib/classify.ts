@@ -11,6 +11,26 @@ export interface LogEvent {
   label: string;
   text: string;
   detail?: string;
+  /** a streamed text chunk (Gemini assistant `delta` message): consecutive chunks are ONE
+   *  narration row — join them with joinDelta / pushEvents, never one row per chunk */
+  delta?: boolean;
+}
+
+/** The previous row with a streamed chunk joined on, when both are delta narration chunks;
+ *  null when `e` starts a new row. */
+export function joinDelta(prev: LogEvent | null | undefined, e: LogEvent): LogEvent | null {
+  if (!prev || !prev.delta || !e.delta || prev.type !== e.type || prev.label !== e.label) return null;
+  return { ...prev, text: prev.text + e.text };
+}
+
+/** Append classified rows to `out` (mutated, returned), joining consecutive delta chunks. */
+export function pushEvents(out: LogEvent[], evts: LogEvent[]): LogEvent[] {
+  for (const e of evts) {
+    const joined = joinDelta(out[out.length - 1], e);
+    if (joined) out[out.length - 1] = joined;
+    else out.push(e);
+  }
+  return out;
 }
 
 const trunc = (s: string, n: number): string => {
@@ -269,6 +289,99 @@ function classifyCodexItem(o: any): LogEvent[] | null {
   }
 }
 
+/* ---- Gemini CLI `-o stream-json` (0.74.x) — one JSON object per line --------------------
+ *   {type:"init", session_id, model}
+ *   {type:"message", role:"user"|"assistant", content:"…", delta?:true}  assistant text arrives
+ *       as many delta chunks; each is a narration row marked `delta` (joined by pushEvents)
+ *   {type:"tool_use", tool_name, tool_id, parameters:{…}}
+ *   {type:"tool_result", tool_id, status:"success"|"error", output?, error?:{type, message}}
+ *   {type:"error", severity:"warning"|"error", message}
+ *   {type:"result", status:"success"|"error", error?, stats:{total_tokens, input_tokens,
+ *       output_tokens, cached, input, duration_ms, tool_calls, models:{…}}}
+ * Claude's stream has a type "result" line too (subtype / result / usage — never stats or
+ * status) and Codex's error events carry no severity, so only these exact shapes answer here.
+ * Built-in tools read like Claude's (run_shell_command → Bash {command}, read_file → Read,
+ * replace → Edit …) so the work log, activity line, live chat and live-edit panel need no
+ * Gemini special-casing — the same move the Codex reader makes for commands.
+ * Returns null when the line is not a Gemini event. */
+const GEMINI_TOOL: Record<string, string> = {
+  run_shell_command: "Bash",
+  read_file: "Read",
+  read_many_files: "Read",
+  write_file: "Write",
+  replace: "Edit",
+  edit: "Edit",
+  glob: "Glob",
+  search_file_content: "Grep",
+  grep_search: "Grep",
+  google_web_search: "WebSearch",
+  web_fetch: "WebFetch",
+  write_todos: "TodoWrite",
+};
+
+/** True for a Gemini terminal `result` line (Claude's has a subtype and no stats/status). */
+export function isGeminiResult(o: any): boolean {
+  return !!o && typeof o === "object" && o.type === "result" && !("subtype" in o) && ("stats" in o || "status" in o);
+}
+
+function geminiDoneText(status: string, stats: any): string {
+  const parts = [status || "done"];
+  if (stats && typeof stats === "object") {
+    if (typeof stats.total_tokens === "number") parts.push(stats.total_tokens.toLocaleString("en-US") + " tokens");
+    if (typeof stats.tool_calls === "number") parts.push(stats.tool_calls + (stats.tool_calls === 1 ? " tool call" : " tool calls"));
+    if (typeof stats.duration_ms === "number") parts.push((stats.duration_ms / 1000).toFixed(1) + " s");
+  }
+  return parts.join(" · ");
+}
+
+export function classifyGemini(o: any): LogEvent[] | null {
+  if (!o || typeof o !== "object" || o.msg || o.item) return null;
+  switch (o.type) {
+    case "init":
+      if (!("session_id" in o) && !("model" in o)) return null;
+      return [{ type: "boot", label: "wake", text: "wake start" + (o.model ? " · model " + String(o.model) : "") }];
+    case "message": {
+      if (typeof o.role !== "string" || typeof o.content !== "string") return null;
+      if (o.role === "user") return o.content.trim() ? [{ type: "boot", label: "injected prompt", text: trunc(o.content, 200) }] : [];
+      if (o.delta === true) return o.content ? [{ type: "narrate", label: "narration", text: o.content, delta: true }] : [];
+      return o.content.trim() ? [{ type: "narrate", label: "narration", text: o.content }] : [];
+    }
+    case "tool_use": {
+      if (typeof o.tool_name !== "string") return null;
+      const raw = o.parameters && typeof o.parameters === "object" ? o.parameters : {};
+      const input = typeof raw.file_path !== "string" && typeof raw.absolute_path === "string" ? { ...raw, file_path: raw.absolute_path } : raw;
+      const name = GEMINI_TOOL[o.tool_name] || o.tool_name;
+      const self = selfAction(name, input);
+      return [{ type: self ? "decision" : "tool", label: self ? "orcha-action" : "tool", text: name, detail: JSON.stringify(input) }];
+    }
+    case "tool_result": {
+      if (!("tool_id" in o) && !("status" in o)) return null;
+      const out = visibleText(o.output);
+      if (String(o.status || "").toLowerCase() === "error") {
+        const err = o.error ? visibleText(o.error.message ?? o.error) : "";
+        return [resultRow("Error: " + (err || out || "tool failed"))];
+      }
+      return [resultRow(out.trim() ? out : "(no output)")];
+    }
+    case "error": {
+      if (!("severity" in o)) return null; // Codex's error events: the Codex reader
+      const msg = visibleText(o.message ?? o.error) || "error";
+      if (String(o.severity).toLowerCase() === "warning") return [{ type: "narrate", label: "warning", text: trunc(msg, 200), detail: msg }];
+      return [{ type: "error", label: "error", text: trunc(msg, 200), detail: msg }];
+    }
+    case "result": {
+      if (!isGeminiResult(o)) return null;
+      const status = String(o.status || "done");
+      const done: LogEvent = { type: "done", label: "run-complete", text: geminiDoneText(status, o.stats), detail: o.stats ? jsonDetail(o.stats) : undefined };
+      if (status.toLowerCase() !== "error") return [done];
+      const msg = (o.error && visibleText(o.error.message ?? o.error)) || "the Gemini run ended in an error";
+      return [{ type: "error", label: "error", text: trunc(msg, 200), detail: msg }, done];
+    }
+    default:
+      return null;
+  }
+}
+
 // Codex-runtime event shapes (msg/event envelope, item/delta payloads) — the tolerant
 // generic reader for anything classifyCodexItem does not pin down.
 function classifyCodex(o: any): LogEvent[] {
@@ -383,6 +496,10 @@ export function classifyLine(line: string): LogEvent[] {
   // (runlog useLiveTurn); a work log already shows the complete `assistant` event each
   // block ends with, so a delta is never its own row (it used to paint a blank one).
   if (t === "stream_event") return out;
+  // Gemini CLI events (init / message / tool_use / tool_result / error with severity / result
+  // with stats) — checked before the Claude `result` branch, which they would otherwise hit
+  const gemini = classifyGemini(o);
+  if (gemini) return gemini;
   if (t === "assistant" && Array.isArray(cont)) {
     cont.forEach((c: any) => {
       if (c.type === "text" && c.text && c.text.trim()) out.push({ type: "narrate", label: "narration", text: c.text });

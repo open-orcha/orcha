@@ -23,7 +23,7 @@ from typing import Optional
 
 from orcha_cli import cli_logs, cli_runtime_mode, cli_serve, cli_serve_support, cli_service
 
-TOOLS = ("claude", "codex", "git", "gh")
+TOOLS = ("claude", "codex", "gemini", "git", "gh")
 LOGS = cli_logs.CHILDREN + ("launchd",)
 LOG_LINES = 20
 MIN_SQLITE = (3, 38, 0)
@@ -43,7 +43,17 @@ def _cli_version() -> str:
 
 
 def _tools(path_env: str) -> dict:
-    return {tool: shutil.which(tool, path=path_env) for tool in TOOLS}
+    found = {tool: shutil.which(tool, path=path_env) for tool in TOOLS}
+    if not found["gemini"]:
+        # Workers also look where npm installs Gemini CLI (nvm, Homebrew), off the service PATH.
+        from orcha_cli.notifier_runtime import _gemini_exec_fallbacks
+
+        for candidate in _gemini_exec_fallbacks():
+            path = pathlib.Path(candidate).expanduser()
+            if path.is_file() and os.access(path, os.X_OK):
+                found["gemini"] = str(path)
+                break
+    return found
 
 
 def _port(port, *, http_url: Optional[str] = None) -> dict:
@@ -82,9 +92,9 @@ def collect(root: pathlib.Path) -> dict:
     if not report["tools"]["git"]:
         problems.append("git was not found; install the Xcode command line tools "
                         "(`xcode-select --install`) or Homebrew git")
-    if not (report["tools"]["claude"] or report["tools"]["codex"]):
-        problems.append("neither the claude nor the codex command was found, so agents cannot "
-                        "run; install Claude Code or Codex")
+    if not (report["tools"]["claude"] or report["tools"]["codex"] or report["tools"]["gemini"]):
+        problems.append("none of the claude, codex or gemini commands was found, so agents "
+                        "cannot run; install Claude Code, Codex or Gemini CLI")
 
     sqlite_ok = _version_tuple(sqlite3.sqlite_version) >= MIN_SQLITE
     report["sqlite"] = {"version": sqlite3.sqlite_version, "ok": sqlite_ok}

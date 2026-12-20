@@ -2,24 +2,30 @@ import Foundation
 
 /// One typed row of the worker-run feed — the web's classified row shape
 /// (app.js classifyLine/classifyCodex, lines 1288-1439). `type` is one of the web's
-/// tokens: boot / narrate / think / tool / result / subagent / decision / error / done.
+/// tokens: boot / narrate / think / tool / result / subagent / decision / error / done,
+/// plus `warning` (a Gemini `severity: warning` error event).
 /// `detail` renders collapsed (expand on tap), matching the web's <details> payloads.
+/// `delta` marks one streamed chunk of assistant text (Gemini `"delta":true` messages):
+/// `RunFeed.append` joins consecutive chunks into one row.
 struct RunFeedRow: Equatable {
     let type: String
     let label: String
     let text: String
     var detail: String?
+    var delta: Bool
 
-    init(type: String, label: String, text: String, detail: String? = nil) {
+    init(type: String, label: String, text: String, detail: String? = nil, delta: Bool = false) {
         self.type = type
         self.label = label
         self.text = text
         self.detail = detail
+        self.delta = delta
     }
 }
 
 /// Swift port of the portal's run-line classifier — a 1:1 mirror of the Android
-/// `RunFeed.kt` (which itself ports app.js classifyLine/classifyCodex). No raw JSON
+/// `RunFeed.kt` (which itself ports app.js classifyLine/classifyCodex), plus the Gemini
+/// CLI's stream-json lines (`classifyGemini`). No raw JSON
 /// blocks: every stream-json line becomes one or more typed rows. Foundation
 /// `JSONSerialization` parses; `[String: Any]`/`NSNull` mirror Kotlin's
 /// `JsonObject`/`JsonNull` (an absent key is `nil`, a JSON `null` is a real value that
@@ -49,6 +55,24 @@ enum RunFeed {
     private static let turnStartedRe = Re("(turn|task|response).*(started|created|queued|in_progress|delta)")
     private static let turnCompletedRe = Re("(turn|task|response).*(completed|done|succeeded)")
     private static let summaryWordRe = Re("summary")
+
+    /// Gemini parameter keys worth showing on the tool row, most telling first.
+    private static let geminiParamKeys = ["command", "file_path", "absolute_path", "dir_path", "path", "pattern", "query", "url", "prompt"]
+
+    // MARK: feed assembly
+
+    /// Appends classified rows to a feed, joining a streamed text chunk (`delta`) onto the
+    /// row before it when that row is a chunk too, so one Gemini reply reads as one row.
+    /// A blank chunk with nothing to join is dropped.
+    static func append(_ rows: [RunFeedRow], to feed: inout [RunFeedRow]) {
+        for row in rows {
+            if row.delta, let last = feed.last, last.delta {
+                feed[feed.count - 1] = RunFeedRow(type: last.type, label: last.label, text: last.text + row.text, delta: true)
+            } else if !row.delta || !row.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                feed.append(row)
+            }
+        }
+    }
 
     // MARK: entry point
 
@@ -120,6 +144,8 @@ enum RunFeed {
             } else {
                 out.append(RunFeedRow(type: "boot", label: "lifecycle", text: "system " + (st ?? "")))
             }
+        } else if let gemini = classifyGemini(obj) {
+            out.append(contentsOf: gemini)
         } else if t == "result" {
             let rv = obj["result"] ?? obj["subtype"]
             let text = rv.map { elementToString($0) } ?? "\"done\""
@@ -133,6 +159,91 @@ enum RunFeed {
             }
         }
         return out
+    }
+
+    // MARK: gemini stream-json events (`gemini -o stream-json`) — mirrors Android classifyGemini
+
+    /// Gemini CLI lines: init / message / tool_use / tool_result / error / result. Each type
+    /// is matched with a key only Gemini sends, so Claude and Codex lines fall through
+    /// (nil) — notably Claude's `result` line, which has `subtype` and no `stats`/`status`.
+    private static func classifyGemini(_ o: [String: Any]) -> [RunFeedRow]? {
+        switch str(o, "type") {
+        case "init" where o["session_id"] != nil || o["model"] != nil:
+            return [RunFeedRow(type: "boot", label: "wake", text: "wake start · model " + (str(o, "model") ?? "gemini"))]
+        case "message" where o["content"] is String:
+            let text = str(o, "content") ?? ""
+            if str(o, "role") == "user" {
+                return [RunFeedRow(type: "boot", label: "injected prompt", text: trunc(text, 200), detail: cutRest(text, 200))]
+            }
+            if (o["delta"] as? Bool) == true {
+                return text.isEmpty ? [] : [RunFeedRow(type: "narrate", label: "narration", text: text, delta: true)]
+            }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? [] : [RunFeedRow(type: "narrate", label: "narration", text: text)]
+        case "tool_use" where o["tool_name"] != nil:
+            let name = str(o, "tool_name") ?? "tool"
+            let params = o["parameters"]
+            let selfA = selfAction(params)
+            let short = shortParams(params)
+            return [RunFeedRow(
+                type: selfA ? "decision" : "tool",
+                label: selfA ? "orcha-action" : "tool",
+                text: short.isEmpty ? name : name + " · " + short,
+                detail: jsonDetail(params)
+            )]
+        case "tool_result" where o["tool_id"] != nil:
+            let output = jsonDetail(o["output"])
+            if str(o, "status") == "error" {
+                let msg = (o["error"] as? [String: Any]).flatMap { str($0, "message") } ?? (output.isEmpty ? "tool failed" : output)
+                return [RunFeedRow(type: "error", label: "tool error", text: trunc(msg, 200),
+                                   detail: !output.isEmpty && output != msg ? output : cutRest(msg, 200))]
+            }
+            let dec = decisionRe.matches(output)
+            return [RunFeedRow(
+                type: dec ? "decision" : "result",
+                label: dec ? "decision" : "tool result",
+                text: dec ? "decision received {decision,reason}" : "tool result",
+                detail: output
+            )]
+        case "error" where o["severity"] != nil:
+            let kind = str(o, "severity") == "warning" ? "warning" : "error"
+            let msg = str(o, "message") ?? kind
+            return [RunFeedRow(type: kind, label: kind, text: trunc(msg, 200), detail: cutRest(msg, 200))]
+        case "result" where o["subtype"] == nil && (o["stats"] != nil || o["status"] != nil):
+            let status = str(o, "status") ?? "done"
+            var parts = [status]
+            if let err = (o["error"] as? [String: Any]).flatMap({ str($0, "message") }) { parts.append(err) }
+            if let stats = o["stats"] as? [String: Any], let total = tokenCount(stats["total_tokens"]) {
+                let inOut = [tokenCount(stats["input_tokens"]).map { $0 + " in" }, tokenCount(stats["output_tokens"]).map { $0 + " out" }]
+                    .compactMap { $0 }
+                let split = inOut.isEmpty ? "" : " (" + inOut.joined(separator: ", ") + ")"
+                parts.append(total + " tokens" + split)
+            }
+            let text = parts.joined(separator: " · ")
+            return [RunFeedRow(type: status == "error" ? "error" : "done", label: "run-complete",
+                               text: trunc(text, 200), detail: cutRest(text, 200))]
+        default:
+            return nil
+        }
+    }
+
+    /// A short one-line taste of a Gemini tool call's parameters (`ls -la`, a path, a
+    /// pattern): a telling key first, else any string value (by key, for a stable pick).
+    private static func shortParams(_ v: Any?) -> String {
+        let s: String
+        if let o = v as? [String: Any] {
+            s = (geminiParamKeys + o.keys.sorted()).first { o[$0] is String }.flatMap { o[$0] as? String } ?? ""
+        } else {
+            s = jsonDetail(v)
+        }
+        let line = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return trunc(line, 80)
+    }
+
+    /// A token count with thousands separators ("12,345"); nil when absent or not a number.
+    private static func tokenCount(_ v: Any?) -> String? {
+        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        return n.intValue.formatted(.number.locale(Locale(identifier: "en_US")))
     }
 
     // MARK: codex stream-json events (web classifyCodex) — kind = payload type + item type

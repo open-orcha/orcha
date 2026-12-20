@@ -6,19 +6,25 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import java.util.Locale
 
 /**
  * One typed row of the worker-run feed — the web's classified row shape
  * (app.js classifyLine/classifyCodex, lines 1288-1439). `type` is one of the web's
- * tokens: boot / narrate / think / tool / result / subagent / decision / error / done.
+ * tokens: boot / narrate / think / tool / result / subagent / decision / error / done,
+ * plus `warning` (a Gemini `severity: warning` error event).
  * `detail` renders collapsed (expand on tap), matching the web's <details> payloads.
+ * `delta` marks a Gemini assistant text chunk; [RunFeed.appendRows] joins consecutive ones.
  */
 data class RunFeedRow(
     val type: String,
     val label: String,
     val text: String,
     val detail: String? = null,
+    val delta: Boolean = false,
 )
 
 /** Kotlin port of the portal's run-line classifier — web parity, no raw JSON blocks. */
@@ -36,9 +42,20 @@ object RunFeed {
     )
     private val decisionRegex = Regex("decision_made|\"decision_id\"")
 
+    /** Adds freshly classified [rows] to [out], joining consecutive Gemini text chunks into one row
+     *  (a whitespace-only chunk joins but never starts a row of its own). */
+    fun appendRows(out: MutableList<RunFeedRow>, rows: List<RunFeedRow>) {
+        rows.forEach { row ->
+            val last = out.lastOrNull()
+            if (row.delta && last?.delta == true) out[out.lastIndex] = last.copy(text = last.text + row.text)
+            else if (!row.delta || row.text.isNotBlank()) out += row
+        }
+    }
+
     fun classifyLine(line: String): List<RunFeedRow> {
         val obj = runCatching { json.parseToJsonElement(line) as? JsonObject }.getOrNull()
             ?: return if (line.isBlank()) emptyList() else listOf(RunFeedRow("narrate", "log", trunc(line, 240), cutRest(line, 240)))
+        classifyGemini(obj)?.let { return it }
         val out = mutableListOf<RunFeedRow>()
         val t = obj.str("type")
         val st = obj.str("subtype")
@@ -93,6 +110,94 @@ object RunFeed {
         }
         return out
     }
+
+    /**
+     * Gemini CLI `-o stream-json` events: init / message / tool_use / tool_result / error / result.
+     * Null when [o] is not one of them. Claude also sends `{"type":"result"}`, but with `subtype`
+     * and no `stats`/`status` — so a Claude result never lands here.
+     */
+    private fun classifyGemini(o: JsonObject): List<RunFeedRow>? {
+        val t = o.str("type")
+        return when {
+            t == "init" && ("session_id" in o || "model" in o) ->
+                listOf(RunFeedRow("boot", "wake", "wake start · model " + (o.str("model") ?: "gemini")))
+            t == "message" && (o["content"] as? JsonPrimitive)?.isString == true -> {
+                val text = o.str("content").orEmpty()
+                when {
+                    o.str("role") == "user" -> listOf(RunFeedRow("boot", "injected prompt", trunc(text, 200), cutRest(text, 200)))
+                    (o["delta"] as? JsonPrimitive)?.booleanOrNull == true ->
+                        if (text.isEmpty()) emptyList() else listOf(RunFeedRow("narrate", "narration", text, delta = true))
+                    text.isBlank() -> emptyList()
+                    else -> listOf(RunFeedRow("narrate", "narration", text))
+                }
+            }
+            t == "tool_use" && "tool_name" in o -> {
+                val name = o.str("tool_name") ?: "tool"
+                val params = o["parameters"]
+                val self = selfAction(params)
+                val short = shortParams(params)
+                listOf(
+                    RunFeedRow(
+                        if (self) "decision" else "tool",
+                        if (self) "orcha-action" else "tool",
+                        if (short.isEmpty()) name else "$name · $short",
+                        jsonDetail(params),
+                    ),
+                )
+            }
+            t == "tool_result" && "tool_id" in o -> {
+                val output = jsonDetail(o["output"])
+                if (o.str("status") == "error") {
+                    val msg = (o["error"] as? JsonObject)?.str("message") ?: output.ifEmpty { "tool failed" }
+                    listOf(RunFeedRow("error", "tool error", trunc(msg, 200), output.takeIf { it.isNotEmpty() && it != msg } ?: cutRest(msg, 200)))
+                } else {
+                    val dec = decisionRegex.containsMatchIn(output)
+                    listOf(
+                        RunFeedRow(
+                            if (dec) "decision" else "result",
+                            if (dec) "decision" else "tool result",
+                            if (dec) "decision received {decision,reason}" else "tool result",
+                            output,
+                        ),
+                    )
+                }
+            }
+            t == "error" && "severity" in o -> {
+                val warning = o.str("severity") == "warning"
+                val msg = o.str("message") ?: if (warning) "warning" else "error"
+                listOf(RunFeedRow(if (warning) "warning" else "error", if (warning) "warning" else "error", trunc(msg, 200), cutRest(msg, 200)))
+            }
+            t == "result" && "subtype" !in o && ("stats" in o || "status" in o) -> {
+                val status = o.str("status") ?: "done"
+                val tokens = (o["stats"] as? JsonObject)?.let { stats ->
+                    stats.long("total_tokens")?.let { total ->
+                        val inOut = listOfNotNull(
+                            stats.long("input_tokens")?.let { "${count(it)} in" },
+                            stats.long("output_tokens")?.let { "${count(it)} out" },
+                        )
+                        "${count(total)} tokens" + if (inOut.isEmpty()) "" else inOut.joinToString(", ", " (", ")")
+                    }
+                }
+                val text = listOfNotNull(status, (o["error"] as? JsonObject)?.str("message"), tokens).joinToString(" · ")
+                listOf(RunFeedRow(if (status == "error") "error" else "done", "run-complete", trunc(text, 200), cutRest(text, 200)))
+            }
+            else -> null
+        }
+    }
+
+    /** Gemini parameter keys worth showing on the tool row, most telling first. */
+    private val geminiParamKeys = listOf("command", "file_path", "absolute_path", "dir_path", "path", "pattern", "query", "url", "prompt")
+
+    /** A short one-line taste of a Gemini tool call's parameters (`ls -la`, a path, a pattern). */
+    private fun shortParams(v: JsonElement?): String {
+        val o = v as? JsonObject
+        val s = if (o == null) jsonDetail(v) else geminiParamKeys.firstNotNullOfOrNull { o.str(it) }
+            ?: o.values.firstNotNullOfOrNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            ?: ""
+        return trunc(s.replace(Regex("\\s+"), " ").trim(), 80)
+    }
+
+    private fun count(n: Long): String = String.format(Locale.US, "%,d", n)
 
     /** Codex stream-json events (web classifyCodex) — kind = payload type + item type. */
     private fun classifyCodex(o: JsonObject): List<RunFeedRow> {
@@ -220,6 +325,8 @@ object RunFeed {
 
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
     private fun trunc(s: String, n: Int): String = if (s.length <= n) s else s.take(n - 1) + "…"
 
