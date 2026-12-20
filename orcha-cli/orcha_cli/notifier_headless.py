@@ -96,16 +96,6 @@ def spawn_headless(
             resume_session_id=resume_session_id,
             extra=extra,
         )
-        # Gemini reads hooks and tool servers only from settings files: merge the file-lock
-        # hooks (not for workflow launches) and the QA tool server into the run folder's
-        # .gemini/settings.json, the way Codex keeps .codex/hooks.json.
-        _gemini.ensure_workspace_settings(
-            cwd,
-            hooks=not workflow_launch,
-            mcp_servers=_gemini.qa_mcp_servers(
-                cwd, sandboxed=_sandbox.SandboxConfig.load(cwd).enabled
-            ),
-        )
     elif runtime == services.RUNTIME_CODEX:
         argv = [executable, "exec"]
         if resume_session_id:
@@ -310,6 +300,23 @@ def spawn_headless(
     ):
         return False, repr_, None
 
+    if runtime == services.RUNTIME_GEMINI:
+        # Gemini reads hooks and tool servers only from settings files: bring Orcha's entries
+        # in the run folder's .gemini/settings.json to what this run wants (file-lock hooks
+        # unless a workflow launch, the QA tool server when QA is on and not sandboxed), the
+        # way Codex keeps .codex/hooks.json. Only after the dry-run and folder checks, so a
+        # dry run or a missing folder never writes anything.
+        if not _gemini.ensure_workspace_settings(
+            cwd,
+            hooks=not workflow_launch,
+            mcp_servers=_gemini.qa_mcp_servers(cwd, sandboxed=sandbox_cfg.enabled),
+        ):
+            print(
+                f"[notifier] {_gemini.workspace_settings_path(cwd)} is not plain JSON "
+                "(or could not be written): this Gemini run has no Orcha file-lock hooks "
+                "or QA tools",
+                file=sys.stderr,
+            )
     env = personal_session.strip(dict(services.os.environ))
     env.pop("ORCHA_WORKFLOW_RUNNER_CREDENTIALS", None)
     env.pop("ORCHA_WORKFLOW_RUNNER_TOKEN", None)
@@ -327,10 +334,11 @@ def spawn_headless(
     # key goes into THIS child env only (opened in memory; sandbox mode forwards it with `-e`).
     # Off → env untouched (subscription). Never in argv, the repr, or any log line.
     inject_key = getattr(services, "_inject_agent_key", None)
-    if inject_key is not None:
-        inject_key(env, runtime, cwd)
+    key_injected = bool(inject_key(env, runtime, cwd)) if inject_key is not None else False
     if runtime == services.RUNTIME_GEMINI:
-        _gemini.prepare_env(env, None if sandbox_cfg.enabled else executable)
+        _gemini.prepare_env(
+            env, None if sandbox_cfg.enabled else executable, key_injected=key_injected
+        )
     out = services.subprocess.DEVNULL
     if log_path is not None:
         try:

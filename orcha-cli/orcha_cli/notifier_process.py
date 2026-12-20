@@ -97,6 +97,10 @@ def _usage_from_log(log_path) -> dict:
             tail = f.read()
     except OSError:
         return {}
+    # A non-JSON tail line means a Claude/Codex result is still being written. Gemini CLI
+    # can print plain stderr text (a hook message) AFTER its result line, so its result is
+    # still read past such lines; the other runtimes keep the "not complete yet" answer.
+    partial = False
     for raw in reversed(tail.split(b"\n")):
         s = raw.strip()
         if not s:
@@ -104,7 +108,8 @@ def _usage_from_log(log_path) -> dict:
         try:
             obj = json.loads(s)
         except ValueError:
-            return {}                         # last line still being written → not complete
+            partial = True
+            continue
         if not isinstance(obj, dict):
             continue
         if obj.get("type") == "result" and isinstance(obj.get("stats"), dict):
@@ -112,6 +117,8 @@ def _usage_from_log(log_path) -> dict:
             if gemini is not None:
                 return gemini
             continue
+        if partial:
+            return {}                         # last line still being written → not complete
         if obj.get("type") == "result":
             usage = obj.get("usage") or {}
             if not isinstance(usage, dict):
