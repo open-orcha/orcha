@@ -87,6 +87,36 @@ def test_workspace_settings_get_file_guard_hooks_and_qa_server(tmp_path):
     assert before["hooks"][0]["command"] == "orcha file-guard"
     assert before["hooks"][0]["timeout"] > 600_000  # milliseconds, above the 600 s lock wait
     assert "matcher" not in s["hooks"]["SessionEnd"][0]
+    # Gemini drops TOKEN/KEY/AUTH env names before it starts a tool server: the run token
+    # is allow-listed so the QA server can attribute its session to this run.
+    assert s["security"]["environmentVariableRedaction"]["allowed"] == ["ORCHA_RUN_TOKEN"]
+
+
+def test_workspace_settings_remove_orcha_entries_a_run_does_not_want(tmp_path):
+    path = tmp_path / ".gemini" / "settings.json"
+    path.parent.mkdir()
+    own = {"theme": "x", "mcpServers": {"mine": {"command": "m"}},
+           "security": {"environmentVariableRedaction": {"allowed": ["MY_TOKEN"]}},
+           "hooks": {"BeforeTool": [{"matcher": "x", "hooks": [{"type": "command", "command": "lint"}]}]}}
+    path.write_text(json.dumps(own))
+    assert gemini.ensure_workspace_settings(str(tmp_path), mcp_servers={"orcha-qa": {"command": "q"}})
+    # QA turned off / sandboxed run / workflow launch: Orcha's entries go, the person's stay
+    assert gemini.ensure_workspace_settings(str(tmp_path), hooks=False, mcp_servers=None)
+    assert json.loads(path.read_text()) == own
+    # QA off but hooks wanted: server + token allow-list removed, hooks kept
+    assert gemini.ensure_workspace_settings(str(tmp_path), mcp_servers={"orcha-qa": {"command": "q"}})
+    assert gemini.ensure_workspace_settings(str(tmp_path), mcp_servers=None)
+    s = json.loads(path.read_text())
+    assert s["mcpServers"] == {"mine": {"command": "m"}}
+    assert s["security"]["environmentVariableRedaction"]["allowed"] == ["MY_TOKEN"]
+    assert any(h["command"] == "orcha file-guard" for e in s["hooks"]["BeforeTool"] for h in e["hooks"])
+
+
+def test_workspace_settings_file_with_only_orcha_entries_is_deleted_again(tmp_path):
+    assert gemini.ensure_workspace_settings(str(tmp_path), mcp_servers={"orcha-qa": {"command": "q"}})
+    assert (tmp_path / ".gemini" / "settings.json").exists()
+    assert gemini.ensure_workspace_settings(str(tmp_path), hooks=False)
+    assert not (tmp_path / ".gemini").exists()
 
 
 def test_workspace_settings_merge_keeps_a_projects_own_settings_and_is_idempotent(tmp_path):
@@ -117,7 +147,7 @@ def test_workspace_settings_never_overwrite_a_broken_file(tmp_path):
 
 def test_prepare_env_picks_api_key_auth_and_puts_node_bin_first():
     env = {"PATH": "/usr/bin:/bin", "GEMINI_API_KEY": "k"}
-    gemini.prepare_env(env, "/Users/k/.nvm/versions/node/v22.18.0/bin/gemini")
+    gemini.prepare_env(env, "/Users/k/.nvm/versions/node/v22.18.0/bin/gemini", key_injected=True)
     assert env["GEMINI_CLI_AUTH_OVERRIDE"] == "gemini-api-key"
     assert env["PATH"].split(os.pathsep)[0] == "/Users/k/.nvm/versions/node/v22.18.0/bin"
     assert env["NO_BROWSER"] == "true"
@@ -126,6 +156,56 @@ def test_prepare_env_picks_api_key_auth_and_puts_node_bin_first():
     signed_in = {"PATH": "/bin"}
     gemini.prepare_env(signed_in, None)
     assert "GEMINI_CLI_AUTH_OVERRIDE" not in signed_in  # no key: the CLI's own Google sign-in
+    own_export = {"PATH": "/bin", "GEMINI_API_KEY": "k"}
+    gemini.prepare_env(own_export, None)  # the person's own export, key switch OFF
+    assert "GEMINI_CLI_AUTH_OVERRIDE" not in own_export  # their saved sign-in is not overridden
+
+
+def _spawn_gemini(monkeypatch, cwd, *, dry_run, popen=None):
+    from orcha_cli import notifier
+
+    monkeypatch.setattr(notifier.shutil, "which", lambda x: f"/usr/bin/{x}")
+    if popen is not None:
+        monkeypatch.setattr(notifier.subprocess, "Popen", popen)
+    monkeypatch.setattr(gemini, "qa_mcp_servers", lambda *a, **k: None)
+    return notifier.spawn_headless(
+        str(cwd), "wake!", "", dry_run=dry_run, alias="Gem",
+        system_prompt="You are Gem.", model="gemini-helium", runtime="gemini",
+    )
+
+
+def test_spawn_writes_workspace_settings_only_for_a_real_launch(monkeypatch, tmp_path):
+    sent, _, _ = _spawn_gemini(monkeypatch, tmp_path, dry_run=True)
+    assert sent is False and not (tmp_path / ".gemini").exists()  # dry run: nothing written
+    missing = tmp_path / "gone"
+    sent, _, _ = _spawn_gemini(monkeypatch, missing, dry_run=False)
+    assert sent is False and not missing.exists()  # a missing folder is never created
+    captured = {}
+
+    class FakePopen:
+        def __init__(self, argv, cwd=None, env=None, **kw):
+            captured.update(argv=argv, env=env)
+            self.pid = 7
+
+    sent, _, proc = _spawn_gemini(monkeypatch, tmp_path, dry_run=False, popen=FakePopen)
+    assert sent is True and proc.pid == 7
+    assert (tmp_path / ".gemini" / "settings.json").exists()
+    assert captured["argv"][0].endswith("gemini") and captured["env"]["ORCHA_AGENT_RUNTIME"] == "gemini"
+
+
+def test_spawn_warns_when_workspace_settings_are_not_plain_json(monkeypatch, tmp_path, capsys):
+    path = tmp_path / ".gemini" / "settings.json"
+    path.parent.mkdir()
+    path.write_text('{\n  // a comment Gemini accepts\n  "theme": "x"\n}\n')
+
+    class FakePopen:
+        def __init__(self, argv, cwd=None, env=None, **kw):
+            self.pid = 8
+
+    sent, _, _ = _spawn_gemini(monkeypatch, tmp_path, dry_run=False, popen=FakePopen)
+    assert sent is True
+    assert "no Orcha file-lock hooks" in capsys.readouterr().err
+    assert "// a comment" in path.read_text()  # left alone
 
 
 # ---- executable lookup --------------------------------------------------------------------
@@ -215,6 +295,17 @@ def test_usage_splits_cached_input_and_counts_thinking_as_output(tmp_path):
     assert usage["cache_read_input_tokens"] == 400
     assert usage["output_tokens"] == 500  # 1500 total - 1000 prompt (thinking included)
     assert usage["total_cost_usd"] is None
+
+
+def test_usage_survives_plain_stderr_after_the_result_line(tmp_path):
+    log = _log(tmp_path, [INIT, {"type": "result", "status": "success", "stats": {
+        "total_tokens": 30, "input_tokens": 20, "output_tokens": 10}}],
+        tail="SessionEnd hook failed: orcha: command not found\n")
+    assert notifier_process._usage_from_log(str(log))["input_tokens"] == 20
+    # a Claude result followed by a half-written line is still "not complete yet"
+    claude = tmp_path / "claude.log"
+    claude.write_text(json.dumps({"type": "result", "usage": {"input_tokens": 5}}) + "\n{\"type\": \"ass")
+    assert notifier_process._usage_from_log(str(claude)) == {}
 
 
 def test_cost_estimate_uses_the_model_price_and_unknown_models_have_none():

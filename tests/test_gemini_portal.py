@@ -191,22 +191,50 @@ def test_run_metrics_read_gemini_tokens_from_the_result_stats():
 
 
 def test_command_evidence_reads_gemini_shell_calls():
+    # CLI 0.74.1 stream-json: tool_result.output = the raw command output (resultDisplay);
+    # status stays "success" on a non-zero exit, and "Exit Code:" appears only in debug mode.
     log = "\n".join(json.dumps(o) for o in [
         {"type": "init", "session_id": "s", "model": "gemini-helium"},
         {"type": "tool_use", "tool_name": "run_shell_command", "tool_id": "a",
          "parameters": {"command": "pytest -q"}},
-        {"type": "tool_result", "tool_id": "a", "status": "success",
-         "output": "Command: pytest -q\nOutput: 3 passed\nExit Code: 0"},
+        {"type": "tool_result", "tool_id": "a", "status": "success", "output": "1 failed, 3 passed"},
         {"type": "tool_use", "tool_name": "read_file", "tool_id": "b", "parameters": {}},
         {"type": "tool_result", "tool_id": "b", "status": "success", "output": "x"},
         {"type": "tool_use", "tool_name": "run_shell_command", "tool_id": "c",
          "parameters": {"command": "false"}},
-        {"type": "tool_result", "tool_id": "c", "status": "success", "output": "Exit Code: 1"},
+        # debug-mode text: the LAST "Exit Code:" line is the real one
+        {"type": "tool_result", "tool_id": "c", "status": "success",
+         "output": "Output: Exit Code: 0 (printed by the script)\nExit Code: 1"},
+        {"type": "tool_use", "tool_name": "run_shell_command", "tool_id": "d",
+         "parameters": {"command": "nosuchcmd"}},
+        {"type": "tool_result", "tool_id": "d", "status": "error",
+         "error": {"type": "execution_failed", "message": "spawn failed"}},
     ])
     cmds = extract_commands(log)
-    assert [c["command"] for c in cmds] == ["pytest -q", "false"]
-    assert cmds[0]["exit_code"] == 0 and cmds[0]["is_error"] is False and "3 passed" in cmds[0]["output"]
+    assert [c["command"] for c in cmds] == ["pytest -q", "false", "nosuchcmd"]
+    # "success" status is NOT exit 0: unknown, so the evidence pack never says exit_ok
+    assert cmds[0]["exit_code"] is None and cmds[0]["is_error"] is None and "3 passed" in cmds[0]["output"]
     assert cmds[1]["exit_code"] == 1 and cmds[1]["is_error"] is True
+    assert cmds[2]["exit_code"] is None and cmds[2]["is_error"] is True and "spawn failed" in cmds[2]["output"]
+
+
+def test_failure_text_reads_gemini_fatal_end_and_skips_warnings():
+    from portal_backend.run_failure_text import failure_reason, last_error
+
+    out = "\n".join([
+        json.dumps({"type": "init", "session_id": "s", "model": "gemini-helium"}),
+        json.dumps({"type": "error", "severity": "warning", "message": "YOLO mode is enabled."}),
+        json.dumps({"type": "result", "status": "error",
+                    "error": {"type": "FatalAuthenticationError", "message": "Please set an Auth method"}}),
+    ])
+    assert last_error(out) == "Please set an Auth method"
+    assert failure_reason({"status": "failed", "output": out}) == "Please set an Auth method"
+    # a warning alone is not a failure reason
+    warn = json.dumps({"type": "error", "severity": "warning", "message": "YOLO mode is enabled."})
+    assert last_error(warn) is None
+    # Claude's error result is unchanged
+    claude = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "boom"})
+    assert last_error(claude) == "boom"
 
 
 def test_qa_run_log_reads_gemini_tool_calls_and_end_errors():

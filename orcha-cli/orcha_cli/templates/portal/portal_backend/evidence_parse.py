@@ -83,7 +83,8 @@ def extract_commands(output: str) -> list[dict]:
     user `tool_result` carrying the same tool_use_id. Codex: `item.completed` /
     `exec_command_end` style events carrying the command and its aggregated output + exit
     code. Gemini CLI: a `tool_use` named run_shell_command (parameters.command) paired with
-    the `tool_result` carrying the same tool_id ("Exit Code: N" in its output when shown).
+    the `tool_result` carrying the same tool_id; its exit code is known only when an
+    "Exit Code: N" line is in the output (Gemini's "success" status does not mean exit 0).
     A command whose result never arrived is kept with output "" and exit None."""
     cmds: list[dict] = []
     pending: dict[str, dict] = {}
@@ -135,14 +136,17 @@ def extract_commands(output: str) -> list[dict]:
                 err = o.get("error") if isinstance(o.get("error"), dict) else {}
                 text = _text_of(o.get("output") or err.get("message") or "")
                 c["output"] = text[-MAX_OUTPUT_CHARS:]
+                # Gemini CLI 0.74 reports status "success" even when the command exits non-zero
+                # (status "error" only when the shell could not start), and its stream output
+                # carries the "Exit Code:" line only in debug mode. So "success" never means
+                # exit 0: the exit stays unknown unless a real code line is present (the last
+                # one wins; a command's own output may print the same words earlier).
                 status = str(o.get("status") or "")
-                c["is_error"] = (status == "error") if status else None
-                m = _GEMINI_EXIT_CODE.search(text or "")
-                if m:
-                    c["exit_code"] = int(m.group(1))
+                c["is_error"] = True if status == "error" else None
+                codes = _GEMINI_EXIT_CODE.findall(text or "")
+                if codes:
+                    c["exit_code"] = int(codes[-1])
                     c["is_error"] = c["exit_code"] != 0
-                elif c["is_error"] is False:
-                    c["exit_code"] = 0
             continue
         # ---- Codex exec events (several envelope generations)
         p = o.get("msg") if isinstance(o.get("msg"), dict) else o
