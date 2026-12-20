@@ -358,3 +358,31 @@ def test_conversation_without_reply_names_the_gemini_exit_cause(runtime_name, ex
     assert text.startswith(expected)
     assert text.endswith("See worker run run-1 for details.")
     assert meta == {"runtime": runtime_name, "exit_code": exit_code}
+
+
+def test_conversation_without_reply_names_the_agy_cause_from_the_log(tmp_path):
+    from types import SimpleNamespace
+
+    from orcha_cli import agy_bridge, notifier_codex_conversation
+
+    log = tmp_path / "run.log"
+    raw = json.dumps({"event": "result", "result": {"status": "ERROR", "error": "authentication required"}})
+    log.write_bytes(b"".join(agy_bridge.translate_lines([raw.encode() + b"\n"])))
+    replies = []
+    resident = {"agent_id": "a1", "current_run_id": "run-1", "base_cwd": "/p", "runtime": "gemini",
+                "log_path": str(log)}
+    services = SimpleNamespace(
+        _capture_diff=lambda cwd: "",
+        _conversation_reply_text=lambda *_a: None,
+        _post_conversation_reply=lambda _api, _cid, _res, text, meta: replies.append(text) or True,
+        _finish_run=lambda *a, **k: True,
+        _reap_sandbox_artifacts=lambda *a: None,
+        _post_json=lambda *a, **k: {},
+        _conversation_ack_body=lambda kind, **kw: {"kind": kind, **kw},
+        _normalize_runtime=runtime._normalize_runtime,
+        _is_one_shot_cli_runtime=runtime._is_one_shot_cli_runtime,
+    )
+    notifier_codex_conversation.finish("http://orcha", "c1", resident, services, exit_code=1)
+    text = replies[0]
+    assert text.startswith("Gemini stopped: " + agy_bridge.NOT_SIGNED_IN)
+    assert text.endswith("See worker run run-1 for details.")

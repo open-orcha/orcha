@@ -6,6 +6,7 @@ import os
 import time
 
 from .notifier_gemini_events import exit_hint as _gemini_exit_hint
+from .notifier_gemini_events import result_error as _gemini_result_error
 from .notifier_reply_style import remember_delivered
 from .notifier_runtime import (
     RUNTIME_CODEX,
@@ -58,9 +59,15 @@ def finish(
             services._CODEX_RESUME_FAILED.add(conversation_id)
         elif not text and status == "exited":
             label = "Gemini" if runtime == RUNTIME_GEMINI else "Codex"
-            cause = (
-                _gemini_exit_hint(exit_code) if runtime == RUNTIME_GEMINI else None
-            )
+            cause = None
+            if runtime == RUNTIME_GEMINI:
+                # Gemini CLI fatal exits have fixed codes; an agy (Google One) run ends with
+                # exit 1 and its cause in the log's error result (the bridge names a missing
+                # agy sign-in there in plain words).
+                error = _gemini_result_error(resident.get("log_path"))
+                cause = _gemini_exit_hint(exit_code) or (
+                    f"Gemini stopped: {error}" if error else None
+                )
             text = (
                 f"{cause or f'{label} completed without producing a final conversation reply.'} "
                 f"See worker run {resident.get('current_run_id')} for details."
