@@ -152,6 +152,17 @@ describe("AgentsPage (vanilla agents.html parity)", () => {
     });
   });
 
+  it("switching to a model without that effort shows Default at once (High -> Gemini)", async () => {
+    const { container } = mount("/agents?tab=config");
+    await screen.findByText("Roster · 3");
+    // forge (a1) runs Sonnet 5 at High; Gemini models offer no reasoning effort
+    await waitFor(() => expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("high"));
+    fireEvent.click(within(openModels(container)).getByText("Gemini Helium"));
+    fireEvent.click(screen.getByRole("button", { name: "Switch" })); // another runtime: confirm
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/agents/a1/model" && c.init?.method === "POST")).toBe(true));
+    expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("null");
+  });
+
   it("D9 header: the model + effort chip shows the agent's REAL current values, status once, one meta line", async () => {
     const { container } = mount("/agents?view=list&agent=forge");
     await screen.findByText("Roster · 3");

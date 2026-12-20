@@ -634,10 +634,19 @@ export function AgentsPage() {
     }
     const name = (models.find((m) => m.id === model) || { name: model }).name || model;
     setModelOverride({ aid: ag.id, model }); // optimistic; the snapshot reconciles
+    // the server drops an effort the new model lacks (High -> a Gemini model, which has
+    // none): show "Default" at once instead of the old value until the next snapshot
+    const prevEffortOverride = effortOverride;
+    const shownEffort = effortOverride && effortOverride.aid === ag.id ? effortOverride.val
+      : ag.reasoning_effort != null ? ag.reasoning_effort : null;
+    if (shownEffort != null && !reasoningEffortsForModel(model).some((e) => e.id === shownEffort)) {
+      setEffortOverride({ aid: ag.id, val: null });
+    }
     sendJSON("POST", "/api/agents/" + encodeURIComponent(ag.id) + "/model", { model })
       .then(() => toast("Model → " + name, "ok"))
       .catch((e) => {
         setModelOverride(null);
+        setEffortOverride(prevEffortOverride);
         toast(failMsg("Model change", e), "danger");
       });
   };
