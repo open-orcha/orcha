@@ -1,0 +1,196 @@
+"""Run Antigravity CLI (``agy``) and write its stream in the Gemini CLI stream-json shape.
+
+Usage (spawned by the notifier, never by a person)::
+
+    python -m orcha_cli.agy_bridge -- agy -p <prompt> --output-format stream-json ...
+
+A Gemini agent runs either Gemini CLI (API key) or agy (Google One sign-in). Every Orcha
+reader of a Gemini run log -- run end and failure, reply text, usage, the command evidence
+pack, the QA and web run logs, the phone run feed -- already reads Gemini CLI's stream-json.
+So instead of teaching each of them a second format, this bridge rewrites agy's events
+(agy 1.6.1: ``init``, ``step_update``, ``result``) into Gemini CLI events line by line.
+Plain text lines (agy's own ``error: ...`` notices) pass through; the run log keeps them,
+and the readers already skip non-JSON lines. The bridge exits with agy's exit code and
+forwards a stop signal to it, so a stopped run ends both processes.
+
+Session ids are written as ``agy:<conversation id>`` so a later resume on the Gemini CLI
+path never receives an agy id (and the other way round).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from typing import Iterable, Optional
+
+AGY_SESSION_PREFIX = "agy:"
+# agy tool -> the Gemini CLI tool name the readers know (shell commands feed the evidence).
+_TOOL_NAMES = {
+    "run_command": "run_shell_command",
+    "view_file": "read_file",
+    "write_to_file": "write_file",
+    "replace_file_content": "replace",
+    "multi_replace_file_content": "replace",
+    "list_dir": "list_directory",
+    "grep_search": "search_file_content",
+    "search_web": "google_web_search",
+    "read_url_content": "web_fetch",
+}
+_EXIT_LINE = re.compile(r"Command exited with code (-?\d+)")
+_AUTH_RE = re.compile(r"authentication required|not signed in|please (?:log|sign) ?in", re.I)
+NOT_SIGNED_IN = (
+    "Antigravity CLI (agy) is not signed in on this computer. Run `agy login` in Terminal "
+    "and sign in with your Google account, or turn on a Gemini API key for this agent in "
+    "Settings, then try again."
+)
+
+
+def _tool_event(update: dict) -> Optional[dict]:
+    info = update.get("tool_info") if isinstance(update.get("tool_info"), dict) else {}
+    name = str(update.get("tool_name") or info.get("name") or "")
+    tool_id = f"agy-{update.get('step_index')}"
+    params = info.get("parameters") if isinstance(info.get("parameters"), dict) else {}
+    if update.get("state") == "DONE":
+        output = str(info.get("output") or "")
+        found = _EXIT_LINE.findall(output)
+        if found:  # the Gemini readers take the exit from a last "Exit Code: N" line
+            output = f"{output.rstrip()}\nExit Code: {found[-1]}"
+        failed = bool(info.get("error")) or str(update.get("status") or "").upper() == "ERROR"
+        event = {"type": "tool_result", "tool_id": tool_id,
+                 "status": "error" if failed else "success", "output": output}
+        if failed:
+            event["error"] = {"message": str(info.get("error") or output)}
+        return event
+    if update.get("state") == "ACTIVE":
+        mapped = dict(params)
+        if "CommandLine" in params:
+            mapped["command"] = params["CommandLine"]
+        return {"type": "tool_use", "tool_id": tool_id,
+                "tool_name": _TOOL_NAMES.get(name, name), "parameters": mapped}
+    return None
+
+
+def _usage_stats(usage: object) -> dict:
+    usage = usage if isinstance(usage, dict) else {}
+
+    def num(key: str) -> int:
+        value = usage.get(key)
+        return value if isinstance(value, int) else 0
+
+    # agy's input_tokens already include the cached prompt (probe: 18947 in, 14404 cached),
+    # the same meaning as Gemini CLI's input_tokens/cached pair.
+    return {
+        "input_tokens": num("input_tokens"),
+        "cached": num("cache_read_tokens"),
+        "output_tokens": num("output_tokens"),
+        "thoughts_tokens": num("thinking_tokens"),
+        "total_tokens": num("total_tokens") or num("input_tokens") + num("output_tokens"),
+    }
+
+
+def translate(event: dict) -> list[dict]:
+    """One agy event -> zero or more Gemini CLI events."""
+    kind = event.get("event")
+    if kind == "init":
+        init = event.get("init") if isinstance(event.get("init"), dict) else {}
+        conv = str(event.get("conversation_id") or "")
+        return [{"type": "init", "session_id": f"{AGY_SESSION_PREFIX}{conv}" if conv else "",
+                 "model": init.get("model"), "cli": "agy"}]
+    if kind == "step_update":
+        update = event.get("step_update") if isinstance(event.get("step_update"), dict) else {}
+        step = update.get("step_type")
+        if step == "agent_response" and update.get("text_delta"):
+            return [{"type": "message", "role": "assistant",
+                     "content": str(update["text_delta"]), "delta": True}]
+        if step == "tool":
+            tool = _tool_event(update)
+            return [tool] if tool else []
+        return []
+    if kind == "result":
+        result = event.get("result") if isinstance(event.get("result"), dict) else {}
+        ok = str(result.get("status") or "").upper() == "SUCCESS"
+        out: dict = {"type": "result", "status": "success" if ok else "error",
+                     "stats": _usage_stats(result.get("usage"))}
+        if not ok:
+            message = result.get("error")
+            if isinstance(message, dict):
+                message = message.get("message")
+            message = str(message or result.get("finished_reason") or "agy run failed")
+            # agy appends a model list etc. after the first line; the cause is the first line
+            message = next((line.strip() for line in message.splitlines() if line.strip()),
+                           "agy run failed")
+            if _AUTH_RE.search(message):
+                message = NOT_SIGNED_IN
+            out["error"] = {"type": "agy_error", "message": message}
+        return [out]
+    return []
+
+
+def translate_lines(lines: Iterable[bytes]) -> Iterable[bytes]:
+    """agy stdout lines -> run-log lines (Gemini shape; plain text passes through).
+
+    agy writes no ``init`` when it fails before starting (unknown model, missing
+    conversation); one is added ahead of that ``result`` so the log still reads as a
+    Gemini-family run."""
+    seen_init = False
+    for raw in lines:
+        text = raw.rstrip(b"\r\n")
+        if not text.strip():
+            continue
+        try:
+            event = json.loads(text)
+        except ValueError:
+            yield text + b"\n"
+            continue
+        if not isinstance(event, dict) or "event" not in event:
+            yield text + b"\n"
+            continue
+        for out in translate(event):
+            if out["type"] == "init":
+                seen_init = True
+            elif not seen_init:
+                seen_init = True
+                yield json.dumps({"type": "init", "session_id": "", "model": None,
+                                  "cli": "agy"}).encode() + b"\n"
+            yield json.dumps(out, ensure_ascii=False).encode() + b"\n"
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if not args:
+        print("usage: python -m orcha_cli.agy_bridge -- agy -p <prompt> ...", file=sys.stderr)
+        return 2
+    try:
+        proc = subprocess.Popen(
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
+    except OSError as exc:
+        sys.stdout.write(json.dumps({"type": "result", "status": "error", "error": {
+            "type": "agy_error", "message": f"could not start agy: {exc}"}, "stats": {}}) + "\n")
+        sys.stdout.flush()
+        return 127
+
+    def forward(signum, _frame):
+        try:
+            proc.send_signal(signum)
+        except OSError:
+            pass
+
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, forward)
+    out = sys.stdout.buffer
+    assert proc.stdout is not None
+    for line in translate_lines(iter(proc.stdout.readline, b"")):
+        out.write(line)
+        out.flush()
+    return proc.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

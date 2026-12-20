@@ -230,8 +230,11 @@ def build_argv(
 ) -> list[str]:
     """``gemini -p <prompt> -o stream-json --approval-mode yolo --skip-trust [-m M] [-r S]``.
 
-    A resumed session already holds the persona, so only the wake prompt is sent then.
+    A resumed session already holds the persona, so only the wake prompt is sent then. An
+    agy session (``agy:<id>``, from a Google One run) cannot be resumed here: fresh start.
     """
+    if resume_session_id and resume_session_id.startswith("agy:"):
+        resume_session_id = None
     text = prompt if resume_session_id else runtime._gemini_prompt(prompt, system_prompt)
     argv = [executable, "-p", text, *_BASE_FLAGS]
     if model:
@@ -253,6 +256,8 @@ def describe(
     log_path: Optional[pathlib.Path],
 ) -> str:
     """Log-safe command summary: never the prompt, the persona or any secret."""
+    if resume_session_id and resume_session_id.startswith("agy:"):
+        resume_session_id = None
     model_note = f" --model {model}" if model else ""
     resume_note = f" --resume {resume_session_id}" if resume_session_id else ""
     persona_note = (
