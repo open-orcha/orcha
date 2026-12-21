@@ -352,6 +352,14 @@ def spawn_headless(
 
     if agy_executable:
         _agy.note_model_fallback(model)
+        # agy reads hooks only from the run folder's .agents/hooks.json: Orcha's file-lock
+        # set is added unless a workflow launch (and removed then), like the Gemini CLI path.
+        if not _agy.ensure_workspace_hooks(cwd, hooks=not workflow_launch):
+            print(
+                f"[notifier] {_agy.workspace_hooks_path(cwd)} is not plain JSON (or could not "
+                "be written): this Gemini (agy) run has no Orcha file-lock hooks",
+                file=sys.stderr,
+            )
     elif runtime == services.RUNTIME_GEMINI:
         # Gemini reads hooks and tool servers only from settings files: bring Orcha's entries
         # in the run folder's .gemini/settings.json to what this run wants (file-lock hooks

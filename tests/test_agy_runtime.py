@@ -142,6 +142,53 @@ def test_key_switch_off_runs_agy_through_the_bridge(monkeypatch, tmp_path):
     assert env["ORCHA_AGENT_RUNTIME"] == "gemini"
     assert "tok" not in " ".join(argv) and "agy -p <prompt>" in repr_
     assert not (tmp_path / ".gemini").exists()  # Gemini CLI settings are not written for agy
+    # agy reads Orcha's file-lock hooks from the run folder's .agents/hooks.json
+    hooks = json.loads((tmp_path / ".agents" / "hooks.json").read_text())
+    pre = hooks[agy.AGY_HOOK_SET]["PreToolUse"][0]
+    assert pre["matcher"] == agy.AGY_EDIT_TOOLS_MATCHER
+    assert pre["hooks"] == [{"type": "command", "command": "orcha file-guard", "timeout": 660}]
+    assert set(hooks[agy.AGY_HOOK_SET]) == {"PreToolUse", "PostToolUse", "Stop"}
+
+
+def test_agy_hooks_file_keeps_a_persons_own_sets_and_reconciles_orchas(tmp_path):
+    path = agy.workspace_hooks_path(str(tmp_path))
+    path.parent.mkdir()
+    own = {"lint": {"PostToolUse": [{"matcher": "write_file", "hooks": [{"type": "command", "command": "lint"}]}]}}
+    path.write_text(json.dumps(own))
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=True)
+    data = json.loads(path.read_text())
+    assert data["lint"] == own["lint"] and agy.AGY_HOOK_SET in data
+    mtime = path.stat().st_mtime_ns
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=True)   # unchanged: not rewritten
+    assert path.stat().st_mtime_ns == mtime
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=False)  # workflow launch: Orcha's set goes
+    assert json.loads(path.read_text()) == own
+
+
+def test_agy_hooks_file_written_by_orcha_alone_is_removed_again(tmp_path):
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=True)
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=False)
+    assert not (tmp_path / ".agents").exists()
+
+
+def test_agy_hooks_file_that_is_not_json_is_left_alone(tmp_path):
+    path = agy.workspace_hooks_path(str(tmp_path))
+    path.parent.mkdir()
+    path.write_text("// mine\n{}")
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=True) is False
+    assert path.read_text() == "// mine\n{}"
+
+
+def test_dry_run_writes_no_agy_hooks(monkeypatch, tmp_path):
+    from orcha_cli import notifier
+
+    monkeypatch.setattr(notifier.shutil, "which", lambda x: f"/usr/bin/{x}")
+    monkeypatch.setattr(notifier_runtime, "_resolve_agy_executable", lambda: "/Users/k/.local/bin/agy")
+    monkeypatch.setattr(notifier, "_inject_agent_key", lambda env, runtime, cwd, **kw: False)
+    sent, _, _ = notifier.spawn_headless(
+        str(tmp_path), "wake!", "", dry_run=True, alias="Gem", model="gemini-helium", runtime="gemini",
+    )
+    assert sent is False and not (tmp_path / ".agents").exists()
 
 
 def test_key_switch_on_runs_gemini_cli_with_the_key(monkeypatch, tmp_path):
