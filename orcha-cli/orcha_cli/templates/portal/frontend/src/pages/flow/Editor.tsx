@@ -338,14 +338,14 @@ export function Editor() {
             <span className="fl-label">Who does what</span>
             <div className="fl-roles">
               {(c?.roles ?? []).map((r) => (
-                <Fragment key={r.key}>
-                  <label htmlFor={`fl-role-${r.key}`} style={{ fontSize: 12.5, color: "var(--v2-text-2)" }}>{r.label}</label>
+                <div className="fl-role" key={r.key}>
+                  <label htmlFor={`fl-role-${r.key}`}>{r.label}</label>
                   <select id={`fl-role-${r.key}`} className="fl-select" value={roles[r.key] ?? ""} disabled={dryRun && r.kind === "ai"}
                     onChange={(e) => setRoles((o) => ({ ...o, [r.key]: e.target.value || null }))}>
                     <option value="">{r.kind === "human" ? "Me" : dryRun ? "Stubbed in a dry run" : r.key === "qa" ? "Your QA agent" : "Choose an agent"}</option>
                     {people.filter((x) => x.kind === r.kind).map((x) => <option key={x.id} value={x.id}>{x.alias}</option>)}
                   </select>
-                </Fragment>
+                </div>
               ))}
             </div>
           </div>
@@ -370,7 +370,7 @@ export function Editor() {
                 return (
                   <Fragment key={st.key}>
                     <li className="fl-waypoint" style={{ ["--i" as string]: stepIndex }} aria-hidden="true">
-                      <span className="fl-waypoint-dot">{n}</span><span className="fl-waypoint-title">{st.title}</span>
+                      <span className="fl-waypoint-dot">{n}</span><span className="fl-waypoint-title">{st.title.replace(/^\d+\.\s+/, "")}</span>
                     </li>
                     {steps.map((s) => (
                       <StepCard key={s.client_key} s={s} i={stepIndex++} problems={problemsOf(s.client_key)} plug={plugged === s.client_key} names={names}

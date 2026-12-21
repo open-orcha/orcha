@@ -577,7 +577,7 @@ export function Run() {
       const st = stageState(s.tasks);
       const kinds = s.tasks.map(kindOf);
       return {
-        key: s.key, title: s.title, state: st, outward: s.tasks.some((t) => t.step?.irreversible),
+        key: s.key, title: s.title.replace(/^\d+\.\s+/, ""), state: st, outward: s.tasks.some((t) => t.step?.irreversible),
         count: `${s.tasks.filter((t) => ["done", "failed"].includes(stateOf(t))).length}/${s.tasks.filter((t) => stateOf(t) !== "skipped").length}`,
         kind: kinds.includes("gate") ? "gate" as const : kinds.includes("watch") ? "watch" as const : kinds.includes("qa") ? "qa" as const : kinds.includes("person") ? "person" as const : "agent" as const,
       };
@@ -661,7 +661,7 @@ export function Run() {
           const st = stageState(s.tasks);
           return (
             <Fragment key={s.key}>
-              {d.template ? <h3 className="fl-rail-stage" data-done={st === "done"}>{si + 1}. {s.title}</h3> : null}
+              {d.template ? <h3 className="fl-rail-stage" data-done={st === "done"}>{si + 1}. {s.title.replace(/^\d+\.\s+/, "")}</h3> : null}
               <ol className="fl-rail">
                 {s.tasks.map((t) => (
                   <StepRow key={t.id} d={d} t={t} landed={moment.landed.has(t.id)} take={moment.take} proofStep={proofOf(t)} actor={actor}
