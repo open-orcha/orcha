@@ -74,6 +74,8 @@ interface ModelInfo {
   name: string;
   runtime?: string;
   reasoning_efforts?: string[];
+  /** Gemini only: the paths that offer the model (model_policy "gemini_paths") */
+  gemini_paths?: string[];
 }
 /** Which CLI a Gemini agent runs on, from the project's Gemini key switch (null = not known). */
 export function geminiPathText(keyOn: boolean | null): string {
@@ -97,10 +99,12 @@ const SEED_MODELS: ModelInfo[] = [
   { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
   { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
   { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: [] },
-  { id: "gemini-4-neon", name: "Gemini 4 Neon", runtime: "gemini", reasoning_efforts: [] },
-  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: ["low", "medium", "high"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-4-neon", name: "Gemini 4 Neon", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["api_key"] },
+  { id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["google_sign_in"] },
+  { id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["google_sign_in"] },
 ];
 // the Provider segments: one per managed runtime (ModelPicker.MANAGED_RUNTIMES)
 const MODEL_RUNTIMES = MANAGED_RUNTIMES;

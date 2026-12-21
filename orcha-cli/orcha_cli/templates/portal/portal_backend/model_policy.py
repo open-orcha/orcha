@@ -10,13 +10,20 @@ except ImportError:
 _STANDARD_EFFORTS = ["low", "medium", "high", "xhigh"]
 _MAX_EFFORTS = [*_STANDARD_EFFORTS, "max"]
 _ULTRA_EFFORTS = [*_MAX_EFFORTS, "ultra"]
-# Gemini CLI (the API-key path) cannot set a thinking level per run: it reads one only from a
-# settings file per project (notifier_gemini), so those models offer no reasoning effort.
-_GEMINI_EFFORTS: list[str] = []
-# Gemini Helium is also the Google One model of Antigravity CLI (agy), which takes the effort
-# in its model slug (gemini-helium-<effort>; notifier_agy). The effort applies on that path;
-# the Gemini CLI path runs Helium at its own default.
-_GEMINI_AGY_EFFORTS = list(_STANDARD_EFFORTS)
+# A Gemini agent runs one of two paths (notifier_headless): Gemini CLI on the project's Gemini
+# API key ("api_key"), or Antigravity CLI (agy) on the person's Google sign-in ("google_sign_in").
+# Each Gemini row's "gemini_paths" names the paths that offer the model; a model run on a path
+# that lacks it ends at once with a message, never as another model (notifier_agy).
+_GEMINI_API_KEY = "api_key"
+_GEMINI_SIGN_IN = "google_sign_in"
+_GEMINI_BOTH_PATHS = [_GEMINI_API_KEY, _GEMINI_SIGN_IN]
+# The effort lists are what `agy models` offers (checked 2026-12-21, agy 1.6.1): agy takes the
+# effort in the model id (gemini-4-neon-xhigh), so it applies on the Google sign-in path. Gemini
+# CLI cannot set a thinking level per run (it reads one only from a settings file per project,
+# notifier_gemini), so on the API-key path a model runs at its own default level.
+_GEMINI_FOUR_EFFORTS = list(_STANDARD_EFFORTS)
+_GEMINI_CARBON_EFFORTS = ["low", "medium", "high"]
+_GEMINI_NO_EFFORTS: list[str] = []
 
 AVAILABLE_MODELS = [
     {
@@ -85,31 +92,54 @@ AVAILABLE_MODELS = [
         "runtime": "codex",
         "reasoning_efforts": _MAX_EFFORTS,
     },
-    # Newest Gemini models only (aistudio.google.com/docs/models + changelog, checked
-    # 2026-12-20). Superseded Gemini ids move to these through MODEL_REPLACEMENTS.
+    # Newest Gemini models only (aistudio.google.com/docs/models + changelog, and `agy models`,
+    # checked 2026-12-21). Superseded Gemini ids move to these through MODEL_REPLACEMENTS: agy
+    # still lists Gemini 4 Hydrogen, which Gemini Helium succeeds, so Hydrogen is not offered.
+    # agy's Claude models are never a Gemini choice.
     {
         "id": "gemini-4-carbon",
         "name": "Gemini 4 Carbon",
         "runtime": "gemini",
-        "reasoning_efforts": _GEMINI_EFFORTS,
+        "reasoning_efforts": _GEMINI_CARBON_EFFORTS,
+        "gemini_paths": _GEMINI_BOTH_PATHS,
     },
     {
         "id": "gemini-4-neon",
         "name": "Gemini 4 Neon",
         "runtime": "gemini",
-        "reasoning_efforts": _GEMINI_EFFORTS,
+        "reasoning_efforts": _GEMINI_FOUR_EFFORTS,
+        "gemini_paths": _GEMINI_BOTH_PATHS,
     },
     {
         "id": "gemini-helium",
         "name": "Gemini Helium",
         "runtime": "gemini",
-        "reasoning_efforts": _GEMINI_AGY_EFFORTS,
+        "reasoning_efforts": _GEMINI_FOUR_EFFORTS,
+        "gemini_paths": _GEMINI_BOTH_PATHS,
     },
+    # Not offered by agy: Gemini CLI on the API key only.
     {
         "id": "gemini-3.5-flash-lite",
         "name": "Gemini 3.5 Flash-Lite",
         "runtime": "gemini",
-        "reasoning_efforts": _GEMINI_EFFORTS,
+        "reasoning_efforts": _GEMINI_NO_EFFORTS,
+        "gemini_paths": [_GEMINI_API_KEY],
+    },
+    # agy only (not in Google's API model list): a Neon or Carbon planner paired with a faster
+    # executor. agy lists no effort levels for them.
+    {
+        "id": "gemini-pro-orchestrator-neon",
+        "name": "Orchestrator (Neon)",
+        "runtime": "gemini",
+        "reasoning_efforts": _GEMINI_NO_EFFORTS,
+        "gemini_paths": [_GEMINI_SIGN_IN],
+    },
+    {
+        "id": "gemini-pro-orchestrator",
+        "name": "Orchestrator (Carbon)",
+        "runtime": "gemini",
+        "reasoning_efforts": _GEMINI_NO_EFFORTS,
+        "gemini_paths": [_GEMINI_SIGN_IN],
     },
 ]
 DEFAULT_MODEL = "claude-opus-5-5"

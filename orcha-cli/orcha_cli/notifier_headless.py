@@ -107,7 +107,17 @@ def spawn_headless(
         or services._runtime_executable(runtime)
     )
     agy_executable = _gemini_agy_executable(services, runtime, cwd)
+    # A Gemini model the chosen path cannot run never starts as another model: the run is the
+    # bridge writing why as its failed result (agy lacks Flash-Lite; only agy has the
+    # Orchestrators), so the agent's reply tells the person what to change.
+    refusal = None
     if agy_executable:
+        refusal = _agy.refusal(model)
+    elif runtime == services.RUNTIME_GEMINI:
+        refusal = _agy.gemini_cli_refusal(model)
+    if refusal:
+        argv = _agy.refusal_argv(refusal)
+    elif agy_executable:
         # Google One path: agy, its stream rewritten into Gemini CLI's shape by the bridge
         # (a stdlib-only file run isolated, so the run folder cannot shadow an import).
         argv = [
@@ -210,7 +220,12 @@ def spawn_headless(
     last_note = (
         f" --output-last-message {last_message_path}" if last_message_path else ""
     )
-    if agy_executable:
+    if refusal:
+        repr_ = (
+            f"(cd {cwd} && ORCHA_ALIAS={alias or '?'} agy_bridge --refuse <{model} is not "
+            f"offered on this Gemini path>{log_note})"
+        )
+    elif agy_executable:
         repr_ = _agy.describe(
             cwd,
             alias=alias,
@@ -254,7 +269,8 @@ def spawn_headless(
     sandbox_cfg = _sandbox.SandboxConfig.load(cwd)
     if workflow_launch and sandbox_cfg.enabled:
         return False, "(workflow remote launch is not integrated)", None
-    if sandbox_cfg.enabled:
+    # A refusal starts no CLI (the bridge only writes the reason), so it runs on the host.
+    if sandbox_cfg.enabled and not refusal:
         reason = _sandbox.preflight(sandbox_cfg, cwd)
         if reason is not None:
             # Spec §3.2 hard rule: fail loudly; NEVER fall back to a host process.
@@ -343,6 +359,7 @@ def spawn_headless(
         (
             not sandbox_cfg.enabled
             and not agy_executable
+            and not refusal
             and not services._resolve_runtime_executable(runtime)
         )
         or not cwd
@@ -350,8 +367,9 @@ def spawn_headless(
     ):
         return False, repr_, None
 
-    if agy_executable:
-        _agy.note_model_fallback(model)
+    if refusal:
+        pass  # nothing runs, so no hooks or settings are written
+    elif agy_executable:
         # agy reads hooks only from the run folder's .agents/hooks.json: Orcha's file-lock
         # set is added unless a workflow launch (and removed then), like the Gemini CLI path.
         if not _agy.ensure_workspace_hooks(cwd, hooks=not workflow_launch):
@@ -401,7 +419,7 @@ def spawn_headless(
     inject_key = getattr(services, "_inject_agent_key", None)
     key_injected = (
         bool(inject_key(env, runtime, cwd))
-        if inject_key is not None and not agy_executable else False
+        if inject_key is not None and not agy_executable and not refusal else False
     )
     if agy_executable:
         _agy.prepare_env(env, agy_executable)

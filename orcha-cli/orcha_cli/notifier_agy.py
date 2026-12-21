@@ -11,7 +11,11 @@ an API key and a subscription:
 agy runs mirror Gemini CLI runs: one ``agy -p`` process per wake with persona and memory in
 the prompt (no system-prompt flag), no approval prompts, a per-run time cap, and the
 stream-json log read by ``notifier_agy_events``. agy picks the model and its thinking effort
-from one slug (``gemini-helium-high``), so the agent's reasoning effort applies on this path.
+from one id (``gemini-4-neon-xhigh``), so the agent's reasoning effort applies on this path.
+
+A model agy does not offer (Gemini 3.5 Flash-Lite) never silently runs as another model: the run
+ends at once with a message that says how to run it (``refusal``). The other way round, a model
+only agy offers (the Orchestrators) never reaches Gemini CLI (``gemini_cli_refusal``).
 """
 
 from __future__ import annotations
@@ -24,13 +28,34 @@ from typing import Optional
 
 from . import notifier_runtime as runtime
 
-# Models `agy models` offers on a personal Google plan (checked 2026-12-20, agy 1.6.1):
-# Gemini Helium and Gemini 4 Hydrogen, each at low/medium/high/xhigh. Helium succeeds
-# Hydrogen, so only Helium is offered (the newest-only rule the model pickers follow).
-AGY_MODELS = ("gemini-helium",)
+# Gemini models `agy models` offers on a personal Google plan (checked 2026-12-21, agy 1.6.1),
+# with the effort levels agy lists for each. agy takes the model and the effort as ONE id
+# (``gemini-4-neon-xhigh``; it rejects one it does not list, such as gemini-4-carbon-xhigh). A
+# model with no levels (the Orchestrators: a Neon or Carbon planner with a faster executor) runs
+# on its bare id. agy also lists Gemini 4 Hydrogen, which Gemini Helium succeeds (the
+# newest-only rule the model pickers follow), and Claude models, which are never a Gemini choice.
+AGY_MODEL_EFFORTS: dict[str, tuple[str, ...]] = {
+    "gemini-4-neon": ("low", "medium", "high", "xhigh"),
+    "gemini-4-carbon": ("low", "medium", "high"),
+    "gemini-helium": ("low", "medium", "high", "xhigh"),
+    "gemini-pro-orchestrator-neon": (),
+    "gemini-pro-orchestrator": (),
+}
+AGY_MODELS = tuple(AGY_MODEL_EFFORTS)
+# Models only agy offers: Google's Gemini API model list has no Orchestrator (checked
+# 2026-12-21), so Gemini CLI on an API key cannot run them.
+AGY_ONLY_MODELS = ("gemini-pro-orchestrator-neon", "gemini-pro-orchestrator")
+# The runtime's own default (model_policy.DEFAULT_GEMINI_MODEL) for an agent with no saved
+# model; never a stand-in for a model agy does not offer.
 AGY_DEFAULT_MODEL = "gemini-helium"
-AGY_EFFORTS = ("low", "medium", "high", "xhigh")
+# Used when the agent has no saved effort; every agy model with levels has it.
 AGY_DEFAULT_EFFORT = "high"
+# Readable names for the messages below (the /api/models names).
+_MODEL_NAMES = {
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+    "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
+    "gemini-pro-orchestrator": "Orchestrator (Carbon)",
+}
 # A cap on one print-mode turn, so a stuck run ends on its own (agy waits forever by
 # default). One minute under the 20-minute headless worker cap, so agy's own timeout result
 # reaches the run log before the worker is stopped.
@@ -112,13 +137,64 @@ def ensure_workspace_hooks(cwd: str, *, hooks: bool = True) -> bool:
 
 
 def model_slug(model: Optional[str], effort: Optional[str]) -> str:
-    """``gemini-helium`` + ``xhigh`` -> ``gemini-helium-xhigh``.
+    """The exact ``agy models`` id: ``gemini-4-neon`` + ``xhigh`` -> ``gemini-4-neon-xhigh``;
+    an Orchestrator -> its bare id. No saved model -> the runtime default (Gemini Helium).
 
-    A Gemini model agy does not offer on a personal plan (an API-key-only model such as
-    gemini-4-carbon) runs on the agy default model instead; the caller logs that."""
-    base = model if model in AGY_MODELS else AGY_DEFAULT_MODEL
-    level = effort if effort in AGY_EFFORTS else AGY_DEFAULT_EFFORT
-    return f"{base}-{level}"
+    The portal already resolves the effort per model (model_policy), so an effort the model
+    does not list arrives only from an older server; it runs at ``high`` then. Raises
+    ``ValueError`` for a model agy does not offer: check ``refusal`` first."""
+    base = model or AGY_DEFAULT_MODEL
+    if base not in AGY_MODEL_EFFORTS:
+        raise ValueError(f"agy does not offer {base}")
+    levels = AGY_MODEL_EFFORTS[base]
+    if not levels:
+        return base
+    return f"{base}-{effort if effort in levels else AGY_DEFAULT_EFFORT}"
+
+
+def _model_name(model: str) -> str:
+    return _MODEL_NAMES.get(model, model)
+
+
+def refusal(model: Optional[str]) -> Optional[str]:
+    """The message that ends an agy run of a model agy does not offer, else None.
+
+    Such a run used to start on Gemini Helium without a word; now nothing starts and the
+    agent's reply says how to run the model it is set to."""
+    if not model or model in AGY_MODEL_EFFORTS:
+        return None
+    return (
+        f"{_model_name(model)} is not offered by Antigravity CLI (agy), which runs Gemini agents "
+        "on your Google sign-in. It runs only through Gemini CLI on this project's Gemini API "
+        "key. Turn on the Gemini key for agent runs in Settings, or pick another Gemini model "
+        "for this agent."
+    )
+
+
+def gemini_cli_refusal(model: Optional[str]) -> Optional[str]:
+    """The message that ends a Gemini CLI run of a model only agy offers, else None.
+
+    Gemini CLI runs when the project's Gemini key is on for agent runs, in a sandboxed run, or
+    when Antigravity CLI is not installed; the run is not moved to agy, because that would
+    change who pays for it."""
+    if model not in AGY_ONLY_MODELS:
+        return None
+    return (
+        f"{_model_name(model)} runs only through Antigravity CLI (agy) on your Google sign-in, "
+        "and this run would use Gemini CLI (the project's Gemini key is on for agent runs, the "
+        "run is sandboxed, or agy is not installed). Turn off the Gemini key for agent runs in "
+        "Settings, or pick another Gemini model for this agent."
+    )
+
+
+def refusal_argv(message: str) -> list[str]:
+    """Bridge command that writes ``message`` as the run's failed result without starting a CLI."""
+    from . import agy_bridge
+
+    return [
+        sys.executable, "-I", str(pathlib.Path(agy_bridge.__file__).resolve()),
+        agy_bridge.REFUSE_FLAG, message,
+    ]
 
 
 def resume_conversation_id(session_id: Optional[str]) -> Optional[str]:
@@ -155,16 +231,6 @@ def build_argv(
         argv += ["--conversation", resume_conversation_id]
     argv.extend(extra)
     return argv
-
-
-def note_model_fallback(model: Optional[str]) -> None:
-    """Say on the notifier log when an API-key-only model runs on the agy default model."""
-    if model and model.startswith("gemini") and model not in AGY_MODELS:
-        print(
-            f"[notifier] {model} needs the project's Gemini API key; this Google One "
-            f"(agy) run uses {AGY_DEFAULT_MODEL}",
-            file=sys.stderr,
-        )
 
 
 def describe(

@@ -17,6 +17,10 @@ describe("lib/models — one display name per model id", () => {
     expect(modelLabel("claude-opus-5-5", models)).toBe("Claude Opus 5.5");
     expect(modelLabel("gpt-5", models)).toBe("GPT-5");
     expect(prettyModelId("claude-sonnet")).toBe("Sonnet");
+    // agy-only Gemini Orchestrators read as `agy models` names them (a run log names the bare id)
+    expect(prettyModelId("gemini-pro-orchestrator-neon")).toBe("Orchestrator (Neon)");
+    expect(prettyModelId("gemini-pro-orchestrator")).toBe("Orchestrator (Carbon)");
+    expect(prettyModelId("gemini-4-neon")).toBe("Gemini 4 Neon");
     expect(modelLabel(null, models)).toBe("");
   });
 

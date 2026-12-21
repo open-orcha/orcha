@@ -46,11 +46,55 @@ def _bridged(tmp_path, rows, *, plain=()):
 # ---- path choice + argv ----------------------------------------------------------------
 
 
-def test_model_slug_carries_effort_and_falls_back_to_helium():
-    assert agy.model_slug("gemini-helium", "xhigh") == "gemini-helium-xhigh"
-    assert agy.model_slug("gemini-helium", None) == "gemini-helium-high"
-    assert agy.model_slug("gemini-helium", "max") == "gemini-helium-high"  # not an agy level
-    assert agy.model_slug("gemini-4-carbon", "low") == "gemini-helium-low"  # API-key-only model
+# `agy models` on agy 1.6.1 (2026-12-21), Gemini part: every id Orcha may start agy with.
+AGY_LISTED_IDS = {
+    *(f"gemini-4-neon-{e}" for e in ("low", "medium", "high", "xhigh")),
+    *(f"gemini-4-carbon-{e}" for e in ("low", "medium", "high")),
+    *(f"gemini-helium-{e}" for e in ("low", "medium", "high", "xhigh")),
+    "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator",
+}
+
+
+@pytest.mark.parametrize("model,effort,slug", [
+    ("gemini-4-neon", "xhigh", "gemini-4-neon-xhigh"),
+    ("gemini-4-neon", "low", "gemini-4-neon-low"),
+    ("gemini-4-carbon", "medium", "gemini-4-carbon-medium"),
+    ("gemini-helium", "xhigh", "gemini-helium-xhigh"),
+    ("gemini-helium", None, "gemini-helium-high"),            # no saved effort -> high
+    ("gemini-4-carbon", "xhigh", "gemini-4-carbon-high"),     # agy has no carbon-xhigh
+    ("gemini-helium", "max", "gemini-helium-high"),           # not an agy level
+    ("gemini-pro-orchestrator-neon", "high", "gemini-pro-orchestrator-neon"),  # no levels
+    ("gemini-pro-orchestrator", None, "gemini-pro-orchestrator"),
+    (None, None, "gemini-helium-high"),                       # no saved model -> runtime default
+])
+def test_model_slug_is_the_exact_agy_id(model, effort, slug):
+    assert agy.model_slug(model, effort) == slug
+    assert slug in AGY_LISTED_IDS
+
+
+def test_every_agy_model_and_level_is_an_id_agy_lists():
+    built = {agy.model_slug(m, e) for m, levels in agy.AGY_MODEL_EFFORTS.items() for e in (levels or (None,))}
+    assert built == AGY_LISTED_IDS
+    assert "gemini-4-hydrogen" not in agy.AGY_MODEL_EFFORTS   # Helium succeeds it
+    assert not any(m.startswith("claude") for m in agy.AGY_MODEL_EFFORTS)
+
+
+def test_a_model_agy_does_not_offer_is_refused_never_run_as_helium():
+    with pytest.raises(ValueError):
+        agy.model_slug("gemini-3.5-flash-lite", "high")
+    message = agy.refusal("gemini-3.5-flash-lite")
+    assert "Gemini 3.5 Flash-Lite" in message and "Gemini key" in message
+    assert "Helium" not in message
+    assert agy.refusal("gemini-some-future-model").startswith("gemini-some-future-model ")
+    for model in (None, *agy.AGY_MODELS):
+        assert agy.refusal(model) is None
+
+
+def test_an_agy_only_model_is_refused_on_the_gemini_cli_path():
+    assert "Orchestrator (Neon)" in agy.gemini_cli_refusal("gemini-pro-orchestrator-neon")
+    assert "Orchestrator (Carbon)" in agy.gemini_cli_refusal("gemini-pro-orchestrator")
+    for model in (None, "gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-3.5-flash-lite"):
+        assert agy.gemini_cli_refusal(model) is None
 
 
 def test_argv_has_no_prompts_a_time_cap_and_persona_in_the_prompt():
@@ -106,7 +150,8 @@ def test_agy_lookup_honours_override_then_local_bin(tmp_path, monkeypatch):
     assert notifier_runtime._resolve_agy_executable() == str(exe)
 
 
-def _spawn(monkeypatch, tmp_path, *, key_on, agy_path="/Users/k/.local/bin/agy"):
+def _spawn(monkeypatch, tmp_path, *, key_on, agy_path="/Users/k/.local/bin/agy",
+           model="gemini-helium", effort="xhigh"):
     from orcha_cli import notifier
 
     captured = {}
@@ -128,7 +173,7 @@ def _spawn(monkeypatch, tmp_path, *, key_on, agy_path="/Users/k/.local/bin/agy")
     monkeypatch.setattr(notifier, "_inject_agent_key", inject)
     sent, repr_, _ = notifier.spawn_headless(
         str(tmp_path), "wake!", "", dry_run=False, alias="Gem", system_prompt="You are Gem.",
-        model="gemini-helium", reasoning_effort="xhigh", runtime="gemini", run_token="tok",
+        model=model, reasoning_effort=effort, runtime="gemini", run_token="tok",
     )
     return sent, repr_, captured
 
@@ -244,6 +289,69 @@ def test_switching_paths_in_one_folder_removes_the_other_paths_orcha_entries(mon
     _spawn(monkeypatch, tmp_path, key_on=True)              # key switched back ON -> Gemini CLI
     assert json.loads(own.read_text()) == {"lint": data["lint"]}
     assert "orcha-qa" in json.loads(settings.read_text())["mcpServers"]
+
+
+@pytest.mark.parametrize("model,effort,slug", [
+    ("gemini-4-neon", "xhigh", "gemini-4-neon-xhigh"),
+    ("gemini-4-carbon", "high", "gemini-4-carbon-high"),
+    ("gemini-pro-orchestrator-neon", None, "gemini-pro-orchestrator-neon"),
+    ("gemini-pro-orchestrator", None, "gemini-pro-orchestrator"),
+])
+def test_key_switch_off_starts_agy_on_the_agents_own_model(monkeypatch, tmp_path, model, effort, slug):
+    sent, repr_, cap = _spawn(monkeypatch, tmp_path, key_on=False, model=model, effort=effort)
+    assert sent is True and cap["argv"][4] == "/Users/k/.local/bin/agy"
+    assert cap["argv"][cap["argv"].index("--model") + 1] == slug
+    assert f"--model {slug} " in repr_
+
+
+def _run_refusal(monkeypatch, argv, tmp_path):
+    import subprocess
+
+    monkeypatch.undo()   # the real Popen again: run the bridge command the spawn built
+    proc = subprocess.run(argv, capture_output=True, cwd=tmp_path)
+    log = tmp_path / "run.log"
+    log.write_bytes(proc.stdout)
+    return proc.returncode, log
+
+
+def test_key_switch_off_with_flash_lite_starts_no_cli_and_says_why(monkeypatch, tmp_path):
+    sent, repr_, cap = _spawn(monkeypatch, tmp_path, key_on=False, model="gemini-3.5-flash-lite", effort=None)
+    argv = cap["argv"]
+    assert sent is True and argv[2].endswith("agy_bridge.py") and argv[3] == agy_bridge.REFUSE_FLAG
+    assert "/Users/k/.local/bin/agy" not in argv and "--model" not in argv
+    assert "gemini-helium" not in " ".join(argv) + repr_
+    assert "GEMINI_API_KEY" not in cap["env"]
+    assert not (tmp_path / ".agents").exists() and not (tmp_path / ".gemini").exists()
+    code, log = _run_refusal(monkeypatch, argv, tmp_path)
+    assert code == agy_bridge.REFUSE_EXIT_CODE
+    assert events.log_is_gemini(log) and events.exit_status(log, code) == "failed"
+    assert events.result_error(log) == agy.refusal("gemini-3.5-flash-lite")
+
+
+@pytest.mark.parametrize("agy_path", ["/Users/k/.local/bin/agy", None])
+def test_an_orchestrator_on_the_gemini_cli_path_starts_no_cli_and_says_why(monkeypatch, tmp_path, agy_path):
+    key_on = agy_path is not None   # key on, or agy not installed: both are the Gemini CLI path
+    sent, _, cap = _spawn(monkeypatch, tmp_path, key_on=key_on, agy_path=agy_path,
+                          model="gemini-pro-orchestrator", effort=None)
+    argv = cap["argv"]
+    assert sent is True and argv[3] == agy_bridge.REFUSE_FLAG
+    assert not any(str(a).endswith("gemini") for a in argv)
+    assert "GEMINI_API_KEY" not in cap["env"]          # nothing that could bill runs
+    code, log = _run_refusal(monkeypatch, argv, tmp_path)
+    assert events.exit_status(log, code) == "failed"
+    assert events.result_error(log) == agy.gemini_cli_refusal("gemini-pro-orchestrator")
+
+
+def test_an_orchestrator_in_a_sandboxed_run_is_refused_on_the_host(monkeypatch, tmp_path):
+    from orcha_cli import sandbox as notifier_sandbox
+
+    class On:
+        enabled = True
+
+    monkeypatch.setattr(notifier_sandbox.SandboxConfig, "load", classmethod(lambda cls, cwd: On()))
+    monkeypatch.setattr(notifier_sandbox, "preflight", lambda *a, **k: pytest.fail("no docker for a refusal"))
+    sent, _, cap = _spawn(monkeypatch, tmp_path, key_on=False, model="gemini-pro-orchestrator-neon", effort=None)
+    assert sent is True and cap["argv"][0] == sys.executable and cap["argv"][3] == agy_bridge.REFUSE_FLAG
 
 
 def test_no_agy_installed_falls_back_to_gemini_cli(monkeypatch, tmp_path):

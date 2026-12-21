@@ -28,6 +28,11 @@ import sys
 from typing import Iterable, Optional
 
 AGY_SESSION_PREFIX = "agy:"
+# ``--refuse <message>``: start no CLI, write <message> as the run's failed result and exit 1.
+# Used for a Gemini model the chosen path cannot run (notifier_agy.refusal), so the agent's
+# reply says why instead of the run quietly using another model.
+REFUSE_FLAG = "--refuse"
+REFUSE_EXIT_CODE = 1
 # agy tool -> the Gemini CLI tool name the readers know (shell commands feed the evidence).
 _TOOL_NAMES = {
     "run_command": "run_shell_command",
@@ -177,8 +182,8 @@ def translate_lines(lines: Iterable[bytes]) -> Iterable[bytes]:
                 seen_init = True
                 model = out.get("model") or model
             elif out["type"] == "result" and model:
-                # the model agy really ran (an API-key-only model runs as Helium here), so the
-                # portal prices the run at it; the result line survives the log tail cap
+                # the model agy really ran (its id carries the effort: gemini-4-neon-high), so
+                # the portal prices the run at it; the result line survives the log tail cap
                 out["model"] = model
             if out["type"] != "init" and not seen_init:
                 seen_init = True
@@ -187,8 +192,20 @@ def translate_lines(lines: Iterable[bytes]) -> Iterable[bytes]:
             yield json.dumps(out, ensure_ascii=False).encode() + b"\n"
 
 
+def refuse(message: str) -> int:
+    """Write a Gemini-shaped init + failed result naming ``message``; return the exit code."""
+    out = sys.stdout
+    out.write(json.dumps({"type": "init", "session_id": "", "model": None, "cli": "agy"}) + "\n")
+    out.write(json.dumps({"type": "result", "status": "error", "stats": {}, "error": {
+        "type": "model_not_offered", "message": message}}, ensure_ascii=False) + "\n")
+    out.flush()
+    return REFUSE_EXIT_CODE
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == [REFUSE_FLAG]:
+        return refuse(args[1] if len(args) > 1 else "This Gemini model cannot run on this path.")
     if args[:1] == ["--"]:
         args = args[1:]
     if not args:
