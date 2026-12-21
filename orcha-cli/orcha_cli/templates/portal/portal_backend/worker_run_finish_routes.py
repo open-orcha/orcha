@@ -4,7 +4,7 @@ from fastapi import HTTPException, Request
 
 from portal_backend.agent_status import log_event
 from portal_backend.codex_pricing import estimate_codex_cost_usd
-from portal_backend.gemini_pricing import estimate_gemini_cost_usd
+from portal_backend.gemini_pricing import estimate_gemini_cost_usd, run_model_from_output
 from portal_backend.model_policy import resolve_model_runtime
 from portal_backend.application import app
 from portal_backend import stream_signal, sql
@@ -38,7 +38,8 @@ def _require_run_machine_lane(cur, request: Request, agent_id) -> None:
 
 def _codex_cost_estimate(cur, run, body):
     """Codex and Gemini report tokens but no dollar figure: estimate it from the agent's model
-    (codex_pricing / gemini_pricing — ESTIMATES). Only for a Codex or Gemini run that reported
+    (codex_pricing / gemini_pricing — ESTIMATES); a Gemini run whose log names the model it
+    really ran (the Antigravity bridge) is priced at that model. Only for a Codex or Gemini run that reported
     tokens; a Claude run without a CLI-reported cost stays NULL (never a guessed $0)."""
     if (
         body.input_tokens is None
@@ -53,6 +54,9 @@ def _codex_cost_estimate(cur, run, body):
     if runtime not in ("codex", "gemini"):
         return None
     estimate = estimate_gemini_cost_usd if runtime == "gemini" else estimate_codex_cost_usd
+    if runtime == "gemini":
+        # an Antigravity (Google One) run may use another model than the saved one
+        model = run_model_from_output(body.output) or model
     return estimate(
         model,
         input_tokens=body.input_tokens,

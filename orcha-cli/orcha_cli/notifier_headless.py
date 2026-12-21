@@ -360,7 +360,12 @@ def spawn_headless(
                 "be written): this Gemini (agy) run has no Orcha file-lock hooks",
                 file=sys.stderr,
             )
+        # A folder reused after a Gemini CLI (key) run may still hold that path's Orcha
+        # entries (QA tool server, token allow-list, hooks): remove them, nothing wanted.
+        _gemini.ensure_workspace_settings(cwd, hooks=False, mcp_servers=None)
     elif runtime == services.RUNTIME_GEMINI:
+        # ...and the other way round: an earlier agy run's Orcha hook set goes.
+        _agy.ensure_workspace_hooks(cwd, hooks=False)
         # Gemini reads hooks and tool servers only from settings files: bring Orcha's entries
         # in the run folder's .gemini/settings.json to what this run wants (file-lock hooks
         # unless a workflow launch, the QA tool server when QA is on and not sandboxed), the

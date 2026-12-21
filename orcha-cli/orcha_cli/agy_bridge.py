@@ -49,23 +49,39 @@ NOT_SIGNED_IN = (
 )
 
 
+# Tool step states (agy 1.6.1): ACTIVE while it runs, then one terminal state. Every terminal
+# state closes the tool call, so the liveness check (``tail_is_live``) never waits on a step
+# that already ended, and a failed shell command still shows its output in the evidence.
+_TOOL_DONE = "DONE"
+_TOOL_FAILED = frozenset({"ERROR", "CANCELED", "CANCELLED", "INTERRUPTED", "FAILED"})
+
+
+def _error_text(error: object) -> str:
+    """agy's ``tool_info.error`` is ``{"type", "message"}``; older shapes may be a string."""
+    if isinstance(error, dict):
+        return str(error.get("message") or error.get("type") or "")
+    return str(error or "")
+
+
 def _tool_event(update: dict) -> Optional[dict]:
     info = update.get("tool_info") if isinstance(update.get("tool_info"), dict) else {}
     name = str(update.get("tool_name") or info.get("name") or "")
     tool_id = f"agy-{update.get('step_index')}"
     params = info.get("parameters") if isinstance(info.get("parameters"), dict) else {}
-    if update.get("state") == "DONE":
+    state = str(update.get("state") or "").upper()
+    if state == _TOOL_DONE or state in _TOOL_FAILED:
         output = str(info.get("output") or "")
         found = _EXIT_LINE.findall(output)
         if found:  # the Gemini readers take the exit from a last "Exit Code: N" line
             output = f"{output.rstrip()}\nExit Code: {found[-1]}"
-        failed = bool(info.get("error")) or str(update.get("status") or "").upper() == "ERROR"
+        error = _error_text(info.get("error"))
+        failed = state in _TOOL_FAILED or bool(error)
         event = {"type": "tool_result", "tool_id": tool_id,
                  "status": "error" if failed else "success", "output": output}
         if failed:
-            event["error"] = {"message": str(info.get("error") or output)}
+            event["error"] = {"message": error or output or f"{name or 'tool'} {state.lower()}"}
         return event
-    if update.get("state") == "ACTIVE":
+    if state == "ACTIVE":
         mapped = dict(params)
         if "CommandLine" in params:
             mapped["command"] = params["CommandLine"]
@@ -141,8 +157,9 @@ def translate_lines(lines: Iterable[bytes]) -> Iterable[bytes]:
 
     agy writes no ``init`` when it fails before starting (unknown model, missing
     conversation); one is added ahead of that ``result`` so the log still reads as a
-    Gemini-family run."""
+    Gemini-family run. The ``result`` carries the model from ``init``."""
     seen_init = False
+    model = None
     for raw in lines:
         text = raw.rstrip(b"\r\n")
         if not text.strip():
@@ -158,7 +175,12 @@ def translate_lines(lines: Iterable[bytes]) -> Iterable[bytes]:
         for out in translate(event):
             if out["type"] == "init":
                 seen_init = True
-            elif not seen_init:
+                model = out.get("model") or model
+            elif out["type"] == "result" and model:
+                # the model agy really ran (an API-key-only model runs as Helium here), so the
+                # portal prices the run at it; the result line survives the log tail cap
+                out["model"] = model
+            if out["type"] != "init" and not seen_init:
                 seen_init = True
                 yield json.dumps({"type": "init", "session_id": "", "model": None,
                                   "cli": "agy"}).encode() + b"\n"

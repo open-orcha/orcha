@@ -32,9 +32,15 @@ AGY_DEFAULT_MODEL = "gemini-helium"
 AGY_EFFORTS = ("low", "medium", "high", "xhigh")
 AGY_DEFAULT_EFFORT = "high"
 # A cap on one print-mode turn, so a stuck run ends on its own (agy waits forever by
-# default). Matches the 20-minute headless worker cap.
-AGY_PRINT_TIMEOUT_S = 20 * 60
-_BASE_FLAGS = ("--output-format", "stream-json", "--dangerously-skip-permissions")
+# default). One minute under the 20-minute headless worker cap, so agy's own timeout result
+# reaches the run log before the worker is stopped.
+AGY_PRINT_TIMEOUT_S = 19 * 60
+# --no-server: every run uses its own embedded server. With the person's "Shared Server"
+# setting on (attach / auto-start), -p would attach to a shared server whose tools and hooks
+# run with that server's env (no ORCHA_RUN_TOKEN for this run) and keep running after a stop.
+_BASE_FLAGS = (
+    "--output-format", "stream-json", "--dangerously-skip-permissions", "--no-server",
+)
 
 # agy reads hooks from ``<workspace>/.agents/hooks.json`` (no flag, no trust prompt in print
 # mode; checked 2026-12-20 on agy 1.6.1). Each top-level key is one named hook set, so Orcha
@@ -54,7 +60,9 @@ _AGY_HOOKS = {
         {"type": "command", "command": "orcha file-guard", "timeout": 660}]}],
     "PostToolUse": [{"matcher": AGY_EDIT_TOOLS_MATCHER, "hooks": [
         {"type": "command", "command": "orcha file-guard", "timeout": 10}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "orcha file-guard", "timeout": 10}]}],
+    # Stop takes a flat list of handlers (no matcher level): agy 1.6.1 drops the whole set
+    # with "Stop[0]: command hook must specify 'command'" for the nested shape.
+    "Stop": [{"type": "command", "command": "orcha file-guard", "timeout": 10}],
 }
 
 
@@ -134,7 +142,7 @@ def build_argv(
     extra: list[str],
 ) -> list[str]:
     """``agy -p <prompt> --output-format stream-json --dangerously-skip-permissions
-    --model <slug> --print-timeout <N>s [--conversation <id>]``.
+    --no-server --model <slug> --print-timeout <N>s [--conversation <id>]``.
 
     A resumed conversation already holds the persona, so only the wake prompt is sent then."""
     text = prompt if resume_conversation_id else runtime._gemini_prompt(prompt, system_prompt)

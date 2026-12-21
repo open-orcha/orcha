@@ -186,6 +186,26 @@ async def test_finish_estimates_gemini_cost_from_the_agent_model(client, make_ag
     assert float(row["total_cost_usd"]) == pytest.approx(expected, rel=1e-4)
 
 
+async def test_finish_prices_an_antigravity_run_at_the_model_it_ran(client, make_agent, db):
+    """agy (Google One path) runs an API-key-only model as Helium; the bridge names that model
+    on the result line, so the estimate uses Helium prices, not the saved Carbon ones."""
+    aid = (await make_agent("Gemma", "eng"))["agent_id"]
+    db.execute("UPDATE agents SET model='gemini-4-carbon' WHERE id=%s", (aid,))
+    rid = (await client.post(f"/api/agents/{aid}/runs",
+                             json={"wake_kind": "ephemeral", "runtime": "gemini"})).json()["run_id"]
+    log = "\n".join([
+        json.dumps({"type": "init", "session_id": "agy:c1", "model": "gemini-helium-high", "cli": "agy"}),
+        json.dumps({"type": "result", "status": "success", "stats": {}, "model": "gemini-helium-high"}),
+    ])
+    f = await client.post(f"/api/runs/{rid}/finish", json={
+        "status": "exited", "exit_code": 0, "output": log, "input_tokens": 600,
+        "cache_read_input_tokens": 400, "output_tokens": 500, "cache_creation_input_tokens": 0})
+    assert f.status_code == 200, f.text
+    row = db.execute("SELECT total_cost_usd FROM worker_runs WHERE run_id=%s", (rid,))[0]
+    expected = (600 * 1.50 + 400 * 0.075 + 500 * 7.50) / 1_000_000
+    assert float(row["total_cost_usd"]) == pytest.approx(expected, rel=1e-4)
+
+
 def test_run_metrics_read_gemini_tokens_from_the_result_stats():
     tail = "\n".join([
         json.dumps({"type": "message", "role": "assistant", "content": "ok", "delta": True}),

@@ -16,6 +16,8 @@ The daemon's log parser does that split (notifier_process._gemini_usage).
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Optional
 
 from portal_backend.codex_pricing import _count
@@ -51,3 +53,34 @@ def estimate_gemini_cost_usd(
         + _count(output_tokens) * out
     ) / 1_000_000
     return round(cost, 6)
+
+
+# agy (Google One path) names a model with its thinking effort: gemini-helium-high.
+_EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh|max)$")
+
+
+def run_model_from_output(output: Optional[str]) -> Optional[str]:
+    """The model a Gemini run really used, from its run log, or None.
+
+    The Antigravity CLI bridge writes it on the terminal ``result`` line (agy runs an
+    API-key-only model such as gemini-4-carbon as gemini-helium), so the estimate prices
+    the model that ran, not the agent's saved one. Reads from the end: the result line is
+    last and survives the tail cap on long logs."""
+    if not output:
+        return None
+    for line in reversed(output.splitlines()):
+        line = line.strip()
+        if not (line.startswith("{") and '"result"' in line):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            model = event.get("model")
+            if isinstance(model, str) and model.strip():
+                model = model.strip().lower()
+                base = _EFFORT_SUFFIX.sub("", model)
+                return base if base in GEMINI_PRICES_PER_MTOK else model
+            return None
+    return None
