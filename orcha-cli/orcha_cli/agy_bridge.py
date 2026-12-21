@@ -81,14 +81,20 @@ def _usage_stats(usage: object) -> dict:
         value = usage.get(key)
         return value if isinstance(value, int) else 0
 
-    # agy's input_tokens already include the cached prompt (probe: 18947 in, 14404 cached),
-    # the same meaning as Gemini CLI's input_tokens/cached pair.
+    # agy sums its usage over every model call of the run, and its input_tokens are only the
+    # UNCACHED prompt tokens: a 2-minute task run reported 74,803 input next to 589,462
+    # cache_read, and its total_tokens (86,423) = input + output, leaving out cache reads and
+    # thinking. Gemini CLI's input_tokens is the whole prompt WITH its cached part, and its
+    # total includes thinking, so convert to that meaning for the shared Gemini reader
+    # (notifier_process._gemini_usage), which subtracts the cached part again.
+    fresh, cached = num("input_tokens"), num("cache_read_tokens")
+    output, thinking = num("output_tokens"), num("thinking_tokens")
     return {
-        "input_tokens": num("input_tokens"),
-        "cached": num("cache_read_tokens"),
-        "output_tokens": num("output_tokens"),
-        "thoughts_tokens": num("thinking_tokens"),
-        "total_tokens": num("total_tokens") or num("input_tokens") + num("output_tokens"),
+        "input_tokens": fresh + cached,
+        "cached": cached,
+        "output_tokens": output,
+        "thoughts_tokens": thinking,
+        "total_tokens": fresh + cached + output + thinking,
     }
 
 

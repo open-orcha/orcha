@@ -214,10 +214,24 @@ def test_bridged_run_reads_as_a_finished_gemini_run(tmp_path):
     assert events.exit_status(log, 0) == "exited"
     assert events.last_assistant_text(log) == "DONE"
     usage = notifier_process._usage_from_log(str(log))
-    assert usage["input_tokens"] == 18947 - 14404 and usage["cache_read_input_tokens"] == 14404
-    assert usage["output_tokens"] == 96 and usage["total_cost_usd"] is None  # Google One: no price
+    # agy input_tokens are the uncached part; cache reads are separate; thinking counts as output
+    assert usage["input_tokens"] == 18947 and usage["cache_read_input_tokens"] == 14404
+    assert usage["output_tokens"] == 96 + 47
+    # no CLI-reported dollar figure; the portal estimates at API prices, as for Codex on a plan
+    assert usage["total_cost_usd"] is None
     first = json.loads(log.read_text().splitlines()[0])
     assert first == {"type": "init", "session_id": f"agy:{CONV}", "model": "gemini-helium-low", "cli": "agy"}
+
+
+def test_bridged_usage_of_a_long_run_keeps_cache_reads_apart(tmp_path):
+    """Real agy task run (2026-12-21): cache reads far larger than the uncached input."""
+    rows = [*AGY_RUN[:-1], {"event": "result", "result": {
+        "conversation_id": CONV, "status": "SUCCESS", "response": "DONE\n", "num_turns": 1,
+        "usage": {"input_tokens": 74803, "output_tokens": 11620, "thinking_tokens": 7316,
+                  "cache_read_tokens": 589462, "total_tokens": 86423}}}]
+    usage = notifier_process._usage_from_log(str(_bridged(tmp_path, rows)))
+    assert usage["input_tokens"] == 74803 and usage["cache_read_input_tokens"] == 589462
+    assert usage["output_tokens"] == 11620 + 7316
 
 
 def test_bridged_shell_command_carries_its_real_exit_code(tmp_path):
