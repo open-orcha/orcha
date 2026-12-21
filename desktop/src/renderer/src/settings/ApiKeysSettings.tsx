@@ -21,6 +21,10 @@ export const API_KEYS_CAPTION =
   'No Claude or ChatGPT subscription? Agents can bill an API key instead. Keys are stored encrypted on each project and used only for its agent runs.'
 
 const RUNS: Record<KeyProvider, string> = { anthropic: 'Claude', openai: 'Codex', gemini: 'Gemini' }
+/** Gemini has two paths: the key switch on = Gemini CLI on this key; off = Antigravity CLI on
+ *  the person's own Google sign-in (Google One). Said under the Gemini row only. */
+export const GEMINI_PATH_NOTE = 'Runs Gemini CLI with this key; with the switch off, Gemini agents use Antigravity CLI on your Google sign-in.'
+
 const PLACEHOLDER: Record<KeyProvider, string> = { anthropic: 'sk-ant-…', openai: 'sk-…', gemini: 'AIza…' }
 
 const STATE_TEXT: Record<ProjectProviderKey['state'], string> = { on: 'On', off: 'Off', 'no-key': 'No key', failed: 'Failed' }
@@ -178,6 +182,7 @@ export default function ApiKeysSettings({ api = window.orchaDesktop?.providerKey
                   </label>
                   <div className="text-[12px] text-text-3">
                     Bills {RUNS[k]} agent runs.{' '}
+                    {k === 'gemini' ? <span data-testid="api-key-gemini-path">{GEMINI_PATH_NOTE} </span> : null}
                     {stored ? (
                       <span data-testid={`api-key-stored-${k}`}>
                         Current key: <span className="font-mono text-text-2">{stored}</span>

@@ -1,5 +1,5 @@
 /** Settings › API keys: bill agent runs to an Anthropic / OpenAI / Gemini API key instead of a
- *  Claude or ChatGPT subscription (or, for Gemini, the Gemini CLI's own Google sign-in).
+ *  Claude or ChatGPT subscription (or, for Gemini, Antigravity CLI on the person's own Google sign-in).
  *
  *  PURE module (no Electron / Node imports) shared by main, the index preload (types +
  *  inlined channel names) and the renderer.
