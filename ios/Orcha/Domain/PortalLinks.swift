@@ -15,6 +15,8 @@ struct PortalLink: Hashable {
         case agent(alias: String)
         case githubPull(Int)
         case githubIssue(Int)
+        /// A Quality link (`/qa?view=…`): opens the Quality screen or one of its items.
+        case qa(QaLink)
         /// Somewhere the phone has no screen for (Code, Routines…) — opens in the browser.
         case web
     }
@@ -32,6 +34,7 @@ struct PortalLink: Hashable {
         case "github":
             if let pr = query["pr"].flatMap(Int.init) { return .githubPull(pr) }
             if let issue = query["issue"].flatMap(Int.init) { return .githubIssue(issue) }
+        case "qa": return .qa(QaLink.parse(query))
         default: break
         }
         return .web
@@ -61,6 +64,7 @@ struct PortalLink: Hashable {
         case "github":
             if let pr = query["pr"] { return "Open PR #" + pr }
             if let issue = query["issue"] { return "Open issue #" + issue }
+        case "qa": return QaLink.parse(query).label
         default: break
         }
         return "Open " + (PortalLinks.sectionNames[section] ?? section)
@@ -78,7 +82,7 @@ enum PortalLinks {
     static let sectionNames: [String: String] = [
         "code": "Code", "tasks": "Tasks", "requests": "Requests", "agents": "Agents", "needs": "Needs you",
         "activity": "Activity", "routines": "Routines", "github": "GitHub", "metrics": "Metrics",
-        "members": "Members", "settings": "Settings",
+        "members": "Members", "settings": "Settings", "qa": "Quality",
     ]
 
     struct Match: Equatable {
@@ -87,7 +91,7 @@ enum PortalLinks {
         let link: PortalLink
     }
 
-    private static let sectionAlt = "code|tasks|requests|agents|needs|activity|routines|github|metrics|members|settings"
+    private static let sectionAlt = "code|tasks|requests|agents|needs|activity|routines|github|metrics|members|settings|qa"
 
     // Bare path at a word start (web PORTAL_PATH_RE).
     private static let pathRegex = try? NSRegularExpression(

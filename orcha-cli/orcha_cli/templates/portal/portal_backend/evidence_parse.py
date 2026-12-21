@@ -70,6 +70,11 @@ def _codex_command(v: Any) -> str:
     return str(v or "")
 
 
+# Gemini CLI's shell tool, and the exit line its result text carries.
+_GEMINI_SHELL_TOOLS = ("run_shell_command",)
+_GEMINI_EXIT_CODE = re.compile(r"^\s*Exit Code:\s*(-?\d+)", re.MULTILINE)
+
+
 def extract_commands(output: str) -> list[dict]:
     """Shell commands in a run's stream-json, in order:
     [{command, output, exit_code (int|None), is_error (bool|None), index}].
@@ -77,10 +82,14 @@ def extract_commands(output: str) -> list[dict]:
     Claude Code: an assistant `tool_use` block named Bash (input.command) paired with the
     user `tool_result` carrying the same tool_use_id. Codex: `item.completed` /
     `exec_command_end` style events carrying the command and its aggregated output + exit
-    code. A command whose result never arrived is kept with output "" and exit None."""
+    code. Gemini CLI: a `tool_use` named run_shell_command (parameters.command) paired with
+    the `tool_result` carrying the same tool_id; its exit code is known only when an
+    "Exit Code: N" line is in the output (Gemini's "success" status does not mean exit 0).
+    A command whose result never arrived is kept with output "" and exit None."""
     cmds: list[dict] = []
     pending: dict[str, dict] = {}
     codex_open: dict[str, dict] = {}
+    gemini_open: dict[str, dict] = {}
     for o in _iter_json_lines(output):
         typ = str(o.get("type") or "")
         msg = o.get("message") if isinstance(o.get("message"), dict) else None
@@ -110,6 +119,34 @@ def extract_commands(output: str) -> list[dict]:
                     elif c["is_error"] is False:
                         c["exit_code"] = 0
             # Claude also mirrors the structured result under tool_use_result
+            continue
+        # ---- Gemini CLI stream-json: `tool_use` (run_shell_command) + `tool_result` by tool_id
+        if typ == "tool_use" and "tool_name" in o:
+            if str(o.get("tool_name") or "") in _GEMINI_SHELL_TOOLS:
+                params = o.get("parameters") if isinstance(o.get("parameters"), dict) else {}
+                c = {"command": str(params.get("command") or ""), "output": "", "exit_code": None,
+                     "is_error": None, "index": len(cmds)}
+                cmds.append(c)
+                if o.get("tool_id"):
+                    gemini_open[str(o["tool_id"])] = c
+            continue
+        if typ == "tool_result" and "tool_id" in o:
+            c = gemini_open.pop(str(o.get("tool_id") or ""), None)
+            if c is not None:
+                err = o.get("error") if isinstance(o.get("error"), dict) else {}
+                text = _text_of(o.get("output") or err.get("message") or "")
+                c["output"] = text[-MAX_OUTPUT_CHARS:]
+                # Gemini CLI 0.74 reports status "success" even when the command exits non-zero
+                # (status "error" only when the shell could not start), and its stream output
+                # carries the "Exit Code:" line only in debug mode. So "success" never means
+                # exit 0: the exit stays unknown unless a real code line is present (the last
+                # one wins; a command's own output may print the same words earlier).
+                status = str(o.get("status") or "")
+                c["is_error"] = True if status == "error" else None
+                codes = _GEMINI_EXIT_CODE.findall(text or "")
+                if codes:
+                    c["exit_code"] = int(codes[-1])
+                    c["is_error"] = c["exit_code"] != 0
             continue
         # ---- Codex exec events (several envelope generations)
         p = o.get("msg") if isinstance(o.get("msg"), dict) else o

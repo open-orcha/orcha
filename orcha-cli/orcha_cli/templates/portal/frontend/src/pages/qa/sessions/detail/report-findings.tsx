@@ -244,7 +244,10 @@ export function FindingsByLens({
   repro,
   kind = null,
   actions,
+  focus = null,
 }: {
+  /** A finding to open on: its lens is picked and it scrolls into view, like a `#finding-…` link. */
+  focus?: string | null;
   result: ExplorationResult;
   lenses: Lens[];
   runFindings: readonly Finding[];
@@ -257,7 +260,8 @@ export function FindingsByLens({
   const byId = useMemo(() => new Map(runFindings.map((f) => [f.id, f])), [runFindings]);
   // A link to `#finding-<fingerprint>` opens the lens that holds the finding and scrolls
   // to it; a lens the reader picks wins over the link.
-  const hashFp = useSyncExternalStore(subscribeHash, readHashFingerprint, () => null);
+  const hashed = useSyncExternalStore(subscribeHash, readHashFingerprint, () => null);
+  const hashFp = focus ?? hashed;
   const linked = hashFp ? lensForFingerprint(groups, hashFp) : null;
   const [chosen, setPicked] = useState<Lens | null>(null);
   const picked = chosen ?? linked ?? defaultLens(groups);

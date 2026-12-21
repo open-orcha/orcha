@@ -36,6 +36,19 @@ suspend fun OrchaApiClient.getDeliverableRaw(baseUrl: String, rawUrl: String): B
     }.readRawBytes()
 }
 
+/**
+ * GH #423: the bytes of one comment attachment (`GET /api/tasks/{tid}/attachments/{stored_name}`).
+ * [url] is the ref's server-relative `url`; callers pass only paths that
+ * [io.openorcha.mobile.domain.CommentAttachments.isServerPath] accepts, so the bearer token
+ * never leaves the paired server.
+ */
+suspend fun OrchaApiClient.getTaskAttachment(baseUrl: String, url: String): ByteArray = withTimeout(60_000) {
+    require(io.openorcha.mobile.domain.CommentAttachments.isServerPath(url)) { "not a server attachment path" }
+    client.get(baseUrl.endpoint() + url) {
+        timeout { requestTimeoutMillis = 60_000; socketTimeoutMillis = 30_000 }
+    }.readRawBytes()
+}
+
 suspend fun OrchaApiClient.getDeliverableDiff(
     baseUrl: String,
     taskId: String,

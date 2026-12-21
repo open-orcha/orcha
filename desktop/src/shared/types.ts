@@ -90,10 +90,30 @@ export interface SizedName {
   size: number | null
 }
 
+/** What a no-Docker (native) project owns on this Mac, read from files (GH #289). */
+export interface NativeRemovePlan {
+  /** Background processes `orcha serve` reports in `.orcha/state.json` (portal, notifier, …). */
+  services: string[]
+  /** A start-at-login service file exists for this project (`orcha service install`). */
+  serviceInstalled: boolean
+  /** The SQLite database files present (`orcha.db`, `-wal`, `-shm`), relative to the folder
+   *  when they are inside it. */
+  dbFiles: SizedName[]
+  /** Bytes of task attachments (`.claude/.orcha-attachments`); null when there are none. */
+  attachmentsSize: number | null
+  /** Database backups in `.orcha/backups`. */
+  backups: number
+}
+
 /** Exactly what a removal would touch (exact names, by compose label). */
 export interface RemovePlan {
   project: string
   projectShort: string
+  /** How the project runs. Absent = 'docker' (older main processes). */
+  runtime?: StackRuntime
+  /** Present for a native project: its services and data files. The Docker lists below then
+   *  hold only leftovers that carry this project's exact label (empty without Docker). */
+  native?: NativeRemovePlan
   folder: string | null
   /** The folder demonstrably belongs to this project (else it's never touched). */
   folderMatches: boolean

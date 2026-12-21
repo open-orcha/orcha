@@ -545,33 +545,58 @@ struct LSegmented<T: Hashable>: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(options.indices, id: \.self) { i in
-                    let (value, title) = options[i]
-                    let isOn = value == selection
-                    Button {
-                        if reduceMotion { selection = value } else {
-                            withAnimation(.lQuick) { selection = value }
-                        }
-                    } label: {
-                        Text(title)
-                            .ltype(.meta)
-                            .fontWeight(.medium)
-                            .foregroundStyle(isOn ? p.text : p.muted)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 28)
-                            .background(isOn ? p.surface3 : Color.clear, in: Capsule())
-                            .overlay(Capsule().strokeBorder(isOn ? p.border2 : Color.clear, lineWidth: 1))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                pills
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // The selected pill always scrolls into view (large text, deep links).
+            .onAppear { scrollToSelection(proxy, animated: false) }
+            .onChange(of: selection) { _, _ in scrollToSelection(proxy, animated: !reduceMotion) }
+            // A pill grows when its number arrives ("Requests" -> "Requests 4"), which can push
+            // the selected pill past the edge at large text: scroll again once the new widths
+            // are laid out (README 5.1).
+            .onChange(of: options.map(\.1)) { _, _ in
+                DispatchQueue.main.async { scrollToSelection(proxy, animated: false) }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let i = options.firstIndex(where: { $0.0 == selection }) else { return }
+        if animated {
+            withAnimation(.lQuick) { proxy.scrollTo(i, anchor: .center) }
+        } else {
+            proxy.scrollTo(i, anchor: .center)
+        }
+    }
+
+    private var pills: some View {
+        HStack(spacing: 4) {
+            ForEach(options.indices, id: \.self) { i in
+                let (value, title) = options[i]
+                let isOn = value == selection
+                Button {
+                    if reduceMotion { selection = value } else {
+                        withAnimation(.lQuick) { selection = value }
+                    }
+                } label: {
+                    Text(title)
+                        .ltype(.meta)
+                        .fontWeight(.medium)
+                        .foregroundStyle(isOn ? p.text : p.muted)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(isOn ? p.surface3 : Color.clear, in: Capsule())
+                        .overlay(Capsule().strokeBorder(isOn ? p.border2 : Color.clear, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+                .id(i)
+            }
+        }
     }
 }
 
@@ -1051,7 +1076,7 @@ struct LTag: View {
     @Environment(\.palette) private var p
     let text: String
     var tint: Color?
-    /// A model id / runtime: shows its provider mark (Claude / OpenAI) before the text.
+    /// A model id / runtime: shows its provider mark (Claude / OpenAI / Gemini) before the text.
     var markModel: String?
 
     init(_ text: String, tint: Color? = nil, markModel: String? = nil) {

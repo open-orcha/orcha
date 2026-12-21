@@ -41,7 +41,7 @@ internal interface ContainerNavigationActions : OrchaViewModelAccess, ContainerF
 fun showContainers() {
     pollingJob?.cancel()
     cancelRunStream()
-    _uiState.update { it.copy(route = AppRoute.Containers, error = null, selectedTask = null, selectedRequest = null, selectedAgent = null) }
+    _uiState.update { it.copy(route = AppRoute.Containers, error = null, selectedTask = null, selectedRequest = null, selectedAgent = null, qaStack = emptyList(), qaReturnTaskId = null) }
     probeContainers()
 }
 
@@ -157,6 +157,7 @@ override fun showWorkspace() {
             selectedRequest = null,
             selectedAgent = null,
             selectedRun = null,
+            qaStack = emptyList(), qaReturnTaskId = null,
             taskMessages = emptyList(),
             threadHasMore = false,
             threadNextBefore = null,
@@ -324,6 +325,7 @@ fun openContainer(id: String) {
             route = AppRoute.Workspace,
             selectedTab = WorkspaceTab.Home,
             error = null,
+            qaStack = emptyList(), qaReturnTaskId = null,
         )
     }
     refreshSelected()

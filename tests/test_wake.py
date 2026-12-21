@@ -1662,7 +1662,7 @@ def test_spawn_headless_codex_runtime(monkeypatch, tmp_path):
         dry_run=False,
         alias="Tim",
         system_prompt="You are Tim.",
-        model="gpt-5.5",
+        model="gpt-6.2-sol",
         runtime="codex",
     )
     assert sent is True and proc.pid == 1
@@ -1670,7 +1670,7 @@ def test_spawn_headless_codex_runtime(monkeypatch, tmp_path):
     assert argv[:3] == ["codex", "exec", "--json"]
     assert "--dangerously-bypass-approvals-and-sandbox" in argv
     assert "--dangerously-skip-permissions" not in argv
-    assert "--model" in argv and argv[argv.index("--model") + 1] == "gpt-5.5"
+    assert "--model" in argv and argv[argv.index("--model") + 1] == "gpt-6.2-sol"
     assert "--search" in argv
     assert argv[-1].startswith("You are Tim.")
     assert "## Orcha Wake Instruction\nwake!" in argv[-1]
@@ -1699,7 +1699,7 @@ def test_spawn_headless_codex_resume_reattaches_session(monkeypatch, tmp_path):
         dry_run=False,
         alias="Tim",
         system_prompt="You are Tim.",
-        model="gpt-5.5",
+        model="gpt-6.2-sol",
         runtime="codex",
         resume_session_id="11111111-2222-3333-4444-555555555555",
     )
@@ -1738,7 +1738,7 @@ def test_spawn_headless_codex_cold_has_no_resume_token(monkeypatch, tmp_path):
         dry_run=False,
         alias="Tim",
         system_prompt="You are Tim.",
-        model="gpt-5.5",
+        model="gpt-6.2-sol",
         runtime="codex",
     )
     argv = captured["argv"]
@@ -1767,7 +1767,7 @@ def test_spawn_headless_codex_uses_app_fallback_when_not_on_path(monkeypatch, tm
         None,
         dry_run=False,
         alias="Tim",
-        model="gpt-5.5",
+        model="gpt-6.2-sol",
         runtime="codex",
     )
     assert sent is True and proc.pid == 1
@@ -1788,13 +1788,13 @@ def test_spawn_headless_codex_dry_run_shows_runtime():
         None,
         dry_run=True,
         alias="Tim",
-        model="gpt-5.5",
+        model="gpt-6.2-sol",
         runtime="codex",
         system_prompt="x",
     )
     assert sent is False
     assert "codex exec --json" in repr_
-    assert "--model gpt-5.5" in repr_
+    assert "--model gpt-6.2-sol" in repr_
     assert "prompt includes persona" in repr_
 
 

@@ -29,7 +29,7 @@ import { inspectFolder } from './folderModes'
 import { provision, type EngineDeps } from './initEngine'
 import { ensureOrchaLink, nodeOrchaLinkDeps } from './orchaLink'
 import { fileVersionStore, restartNativeAfterUpdate } from './appUpdate'
-import { readRegistry } from './nativeStacks'
+import { forgetNativeFolder, readRegistry } from './nativeStacks'
 import { checkWorkerReady, nodeWorkerReadyDeps, nodeHostWorkerDeps, hostToolPath, scrubWorkerEnv, streamOrcha, orchaBin, runOrcha } from './hostWorker'
 import { analyzeProject, nodeAnalyzeProjectDeps, type AnalyzeProjectResult } from './analyzeProject'
 import { resetStack } from './resetEngine'
@@ -107,7 +107,8 @@ import type {
   ProgressEvent,
   ProvisionOptions,
   ProvisionResult,
-  Stack
+  Stack,
+  StackRuntime
 } from '../shared/types'
 
 /** Settings › Profile: the saved name (this Mac only) over the Mac account name. */
@@ -1251,12 +1252,15 @@ app.whenReady().then(() => {
   })
   /** Projects validated against discovery for a removal this session — a Retry after a
    *  partial failure (the stack may already be gone from `docker ps`) stays allowed. */
-  const removalTargets = new Map<string, { projectShort: string; folder: string | null }>()
-  const removalTarget = async (project: unknown): Promise<{ project: string; projectShort: string; folder: string | null }> => {
+  const removalTargets = new Map<string, { projectShort: string; folder: string | null; runtime: StackRuntime }>()
+  const removalTarget = async (
+    project: unknown
+  ): Promise<{ project: string; projectShort: string; folder: string | null; runtime: StackRuntime }> => {
     if (typeof project !== 'string') throw { code: 'UNKNOWN_STACK' } as const
     try {
       const stack = await requireKnownStack(project)
-      const t = { projectShort: stack.projectShort, folder: stack.folder }
+      // The runtime decides the whole removal (GH #289): a no-Docker project never needs Docker.
+      const t = { projectShort: stack.projectShort, folder: stack.folder, runtime: stack.runtime ?? 'docker' }
       removalTargets.set(stack.project, t)
       return { project: stack.project, ...t }
     } catch (err) {
@@ -1292,7 +1296,7 @@ app.whenReady().then(() => {
     asResult(async () => {
       if (!fromManager(event)) throw { code: 'UNKNOWN_STACK' } as const
       const t = await removalTarget(project)
-      return planRemoval(t.project, t.projectShort, t.folder, removeDeps())
+      return planRemoval(t.project, t.projectShort, t.folder, removeDeps(), t.runtime)
     })
   )
 
@@ -1302,15 +1306,28 @@ app.whenReady().then(() => {
       const o = (rawOpts ?? {}) as { deleteData?: unknown; removeFiles?: unknown; saveOutput?: unknown }
       const opts = { deleteData: o.deleteData === true, removeFiles: o.removeFiles === true, saveOutput: o.saveOutput !== false }
       const t = await removalTarget(project)
-      console.log(`[orcha-desktop] remove: ${t.project} (folder ${t.folder ?? 'unknown'}) deleteData=${opts.deleteData} removeFiles=${opts.removeFiles}`)
-      const result = await removeProject(t.project, t.projectShort, t.folder, opts, removeDeps(), (phase) => {
-        if (!event.sender.isDestroyed()) event.sender.send('orcha:removeProject:progress', { project: t.project, phase })
-      })
+      console.log(`[orcha-desktop] remove: ${t.project} (${t.runtime}, folder ${t.folder ?? 'unknown'}) deleteData=${opts.deleteData} removeFiles=${opts.removeFiles}`)
+      const result = await removeProject(
+        t.project,
+        t.projectShort,
+        t.folder,
+        opts,
+        removeDeps(),
+        (phase) => {
+          if (!event.sender.isDestroyed()) event.sender.send('orcha:removeProject:progress', { project: t.project, phase })
+        },
+        t.runtime
+      )
       removalTargets.delete(t.project)
       forgetProjectInMain(t.project)
+      const dir = app.getPath('userData')
+      // A no-Docker project is listed from the app's own known-folders file: forget the folder,
+      // or its "Stopped" card comes straight back (GH #289).
+      if (t.runtime === 'native' && t.folder) forgetNativeFolder(dir, t.folder)
       try {
-        const dir = app.getPath('userData')
-        if (!opts.deleteData && t.folder && !result.filesRemoved) recordKept(dir, t.project, t.folder)
+        // The ledger labels kept Docker VOLUMES in Settings › Storage; a no-Docker project's
+        // data is a file in its folder, so it gets no entry.
+        if (t.runtime !== 'native' && !opts.deleteData && t.folder && !result.filesRemoved) recordKept(dir, t.project, t.folder)
         else dropKept(dir, t.project)
       } catch {
         // ledger is best effort

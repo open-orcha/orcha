@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ToastProvider } from "../../components/ui";
 import { SnapshotProvider } from "../../state/SnapshotProvider";
-import { AgentsPage } from "./AgentsPage";
+import { AgentsPage, geminiPathText } from "./AgentsPage";
 
 interface Call {
   url: string;
@@ -34,12 +34,16 @@ function jsonRes(data: unknown) {
   return { ok: true, status: 200, json: async () => data } as Response;
 }
 
+// GET …/settings/provider-keys rows (the Gemini row's switch picks the Gemini CLI vs agy path)
+let providerKeys: unknown[] = [];
+
 function stubFetch(efforts: { id: string; name: string }[] = []) {
   calls = [];
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
     calls.push({ url, init });
     if (url === "/api/containers") return jsonRes([{ id: "c1", status: "active" }]);
+    if (url === "/api/containers/c1/settings/provider-keys") return jsonRes({ keys: providerKeys });
     if (url.startsWith("/api/containers/c1")) return jsonRes(RAW_SNAPSHOT);
     if (url === "/api/models") return jsonRes({ models: [] }); // keep the seeded curated list
     if (url === "/api/reasoning-efforts") return jsonRes({ efforts }); // stubbed per-test; [] keeps the seeded curated list
@@ -150,6 +154,47 @@ describe("AgentsPage (vanilla agents.html parity)", () => {
       expect(call).toBeTruthy();
       expect(call!.init!.body).toBe(JSON.stringify({ model: "claude-opus-5" }));
     });
+  });
+
+  it("switching to a model without that effort shows Default at once (High -> Orchestrator (Neon))", async () => {
+    const { container } = mount("/agents?tab=config");
+    await screen.findByText("Roster · 3");
+    // forge (a1) runs Sonnet 5 at High; the agy Orchestrators offer no reasoning effort
+    await waitFor(() => expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("high"));
+    fireEvent.click(within(openModels(container)).getByText("Orchestrator (Neon)"));
+    fireEvent.click(screen.getByRole("button", { name: "Switch" })); // another runtime: confirm
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/agents/a1/model" && c.init?.method === "POST")).toBe(true));
+    expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("null");
+  });
+
+  it("a Gemini agent shows which CLI runs it: Antigravity when the project's Gemini key switch is off", async () => {
+    providerKeys = [{ provider: "gemini", stored: true, use_for_agents: false, agent_runtime: "gemini" }];
+    try {
+      const { container } = mount("/agents?tab=config");
+      await screen.findByText("Roster · 3");
+      // Claude agent: no Gemini path line
+      await waitFor(() => expect(container.querySelector("#modelSeg button")).toBeTruthy());
+      expect(container.querySelector("#geminiPath")).toBeNull();
+      fireEvent.click(within(openModels(container)).getByText("Gemini Helium"));
+      fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+      await waitFor(() => expect(container.querySelector("#geminiPath")?.getAttribute("data-path")).toBe("agy"));
+      expect(container.querySelector("#geminiPath")?.textContent).toBe(geminiPathText(false));
+      expect(calls.some((c) => c.url === "/api/containers/c1/settings/provider-keys")).toBe(true);
+    } finally {
+      providerKeys = [];
+    }
+  });
+
+  it("geminiPathText names Gemini CLI for key ON, Antigravity for OFF, both when unknown", () => {
+    expect(geminiPathText(true)).toMatch(/^Runs through Gemini CLI on this project's Gemini API key/);
+    expect(geminiPathText(false)).toMatch(/^Runs through Antigravity CLI on your own Google sign-in \(Google One plan\)/);
+    // the server falls back to Gemini CLI for sandboxed runs and when agy is not installed
+    expect(geminiPathText(false)).toMatch(/Sandboxed runs, and a computer without Antigravity CLI, use Gemini CLI instead/);
+    expect(geminiPathText(null)).toMatch(/Gemini CLI when .* otherwise Antigravity CLI/);
+    // Gemini CLI ignores reasoning effort: the key-on and unknown texts say so
+    expect(geminiPathText(true)).toMatch(/Reasoning effort applies only on Antigravity CLI\.$/);
+    expect(geminiPathText(null)).toMatch(/Reasoning effort applies only on Antigravity CLI\.$/);
+    expect(geminiPathText(false)).not.toMatch(/Reasoning effort/);
   });
 
   it("D9 header: the model + effort chip shows the agent's REAL current values, status once, one meta line", async () => {
@@ -291,7 +336,7 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     vi.restoreAllMocks();
   });
 
-  it("contains Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5 and GPT-6 Astra alongside the current model families", async () => {
+  it("contains Fable 5.2, Opus 5.5, Sonnet 5.5 and only the newest Codex models alongside the current model families", async () => {
     stubFetch(); // /api/models returns { models: [] } — the seed stays in effect
     const { container } = mount("/agents?tab=config");
     await screen.findByText("Roster · 3");
@@ -299,12 +344,21 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     // ONE list: every runtime's models, grouped (not only the active runtime's)
     const all = modelLabels(openModels(container));
     expect(all).toContain("Fable 5.2");
-    expect(all).toContain("Fable 5.1");
+    expect(all).not.toContain("Fable 5.1");
     expect(all).toContain("Opus 5.5");
     expect(all).toContain("Sonnet 5.5");
     expect(all).toContain("Opus 5");
-    expect(all).toContain("GPT-6 Astra");
+    // Codex: only the newest model of each line (superseded ids left the seed with the backend list)
+    expect(all).toEqual(expect.arrayContaining(["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"]));
+    for (const old of ["GPT-6 Astra", "GPT-5.6 Sol", "GPT-5.6 Terra", "GPT-5.6 Luna", "GPT-5.5", "GPT-5.4", "GPT-5.4 mini", "GPT-5.3 Codex Spark"]) {
+      expect(all).not.toContain(old);
+    }
     expect(all).not.toContain("Opus 4.8");
+    // Gemini: the four current models; superseded Gemini ids are not offered
+    expect(all).toEqual(expect.arrayContaining(["Gemini 4 Carbon", "Gemini 4 Neon", "Gemini Helium", "Gemini 3.5 Flash-Lite"]));
+    for (const old of ["Gemini 2.5 Pro", "Gemini 2.5 Flash", "Gemini 3 Pro Preview", "Gemini 3.8 Flash", "Gemini 4 Argon", "Gemini 4 Hydrogen"]) {
+      expect(all).not.toContain(old);
+    }
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
 
@@ -313,6 +367,14 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     const combo = await screen.findByRole("combobox");
     const act = document.getElementById(combo.getAttribute("aria-activedescendant") || "");
     expect(act?.closest("[data-runtime]")?.getAttribute("data-runtime")).toBe("codex");
+    fireEvent.keyDown(combo, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Models" })).toBeNull());
+
+    // the Gemini provider segment opens the picker on gemini-helium, the model a switch lands on
+    fireEvent.click(within(container.querySelector("#modelRuntimeSeg") as HTMLElement).getByText("Gemini"));
+    const combo2 = await screen.findByRole("combobox");
+    await waitFor(() => expect(combo2.getAttribute("aria-activedescendant")).toBeTruthy());
+    expect(document.getElementById(combo2.getAttribute("aria-activedescendant")!)?.getAttribute("data-model")).toBe("gemini-helium");
     const ids = calls.filter((c) => c.url === "/api/agents/a1/model");
     expect(ids).toEqual([]); // sanity: no accidental POSTs from render
   });
@@ -330,13 +392,24 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     expect(efforts()).not.toContain("Ultra");
 
     // a Codex model from a Claude agent is a provider switch: confirm inline first
-    fireEvent.click(within(openModels(container)).getByText("GPT-5.6 Sol"));
+    fireEvent.click(within(openModels(container)).getByText("GPT-6.2 Sol"));
     fireEvent.click(screen.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(efforts()).toContain("Ultra"));
 
-    fireEvent.click(within(openModels(container)).getByText("GPT-6 Astra")); // same runtime now: no confirm
+    fireEvent.click(within(openModels(container)).getByText("GPT-6 Luna")); // same runtime now: no confirm
     await waitFor(() => expect(efforts()).not.toContain("Ultra"));
     expect(efforts()).toContain("Maximum");
+
+    // Gemini 4 Carbon: the levels agy lists for it (no Extra-high); they apply on the Google
+    // sign-in (agy) path. An Orchestrator has no levels: only the default.
+    fireEvent.click(within(openModels(container)).getByText("Gemini 4 Carbon"));
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+    await waitFor(() => expect(efforts()).not.toContain("Maximum"));
+    expect(efforts()).toEqual(["Default", "Low", "Medium", "High"]);
+    fireEvent.click(within(openModels(container)).getByText("Gemini 4 Neon")); // same runtime: no confirm
+    await waitFor(() => expect(efforts()).toContain("Extra-high"));
+    fireEvent.click(within(openModels(container)).getByText("Orchestrator (Carbon)"));
+    await waitFor(() => expect(efforts()).toEqual(["Default"]));
   });
 });
 

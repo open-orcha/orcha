@@ -167,7 +167,8 @@ fun Bubble(
                     if (!mine && author != null) {
                         Text(author, style = ltype(LType.Meta).copy(fontWeight = FontWeight.SemiBold), color = p.text2)
                     }
-                    LinkifiedText(
+                    // GH #423: an attachment-only comment has no text line, just its files.
+                    if (body.isNotBlank() || trailingContent == null) LinkifiedText(
                         body,
                         tasks,
                         onOpenTask,

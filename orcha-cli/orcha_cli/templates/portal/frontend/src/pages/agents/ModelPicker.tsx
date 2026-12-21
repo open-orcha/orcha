@@ -2,16 +2,18 @@
  * ModelPicker — the agent Configuration "Model" control (Linear-style popover).
  *
  * Lists EVERY model GET /api/models returns, grouped by the managed-agent runtime
- * it wakes on (claude → Claude Code, codex → Codex), each group and row carrying
+ * it wakes on (claude → Claude Code, codex → Codex, gemini → Gemini CLI), each group and row carrying
  * the provider's real mark (components/primitives/BrandLogo — the same licensed
  * marks Settings → Models & providers uses). Picking a model from the OTHER
  * runtime switches the agent's provider: the runtime follows the model, so the
  * switch goes through the SAME authorized POST /api/agents/{id}/model the parent
- * already uses — after an inline confirm ("Switch forge to Codex · GPT-5.5?").
+ * already uses — after an inline confirm ("Switch forge to Codex · GPT-6 Luna?").
  *
  * Truthfulness: only runtimes the backend can wake a managed agent on are
- * selectable; desktop-only terminal CLIs (Gemini, Copilot, Cursor…) are not
+ * selectable; desktop-only terminal CLIs (Copilot, Cursor…) are not
  * managed-agent runtimes and are never listed — a muted footnote points there.
+ * Opening on a runtime's group lands on that runtime's default model (Gemini →
+ * gemini-helium, model_policy.DEFAULT_GEMINI_MODEL) when the agent isn't on it yet.
  *
  * Keyboard: type to filter, ↑/↓ (Home/End) move, Enter picks, Escape backs out
  * of the confirm first, then closes and returns focus to the trigger.
@@ -20,24 +22,31 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as Reac
 import { Icon } from "../../components/ui";
 import { Popover } from "../../components/primitives";
 import { BrandLogo } from "../../components/primitives/BrandLogo";
+import { isRetiredModel, replacementModel } from "../../lib/models";
 import "./modelPicker.css";
 
-export type ManagedRuntime = "claude" | "codex";
+export type ManagedRuntime = "claude" | "codex" | "gemini";
 
 /** The managed-agent runtimes the backend wakes agents on (model_policy.py). */
 export const MANAGED_RUNTIMES: { id: ManagedRuntime; name: string; brand: string }[] = [
   { id: "claude", name: "Claude", brand: "claude" },
   { id: "codex", name: "Codex", brand: "codex" },
+  { id: "gemini", name: "Gemini", brand: "gemini" },
 ];
 export function runtimeName(r: string): string {
-  return r === "codex" ? "Codex" : "Claude";
+  return r === "codex" ? "Codex" : r === "gemini" ? "Gemini" : "Claude";
 }
+/** The model an agent lands on when switched to a runtime (model_policy.DEFAULT_GEMINI_MODEL);
+ *  a runtime without an entry opens on its first model. */
+export const RUNTIME_DEFAULT_MODEL: Partial<Record<ManagedRuntime, string>> = { gemini: "gemini-helium" };
 
 export interface PickerModel {
   id: string;
   name: string;
   runtime?: string;
   reasoning_efforts?: string[];
+  /** Gemini only: "api_key" (Gemini CLI on the project's key), "google_sign_in" (Antigravity CLI) */
+  gemini_paths?: string[];
 }
 
 export interface ModelPickerProps {
@@ -73,9 +82,10 @@ interface Row {
 export function managedRuntimeOf(m: { id: string; runtime?: string }): ManagedRuntime | null {
   if (m.runtime) {
     const r = String(m.runtime).toLowerCase();
-    return r === "codex" ? "codex" : r === "claude" ? "claude" : null;
+    return r === "codex" || r === "claude" || r === "gemini" ? r : null;
   }
-  return String(m.id).startsWith("gpt-") ? "codex" : "claude";
+  const id = String(m.id).toLowerCase();
+  return id.startsWith("gpt-") ? "codex" : id.startsWith("gemini-") ? "gemini" : "claude";
 }
 
 function effortHint(m: PickerModel, effortName: (id: string) => string): { text: string; title: string } | null {
@@ -85,8 +95,26 @@ function effortHint(m: PickerModel, effortName: (id: string) => string): { text:
   return { text: "Effort to " + names[names.length - 1], title: "Reasoning effort: " + names.join(", ") };
 }
 
+/** A note for a Gemini model only one of the two paths offers (a run on the other path stops
+ *  with a message, never as another model). Null when both paths, or not Gemini. */
+export function geminiPathHint(m: PickerModel): { text: string; title: string } | null {
+  const paths = Array.isArray(m.gemini_paths) ? m.gemini_paths : null;
+  if (!paths || paths.length !== 1) return null;
+  if (paths[0] === "api_key") return {
+    text: "Gemini key only",
+    title: "Runs only through Gemini CLI on this project's Gemini API key. Antigravity CLI (your Google sign-in) does not offer it.",
+  };
+  if (paths[0] === "google_sign_in") return {
+    text: "Google sign-in only",
+    title: "Runs only through Antigravity CLI on your Google sign-in. Gemini CLI on an API key cannot run it.",
+  };
+  return null;
+}
+
 export function ModelPicker(p: ModelPickerProps) {
-  const { agentAlias, models, runtime, currentId, legacyId, defaultId, lockReason, effortName, onPick } = p;
+  const { agentAlias, models, runtime, defaultId, lockReason, effortName, onPick } = p;
+  const legacyId = isRetiredModel(p.legacyId) ? null : p.legacyId;
+  const currentId = isRetiredModel(p.currentId) ? replacementModel(p.currentId) || defaultId : p.currentId;
   const trigger = useRef<HTMLButtonElement | null>(null);
   const confirmBtn = useRef<HTMLButtonElement | null>(null);
   const uid = useId().replace(/:/g, "");
@@ -100,7 +128,7 @@ export function ModelPicker(p: ModelPickerProps) {
     const rows: Row[] = [];
     for (const r of MANAGED_RUNTIMES) {
       if (legacyId && r.id === runtime) rows.push({ m: { id: legacyId, name: p.legacyLabel || legacyId }, rt: r.id, legacy: true });
-      for (const m of models) if (managedRuntimeOf(m) === r.id) rows.push({ m, rt: r.id });
+      for (const m of models) if (!isRetiredModel(m.id) && managedRuntimeOf(m) === r.id) rows.push({ m, rt: r.id });
     }
     return rows;
   }, [models, legacyId, runtime, p.legacyLabel]);
@@ -122,7 +150,10 @@ export function ModelPicker(p: ModelPickerProps) {
     setConfirm(null);
     const inRt = rt ? all.filter((r) => r.rt === rt && !r.legacy) : [];
     const first = rt
-      ? inRt.find((r) => r.m.id === currentId) || inRt.find((r) => r.m.id === defaultId) || inRt[0]
+      ? inRt.find((r) => r.m.id === currentId) ||
+        inRt.find((r) => r.m.id === defaultId) ||
+        inRt.find((r) => r.m.id === RUNTIME_DEFAULT_MODEL[rt]) ||
+        inRt[0]
       : all.find((r) => r.m.id === currentId && !r.legacy) || all.find((r) => !r.legacy);
     setActive(first ? first.m.id : null);
     setOpen(true);
@@ -266,6 +297,7 @@ export function ModelPicker(p: ModelPickerProps) {
                 {rows.map((row) => {
                   const isCur = row.legacy || (!legacyId && row.m.id === currentId);
                   const hint = row.legacy ? null : effortHint(row.m, effortName);
+                  const pathHint = row.legacy ? null : geminiPathHint(row.m);
                   const dis = row.legacy || locked;
                   return (
                     <div
@@ -288,6 +320,7 @@ export function ModelPicker(p: ModelPickerProps) {
                       </span>
                       {row.legacy ? null : <span className="mpk-id">{row.m.id}</span>}
                       <span className="grow" />
+                      {pathHint ? <span className="mpk-hint" data-hint="gemini-path" title={pathHint.title}>{pathHint.text}</span> : null}
                       {hint ? <span className="mpk-hint" title={hint.title}>{hint.text}</span> : null}
                       <span className="mpk-check" aria-hidden="true">{isCur ? <Icon name="check" cls="v2-ico" /> : null}</span>
                     </div>

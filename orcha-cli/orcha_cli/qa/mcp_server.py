@@ -115,6 +115,10 @@ SCREEN_DOC = (
 SECRET_MASK = "••••••"
 
 
+class _SessionStopped(RuntimeError):
+    """The portal ended a session before device startup finished."""
+
+
 def _safe(fn: Callable[..., Awaitable[str]]) -> Callable[..., Awaitable[str]]:
     """Never raise into the client: any failure is `error: ...` text."""
 
@@ -215,6 +219,12 @@ async def app_version(dev: Any) -> Optional[str]:
 
 
 # ---------- the device layer (lazy) ----------
+
+
+def _browser_check() -> Optional[str]:
+    from . import browser_setup
+
+    return browser_setup.ensure_for_session()
 
 
 async def open_device(platform: str, app_id: str, device_name: Optional[str], **opts: Any) -> Any:
@@ -340,10 +350,15 @@ class QATools:
         device_opener: Optional[Callable[[str, str, Optional[str]], Awaitable[Any]]] = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        browser_check: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
         self.ident = identity if identity is not None else config_mod.resolve()
         self.portal = portal if portal is not None else PortalClient.from_identity(self.ident)
         self.device_opener = device_opener or open_device
+        #: Before a web session: None when the test browser is there, else what to answer while it
+        #: downloads (`browser_setup.ensure_for_session`). Only the real device layer needs it.
+        self.browser_check = browser_check if browser_check is not None else (
+            _browser_check if device_opener is None else (lambda: None))
         self.clock = clock
         self.sleep = sleep
         self.live: Optional[LiveSession] = None
@@ -478,9 +493,13 @@ class QATools:
             return
         self._last_heartbeat = self.clock()
         try:
-            self.portal.patch_session(self.live.id, {"heartbeat": True})
+            self.portal.patch_session(self.live.id, self._heartbeat_body(self.live))
         except Exception:  # noqa: BLE001
             pass
+
+    @staticmethod
+    def _heartbeat_body(live: LiveSession) -> dict:
+        return {"heartbeat": True, **({"budget_used_seconds": live.budget.used_s} if live.budget else {})}
 
     # ----- the look -----
 
@@ -772,7 +791,7 @@ class QATools:
                 os._exit(0)
             self._last_heartbeat = self.clock()
             try:
-                row = await asyncio.to_thread(self.portal.patch_session, live.id, {"heartbeat": True})
+                row = await asyncio.to_thread(self.portal.patch_session, live.id, self._heartbeat_body(live))
             except Exception:  # noqa: BLE001 - the portal may be back at the next beat
                 continue
             if isinstance(row, dict) and row.get("status") not in (None, "running"):
@@ -993,6 +1012,9 @@ class QATools:
                     return f"error: the web target must be an http(s) URL, not {app_id!r}"
                 allowed = [o for o in allowed_origins(target.get("notes")) if o != origin_of(app_id)]
                 opts["allowed_origins"] = allowed
+                # The first web test downloads the browser: answer "waiting:" (no session, no budget).
+                if note := await asyncio.to_thread(self.browser_check):
+                    return note
         minutes = float(minutes or 0)
         if not task_id:  # every run is a task: the one this worker was woken for, else a new run task
             try:
@@ -1005,7 +1027,7 @@ class QATools:
         body = {
             "kind": kind, "platform": platform, "task_id": task_id or None, "agent_id": self.ident.agent_id,
             "app_id": app_id or None, "device_name": device_name, "status": "running",
-            "budget_minutes": max(1, int(round(minutes))) if minutes > 0 else None, "goal": goal or None,
+            "budget_minutes": max(1, int(round(minutes))) if minutes > 0 else 0, "goal": goal or None,
             "draft_sources": sources, "request_id": request_id or None,
         }
         key = (kind, platform, task_id or None, app_id, device_name, request_id or None)
@@ -1018,6 +1040,10 @@ class QATools:
         sid = _id(row, "id", "session_id") or _id((row or {}).get("session") if isinstance(row, dict) else None)
         if not sid:
             return f"error: the portal answered without a session id: {str(row)[:200]}"
+        if row.get("budget_minutes") is not None:
+            minutes = float(row["budget_minutes"])
+        if row.get("request_id") and not request:
+            request = self.portal.get_request(row["request_id"]) or {}
         dev = None
         shade: Optional[str] = None
         launch_timing: dict[str, Any] = {}
@@ -1028,6 +1054,11 @@ class QATools:
                 opts["on_stage"] = lambda text: self._say_starting(sid, text)
             try:
                 dev = await self._open_in_line(key, row, sid, platform, app_id, device_name, opts)
+            except _SessionStopped as e:
+                self.queued = None
+                device_locks.leave_line()
+                self.ended_note = str(e)
+                return f"error: {e}"
             except Exception as e:  # noqa: BLE001
                 self.queued = None
                 device_locks.leave_line()
@@ -1046,6 +1077,13 @@ class QATools:
             udid = getattr(dev, "udid", None) or getattr(dev, "serial", None)
             build = (build or "").strip() or await app_version(dev)
             shade = await device_says(dev, "appearance_setting")
+            try:
+                self._starting_row(sid)
+            except Exception as e:  # noqa: BLE001 - startup must still be authorized after device awaits
+                with contextlib.suppress(Exception):
+                    await dev.end()
+                self.ended_note = str(e)
+                return f"error: {e}"
             if device_name or udid or build or shade or waited:
                 try:
                     self.portal.patch_session(sid, {"device_name": device_name or None, "device_udid": udid or None,
@@ -1060,9 +1098,14 @@ class QATools:
         self.live = LiveSession(
             id=sid, platform=platform, kind=kind, app_id=app_id, device=dev, device_name=device_name or "",
             task_id=task_id, request_id=_id(row, "request_id") or request_id or None, guard=step_guard_from_env(),
-            budget=ExplorationBudget(minutes, clock=self.clock) if minutes > 0 and kind in ("map", "explore") else None,
+            budget=ExplorationBudget(minutes, clock=self.clock) if minutes > 0 and (kind in ("map", "explore") or request) else None,
             device_appearance=shade, run_conditions=qa_conditions.normalize(conditions),
         )
+        if self.live.budget:
+            saved = row.get("result") or {}
+            if isinstance(saved, str):
+                saved = json.loads(saved)
+            self.live.budget.started -= float(saved.get("budget_offset_s") or 0)
         self._last_flush = self.clock()
         self._last_heartbeat = self.clock()
         self._beat_task = asyncio.ensure_future(self._keep_alive(self.live))
@@ -1164,15 +1207,14 @@ class QATools:
             self.portal.patch_session(q["id"], {"status": "cancelled", "result": {"error": "It left the line for a device."}})
         return None
 
-    def _device_picked(self, sid: str, device_name: Optional[str]) -> Optional[str]:
-        """The device a person sent this run to from its page, while it waits for another one."""
-        try:
-            row = self.portal.get_session(sid)
-        except Exception:  # noqa: BLE001 - a passing failure: the next try asks again
-            return None
-        row = row.get("session", row) if isinstance(row, dict) else None
-        name = row.get("device_name") if isinstance(row, dict) else None
-        return str(name) if name and name != device_name else None
+    def _starting_row(self, sid: str) -> dict[str, Any]:
+        """Recheck authority during a wait and after the device opener yields."""
+        row = self.portal.get_session(sid)
+        row = row.get("session", row) if isinstance(row, dict) else {}
+        if row.get("status") != "running":
+            why = row.get("stop_reason") or row.get("status") or "no longer available"
+            raise _SessionStopped(f"QA session has ended ({why}); device startup stopped.")
+        return row
 
     def _wait_facts(self, sid: str, devices: list[str]) -> dict[str, Any]:
         """What this run waits for, as the portal shows it, read from the lock files: which device,
@@ -1201,11 +1243,12 @@ class QATools:
         tried = -QUEUE_RETRY_S
         devices = list((self.queued or {}).get("devices") or [])
         while True:
+            current = self._starting_row(sid)
             now = self.clock()
             if not devices or now - tried >= QUEUE_RETRY_S or device_locks.may_claim(devices):
                 tried = now
-                picked = self._device_picked(sid, device_name) if devices else None
-                if picked:
+                picked = current.get("device_name") if devices else None
+                if picked and picked != device_name:
                     device_name, opts, devices = picked, {**opts, "any_device": False}, []
                 try:
                     dev = await self.device_opener(platform, app_id, device_name, **opts)
@@ -1214,6 +1257,12 @@ class QATools:
                         raise
                     devices = [str(d) for d in getattr(e, "devices", None) or [device_name or "a simulator"]]
                 else:
+                    try:
+                        self._starting_row(sid)
+                    except BaseException:
+                        with contextlib.suppress(Exception):
+                            await dev.end()
+                        raise
                     device_locks.leave_line()
                     return dev
             device_locks.join_line(devices)
@@ -1588,7 +1637,8 @@ class QATools:
         assert live is not None
         guard_stop = live.guard.reached_at is not None
         # A focused pass (`focus`) is done when its list is through, whatever time is left.
-        if live.budget is not None and not guard_stop and not (live.crawl is not None and live.crawl.finished):
+        if (live.budget is not None and live.kind in ("map", "explore") and not guard_stop
+                and not (live.crawl is not None and live.crawl.finished)):
             refused = live.budget.early_end_error(reason, force)
             if refused:
                 return refused
@@ -1614,6 +1664,9 @@ class QATools:
             "step_guard": {"limit": live.guard.limit, "reached_at": live.guard.reached_at} if guard_stop else None,
             "portal_errors": live.errors[-20:] or None,
         }
+        if budget and budget["left_s"] <= 0:
+            result["stop_reason"] = "time_limit"
+            result["reason"] = f"Stopped at the {budget['minutes']:g}-minute time limit."
         report = self._report_md(summary, result)
         self._ending = live
         self._stop_beat()
@@ -2498,7 +2551,9 @@ class QATools:
         self._stop_beat()
         try:
             self._flush_steps()
-            self.portal.patch_session(live.id, {"status": "abandoned", "result": {"steps": live.seq, "error": "The QA tools stopped before the session ended."}})
+            self.portal.patch_session(live.id, {"status": "abandoned", "result": {
+                "steps": live.seq, "error": "The QA tools stopped before the session ended.",
+                **({"budget": live.budget.summary(None)} if live.budget else {})}})
         except Exception:  # noqa: BLE001
             pass
         if live.device is not None:
@@ -2543,7 +2598,17 @@ def _request_lines(request_id: Optional[str], request: dict[str, Any]) -> list[s
     acceptance = request.get("acceptance") or []
     if acceptance:
         lines.append("acceptance lines (name each with verdict(acceptance_line=<n>)):")
-        lines += [f"  {i}. {text}" for i, text in enumerate(acceptance)]
+        latest = {l.get("index", l.get("line_index")): l for l in
+                  (request.get("line_verdicts") or request.get("live_lines") or (request.get("result") or {}).get("lines") or [])}
+        proven = {i for i, l in latest.items() if l.get("verdict") == "pass"}
+        lines += [f"  {i}. {text}" + (" [already proven; keep this verdict]" if i in proven else " [still to prove]")
+                  for i, text in enumerate(acceptance)]
+        if proven:
+            lines.append("Continue with the unproven lines. The earlier passes and their evidence are kept.")
+    criteria = {(v.get("scenario_id"), v.get("criterion_index"), v.get("example_row")): v for v in request.get("verdicts") or []}
+    for (scenario, criterion, example), v in criteria.items():
+        if v.get("verdict") == "pass":
+            lines.append(f"Keep the recorded pass: scenario {scenario}, criterion {criterion}, example {example}.")
     return lines
 
 

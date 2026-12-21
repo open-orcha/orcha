@@ -1,4 +1,4 @@
-"""Build and launch one-shot Claude or Codex notifier workers."""
+"""Build and launch one-shot Claude, Codex or Gemini notifier workers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ from typing import Optional
 
 # Remote-runner spec §3.2–3.4: sandbox wake execution. Imported as a module so
 # tests can monkeypatch `_sandbox.preflight` etc. (attribute lookup at call time).
+from . import agy_bridge as _agy_bridge
+from . import notifier_agy as _agy
+from . import notifier_gemini as _gemini
+from . import notifier_runtime as _runtime
 from . import personal_session
 from . import sandbox as _sandbox
 
@@ -49,6 +53,25 @@ def codex_supports_hook_trust_bypass(executable, services) -> bool:
     return _CODEX_HOOK_TRUST_BYPASS[key]
 
 
+def _gemini_path(services, runtime: str, cwd: str) -> tuple[Optional[str], Optional[str]]:
+    """``(agy executable, None)`` when this Gemini run takes the Google One path, else
+    ``(None, cause)`` with the ``notifier_agy.GEMINI_CLI_CAUSES`` key for why it uses Gemini CLI.
+
+    The project's Gemini key switch ON with a key that opens -> Gemini CLI (``key``).
+    Otherwise agy, on the person's own Google sign-in, when it is installed (``no_agy`` when
+    not). A sandboxed run keeps Gemini CLI (``sandbox``): the runner image has no agy and no
+    keychain sign-in. Not a Gemini run (or no folder) -> ``(None, None)``."""
+    if runtime != services.RUNTIME_GEMINI or not cwd:
+        return None, None
+    if _sandbox.SandboxConfig.load(cwd).enabled:
+        return None, "sandbox"
+    inject_key = getattr(services, "_inject_agent_key", None)
+    if inject_key is not None and inject_key({}, runtime, cwd):
+        return None, "key"
+    agy_executable = _runtime._resolve_agy_executable()
+    return (agy_executable, None) if agy_executable else (None, "no_agy")
+
+
 def spawn_headless(
     cwd: str,
     prompt: str,
@@ -86,7 +109,42 @@ def spawn_headless(
         services._resolve_runtime_executable(runtime)
         or services._runtime_executable(runtime)
     )
-    if runtime == services.RUNTIME_CODEX:
+    agy_executable, gemini_cli_cause = _gemini_path(services, runtime, cwd)
+    # A Gemini model the chosen path cannot run never starts as another model: the run is the
+    # bridge writing why as its failed result (agy lacks Flash-Lite; only agy has the
+    # Orchestrators), so the agent's reply tells the person what to change.
+    refusal = None
+    if agy_executable:
+        refusal = _agy.refusal(model)
+    elif gemini_cli_cause:
+        refusal = _agy.gemini_cli_refusal(model, gemini_cli_cause)
+    if refusal:
+        argv = _agy.refusal_argv(refusal)
+    elif agy_executable:
+        # Google One path: agy, its stream rewritten into Gemini CLI's shape by the bridge
+        # (a stdlib-only file run isolated, so the run folder cannot shadow an import).
+        argv = [
+            sys.executable, "-I", str(pathlib.Path(_agy_bridge.__file__).resolve()), "--",
+            *_agy.build_argv(
+                agy_executable,
+                prompt,
+                system_prompt=system_prompt,
+                model=model,
+                reasoning_effort=reasoning_effort,
+                resume_conversation_id=_agy.resume_conversation_id(resume_session_id),
+                extra=extra,
+            ),
+        ]
+    elif runtime == services.RUNTIME_GEMINI:
+        argv = _gemini.build_argv(
+            executable,
+            prompt,
+            system_prompt=system_prompt,
+            model=model,
+            resume_session_id=resume_session_id,
+            extra=extra,
+        )
+    elif runtime == services.RUNTIME_CODEX:
         argv = [executable, "exec"]
         if resume_session_id:
             argv += ["resume", resume_session_id]
@@ -165,7 +223,33 @@ def spawn_headless(
     last_note = (
         f" --output-last-message {last_message_path}" if last_message_path else ""
     )
-    if runtime == services.RUNTIME_CODEX:
+    if refusal:
+        repr_ = (
+            f"(cd {cwd} && ORCHA_ALIAS={alias or '?'} agy_bridge --refuse <{model} is not "
+            f"offered on this Gemini path>{log_note})"
+        )
+    elif agy_executable:
+        repr_ = _agy.describe(
+            cwd,
+            alias=alias,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            system_prompt=system_prompt,
+            resume_conversation_id=_agy.resume_conversation_id(resume_session_id),
+            extra=extra,
+            log_path=log_path,
+        )
+    elif runtime == services.RUNTIME_GEMINI:
+        repr_ = _gemini.describe(
+            cwd,
+            alias=alias,
+            model=model,
+            system_prompt=system_prompt,
+            resume_session_id=resume_session_id,
+            extra=extra,
+            log_path=log_path,
+        )
+    elif runtime == services.RUNTIME_CODEX:
         resume_note = f" resume {resume_session_id}" if resume_session_id else ""
         codex_persona_note = "" if resume_session_id else persona_note
         repr_ = (
@@ -188,7 +272,8 @@ def spawn_headless(
     sandbox_cfg = _sandbox.SandboxConfig.load(cwd)
     if workflow_launch and sandbox_cfg.enabled:
         return False, "(workflow remote launch is not integrated)", None
-    if sandbox_cfg.enabled:
+    # A refusal starts no CLI (the bridge only writes the reason), so it runs on the host.
+    if sandbox_cfg.enabled and not refusal:
         reason = _sandbox.preflight(sandbox_cfg, cwd)
         if reason is not None:
             # Spec §3.2 hard rule: fail loudly; NEVER fall back to a host process.
@@ -274,12 +359,50 @@ def spawn_headless(
     # In sandbox mode docker IS the executable (preflight already validated it);
     # a cloud VM has no host claude/codex install, so only host mode requires one.
     if (
-        (not sandbox_cfg.enabled and not services._resolve_runtime_executable(runtime))
+        (
+            not sandbox_cfg.enabled
+            and not agy_executable
+            and not refusal
+            and not services._resolve_runtime_executable(runtime)
+        )
         or not cwd
         or not pathlib.Path(cwd).is_dir()
     ):
         return False, repr_, None
 
+    if refusal:
+        pass  # nothing runs, so no hooks or settings are written
+    elif agy_executable:
+        # agy reads hooks only from the run folder's .agents/hooks.json: Orcha's file-lock
+        # set is added unless a workflow launch (and removed then), like the Gemini CLI path.
+        if not _agy.ensure_workspace_hooks(cwd, hooks=not workflow_launch):
+            print(
+                f"[notifier] {_agy.workspace_hooks_path(cwd)} is not plain JSON (or could not "
+                "be written): this Gemini (agy) run has no Orcha file-lock hooks",
+                file=sys.stderr,
+            )
+        # A folder reused after a Gemini CLI (key) run may still hold that path's Orcha
+        # entries (QA tool server, token allow-list, hooks): remove them, nothing wanted.
+        _gemini.ensure_workspace_settings(cwd, hooks=False, mcp_servers=None)
+    elif runtime == services.RUNTIME_GEMINI:
+        # ...and the other way round: an earlier agy run's Orcha hook set goes.
+        _agy.ensure_workspace_hooks(cwd, hooks=False)
+        # Gemini reads hooks and tool servers only from settings files: bring Orcha's entries
+        # in the run folder's .gemini/settings.json to what this run wants (file-lock hooks
+        # unless a workflow launch, the QA tool server when QA is on and not sandboxed), the
+        # way Codex keeps .codex/hooks.json. Only after the dry-run and folder checks, so a
+        # dry run or a missing folder never writes anything.
+        if not _gemini.ensure_workspace_settings(
+            cwd,
+            hooks=not workflow_launch,
+            mcp_servers=_gemini.qa_mcp_servers(cwd, sandboxed=sandbox_cfg.enabled),
+        ):
+            print(
+                f"[notifier] {_gemini.workspace_settings_path(cwd)} is not plain JSON "
+                "(or could not be written): this Gemini run has no Orcha file-lock hooks "
+                "or QA tools",
+                file=sys.stderr,
+            )
     env = personal_session.strip(dict(services.os.environ))
     env.pop("ORCHA_WORKFLOW_RUNNER_CREDENTIALS", None)
     env.pop("ORCHA_WORKFLOW_RUNNER_TOKEN", None)
@@ -297,8 +420,16 @@ def spawn_headless(
     # key goes into THIS child env only (opened in memory; sandbox mode forwards it with `-e`).
     # Off → env untouched (subscription). Never in argv, the repr, or any log line.
     inject_key = getattr(services, "_inject_agent_key", None)
-    if inject_key is not None:
-        inject_key(env, runtime, cwd)
+    key_injected = (
+        bool(inject_key(env, runtime, cwd))
+        if inject_key is not None and not agy_executable and not refusal else False
+    )
+    if agy_executable:
+        _agy.prepare_env(env, agy_executable)
+    elif runtime == services.RUNTIME_GEMINI:
+        _gemini.prepare_env(
+            env, None if sandbox_cfg.enabled else executable, key_injected=key_injected
+        )
     out = services.subprocess.DEVNULL
     if log_path is not None:
         try:

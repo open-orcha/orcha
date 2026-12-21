@@ -20,8 +20,12 @@ import {
 export const API_KEYS_CAPTION =
   'No Claude or ChatGPT subscription? Agents can bill an API key instead. Keys are stored encrypted on each project and used only for its agent runs.'
 
-const RUNS: Record<KeyProvider, string> = { anthropic: 'Claude', openai: 'Codex' }
-const PLACEHOLDER: Record<KeyProvider, string> = { anthropic: 'sk-ant-…', openai: 'sk-…' }
+const RUNS: Record<KeyProvider, string> = { anthropic: 'Claude', openai: 'Codex', gemini: 'Gemini' }
+/** Gemini has two paths: the key switch on = Gemini CLI on this key; off = Antigravity CLI on
+ *  the person's own Google sign-in (Google One). Said under the Gemini row only. */
+export const GEMINI_PATH_NOTE = 'Runs Gemini CLI with this key; with the switch off, Gemini agents use Antigravity CLI on your Google sign-in.'
+
+const PLACEHOLDER: Record<KeyProvider, string> = { anthropic: 'sk-ant-…', openai: 'sk-…', gemini: 'AIza…' }
 
 const STATE_TEXT: Record<ProjectProviderKey['state'], string> = { on: 'On', off: 'Off', 'no-key': 'No key', failed: 'Failed' }
 const STATE_TONE: Record<ProjectProviderKey['state'], string> = {
@@ -39,8 +43,13 @@ function useOf(s: ProviderKeysState | null, k: KeyProvider): boolean {
   return s.providers[k].useForAgents || s.projects.some((p) => p.providers[k].state === 'on')
 }
 
+/** One value per key provider (Anthropic, OpenAI, Gemini). */
+function mapProviders<T>(f: (k: KeyProvider) => T): Record<KeyProvider, T> {
+  return Object.fromEntries(KEY_PROVIDERS.map((k) => [k, f(k)])) as Record<KeyProvider, T>
+}
+
 function draftFrom(s: ProviderKeysState | null): Draft {
-  return { anthropic: { key: '', use: useOf(s, 'anthropic') }, openai: { key: '', use: useOf(s, 'openai') } }
+  return mapProviders((k) => ({ key: '', use: useOf(s, k) }))
 }
 
 /** What a provider's key looks like across the running projects (masked hint, else "stored"). */
@@ -106,7 +115,7 @@ export default function ApiKeysSettings({ api = window.orchaDesktop?.providerKey
         setState(s)
         // Untouched switches follow what the projects say; a typed key is never reset.
         if (!touchedRef.current)
-          setDraft((d) => ({ anthropic: { ...d.anthropic, use: useOf(s, 'anthropic') }, openai: { ...d.openai, use: useOf(s, 'openai') } }))
+          setDraft((d) => mapProviders((k) => ({ ...d[k], use: useOf(s, k) })))
         setBusy(null)
       },
       () => {
@@ -140,7 +149,7 @@ export default function ApiKeysSettings({ api = window.orchaDesktop?.providerKey
     setError(null)
     setNotice(null)
     // The typed key leaves the renderer here and is not kept: clear the inputs at once.
-    setDraft((d) => ({ anthropic: { ...d.anthropic, key: '' }, openai: { ...d.openai, key: '' } }))
+    setDraft((d) => mapProviders((k) => ({ ...d[k], key: '' })))
     api.save(input).then(
       (s) => {
         adopt(s, true)
@@ -173,6 +182,7 @@ export default function ApiKeysSettings({ api = window.orchaDesktop?.providerKey
                   </label>
                   <div className="text-[12px] text-text-3">
                     Bills {RUNS[k]} agent runs.{' '}
+                    {k === 'gemini' ? <span data-testid="api-key-gemini-path">{GEMINI_PATH_NOTE} </span> : null}
                     {stored ? (
                       <span data-testid={`api-key-stored-${k}`}>
                         Current key: <span className="font-mono text-text-2">{stored}</span>
@@ -256,7 +266,7 @@ export default function ApiKeysSettings({ api = window.orchaDesktop?.providerKey
               <th className="px-4 py-2 font-medium">Project</th>
               {KEY_PROVIDERS.map((k) => (
                 <th key={k} className="px-4 py-2 font-medium">
-                  {RUNS[k]} ({KEY_PROVIDER_LABEL[k]})
+                  {RUNS[k] === KEY_PROVIDER_LABEL[k] ? RUNS[k] : `${RUNS[k]} (${KEY_PROVIDER_LABEL[k]})`}
                 </th>
               ))}
             </tr>

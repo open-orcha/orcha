@@ -117,6 +117,10 @@ def _worker_is_live(log_path, runtime=None) -> bool:
         return False
     if runtime == "codex":
         return _codex_tail_is_live(tail)
+    if runtime == "gemini":
+        from . import notifier_gemini_events
+
+        return notifier_gemini_events.tail_is_live(log_path)
     tool_use_ids: set = set()
     tool_result_ids: set = set()
     use_count = result_count = 0
@@ -166,4 +170,8 @@ def _terminal_status(log_path, runtime=None) -> Optional[str]:
     respawned by the checkpoint branch."""
     if runtime == "codex":
         return _codex_result_status(log_path)
+    if runtime == "gemini":
+        from . import notifier_gemini_events
+
+        return notifier_gemini_events.result_status(log_path)
     return _result_status(log_path)

@@ -1,5 +1,5 @@
-/** Settings › API keys: bill agent runs to an Anthropic / OpenAI API key instead of a Claude or
- *  ChatGPT subscription.
+/** Settings › API keys: bill agent runs to an Anthropic / OpenAI / Gemini API key instead of a
+ *  Claude or ChatGPT subscription (or, for Gemini, Antigravity CLI on the person's own Google sign-in).
  *
  *  PURE module (no Electron / Node imports) shared by main, the index preload (types +
  *  inlined channel names) and the renderer.
@@ -8,20 +8,25 @@
  *  project's own portal (`PUT /api/containers/{cid}/settings/provider-keys/{provider}`, sealed
  *  server-side) and switches its agent-run use on or off
  *  (`PUT …/provider-keys/{provider}/agent-use`). The notifier then puts the key into each Claude
- *  run (ANTHROPIC_API_KEY) or Codex run (CODEX_API_KEY + OPENAI_API_KEY) on that project.
+ *  run (ANTHROPIC_API_KEY), Codex run (CODEX_API_KEY + OPENAI_API_KEY) or Gemini run
+ *  (GEMINI_API_KEY) on that project.
  *
  *  SECRET RULE: a key crosses IPC exactly once, renderer → main, inside `save()`. Nothing main
  *  returns ever carries it — only the portal's masked hint (`sk-ant-…abcd`) or "stored". */
 
 /** The providers whose key can serve an agent runtime (portal AGENT_KEY_RUNTIME). */
-export type KeyProvider = 'anthropic' | 'openai'
+export type KeyProvider = 'anthropic' | 'openai' | 'gemini'
 
-export const KEY_PROVIDERS: readonly KeyProvider[] = ['anthropic', 'openai']
+export const KEY_PROVIDERS: readonly KeyProvider[] = ['anthropic', 'openai', 'gemini']
 
-/** The usage provider (agent CLI) each key bills: anthropic → Claude, openai → Codex. */
-export const KEY_PROVIDER_AGENT: Record<KeyProvider, 'claude' | 'codex'> = { anthropic: 'claude', openai: 'codex' }
+/** The agent CLI each key bills: anthropic → Claude, openai → Codex, gemini → Gemini CLI. */
+export const KEY_PROVIDER_AGENT: Record<KeyProvider, 'claude' | 'codex' | 'gemini'> = {
+  anthropic: 'claude',
+  openai: 'codex',
+  gemini: 'gemini'
+}
 
-export const KEY_PROVIDER_LABEL: Record<KeyProvider, string> = { anthropic: 'Anthropic', openai: 'OpenAI' }
+export const KEY_PROVIDER_LABEL: Record<KeyProvider, string> = { anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini' }
 
 /** The portal's own cap (LlmKeyUpdate.api_key max_length). */
 export const MAX_API_KEY_LEN = 512
@@ -95,7 +100,7 @@ export const PROVIDER_KEYS_CHANNELS = {
 } as const
 
 export function isKeyProvider(v: unknown): v is KeyProvider {
-  return v === 'anthropic' || v === 'openai'
+  return v === 'anthropic' || v === 'openai' || v === 'gemini'
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -131,7 +136,7 @@ export function parseProviderKeysInput(raw: unknown): ProviderKeysInput | null {
   return Object.keys(out).length > 0 ? out : null
 }
 
-const KEY_PREFIX: Record<KeyProvider, string> = { anthropic: 'sk-ant-', openai: 'sk-' }
+const KEY_PREFIX: Record<KeyProvider, string> = { anthropic: 'sk-ant-', openai: 'sk-', gemini: 'AIza' }
 
 /** `sk-ant-…abcd` from the last four characters, or null when there are none. */
 export function maskFromHint(provider: KeyProvider, last4: string | null | undefined): string | null {
@@ -145,10 +150,14 @@ export function displayMasked(masked: unknown): string | null {
   return masked.replace('...', '…')
 }
 
-/** Which agent CLIs bill an API key on at least one project (`on`). */
+/** Which plan-limited agent CLIs bill an API key on at least one project (`on`). Gemini has no
+ *  plan limits to hide, so its key never appears here. */
 export function apiBillingOf(projects: readonly ProjectKeyStatus[]): { claude: boolean; codex: boolean } {
   const out = { claude: false, codex: false }
   for (const p of projects)
-    for (const k of KEY_PROVIDERS) if (p.providers[k].state === 'on') out[KEY_PROVIDER_AGENT[k]] = true
+    for (const k of KEY_PROVIDERS) {
+      const agent = KEY_PROVIDER_AGENT[k]
+      if (agent !== 'gemini' && p.providers[k].state === 'on') out[agent] = true
+    }
   return out
 }

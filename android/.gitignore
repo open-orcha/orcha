@@ -6,3 +6,10 @@ captures/
 .idea/
 app/build/
 
+
+# Release signing and Play upload secrets live outside the repo (~/Embodent-Android-Keys/).
+# These patterns are a second guard in case a copy lands here by mistake.
+*.jks
+*.keystore
+release.properties
+play-service-account*.json

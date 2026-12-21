@@ -16,6 +16,35 @@ MODEL_OPUS = "claude-opus-5-5"
 MODEL_GROK_4_3 = "grok-4.3"
 MODEL_GROK_4_20_REASONING = "grok-4.20-0309-reasoning"
 MODEL_GROK_4_20_NONREASONING = "grok-4.20-0309-non-reasoning"
+# Retired worker model -> the current model an agent saved on it moves to. Codex ids were
+# superseded on 2026-12-14 (installed Codex CLI model list: OpenAI's own upgrade targets where
+# it names one, else the nearest current model of the same line). A retired id with no entry
+# here (claude-fable-5-1) moves to the portal's DEFAULT_MODEL.
+MODEL_REPLACEMENTS: dict[str, str] = {
+    "gpt-6-astra": "gpt-6.3-astra",
+    "gpt-5.6-sol": "gpt-6.2-sol",
+    "gpt-5.6-terra": "gpt-6.1-terra",
+    "gpt-5.6-luna": "gpt-6-luna",
+    "gpt-5.5": "gpt-6.2-sol",
+    "gpt-5.4": "gpt-6.2-sol",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.3-codex-spark": "gpt-6-luna",
+    # Gemini ids with a newer replacement (aistudio.google.com/docs/changelog, checked
+    # 2026-12-20): Google's own successor where it names one, else the nearest picker model.
+    "gemini-4-hydrogen": "gemini-helium",
+    "gemini-4-argon": "gemini-4-carbon",
+    "gemini-3.8-flash": "gemini-helium",
+    "gemini-3.6-flash": "gemini-helium",
+    "gemini-3.5-flash": "gemini-helium",
+    "gemini-3.1-pro-preview": "gemini-4-carbon",
+    "gemini-3-pro-preview": "gemini-4-carbon",
+    "gemini-3-flash-preview": "gemini-helium",
+    "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
+    "gemini-2.5-pro": "gemini-helium",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
+}
+RETIRED_MODEL_IDS = frozenset({"claude-fable-5-1", *MODEL_REPLACEMENTS})
 
 # Claude models that reject a forced tool_choice ({"type": "tool"|"any"}) with a
 # 400. The provider translates a forced choice into {"type": "auto"} plus a
@@ -23,7 +52,7 @@ MODEL_GROK_4_20_NONREASONING = "grok-4.20-0309-non-reasoning"
 FORCED_TOOL_CHOICE_UNSUPPORTED: frozenset[str] = frozenset(
     {
         "claude-fable-5-2",
-        "claude-fable-5-1",
+        "claude-fable-5-1",  # retired choice; keep transport compatibility for in-flight callers
         "claude-opus-5-5",
         "claude-sonnet-5-5",
     }

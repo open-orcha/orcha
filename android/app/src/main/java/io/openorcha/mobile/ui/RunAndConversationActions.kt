@@ -88,7 +88,8 @@ private suspend fun collectRunStream(baseUrl: String, agentId: String, run: RunD
                         val rows = RunFeed.classifyLine(event.line)
                         if (rows.isNotEmpty()) {
                             _uiState.update { st ->
-                                st.copy(runFeed = (st.runFeed + rows).takeLast(RUN_FEED_CAP), runStreamNote = null)
+                                val feed = st.runFeed.toMutableList().also { RunFeed.appendRows(it, rows) }
+                                st.copy(runFeed = feed.takeLast(RUN_FEED_CAP), runStreamNote = null)
                             }
                         }
                     }
@@ -135,7 +136,7 @@ private fun feedFromStreamText(text: String): List<RunFeedRow> {
         when (val event = RunStream.parse(raw)) {
             is RunStreamEvent.Line -> if (event.seq > maxSeq) {
                 maxSeq = event.seq
-                rows += RunFeed.classifyLine(event.line)
+                RunFeed.appendRows(rows, RunFeed.classifyLine(event.line))
             }
             is RunStreamEvent.Done -> rows += RunFeedRow("done", "run-complete", event.status ?: "ended")
             null -> Unit

@@ -79,6 +79,8 @@ SCAFFOLD_PATHSPECS = (
     ":(glob).agents/skills/orcha-*",
     ":(glob).agents/skills/orcha-*/**",
     ":(glob).codex/hooks.json",
+    ":(glob).gemini/settings.json",
+    ":(glob).agents/hooks.json",
     ":(glob).orcha/**",
     ":(glob)docs/orcha-project-preferences.md",
 )

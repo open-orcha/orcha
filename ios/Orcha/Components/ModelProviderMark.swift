@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The provider's brand mark (Claude / OpenAI) for a model id or runtime name — renders
-/// nothing when the provider is unknown. Artwork: simple-icons (CC0), vendored verbatim
-/// from the desktop app's `brandMarks.tsx` as vector SVG imagesets. Claude keeps its brand
-/// colour (#D97757); OpenAI is a template image tinted with the palette's text colour.
+/// The provider's brand mark (Claude / OpenAI / Gemini) for a model id or runtime name —
+/// renders nothing when the provider is unknown. Artwork: simple-icons (CC0), vendored
+/// verbatim from the desktop app's `brandMarks.tsx` as vector SVG imagesets. Claude
+/// (#D97757) and Gemini (#8E75B2) keep their brand colours; OpenAI is a template image
+/// tinted with the palette's text colour.
 struct ModelProviderMark: View {
     let model: String?
     var size: CGFloat = 14

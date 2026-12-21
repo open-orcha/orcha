@@ -23,6 +23,7 @@ import {
   type StudyManifest,
   type StudyScreen,
 } from "../explorations";
+import { auditKindLabel } from "../reports/exploration";
 import type { Finding } from "../explorations";
 /** A queued session's place in line and the agent it waits for. */
 export interface QueuePlace {
@@ -373,11 +374,24 @@ export function splitCount(title: string): { label: string; count: number } {
   return { label: title.trim(), count: 1 };
 }
 
-/** A measured kind key ("low_contrast") as words, for grouping by kind when titles vary. */
+/** The sentences the audit writes per element, by the check that wrote them. */
+const TITLE_KIND: readonly (readonly [RegExp, string])[] = [
+  [/has [\d.]+:1 contrast/i, "low_contrast"],
+  [/minimum tap target/i, "tap_target_too_small"],
+  [/accessibility identifier/i, "missing_identifier"],
+];
+
+/**
+ * A measured finding's check ("low_contrast"), so one check is one row however many elements
+ * failed it: the audit's own kind, else the fingerprint, the check's name in the title, or the sentence the audit
+ * writes per element ('"Save" has 1.2:1 contrast, below the 4.5:1 minimum.').
+ */
 function kindOf(f: ResultFinding): string | null {
+  if (f.kind) return f.kind;
   for (const kind of Object.keys(MEASURED_KIND_LENS)) {
     if (f.fingerprint.includes(kind) || norm(f.title).includes(kind.replace(/_/g, " "))) return kind;
   }
+  for (const [re, kind] of TITLE_KIND) if (re.test(f.title)) return kind;
   return null;
 }
 
@@ -398,8 +412,9 @@ export function findingsByLens(result: ExplorationResult | null, picked: readonl
     for (const f of mine) {
       if (f.source !== "measured") continue;
       const { label, count } = splitCount(f.title);
-      const key = kindOf(f) ?? norm(label);
-      const g = groups.get(key) ?? { label, severity: f.severity, count: 0, screens: [] };
+      const kind = kindOf(f);
+      const key = kind ?? norm(label);
+      const g = groups.get(key) ?? { label: kind ? auditKindLabel(kind) : label, severity: f.severity, count: 0, screens: [] };
       g.count += count;
       if (sevIndex(f.severity) < sevIndex(g.severity)) g.severity = f.severity;
       const screen = f.screen || f.feature || "Unnamed screen";
@@ -421,6 +436,23 @@ export function lensForFingerprint(groups: readonly LensFindings[], fingerprint:
     if (g.measured.some((m) => m.screens.some((s) => s.finding.fingerprint === fingerprint))) return g.lens;
   }
   return null;
+}
+
+export interface TopFinding {
+  finding: ResultFinding;
+  lens: Lens;
+}
+
+/**
+ * The few findings a reader should see first: what the agent judged, most severe first, across
+ * every picked lens. Measured checks are counted beside them, never listed here.
+ */
+export function topFindings(groups: readonly LensFindings[], limit = 5): { top: TopFinding[]; more: number; measured: MeasuredGroup[] } {
+  const all = groups
+    .flatMap((g) => g.agent.map((finding) => ({ finding, lens: g.lens })))
+    .sort((a, b) => sevIndex(a.finding.severity) - sevIndex(b.finding.severity));
+  const measured = groups.flatMap((g) => g.measured).sort((a, b) => sevIndex(a.severity) - sevIndex(b.severity) || b.count - a.count);
+  return { top: all.slice(0, limit), more: Math.max(0, all.length - limit), measured };
 }
 
 /** The lens tab to open first: the first with an agent finding, else with anything, else the first. */

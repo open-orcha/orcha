@@ -55,7 +55,7 @@ def apns_env(monkeypatch, p8_key):
     monkeypatch.setenv("APNS_KEY_ID", "TESTKEY123")
     monkeypatch.setenv("APNS_TEAM_ID", "TEAM123456")
     monkeypatch.setenv("APNS_KEY_P8", key_path)
-    monkeypatch.setenv("APNS_TOPIC", "io.openorcha.mobile.ios")
+    monkeypatch.setenv("APNS_TOPIC", "io.openorcha.mobile")
     monkeypatch.setenv("APNS_ENV", "sandbox")
     return public
 
@@ -178,7 +178,7 @@ def test_delivery_classifies_per_event(relay_server, apns_env, monkeypatch):
     first = seen[0]
     assert first.url.host == "api.sandbox.push.apple.com"
     assert first.url.path == "/3/device/good"
-    assert first.headers["apns-topic"] == "io.openorcha.mobile.ios"
+    assert first.headers["apns-topic"] == "io.openorcha.mobile"
     assert first.headers["apns-push-type"] == "alert"
     assert first.headers["authorization"].startswith("bearer ")
     body = json.loads(first.content)

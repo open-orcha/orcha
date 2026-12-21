@@ -1,4 +1,4 @@
-"""Resolve and launch interactive Claude or Codex sessions for ``orcha use``."""
+"""Resolve and launch interactive Claude, Codex or Gemini sessions for ``orcha use``."""
 
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ from . import personal_session
 
 RUNTIME_CLAUDE = "claude"
 RUNTIME_CODEX = "codex"
+RUNTIME_GEMINI = "gemini"
 ORCHA_CLAUDE_EXEC = "ORCHA_CLAUDE_EXEC"
 ORCHA_CODEX_EXEC = "ORCHA_CODEX_EXEC"
+ORCHA_GEMINI_EXEC = "ORCHA_GEMINI_EXEC"
 CODEX_EXEC_FALLBACKS = (
     "/Applications/Codex.app/Contents/Resources/codex",
     "/opt/homebrew/bin/codex",
@@ -52,10 +54,10 @@ def live_boot_prefix(api_base, agent_id, *, get_json) -> Optional[str]:
 
 def normalize_runtime(runtime: Optional[str], model: Optional[str] = None) -> str:
     """Resolve an explicit runtime or infer one from the model family."""
-    if runtime == RUNTIME_CODEX:
-        return RUNTIME_CODEX
-    if runtime == RUNTIME_CLAUDE:
-        return RUNTIME_CLAUDE
+    if runtime in (RUNTIME_CODEX, RUNTIME_GEMINI, RUNTIME_CLAUDE):
+        return runtime
+    if model and str(model).startswith("gemini-"):
+        return RUNTIME_GEMINI
     if model and not str(model).startswith("claude-"):
         return RUNTIME_CODEX
     return RUNTIME_CLAUDE
@@ -74,7 +76,7 @@ def executable_override(env_var: str) -> Optional[str]:
 
 def runtime_executable(runtime: Optional[str]) -> str:
     """Return the conventional executable name for a runtime."""
-    return "codex" if normalize_runtime(runtime) == RUNTIME_CODEX else "claude"
+    return normalize_runtime(runtime)
 
 
 def resolve_runtime_executable(
@@ -83,13 +85,20 @@ def resolve_runtime_executable(
     """Find the configured runtime executable without launching it."""
     runtime = normalize_runtime(runtime)
     leaf = runtime_executable(runtime)
-    env_var = ORCHA_CODEX_EXEC if runtime == RUNTIME_CODEX else ORCHA_CLAUDE_EXEC
+    env_var = {
+        RUNTIME_CODEX: ORCHA_CODEX_EXEC,
+        RUNTIME_GEMINI: ORCHA_GEMINI_EXEC,
+    }.get(runtime, ORCHA_CLAUDE_EXEC)
     override = executable_override(env_var)
     if override:
         return override
     if shutil.which(leaf):
         return leaf
-    if runtime == RUNTIME_CODEX:
+    if runtime == RUNTIME_GEMINI:
+        from .notifier_runtime import _gemini_exec_fallbacks
+
+        fallbacks = _gemini_exec_fallbacks()
+    if runtime in (RUNTIME_CODEX, RUNTIME_GEMINI):
         for candidate in fallbacks:
             path = pathlib.Path(candidate).expanduser()
             if path.is_file() and os.access(path, os.X_OK):
@@ -115,6 +124,18 @@ def build_live_argv(
                 argv.append(boot_prefix)
         elif resume_sid:
             argv += ["resume", resume_sid]
+        return argv
+
+    if runtime == RUNTIME_GEMINI:
+        # Gemini CLI has no system-prompt flag: the boot prefix is the first interactive prompt.
+        argv = ["gemini"]
+        if cold:
+            if model:
+                argv += ["--model", model]
+            if boot_prefix:
+                argv += ["--prompt-interactive", boot_prefix]
+        elif resume_sid:
+            argv += ["--resume", resume_sid]
         return argv
 
     argv = ["claude"]
@@ -199,6 +220,15 @@ def exec_live_session(
     live_model, runtime = _launch_selection(
         api_base, agent_id, agent_launch=agent_launch, normalize=normalize
     )
+    if runtime == RUNTIME_GEMINI:
+        from .notifier_agy import gemini_cli_refusal
+
+        # The terminal always opens Gemini CLI, which has no model only agy offers (the
+        # Orchestrators): say so plainly instead of a raw Gemini API model error. A warm
+        # resume is refused too, or Gemini CLI would quietly run its own default model.
+        refusal = gemini_cli_refusal(live_model, "terminal")
+        if refusal:
+            sys.exit(f"error: {refusal}")
     argv = build_argv(
         cold,
         os.environ.get("ORCHA_LIVE_RESUME_SID"),
@@ -209,13 +239,17 @@ def exec_live_session(
     exec_cmd = os.environ.get("ORCHA_LIVE_EXEC") or resolve_executable(runtime)
     if not exec_cmd:
         leaf = runtime_leaf(runtime)
-        hint = (
-            f" Install Codex CLI or set {ORCHA_CODEX_EXEC}=/absolute/path/to/codex."
-            if runtime == RUNTIME_CODEX
-            else (
-                f" Install Claude Code or set "
-                f"{ORCHA_CLAUDE_EXEC}=/absolute/path/to/claude."
-            )
+        hint = {
+            RUNTIME_CODEX: (
+                f" Install Codex CLI or set {ORCHA_CODEX_EXEC}=/absolute/path/to/codex."
+            ),
+            RUNTIME_GEMINI: (
+                " Install Gemini CLI (npm install -g @google/gemini-cli) or set "
+                f"{ORCHA_GEMINI_EXEC}=/absolute/path/to/gemini."
+            ),
+        }.get(
+            runtime,
+            f" Install Claude Code or set {ORCHA_CLAUDE_EXEC}=/absolute/path/to/claude.",
         )
         sys.exit(f"error: `{leaf}` not found — cannot start the live session.{hint}")
     if os.environ.get("ORCHA_LIVE_EXEC") and not shutil.which(exec_cmd):
@@ -226,6 +260,10 @@ def exec_live_session(
     env = personal_session.strip(dict(os.environ))
     env["ORCHA_ALIAS"] = alias
     env["ORCHA_AGENT_RUNTIME"] = runtime
+    if runtime == RUNTIME_GEMINI and os.path.isabs(exec_cmd):
+        # An nvm/Homebrew gemini is a Node script; keep its own node on PATH.
+        bin_dir = os.path.dirname(exec_cmd)
+        env["PATH"] = os.pathsep.join([bin_dir, env.get("PATH") or ""]).rstrip(os.pathsep)
     os.execvpe(exec_cmd, argv, env)
 
 

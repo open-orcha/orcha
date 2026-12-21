@@ -407,14 +407,14 @@ private fun DeliverablePreview(
 }
 
 @Composable
-private fun PreviewFrame(content: @Composable () -> Unit) {
+internal fun PreviewFrame(content: @Composable () -> Unit) {
     val p = Orcha.palette
     val shape = RoundedCornerShape(8.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(p.surface2, shape).border(1.dp, p.border, shape)) { content() }
 }
 
 @Composable
-private fun MonoText(text: String) {
+internal fun MonoText(text: String) {
     val p = Orcha.palette
     Text(
         text,
@@ -428,7 +428,7 @@ private const val MAX_TABLE_ROWS = 200
 private const val MAX_TABLE_COLS = 40
 
 @Composable
-private fun CsvTable(text: String, path: String) {
+internal fun CsvTable(text: String, path: String) {
     val p = Orcha.palette
     val rows = remember(text, path) { DeliverablesUx.parseCsv(text, DeliverablesUx.delimiterFor(path), MAX_TABLE_ROWS + 1) }
     if (rows.isEmpty()) {
@@ -468,7 +468,12 @@ private fun CsvTable(text: String, path: String) {
 private const val PDF_RENDER_WIDTH = 1200
 
 @Composable
-private fun PdfPreview(key: String, description: String, load: suspend () -> ByteArray) {
+internal fun PdfPreview(
+    key: String,
+    description: String,
+    failedText: String = "This PDF can't be previewed on the phone — open it in the browser.",
+    load: suspend () -> ByteArray,
+) {
     val p = Orcha.palette
     val context = LocalContext.current
     var file by remember(key) { mutableStateOf<Load<Pair<File, Int>>>(Load.Loading) }
@@ -482,7 +487,7 @@ private fun PdfPreview(key: String, description: String, load: suspend () -> Byt
                 f.writeBytes(bytes)
                 ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { f to it.pageCount } }
             }
-        }.fold({ Load.Ready(it) }, { Load.Failed("This PDF can't be previewed on the phone — open it in the browser.") })
+        }.fold({ Load.Ready(it) }, { Load.Failed(failedText) })
     }
     DisposableEffect(key) {
         onDispose { (file as? Load.Ready)?.value?.first?.delete() }

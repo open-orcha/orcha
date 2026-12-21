@@ -73,6 +73,8 @@ sealed class PortalTarget {
     data class Task(val id: String) : PortalTarget()
     data class Request(val id: String) : PortalTarget()
     data class Agent(val alias: String) : PortalTarget()
+    /** A Quality address (`/qa`, `/qa?view=…`): the Quality screen or one of its items. */
+    data class Quality(val target: QaLinkTarget) : PortalTarget()
     /** A portal page the app has no native screen for — opened in the browser. */
     data class Page(val path: String) : PortalTarget()
 }
@@ -83,9 +85,9 @@ object PortalLinks {
     private val SECTIONS = mapOf(
         "code" to "Code", "tasks" to "Tasks", "requests" to "Requests", "agents" to "Agents", "needs" to "Needs you",
         "activity" to "Activity", "routines" to "Routines", "github" to "GitHub", "metrics" to "Metrics",
-        "members" to "Members", "settings" to "Settings",
+        "members" to "Members", "settings" to "Settings", "qa" to "Quality",
     )
-    private const val SECTION_ALT = "code|tasks|requests|agents|needs|activity|routines|github|metrics|members|settings"
+    private const val SECTION_ALT = "code|tasks|requests|agents|needs|activity|routines|github|metrics|members|settings|qa"
     private val BARE = Regex("(^|[\\s(])(/(?:$SECTION_ALT)(?:\\?[^\\s<]*)?)(?=[\\s<).,;:!?]|$)", RegexOption.MULTILINE)
     private val URL = Regex("https?://[^\\s<]+")
     private val TRAILING_PUNCT = Regex("[)\\].,;:!?]+$")
@@ -124,6 +126,7 @@ object PortalLinks {
             s == "agents" && q["agent"] != null -> "Open agent " + q.getValue("agent")
             s == "github" && q["pr"] != null -> "Open PR #" + q.getValue("pr")
             s == "github" && q["issue"] != null -> "Open issue #" + q.getValue("issue")
+            s == "qa" -> QaLinks.label(QaLinks.parse(path))
             else -> "Open $name"
         }
     }
@@ -138,6 +141,7 @@ object PortalLinks {
             }
             s == "requests" && q["req"] != null -> PortalTarget.Request(q.getValue("req"))
             s == "agents" && q["agent"] != null -> PortalTarget.Agent(q.getValue("agent"))
+            s == "qa" -> QaLinks.parse(path)?.let { PortalTarget.Quality(it) } ?: PortalTarget.Page(path)
             else -> PortalTarget.Page(path)
         }
     }

@@ -5,7 +5,7 @@ import { Input } from '../ui/Input'
 import ErrorNotice from '../components/ErrorNotice'
 import { useHostModal } from './useHostModal'
 import { formatBytes, PHASE_LABEL } from './removeProject'
-import type { RemoveOptions, RemovePhase, RemovePlan } from '../../../shared/types'
+import type { RemoveOptions, RemovePhase, RemovePlan, StackRuntime } from '../../../shared/types'
 
 export interface RemoveProjectDialogProps {
   /** The project's display name (the sidebar row). */
@@ -14,6 +14,9 @@ export interface RemoveProjectDialogProps {
   project: string
   /** Short stack name — what the user types to confirm deleting data. */
   projectShort: string
+  /** How the project runs, known before the summary loads (the summary's own value wins).
+   *  A no-Docker project shows its services and files, never containers (GH #289). */
+  runtime?: StackRuntime
   /** Other projects in the same stack (they go with it). */
   siblings?: string[]
   /** Terminal tabs still running for this project (closed when it is removed). */
@@ -47,8 +50,9 @@ const sized = (label: string, size: number | null | undefined): string => {
 }
 
 /** "Remove project…" confirmation (Linear-style, danger tone). Default = Remove from Embodent:
- *  containers, agent sandboxes, network, portal image and background helpers go; the data and
- *  every file stay. "Also delete all project data" needs the exact project name typed;
+ *  containers, agent sandboxes, network, portal image and background helpers go (a no-Docker
+ *  project: its background services and its start-at-login service); the data and every file
+ *  stay. "Also delete all project data" needs the exact project name typed;
  *  "Remove Embodent's files from the folder" is a separate opt-in. Shows progress while it
  *  runs and a plain-words error with Try again. Host dialog → the native portal view is hidden
  *  while it is open; Escape cancels (not while running); focus starts on Cancel. */
@@ -99,7 +103,12 @@ export default function RemoveProjectDialog(props: RemoveProjectDialogProps) {
   const keptWts = wts.filter((w) => w.state === 'unmerged' || w.state === 'in-use' || w.state === 'not-quorate')
   const goingWts = wts.length - keptWts.length - (saveOutput ? 0 : outputWts.length)
   const outputFiles = outputWts.flatMap((w) => w.files ?? [])
-  const dataSize = plan ? plan.volumes.reduce<number | null>((t, v) => (v.size === null ? t : (t ?? 0) + v.size), null) : null
+  const native = (plan?.runtime ?? props.runtime) === 'native'
+  const nat = plan?.native
+  const sum = (sizes: Array<number | null>): number | null => sizes.reduce<number | null>((t, v) => (v === null ? t : (t ?? 0) + v), null)
+  // The project's data: the Docker volume, or a no-Docker project's database files and attachments.
+  const dataSize = !plan ? null : native ? sum([...(nat?.dbFiles ?? []).map((f) => f.size), nat?.attachmentsSize ?? null]) : sum(plan.volumes.map((v) => v.size))
+  const dockerLeftovers = containerCount + (plan?.networks.length ?? 0) + (plan?.images.length ?? 0)
 
   const primary = busy ? (phase ? PHASE_LABEL[phase] : 'Removing…') : error != null ? 'Try again' : deleteData ? 'Remove and delete data' : 'Remove project'
 
@@ -137,18 +146,38 @@ export default function RemoveProjectDialog(props: RemoveProjectDialogProps) {
               <div>
                 <div className="mb-1 text-[12px] font-medium text-text-3">Removed</div>
                 <ul className="flex flex-col gap-1">
-                  <Row icon="remove">
-                    {plan
-                      ? `${containerCount} container${containerCount === 1 ? '' : 's'}${plan.sandboxes.length ? ` (incl. ${plan.sandboxes.length} agent sandbox${plan.sandboxes.length === 1 ? '' : 'es'})` : ''}`
-                      : 'Containers and agent sandboxes'}
-                  </Row>
-                  <Row icon="remove">{plan && plan.networks.length === 0 ? 'Network (already gone)' : 'Its Docker network'}</Row>
-                  <Row icon="remove">
-                    {plan && plan.images.length > 0
-                      ? sized('Portal image', plan.images.reduce<number | null>((t, i) => (i.size === null ? t : (t ?? 0) + i.size), null))
-                      : 'Portal image (rebuilt if you add it again)'}
-                  </Row>
-                  <Row icon="remove">Background helpers (notifier, terminal bridge)</Row>
+                  {native ? (
+                    <>
+                      <Row icon="remove" testId="remove-services-row">
+                        {nat && nat.services.length > 0
+                          ? `Background services (${nat.services.join(', ')})`
+                          : 'Background services (portal, notifier, terminal bridge)'}
+                      </Row>
+                      {nat?.serviceInstalled && (
+                        <Row icon="remove" testId="remove-login-row">
+                          Start at login for this project
+                        </Row>
+                      )}
+                      {dockerLeftovers > 0 && (
+                        <Row icon="remove" testId="remove-docker-leftovers-row">
+                          Old Docker items of this project ({dockerLeftovers})
+                        </Row>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Row icon="remove">
+                        {plan
+                          ? `${containerCount} container${containerCount === 1 ? '' : 's'}${plan.sandboxes.length ? ` (incl. ${plan.sandboxes.length} agent sandbox${plan.sandboxes.length === 1 ? '' : 'es'})` : ''}`
+                          : 'Containers and agent sandboxes'}
+                      </Row>
+                      <Row icon="remove">{plan && plan.networks.length === 0 ? 'Network (already gone)' : 'Its Docker network'}</Row>
+                      <Row icon="remove">
+                        {plan && plan.images.length > 0 ? sized('Portal image', sum(plan.images.map((i) => i.size))) : 'Portal image (rebuilt if you add it again)'}
+                      </Row>
+                      <Row icon="remove">Background helpers (notifier, terminal bridge)</Row>
+                    </>
+                  )}
                   {props.liveTerminals > 0 && (
                     <Row icon="remove" testId="remove-terminals">
                       {props.liveTerminals} running terminal{props.liveTerminals === 1 ? '' : 's'} in this project (closed)
@@ -157,6 +186,11 @@ export default function RemoveProjectDialog(props: RemoveProjectDialogProps) {
                   {deleteData && (
                     <Row icon="remove" testId="remove-data-row">
                       <span className="text-danger">{sized('All project data: tasks, agents, history', dataSize)}</span>
+                    </Row>
+                  )}
+                  {deleteData && native && (
+                    <Row icon="remove" testId="remove-settings-row">
+                      Task attachments and the project settings file (adding the folder again starts a clean project)
                     </Row>
                   )}
                   {removeFiles && filesAllowed && (
@@ -184,6 +218,16 @@ export default function RemoveProjectDialog(props: RemoveProjectDialogProps) {
                   </Row>
                   {!deleteData && <Row icon="keep" testId="keep-data-row">{sized('Project data: tasks, agents, history', dataSize)}</Row>}
                   {!removeFiles && <Row icon="keep">Embodent’s files in the folder</Row>}
+                  {native && !deleteData && removeFiles && filesAllowed && (
+                    <Row icon="keep" testId="keep-native-files-row">
+                      The database, attachments, backups and project settings file in the folder
+                    </Row>
+                  )}
+                  {native && deleteData && !removeFiles && (nat?.backups ?? 0) > 0 && (
+                    <Row icon="keep" testId="keep-backups-row">
+                      {nat?.backups} database backup{nat?.backups === 1 ? '' : 's'} in .orcha/backups
+                    </Row>
+                  )}
                   {removeFiles && filesAllowed && keptWts.length > 0 && (
                     <Row icon="keep" testId="keep-worktrees-row">
                       {keptWts.length} agent worktree{keptWts.length === 1 ? '' : 's'} with unmerged commits or in use
@@ -262,7 +306,9 @@ export default function RemoveProjectDialog(props: RemoveProjectDialogProps) {
                       ? 'Available once the folder has been checked.'
                       : !filesAllowed
                       ? 'Not available: the folder isn’t known or no longer belongs to this project.'
-                      : '.orcha/, agent worktrees, Embodent’s hooks, /orcha-* commands and skills. Your code, your own .claude settings and the git repo stay.'}
+                      : `.orcha/, agent worktrees, Embodent’s hooks, /orcha-* commands and skills. Your code, your own .claude settings and the git repo stay.${
+                          native && !deleteData ? ' The database, attachments and backups stay too.' : ''
+                        }`}
                   </span>
                 </span>
               </label>

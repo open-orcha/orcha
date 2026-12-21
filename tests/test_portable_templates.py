@@ -83,7 +83,7 @@ async def seeded(client, container, make_agent, db):
         "DB at postgres://svc:s3cretPass@db.internal:5432/app")))["agent_id"]
     pixel = (await make_agent("Pixel", "frontend engineer", prompt="Frontend work only."))["agent_id"]
     # config through the real routes
-    await _ok(await client.post(f"/api/agents/{forge}/model", json={"model": "gpt-5.6-sol"}))
+    await _ok(await client.post(f"/api/agents/{forge}/model", json={"model": "gpt-6.2-sol"}))
     await _ok(await client.post(f"/api/agents/{forge}/reasoning-effort", json={"reasoning_effort": "ultra"}))
     await _ok(await client.patch(f"/api/agents/{lead}/auto-wake", json={"actor_agent_id": owner, "interval_secs": 3600}))
     for aid, mgr in ((lead, owner), (forge, lead), (pixel, lead)):
@@ -120,7 +120,7 @@ async def test_export_carries_the_setup(client, seeded):
     assert b["includes"] == ["roster", "routines", "dod_presets", "skills"]
     roster = {a["alias"]: a for a in b["roster"]}
     assert set(roster) == {"Atlas", "Forge", "Pixel"}  # AI only; humans are never exported
-    assert roster["Forge"]["model"] == "gpt-5.6-sol" and roster["Forge"]["reasoning_effort"] == "ultra"
+    assert roster["Forge"]["model"] == "gpt-6.2-sol" and roster["Forge"]["reasoning_effort"] == "ultra"
     assert "autonomy_override" not in roster["Pixel"]
     assert roster["Atlas"]["auto_wake_interval_secs"] == 3600
     assert roster["Forge"]["reports_to"] == {"kind": "agent", "ref": "Atlas"}
@@ -198,7 +198,7 @@ async def test_import_into_new_project_preview_then_apply(client, seeded, db):
                   a.auto_wake_interval_secs, a.system_prompt, a.is_auto_created, a.member_role,
                   m.alias AS mgr FROM agents a LEFT JOIN agents m ON m.id=a.reports_to_agent_id
             WHERE a.container_id=%s AND a.kind='ai'""", (cid2,))}
-    assert rows["Forge"]["model"] == "gpt-5.6-sol" and rows["Forge"]["reasoning_effort"] == "ultra"
+    assert rows["Forge"]["model"] == "gpt-6.2-sol" and rows["Forge"]["reasoning_effort"] == "ultra"
     assert rows["Pixel"]["autonomy_override"] is None and rows["Atlas"]["auto_wake_interval_secs"] == 3600
     assert rows["Atlas"]["mgr"] == "operator" and rows["Forge"]["mgr"] == "Atlas"  # seat → the importer
     assert rows["Forge"]["is_auto_created"] is False and rows["Forge"]["member_role"] == "member"
@@ -299,7 +299,7 @@ async def test_collision_rename_and_mapping_to_existing(client, seeded, db):
     r = await _ok(await _import(client, cid, bundle, p["preview_digest"], seeded["owner"], options=opts))
     assert sorted(a["alias"] for a in r["agents"]) == ["Forge-eu", "Pixel-2"]
     row = db.execute("SELECT reports_to_agent_id, model FROM agents WHERE container_id=%s AND alias='Forge-eu'", (cid,))[0]
-    assert str(row["reports_to_agent_id"]) == seeded["lead"] and row["model"] == "gpt-5.6-sol"
+    assert str(row["reports_to_agent_id"]) == seeded["lead"] and row["model"] == "gpt-6.2-sol"
     ev = db.execute("SELECT detail FROM events WHERE event_type='created' AND detail->>'alias'='Forge-eu'")
     assert ev[0]["detail"]["renamed_from"] == "Forge"
 
@@ -409,6 +409,27 @@ async def test_unknown_model_effort_schedule_and_dangling_refs_degrade_with_note
     assert rts["Orphan"]["assignee"] is None
     r = await _import(client, cid2, b, p["preview_digest"], me)
     assert r.status_code == 200, r.text
+
+
+async def test_removed_codex_model_imports_as_its_codex_replacement(client, seeded, db):
+    """A project file saved before the Codex picker update keeps a removed Codex id. Import
+    moves that agent to the Codex replacement (llm_catalog.MODEL_REPLACEMENTS), never to the
+    Claude default, and keeps an effort the replacement supports."""
+    b = await _ok(await _export(client, seeded["cid"], seeded["owner"]))
+    by = {a["alias"]: a for a in b["roster"]}
+    by["Forge"]["model"] = "gpt-6-astra"
+    by["Forge"]["reasoning_effort"] = "max"
+    cid2, me = await _new_project(client, "copy")
+    p = await _ok(await _preview(client, cid2, b, me))
+    forge = next(i for i in p["sections"]["roster"] if i["alias"] == "Forge")
+    assert forge["model"] == "gpt-6.3-astra" and forge["reasoning_effort"] == "max"
+    assert "model 'gpt-6-astra' isn't available here — uses GPT-6.3 Astra" in forge["notes"]
+    assert not any("reasoning effort" in n for n in forge["notes"])
+    r = await _import(client, cid2, b, p["preview_digest"], me)
+    assert r.status_code == 200, r.text
+    row = db.execute(
+        "SELECT model, reasoning_effort FROM agents WHERE container_id=%s AND alias='Forge'", (cid2,))[0]
+    assert row == {"model": "gpt-6.3-astra", "reasoning_effort": "max"}
 
 
 # --------------------------------------------------------------------------- authority

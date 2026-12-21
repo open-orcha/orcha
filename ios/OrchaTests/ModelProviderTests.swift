@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Orcha
 
@@ -18,8 +19,16 @@ struct ModelProviderTests {
         #expect(ModelProvider.for(input) == .openai)
     }
 
+    @Test("Gemini model ids (current and retired) and runtime map to Google", arguments: [
+        "gemini", "gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite",
+        "gemini-2.5-pro", "gemini-4-hydrogen", " GEMINI-HELIUM ", "Google",
+    ])
+    func google(_ input: String) {
+        #expect(ModelProvider.for(input) == .google)
+    }
+
     @Test("Unknown, blank or nil map to nil", arguments: [
-        nil, "", "   ", "default", "gemini-2.5-pro", "llama3", "foo3", "aider", "mistral-o1x",
+        nil, "", "   ", "default", "llama3", "foo3", "aider", "mistral-o1x",
     ] as [String?])
     func none(_ input: String?) {
         #expect(ModelProvider.for(input) == nil)
@@ -28,7 +37,30 @@ struct ModelProviderTests {
     @Test func labelsAndAssets() {
         #expect(ModelProvider.claude.label == "Claude")
         #expect(ModelProvider.openai.label == "OpenAI")
+        #expect(ModelProvider.google.label == "Google")
         #expect(ModelProvider.claude.assetName == "BrandClaude")
         #expect(ModelProvider.openai.assetName == "BrandOpenAI")
+        #expect(ModelProvider.google.assetName == "BrandGemini")
+    }
+
+    @Test @MainActor func pickerGroupsGeminiUnderGoogleAfterOpenAI() throws {
+        let json = #"""
+        {"models":[
+         {"id":"gemini-4-carbon","name":"Gemini 4 Carbon","runtime":"gemini"},
+         {"id":"llama3","name":"Llama 3","runtime":"ollama"},
+         {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","runtime":"codex"},
+         {"id":"gemini-4-neon","name":"Gemini 4 Neon","runtime":"gemini"},
+         {"id":"claude-opus-5-5","name":"Opus 5.5","runtime":"claude"},
+         {"id":"gemini-helium","name":"Gemini Helium","runtime":"gemini"},
+         {"id":"gemini-3.5-flash-lite","name":"Gemini 3.5 Flash-Lite","runtime":"gemini"}
+        ]}
+        """#
+        let models = try JSONDecoder().decode(ModelsResponse.self, from: Data(json.utf8)).models
+        let groups = ModelPickerSheet.groups(models)
+        #expect(groups.map(\.0) == ["Claude", "OpenAI", "Google", "ollama"])
+        let google = groups.first { $0.0 == "Google" }?.1.map(\.id) ?? []
+        #expect(google == ["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite"])
+        // The group header's mark resolves from its label.
+        #expect(ModelProvider.for("Google") == .google)
     }
 }

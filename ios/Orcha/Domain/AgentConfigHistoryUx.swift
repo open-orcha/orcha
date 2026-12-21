@@ -44,7 +44,7 @@ enum AgentConfigHistoryUx {
             return text ?? "Default"
         case "provider":
             guard let text else { return "Unknown" }
-            return ["claude": "Claude", "codex": "Codex"][text] ?? text
+            return ["claude": "Claude", "codex": "Codex", "gemini": "Gemini"][text] ?? text
         default:
             guard let text, !text.isEmpty else { return "Not set" }
             return text

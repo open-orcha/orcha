@@ -198,7 +198,7 @@ object AgentConfigHistoryUx {
             "autonomy_override" -> if (text == null) "Inherit project" else mapOf("plan" to "Plan", "pr" to "PR", "full" to "Full")[text] ?: text
             "reasoning_effort" -> if (text.isNullOrEmpty()) "Default" else text.replaceFirstChar { it.uppercase() }
             "model" -> text ?: "Default"
-            "provider" -> if (text == null) "Unknown" else mapOf("claude" to "Claude", "codex" to "Codex")[text] ?: text
+            "provider" -> if (text == null) "Unknown" else mapOf("claude" to "Claude", "codex" to "Codex", "gemini" to "Gemini")[text] ?: text
             else -> if (text.isNullOrEmpty()) "Not set" else text
         }
     }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GH #423: comment attachments downloaded for Share live only here (see AndroidManifest provider). -->
+<paths>
+    <cache-path name="attachments" path="attachments/" />
+</paths>

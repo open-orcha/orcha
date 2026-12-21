@@ -1,18 +1,18 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, Bug, ChevronRight, Compass, FileText, Footprints, Layers, ListPlus, Maximize2, Wrench } from "../../map/kit/icons";
+import { ArrowUpRight, ChevronRight, Compass, FileText, ListPlus, Maximize2, Wrench } from "../../map/kit/icons";
 import { WorkOutputs, WorkSection, WorkSummary, type WorkOutput, type WorkTile } from "../work/work-done";
 import { ScoreRing } from "../score-ring";
 import { Tooltip } from "../../../../components/primitives";
 import type { QaRunKind } from "../../runQa";
-import { Button, buttonVariants } from "../../map/kit";
+import { Button, SeverityTag } from "../../map/kit";
 import { EXPLORER_STOPPED, missionsPhrase, type BriefingSource, type Exploration, type ExplorationResult, type Lens, type LensGrade, type WalkCounts } from "../explorations";
-import { fmtDuration } from "../../map/kit";
 import type { Finding, TargetKind } from "../explorations";
 import { cn } from "../../map/kit";
 import { CharterGlyph } from "./charter-list";
-import { featureOutcomeCount, featureOutcomeDetail, featureOutcomeTitle, FeatureOutcomes } from "./feature-outcomes";
+import { featureOutcomeCount, FeatureOutcomes } from "./feature-outcomes";
 import { JourneyPaths } from "./journeys";
-import { CHARTER_LABEL, findingsByLens, journeyPaths, lensLabel, pickedLenses, readLine, scoreNote } from "./model";
+import { CHARTER_LABEL, findingsByLens, journeyPaths, lensLabel, pickedLenses, readLine, scoreNote, topFindings, type LensFindings } from "./model";
+import { Tabs, type TabDef } from "../../runs/replay/tabs";
 import { FindingsByLens } from "./report-findings";
 import { FindingButtons, type FindingActions } from "./finding-actions";
 import { nextStepFinding, nextStepInput } from "./finding-input";
@@ -78,14 +78,80 @@ function LensBars({ result, lenses }: { result: ExplorationResult; lenses: Lens[
   );
 }
 
-/** The done view's tiles: the same four on every exploration. */
-function statTiles(result: ExplorationResult, steps: number): WorkTile[] {
-  return [
-    { label: "Screens", value: String(result.screens) },
-    { label: "Steps", value: String(result.steps || steps) },
-    { label: "Studied", value: fmtDuration(result.study_s) },
-    { label: "Explored", value: fmtDuration(Math.max(0, result.duration_s - result.study_s)) },
-  ];
+/** The snapshot's tiles: what a reader decides on. How long it took is in the title row. */
+function statTiles(result: ExplorationResult, steps: number, groups: readonly LensFindings[], journeys: readonly { outcome: string }[]): WorkTile[] {
+  const judged = groups.reduce((n, g) => n + g.agent.length, 0);
+  const measured = groups.reduce((n, g) => n + g.measured.reduce((m, x) => m + x.count, 0), 0);
+  const tiles: WorkTile[] = [{ label: "Findings", value: String(judged), hint: measured ? `and ${measured} measured` : undefined }];
+  if (journeys.length) tiles.push({ label: "Journeys passed", value: `${journeys.filter((j) => j.outcome === "passed").length} of ${journeys.length}` });
+  if (result.walks?.total) tiles.push({ label: "Flows walked", value: `${result.walks.walked} of ${result.walks.total}` });
+  tiles.push({ label: "Screens", value: String(result.screens) }, { label: "Steps", value: String(result.steps || steps) });
+  // One row of four: the steps give way first.
+  return tiles.slice(0, 4);
+}
+
+export const REPORT_TABS = ["summary", "findings", "coverage", "measured", "background", "activity"] as const;
+export type ReportTab = (typeof REPORT_TABS)[number];
+
+/** The tab a link asks for, when the run has it: else Findings for a `#finding-…` link, else Summary. */
+export function reportTabOf(asked: string | null, has: readonly ReportTab[], findingLink: boolean): ReportTab {
+  const t = has.find((k) => k === asked);
+  if (t) return t;
+  return findingLink ? "findings" : "summary";
+}
+
+/**
+ * The Summary tab's findings: the few the agent judged, most severe first, each opening in
+ * Findings, and the measured checks as one line of counts.
+ */
+function TopFindings({ groups, onOpen }: { groups: readonly LensFindings[]; onOpen: (fingerprint: string | null) => void }) {
+  const { top, more, measured } = useMemo(() => topFindings(groups), [groups]);
+  if (!top.length && !measured.length) {
+    return (
+      <p className="rounded-lg border border-border bg-panel px-3 py-6 text-center text-sm text-muted" data-top-findings-empty>
+        No findings. Nothing filed against the lenses picked.
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2" data-top-findings>
+      {top.length ? (
+        <ul className="flex flex-col rounded-lg border border-border bg-panel p-1">
+          {top.map(({ finding: f, lens }) => (
+            <li key={f.fingerprint}>
+              <button
+                type="button"
+                onClick={() => onOpen(f.fingerprint)}
+                className="group flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-top-finding={f.fingerprint}
+              >
+                <SeverityTag severity={f.severity} />
+                <span className="min-w-0 flex-1 font-medium text-fg">{f.title}</span>
+                <span className="shrink-0 text-xs text-muted">{lensLabel(lens)}</span>
+                <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
+        {measured.length ? (
+          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-measured-rollup>
+            <span>Measured checks</span>
+            {measured.map((m) => (
+              <span key={m.label} className="inline-flex items-center gap-1.5 text-fg-2">
+                {m.label}
+                <span className="tabular text-muted">{m.count}</span>
+              </span>
+            ))}
+          </span>
+        ) : null}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onOpen(null)} data-open-findings>
+          {more ? `All findings (${more} more)` : "All findings"} <ArrowUpRight />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /** A next step that starts work: a person's call, so anyone else sees why they cannot. */
@@ -253,10 +319,11 @@ function NextSteps({
 }
 
 /**
- * The report of a finished exploration: the verdict and scores, what Orcha learned, the
- * charter's outcome, the journeys (when they were walked), findings by lens, and next
- * steps. Score rings count up, findings cascade in and journeys draw as paths; under reduced
- * motion they fade.
+ * The report of a finished exploration. The snapshot stays on top: the score, the verdict, the
+ * lens bars and a few tiles. Everything else sits behind tabs, so a reader gets the answer first
+ * and opens the detail they want: Summary (top findings, next steps), Findings, Coverage
+ * (walks, checks, charter, features, journeys, the screens walked), Measured, Background (what
+ * Embodent learned, the run's details, the written report) and Activity.
  */
 export function ExplorationReport({
   exploration,
@@ -269,9 +336,14 @@ export function ExplorationReport({
   walks,
   checks,
   walked,
+  measured,
+  details,
+  activity,
   dismissed = [],
   full,
   checked = null,
+  tab: askedTab = null,
+  onTab,
 }: {
   /** A check run's scenarios, passed of total. */
   checked?: { passed: number; total: number } | null;
@@ -284,16 +356,25 @@ export function ExplorationReport({
   onRun: (kind: QaRunKind) => void;
   /** A session's drafts (the debrief line with Review drafts): one of its outputs. */
   drafts?: ReactNode;
-  /** The session's walks: outputs too, right after the drafts. */
+  /** The session's walks. */
   walks?: ReactNode;
   /** A check run's verdicts. */
   checks?: ReactNode;
   /** The walked-screens map. */
   walked?: ReactNode;
+  /** The measured-report reader, when the audit measured anything. */
+  measured?: ReactNode;
+  /** Every fact of the run (the title row keeps a few). */
+  details?: ReactNode;
+  /** The run's log. */
+  activity?: ReactNode;
   /** Findings a person set aside, kept with Reopen. */
   dismissed?: readonly Finding[];
   /** The session's written report. */
   full?: ReactNode;
+  /** The tab the URL asks for; the page keeps it there. */
+  tab?: string | null;
+  onTab?: (tab: ReportTab) => void;
 }) {
   const result = exploration.result as ExplorationResult;
   const lenses = useMemo(() => pickedLenses(exploration.lenses, result), [exploration.lenses, result]);
@@ -301,8 +382,22 @@ export function ExplorationReport({
   const briefing = exploration.briefing;
   const read = briefing ? readLine(exploration.study, briefing.sources_read, Boolean(exploration.context?.trim())) : null;
   const showJourneys = journeys.length > 0 && ((result.journeys?.length ?? 0) > 0);
+  const groups = useMemo(() => findingsByLens(result, lenses), [result, lenses]);
   // The same unit as the lens tabs: one row per measured check, not per screen it was seen on.
-  const findingCount = useMemo(() => findingsByLens(result, lenses).reduce((n, g) => n + g.total, 0), [result, lenses]);
+  const findingCount = useMemo(() => groups.reduce((n, g) => n + g.total, 0), [groups]);
+  const hasCoverage = Boolean(walks || (checks && !checked) || exploration.charter.length || result.features?.length || showJourneys || walked);
+  const hasBackground = Boolean(briefing || details || full);
+  const has = REPORT_TABS.filter(
+    (k) => k === "summary" || k === "findings" || (k === "coverage" && hasCoverage) || (k === "measured" && measured) || (k === "background" && hasBackground) || (k === "activity" && activity),
+  );
+  // Without a page to keep it in the URL, the tab lives here.
+  const [localTab, setLocalTab] = useState<string | null>(null);
+  const tab = reportTabOf(onTab ? askedTab : localTab, has, typeof window !== "undefined" && window.location.hash.startsWith("#finding-"));
+  const setTab = onTab ?? setLocalTab;
+  // A top finding opens in Findings, on its own lens.
+  const [focus, setFocus] = useState<string | null>(null);
+  const TAB_LABEL: Record<ReportTab, string> = { summary: "Summary", findings: "Findings", coverage: "Coverage", measured: "Measured", background: "Background", activity: "Activity" };
+  const tabs: TabDef<ReportTab>[] = has.map((k) => ({ key: k, label: TAB_LABEL[k], count: k === "findings" && findingCount ? findingCount : undefined }));
 
   const stoppedNote = result.stopped_early ? (
           <div
@@ -323,7 +418,7 @@ export function ExplorationReport({
           </div>
   ) : null;
   return (
-    <div className="flex flex-col gap-8" data-face="report">
+    <div className="flex flex-col gap-5" data-face="report">
       <WorkSummary
         note={stoppedNote}
         ring={
@@ -336,120 +431,109 @@ export function ExplorationReport({
         }
         verdict={checked ? `${checked.passed} of ${checked.total} scenario${checked.total === 1 ? "" : "s"} passed${result.verdict ? ` · ${result.verdict}` : ""}` : result.verdict}
         aside={<LensBars result={result} lenses={lenses} />}
-        tiles={statTiles(result, steps)}
+        tiles={statTiles(result, steps, groups, showJourneys ? journeys : [])}
       />
 
-      {briefing ? (
-        <WorkSection title="What Embodent learned" id="learned">
-          <AppBrief briefing={briefing} />
-          {read ? (
-            <p className="text-xs text-muted" data-sources-read>
-              {read}
-            </p>
-          ) : null}
-          <SourceList sources={briefing.sources ?? []} />
-        </WorkSection>
-      ) : null}
+      <Tabs tabs={tabs} value={tab} onChange={(k) => { setFocus(null); setTab(k); }} />
 
-      <WorkSection title="What it produced" id="outputs">
-        <WorkOutputs
-          items={[
-            {
-              key: "findings",
-              icon: <Bug strokeWidth={1.75} />,
-              title: findingCount === 0 ? "No findings" : `${findingCount} ${findingCount === 1 ? "finding" : "findings"}`,
-              detail: findingCount === 0 ? "Nothing filed against the lenses picked." : "By lens, each with the step that shows it.",
-              action:
-                findingCount > 0 ? (
-                  <a href="#sec-findings" onClick={jump("sec-findings")} className={cn(buttonVariants({ size: "sm" }), "w-fit")} data-open-findings>
-                    Open findings
-                  </a>
-                ) : null,
-            },
-            ...(result.walks?.total
-              ? [
-                  {
-                    key: "walks",
-                    icon: <Footprints strokeWidth={1.75} />,
-                    ...walksOutput(result.walks),
-                    data: { "data-walks-output": String(result.walks.walked) },
-                    action: walks ? (
-                      <a href="#sec-walks" onClick={jump("sec-walks")} className={cn(buttonVariants({ size: "sm" }), "w-fit")} data-open-walks>
-                        See the walks
-                      </a>
-                    ) : null,
-                  },
-                ]
-              : []),
-            ...(result.features?.length
-              ? [{ key: "features", icon: <Layers strokeWidth={1.75} />, title: featureOutcomeTitle(result.features), detail: featureOutcomeDetail(result.features) }]
-              : []),
-          ]}
-        />
-        {drafts}
-      </WorkSection>
+      <div role="tabpanel" aria-label={TAB_LABEL[tab]} className="flex flex-col gap-8" data-report-tab={tab}>
+        {tab === "summary" ? (
+          <>
+            <WorkSection title="Top findings" id="top-findings">
+              <TopFindings
+                groups={groups}
+                onOpen={(fp) => {
+                  setFocus(fp);
+                  setTab("findings");
+                }}
+              />
+            </WorkSection>
+            {/* A check run's answer is its verdicts: they stay on the first tab. */}
+            {checked ? checks : null}
+            {drafts}
+            <WorkSection title="Next steps" id="next">
+              <NextSteps exploration={exploration} result={result} runFindings={runFindings} repro={repro} actions={actions} onRun={onRun} />
+            </WorkSection>
+          </>
+        ) : null}
 
-      {walks}
+        {tab === "findings" ? (
+          <WorkSection title="Findings by lens" id="findings" count={findingCount}>
+            <FindingsByLens
+              result={result}
+              lenses={lenses}
+              runFindings={runFindings}
+              repro={repro}
+              kind={asTargetKind(exploration.platform)}
+              actions={actions}
+              focus={focus}
+            />
+            <DismissedFindings findings={dismissed} actions={actions} />
+          </WorkSection>
+        ) : null}
 
-      {checks}
+        {tab === "coverage" ? (
+          <>
+            {walks}
 
-      {exploration.charter.length ? (
-        <WorkSection
-          title="The charter"
-          id="charter"
-          count={missionsPhrase(result.charter)}
-        >
-          {result.walks?.total && !(result.charter.covered + result.charter.partial + result.charter.bug + result.charter.blocked) ? (
-            <p className="text-xs text-muted" data-charter-after-walks>
-              Workflow pairing walks the flow queue first; these missions fill the time it leaves.
-              {result.walks.left ? ` ${result.walks.left} ${result.walks.left === 1 ? "flow was" : "flows were"} still queued, so none was started.` : ""}
-            </p>
-          ) : null}
-          <CharterOutcomes exploration={exploration} />
-        </WorkSection>
-      ) : null}
+            {checked ? null : checks}
 
-      {result.features?.length ? (
-        <WorkSection title={result.features.length === 1 ? "The feature" : "Feature by feature"} id="features" count={featureOutcomeCount(result.features)}>
-          <FeatureOutcomes features={result.features} />
-        </WorkSection>
-      ) : null}
+            {exploration.charter.length ? (
+              <WorkSection title="The charter" id="charter" count={missionsPhrase(result.charter)}>
+                {result.walks?.total && !(result.charter.covered + result.charter.partial + result.charter.bug + result.charter.blocked) ? (
+                  <p className="text-xs text-muted" data-charter-after-walks>
+                    Workflow pairing walks the flow queue first; these missions fill the time it leaves.
+                    {result.walks.left ? ` ${result.walks.left} ${result.walks.left === 1 ? "flow was" : "flows were"} still queued, so none was started.` : ""}
+                  </p>
+                ) : null}
+                <CharterOutcomes exploration={exploration} />
+              </WorkSection>
+            ) : null}
 
-      {showJourneys ? (
-        <WorkSection title="Journeys" id="journeys" count={`${journeys.filter((j) => j.outcome === "passed").length} of ${journeys.length} passed`}>
-          <JourneyPaths journeys={journeys} />
-        </WorkSection>
-      ) : null}
+            {result.features?.length ? (
+              <WorkSection title={result.features.length === 1 ? "The feature" : "Feature by feature"} id="features" count={featureOutcomeCount(result.features)}>
+                <FeatureOutcomes features={result.features} />
+              </WorkSection>
+            ) : null}
 
-      <WorkSection title="Findings by lens" id="findings" count={findingCount}>
-        <FindingsByLens
-          result={result}
-          lenses={lenses}
-          runFindings={runFindings}
-          repro={repro}
-          kind={asTargetKind(exploration.platform)}
-          actions={actions}
-        />
-        <DismissedFindings findings={dismissed} actions={actions} />
-      </WorkSection>
+            {showJourneys ? (
+              <WorkSection title="Journeys" id="journeys" count={`${journeys.filter((j) => j.outcome === "passed").length} of ${journeys.length} passed`}>
+                <JourneyPaths journeys={journeys} />
+              </WorkSection>
+            ) : null}
 
-      {walked}
+            {walked}
+          </>
+        ) : null}
 
-      {full}
+        {tab === "measured" ? measured : null}
 
-      <WorkSection title="Next steps" id="next">
-        <NextSteps exploration={exploration} result={result} runFindings={runFindings} repro={repro} actions={actions} onRun={onRun} />
-      </WorkSection>
+        {tab === "background" ? (
+          <>
+            {briefing ? (
+              <WorkSection title="What Embodent learned" id="learned">
+                <AppBrief briefing={briefing} />
+                {read ? (
+                  <p className="text-xs text-muted" data-sources-read>
+                    {read}
+                  </p>
+                ) : null}
+                <SourceList sources={briefing.sources ?? []} />
+              </WorkSection>
+            ) : null}
+            {details ? (
+              <WorkSection title="Run details" id="details">
+                {details}
+              </WorkSection>
+            ) : null}
+            {full}
+          </>
+        ) : null}
+
+        {tab === "activity" ? activity : null}
+      </div>
     </div>
   );
-}
-
-/** An in-page link: scrolls there without touching the page's own URL hash or params. */
-function jump(id: string) {
-  return (e: { preventDefault: () => void }) => {
-    e.preventDefault();
-    document.getElementById(id)?.scrollIntoView({ block: "start" });
-  };
 }
 
 /** What a person dismissed: out of the score, kept here so it can be reopened. */

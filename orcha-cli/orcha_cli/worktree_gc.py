@@ -59,8 +59,9 @@ STATES = (STATE_CLEAN, STATE_HAS_OUTPUT, STATE_UNMERGED, STATE_IN_USE, STATE_NOT
 # notifier_worktree_base.overlay_runtime_config (orcha.json, settings.json, orcha-tabs,
 # commands/orcha-*.md, .agents/skills/orcha-*) and with what `orcha init` places in a project
 # (.orcha/ stack folder, .codex/hooks.json, docs/orcha-project-preferences.md, the
-# .claude/.orcha-* runtime files) — a checkout handoff out of the main checkout carries those
-# into a worktree too. Matched with fnmatch against the POSIX relative path.
+# .claude/.orcha-* runtime files), plus the .gemini/settings.json a Gemini CLI run merges its
+# hooks into and the .agents/hooks.json an Antigravity (agy) run adds its hook set to — a checkout handoff out of the main checkout carries those into a worktree too.
+# Matched with fnmatch against the POSIX relative path.
 SCAFFOLDING_PATTERNS = (
     ".claude/orcha.json",
     ".claude/settings.json",
@@ -70,6 +71,8 @@ SCAFFOLDING_PATTERNS = (
     ".claude/.orcha-*",
     ".agents/skills/orcha-*",
     ".codex/hooks.json",
+    ".gemini/settings.json",
+    ".agents/hooks.json",
     ".orcha/*",
     "docs/orcha-project-preferences.md",
 )

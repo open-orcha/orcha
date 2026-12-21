@@ -33,6 +33,17 @@ missing.
   "not a bug" is remembered.
 
 ### Changed
+- The Codex model picker offers only the newest Codex models: GPT-6.3 Astra, GPT-6.2 Sol,
+  GPT-6.1 Terra and GPT-6 Luna (source: the installed Codex CLI's model list, 2026-12-14).
+  GPT-6 Astra, GPT-5.6 Sol/Terra/Luna, GPT-5.5, GPT-5.4, GPT-5.4 mini and GPT-5.3 Codex Spark are
+  removed. An agent saved on a removed model launches on its Codex replacement at once and moves
+  to it at the next idle boundary, with the change recorded once; it never falls back to Claude.
+  A project file saved with a removed Codex model imports that agent on the Codex replacement.
+  Historical runs, usage and prices are untouched. The web portal, iOS and Android apps all read
+  the list from the server.
+- Fable 5.1 is no longer offered for new model selections. Saved agents move to the supported
+  default at an idle launch boundary, with the change recorded once. Active runs and historical
+  model labels, usage and cost estimates are preserved; Fable 5.2 remains available (GH #432).
 - QA onboarding: a person's Run click now approves the agent's plan, so it goes straight on. Bringing your
   tests in is free and immediate: each one becomes a draft pointing at its file, with no agent. A stuck live
   pass says why, the cost shown is what the run really cost, and the estimate is realistic.
@@ -49,14 +60,22 @@ missing.
 - Failed automatic runs now wait 30 then 60 seconds before retrying, pause after three failures, and raise one Needs you request with the cause. Activity shows the actual provider error and lets a human resume after fixing it. Unfinished task runs lost in a notifier restart are requeued once; stopped, completed, and reassigned work is left alone. Desktop version: 1.2.1.
 - Desktop: the menu-bar popover no longer stays an empty dark panel after its
   renderer process dies; the next click opens a fresh one (GH #347).
+- Orcha's runtime files no longer show up in a project's `git status`. On every
+  project start, `.orcha/` (the stack's database, the `.env` with the master key,
+  GitHub tokens, logs) gets a `.gitignore` that ignores the folder, and the hidden
+  `.claude/.orcha-*` files (notifier heartbeat, pid and log files, attachments,
+  wake logs) are added to the repository's local `.git/info/exclude`. `git add -A`
+  no longer stages the stack's secrets, and Claude Code sessions started afterwards
+  no longer show the heartbeat and portal log as changed after nearly every
+  command. Nothing tracked is touched (GH #366).
 
 ### Added
 - Claude Fable 5.2 (`claude-fable-5-2`) is in the model catalog. The per-agent
-  model picker offers it next to Fable 5.1, the desktop Stats & Usage cost
+  model picker offers it, the desktop Stats & Usage cost
   estimate prices it ($8 input / $40 output / $0.20 cache read per million
   tokens), and the built-in LLM utility client sends it the `tool_choice: auto`
   request shape because it rejects a forced `tool_choice`. Opus 5.5 stays the
-  default model and Fable 5.1 stays selectable. Desktop version: 2.2.2.
+  default model. Desktop version: 2.2.2.
 - **QA for apps** (iOS, Android and web): agents can map an app, explore
   it, draft QA scenarios and check approved ones on a simulator, an emulator or a headless
   browser. `orcha qa enable` in a project gives its agents the `orcha-qa` tools (`orcha qa mcp`;
@@ -117,7 +136,7 @@ missing.
   The `orcha` CLI command, `ORCHA_*` env vars, API paths and the `orcha://`
   URL scheme are unchanged.
 - Claude model catalog refreshed to the current generation. The per-agent
-  model picker now offers Opus 5.5 and Sonnet 5.5 next to Fable 5.1, and
+  model picker now offers Opus 5.5 and Sonnet 5.5, and
   Opus 5.5 is the default for agents that never picked a model; Fable 5,
   Opus 5 and Sonnet 5 stay selectable so existing agents keep their choice.
   The built-in LLM utility client (onboarding roster drafts, digest

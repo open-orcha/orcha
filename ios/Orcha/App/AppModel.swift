@@ -51,6 +51,8 @@ final class AppModel {
     let api = OrchaApiClient()
     /// Desktop-published Claude / Codex plan limits (Projects card, Settings › Plan usage).
     let planUsage = PlanUsageModel()
+    /// Quality (QA) read state: loads only while a Quality view is on screen (README R4).
+    @ObservationIgnored private(set) lazy var qa = QaModel(api: api)
     private let webAuth = WebAuthSession()
     private var pollTask: Task<Void, Never>?
     /// Issue 3 — the live run-log collector; cancelled on leaving RunDetailScreen.
@@ -183,6 +185,14 @@ final class AppModel {
                 openContainer(id)
             }
         }
+        // Dev/UI-test seam: `-orchaOpenURL orcha://qa/<cid>?…` opens a Quality link on launch,
+        // as a tap on that link from outside the app would (no system "Open in" prompt).
+        if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-orchaOpenURL"),
+           idx + 1 < ProcessInfo.processInfo.arguments.count,
+           let url = URL(string: ProcessInfo.processInfo.arguments[idx + 1]),
+           let qa = QaLink.parse(appURL: url) {
+            openQa(cid: qa.cid, link: qa.link)
+        }
         // Dev/UI-test seam: `-orchaScanPayload <json>` runs a scanned QR payload
         // through the real pairing path on launch (what the scanner delegate calls).
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-orchaScanPayload"),
@@ -275,6 +285,25 @@ final class AppModel {
         }
         selectedTab = .home
         homePath = [route]
+    }
+
+    /// A Quality link from outside the app (`orcha://qa/<cid>?…`): open that project, land on
+    /// Home and build the stack so Back goes to Quality, then Home (README section 3).
+    func openQa(cid: String, link: QaLink) {
+        if selectedContainer?.id != cid {
+            guard containers.contains(where: { $0.id == cid }) else {
+                // A project this phone has not paired: keep the open project and say the item
+                // is not available, with Open Quality for that project (agreed with Android).
+                guard selectedContainer != nil else { return }
+                selectedTab = .home
+                homePath = [.qa(.unavailable)]
+                return
+            }
+            openContainer(cid)
+        }
+        selectedTab = .home
+        qa.applyLink(link, cid: cid)
+        homePath = link.homePath.map(WorkspaceRoute.qa)
     }
 
     func renameContainer(_ id: String, to name: String) {
@@ -589,6 +618,10 @@ final class AppModel {
         defer { loading = false }
         do {
             let snap = try await api.snapshot(sel.baseUrl, sel.id)
+            // The person (or a Quality link) switched project while this answer was out:
+            // it belongs to the old project, so it must not replace the new one's data
+            // or switch the selection back.
+            guard selectedContainer?.id == sel.id else { return }
             snapshot = snap
             // Resolve the human identity lazily for projects paired via discovery:
             // match the connection's operator alias first (the same person across a
@@ -618,8 +651,10 @@ final class AppModel {
             // answer and a second one is configured, try it and swap on success —
             // the working path stays active for every subsequent call. Symmetric,
             // so it also swaps back to LAN when the remote path is the dead one.
+            guard selectedContainer?.id == sel.id else { return }
             if let remote = sel.remoteBaseUrl, !remote.isEmpty,
-               let snap = try? await api.snapshot(remote, sel.id) {
+               let snap = try? await api.snapshot(remote, sel.id),
+               selectedContainer?.id == sel.id {
                 var swapped = sel
                 swapped.baseUrl = remote
                 swapped.remoteBaseUrl = sel.baseUrl
@@ -856,9 +891,10 @@ final class AppModel {
         runStreamNote = nil
     }
 
-    /// Append rows with the shared 400-row retention cap (classify happens at append, never render).
+    /// Append rows with the shared 400-row retention cap (classify happens at append, never render);
+    /// streamed Gemini text chunks join the row before them.
     private func appendFeed(_ rows: [RunFeedRow]) {
-        runFeed.append(contentsOf: rows)
+        RunFeed.append(rows, to: &runFeed)
         if runFeed.count > 400 { runFeed.removeFirst(runFeed.count - 400) }
     }
 
@@ -1252,7 +1288,7 @@ final class AppModel {
             case let .line(seq, line):
                 if seq > maxSeq {
                     maxSeq = seq
-                    rows.append(contentsOf: RunFeed.classifyLine(line))
+                    RunFeed.append(RunFeed.classifyLine(line), to: &rows)
                 }
             case let .done(_, status):
                 rows.append(RunFeedRow(type: "done", label: "run-complete", text: status))

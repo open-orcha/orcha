@@ -204,6 +204,23 @@ enum MobileUx {
         return fresh + existing
     }
 
+    struct ThreadRow: Identifiable {
+        let id: String
+        let message: TaskMessageDto
+    }
+
+    /// Stable `ForEach` keys for the task thread: the message id, or the row's position when a
+    /// message has no id (or repeats one). A reload or "Load earlier" then keeps each bubble's
+    /// state (an open attachment viewer, GH #423) on its own message.
+    static func threadRows(_ messages: [TaskMessageDto]) -> [ThreadRow] {
+        var seen = Set<String>()
+        return messages.enumerated().map { i, m in
+            var key = m.messageId.map { "m:" + $0 } ?? "i:\(i)"
+            if !seen.insert(key).inserted { key = "i:\(i)" }
+            return ThreadRow(id: key, message: m)
+        }
+    }
+
     /// Append an `after_seq` turns delta, dropping any seq already held (monotonic dedup).
     static func appendTurns(_ existing: [TurnDto], delta: [TurnDto]) -> [TurnDto] {
         let have = Set(existing.map { $0.seq })

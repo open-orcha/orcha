@@ -55,14 +55,16 @@ KEYTEST_LOG = logging.getLogger("orcha.llm-key-test")
 # Same discipline as /settings/llm-key: human-gated writes, never return plaintext, 503 w/o master key.
 
 
-_KEY_PREFIX = {"anthropic": "sk-ant-", "xai": "xai-", "openai": "sk-"}
+_KEY_PREFIX = {"anthropic": "sk-ant-", "xai": "xai-", "openai": "sk-", "gemini": "AIza"}
 
 # Agent-only key slots (migration 071): a provider the universal client can't call yet (no catalog
 # models) but whose key an AGENT RUNTIME can use — OpenAI for Codex. It gets a key row so a user
 # with no ChatGPT subscription can bill Codex agent runs to an API key. The env override
 # (ORCHA_LLM_API_KEY) never applies to these slots: it is the helpers' key, not an agent key.
-_AGENT_ONLY_PROVIDERS = {"openai": "OpenAI"}
+_AGENT_ONLY_PROVIDERS = {"openai": "OpenAI", "gemini": "Gemini"}
 _OPENAI_MODELS_URL = "https://api.openai.com/v1/models"
+# Gemini API model list: an authenticated GET that spends no tokens (key in a header, never the URL).
+_GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"
 
 
 def _mask_provider_key(provider: str, hint: Optional[str]) -> Optional[str]:
@@ -144,6 +146,32 @@ def _ping_openai_key(candidate: str) -> dict:
     except Exception as e:  # noqa: BLE001 - network failure is a verdict, not a 500
         KEYTEST_LOG.warning("openai key test failed: %s", type(e).__name__)
         return {"ok": False, "detail": "couldn't reach the OpenAI API"}
+
+
+def _ping_gemini_key(candidate: str) -> dict:
+    """Credential ping for an agent-only Gemini key: GET the Gemini API model list (no tokens
+    spent). Never echoes the key; a 400/401/403 is ok=False, never a 500."""
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(
+        _GEMINI_MODELS_URL,
+        headers={"x-goog-api-key": candidate},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 - fixed https URL
+            if 200 <= resp.status < 300:
+                return {"ok": True, "detail": "key accepted by the Gemini API"}
+            return {"ok": False, "detail": f"Gemini API answered HTTP {resp.status}"}
+    except urllib.error.HTTPError as e:
+        KEYTEST_LOG.warning("gemini key test failed: HTTP %s", e.code)
+        if e.code in (400, 401, 403):
+            return {"ok": False, "detail": "Google rejected the key (invalid or revoked)"}
+        return {"ok": False, "detail": f"Gemini API answered HTTP {e.code}"}
+    except Exception as e:  # noqa: BLE001 - network failure is a verdict, not a 500
+        KEYTEST_LOG.warning("gemini key test failed: %s", type(e).__name__)
+        return {"ok": False, "detail": "couldn't reach the Gemini API"}
 
 
 def _ping_provider_key(provider: str, candidate: str) -> dict:
@@ -358,6 +386,8 @@ def test_container_provider_key(cid: str, provider: str, body: LlmKeyTest, reque
             "detail": "no API key to test: none supplied, none stored, and ORCHA_LLM_API_KEY is unset",
         }
     if agent_only:
+        if provider == "gemini":
+            return _ping_gemini_key(candidate)
         return _ping_openai_key(candidate)
     return _ping_provider_key(provider, candidate)
 
@@ -385,20 +415,21 @@ def put_container_provider_key_agent_use(
 
     On: the notifier injects the key into every agent run on this project for the matching
     runtime (anthropic → Claude via ANTHROPIC_API_KEY; openai → Codex via CODEX_API_KEY +
-    OPENAI_API_KEY), so runs bill the API key instead of a Claude/ChatGPT subscription.
+    OPENAI_API_KEY; gemini → Gemini CLI via GEMINI_API_KEY), so runs bill the API key instead
+    of a Claude/ChatGPT subscription or a Google sign-in.
     Off (the default): nothing is injected — the CLI's own login is used, unchanged.
 
     Same gate as storing the key: owner-or-manage_keys, human actor, audit-logged. Only the
-    anthropic and openai keys can serve an agent runtime (400 otherwise); a key must be stored
-    first (409) — the env override is never handed to agents."""
+    anthropic, openai and gemini keys can serve an agent runtime (400 otherwise); a key must be
+    stored first (409) — the env override is never handed to agents."""
     if not _valid_uuid(cid):
         raise HTTPException(400, "container_id is not a valid UUID")
     runtime = _AGENT_KEY_RUNTIME.get(provider)
     if not runtime or not _key_provider(provider):
         raise HTTPException(
             400,
-            f"'{provider}' keys can't be used for agent runs (only anthropic → Claude "
-            "and openai → Codex)",
+            f"'{provider}' keys can't be used for agent runs (only anthropic → Claude, "
+            "openai → Codex and gemini → Gemini)",
         )
     with db_cursor() as (conn, cur):
         _require_container(cur, cid)

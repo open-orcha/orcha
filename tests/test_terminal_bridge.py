@@ -271,7 +271,7 @@ async def test_handle_connection_passes_target_model_runtime_to_spawn(monkeypatc
             return {"agent_id": "HUMAN", "kind": "human", "alias": "Boss"}
         if url.endswith("/agents/AID/persona"):
             return {"agent_id": "AID", "kind": "ai", "alias": "Vault",
-                    "model": "gpt-5.5", "model_runtime": "codex"}
+                    "model": "gpt-6.2-sol", "model_runtime": "codex"}
         return None
     monkeypatch.setattr(notifier, "_get_json", _get)
     captured = {}
@@ -281,8 +281,30 @@ async def test_handle_connection_passes_target_model_runtime_to_spawn(monkeypatc
     ws = _FakeWS("/terminal?agent_id=AID&actor_agent_id=HUMAN")
     await tb.handle_connection(ws, "http://x", "/base", quiet=True)
     assert captured["alias"] == "Vault"
-    assert captured["model"] == "gpt-5.5"             # the resolved model flows to the PTY
+    assert captured["model"] == "gpt-6.2-sol"             # the resolved model flows to the PTY
     assert captured["runtime"] == "codex"             # ...as does the runtime (Codex resumes as codex)
+
+
+@pytest.mark.asyncio
+async def test_live_spawn_uses_admitted_model_after_retirement(monkeypatch):
+    _wire_handle(monkeypatch)
+    previous_get = notifier._get_json
+    def get(url, **kwargs):
+        result = previous_get(url, **kwargs)
+        if url.endswith("/agents/AID/persona"):
+            result.update(model="claude-fable-5-1", model_runtime="claude")
+        return result
+    monkeypatch.setattr(notifier, "_get_json", get)
+    monkeypatch.setattr(tb, "claim_live_lease", lambda *a, **k: {
+        "claimed": True, "cold": False, "session_id": "old-pin", "cold_required": True,
+        "model": "claude-opus-5-5", "model_runtime": "claude",
+    })
+    captured = {}
+    monkeypatch.setattr(tb, "spawn_pty", lambda alias, cold, sid, cwd, **k:
+                        captured.update(cold=cold, **k) or (_DEAD_PID, os.open(os.devnull, os.O_RDONLY)))
+    await tb.handle_connection(_FakeWS("/terminal?agent_id=AID&actor_agent_id=HUMAN"), "http://x", "/base", quiet=True)
+    assert captured["model"] == "claude-opus-5-5"
+    assert captured["cold"] is True
 
 
 @pytest.mark.asyncio

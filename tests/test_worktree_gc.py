@@ -162,8 +162,8 @@ def test_scaffolding_allow_list_matches_what_quorate_copies():
     for path in (".claude/orcha.json", ".claude/settings.json", ".claude/orcha-tabs/Atlas.json",
                  ".claude/commands/orcha-done.md", ".claude/.orcha-wakes/Atlas-1.log",
                  ".claude/.orcha-notifier.log", ".claude/.orcha-attachments/deliverables/x/v1.md",
-                 ".agents/skills/orcha-done/SKILL.md", ".codex/hooks.json",
-                 ".orcha/migrations/001_init.sql", ".orcha/portal/static/styles.css",
+                 ".agents/skills/orcha-done/SKILL.md", ".codex/hooks.json", ".gemini/settings.json",
+                 ".agents/hooks.json", ".orcha/migrations/001_init.sql", ".orcha/portal/static/styles.css",
                  ".orcha/resident-logs/x.ndjson", "docs/orcha-project-preferences.md"):
         assert gc.is_scaffolding(path), path
     for path in ("prototypes/x.html", "qa-runs/r/1.png", "agent-live-test.md",

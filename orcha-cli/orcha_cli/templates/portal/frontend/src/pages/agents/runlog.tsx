@@ -23,7 +23,7 @@ import "./runlog.css";
 import { esc, shortId, relTime, clockTime } from "../../lib/format";
 import { actingHuman, useSnapshot } from "../../state/SnapshotProvider";
 import type { Agent, Run } from "../../types";
-import { classifyLine, selfAction, type LogEvent } from "../../lib/classify";
+import { classifyLine, joinDelta, selfAction, type LogEvent } from "../../lib/classify";
 import { nearBottom, pinToBottom } from "../../lib/logScroll";
 import { FilesChanged, parseDiffFiles } from "../../components/FilesChanged";
 import { runBlobSource } from "../../components/filePreview/sources";
@@ -56,11 +56,14 @@ function logRow(e: LogRow, isNew: boolean): string {
   return `<div class="ln t-${t}${plain ? " is-plain" : ""}${isNew ? " new" : ""}"><span class="gut">${e.detail ? "›" : ""}</span><span class="ty">${plain ? "" : esc(e.label || t)}</span><span class="tx">${esc(logRowText(e))}${det}</span></div>`;
 }
 const CHEV = '<svg class="" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5 10 12l5-4.5"/></svg>';
+// the row each log element ends with, so a streamed text chunk (Gemini delta) can grow it
+const lastRow = new WeakMap<HTMLElement, LogRow>();
 export function appendLine(logEl: HTMLElement, e: LogRow): void {
   // read BEFORE insert; pinToBottom pins instantly, so a followed log reads
   // back exactly at the bottom here no matter how tall the last row was
   // (a smooth-animated pin would read mid-animation and kill the follow).
   const atBottom = nearBottom(logEl);
+  lastRow.set(logEl, e);
   if (e.sec != null) {
     logEl.insertAdjacentHTML("beforeend", `<div class="sec"><span class="chev">${CHEV}</span><span>${esc(e.sec)}</span></div>`);
   } else {
@@ -71,6 +74,23 @@ export function appendLine(logEl: HTMLElement, e: LogRow): void {
   // cap length so a long live stream can't grow unbounded
   while (logEl.children.length > 400 && logEl.firstElementChild) logEl.removeChild(logEl.firstElementChild);
   if (atBottom) pinToBottom(logEl);
+}
+/** appendLine for classified rows: a delta chunk joins the row before it (rewritten in place)
+ *  instead of painting a row per chunk. */
+export function appendEvents(logEl: HTMLElement, evts: LogEvent[]): void {
+  for (const e of evts) {
+    const last = logEl.lastElementChild;
+    const joined = last ? joinDelta(lastRow.get(logEl), e) : null;
+    if (!last || !joined) {
+      appendLine(logEl, e);
+      continue;
+    }
+    const atBottom = nearBottom(logEl);
+    last.insertAdjacentHTML("afterend", logRow(joined, false));
+    last.remove();
+    lastRow.set(logEl, joined);
+    if (atBottom) pinToBottom(logEl);
+  }
 }
 // delegated log clicks: a details "Copy" copies that row's detail text; clicking a
 // .sec hides/shows lines until the next .sec (wireSections)
@@ -151,7 +171,7 @@ export function startRunStream(logEl: HTMLElement, agentId: string, runId: strin
       if (d && typeof d.seq === "number" && typeof d.line === "string") {
         if (d.seq <= maxSeq) return; // monotonic — drops reconnect replay
         maxSeq = d.seq;
-        classifyLine(d.line).forEach((e) => appendLine(logEl, e));
+        appendEvents(logEl, classifyLine(d.line));
       }
     };
   }
@@ -174,7 +194,7 @@ export function paintFinished(logEl: HTMLElement, run: Pick<Run, "output" | "sta
     appendLine(logEl, { type: "narrate", label: "log", text: "(no captured output)" });
   } else {
     output.split("\n").forEach((line) => {
-      if (line.trim()) classifyLine(line).forEach((e) => appendLine(logEl, e));
+      if (line.trim()) appendEvents(logEl, classifyLine(line));
     });
   }
 }
@@ -853,6 +873,7 @@ export function useRunActivity(agentId: string, runId: string | null): { activit
     setEnded(false);
     if (!runId) return;
     let latest: string | null = null;
+    let partial: LogEvent | null = null; // streamed text chunks (Gemini delta) so far
     let stopped = false;
     // a replayed / bursty stream coalesces into one paint per frame
     const frame = frameScheduler(() => { if (!stopped) setActivity(latest); });
@@ -862,7 +883,10 @@ export function useRunActivity(agentId: string, runId: string | null): { activit
         return;
       }
       for (const e of classifyLine(m.line)) {
-        const t = activityText(e);
+        // a chunk alone is a fragment: the activity reads the text joined so far
+        const joined = joinDelta(partial, e);
+        partial = joined || (e.delta ? e : null);
+        const t = activityText(joined || e);
         if (t) latest = t;
       }
       frame.schedule();
@@ -991,11 +1015,12 @@ export function reduceLiveTurn(m: LiveTurnModel, msg: RunStreamMsg, at: number =
     return m;
   }
   if (o && (o.type === "user" || o.type === "system" || o.type === "result" || o.type === "rate_limit_event")) return m;
-  // other runtimes (Codex): complete messages are blocks, *_delta events stream the partial
+  // other runtimes (Codex, Gemini): complete messages are blocks, *_delta events (Codex) and
+  // delta chunks (Gemini `message` with delta:true) stream the partial
   const kind = String((o && ((o.msg && o.msg.type) || (o.event && o.event.type) || o.type)) || "");
   for (const e of classifyLine(msg.line)) {
     if (e.type === "narrate" && e.label === "narration" && e.text) {
-      if (/delta/i.test(kind)) m.partial += e.text;
+      if (e.delta || /delta/i.test(kind)) m.partial += e.text;
       else { m.blocks.push(e.text); m.partial = ""; }
     } else if (e.type === "tool" || (e.type === "decision" && e.label === "orcha-action")) {
       let input: unknown = {};

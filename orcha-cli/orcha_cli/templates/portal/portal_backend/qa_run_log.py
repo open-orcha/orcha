@@ -255,7 +255,55 @@ def _codex_lines(o: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
-_WANTED = re.compile(rb'"(?:type|subtype)"\s*:\s*"(?:assistant|result|rate_limit_event|api_retry|item\.completed)"')
+# Gemini CLI built-in tools under the Claude names tool_words knows; any other Gemini tool name
+# is an MCP tool (Gemini lists them by bare name, `server__tool` only on a clash).
+_GEMINI_TOOLS = {
+    "run_shell_command": "Bash",
+    "read_file": "Read",
+    "read_many_files": "Read",
+    "write_file": "Write",
+    "replace": "Edit",
+    "glob": "Glob",
+    "search_file_content": "Grep",
+    "grep_search": "Grep",
+    "list_directory": "LS",
+    "google_web_search": "WebSearch",
+    "web_fetch": "WebFetch",
+    "write_todos": "TodoWrite",
+    "save_memory": "TodoWrite",
+}
+
+
+def _gemini_lines(o: dict[str, Any]) -> list[dict[str, Any]]:
+    """The lines of one Gemini CLI stream-json event: a tool call, or the error a run ended on.
+    Its assistant text streams as small chunks, so it is not a line of its own here."""
+    kind = o.get("type")
+    at = o.get("timestamp")
+    if kind == "tool_use":
+        name = str(o.get("tool_name") or "")
+        claude_name = _GEMINI_TOOLS.get(name)
+        if claude_name is None:
+            server, _, tool = name.rpartition("__")
+            claude_name = f"mcp__{server or 'tools'}__{tool}"
+        row = tool_words(claude_name, o.get("parameters"))
+        return [{**row, "at": at}] if row else []
+    if kind == "result" and o.get("status") == "error":
+        error = o.get("error") if isinstance(o.get("error"), dict) else {}
+        said = plain(error.get("message")) or "The agent stopped with an error."
+        if re.search(r"\b429\b|resource[_ ]exhausted|quota", said, re.IGNORECASE):
+            return [{"kind": "limit", "level": "warn", "text": "The agent hit a rate limit and has to wait", "at": at}]
+        return [{"kind": "error", "level": "error", "text": said, "at": at}]
+    return []
+
+
+def _is_gemini_event(o: dict[str, Any]) -> bool:
+    kind = o.get("type")
+    if kind == "tool_use":
+        return "tool_name" in o
+    return kind == "result" and "subtype" not in o and ("stats" in o or "status" in o)
+
+
+_WANTED = re.compile(rb'"(?:type|subtype)"\s*:\s*"(?:assistant|result|rate_limit_event|api_retry|item\.completed|tool_use)"')
 
 
 def lines_of(raw: bytes) -> list[dict[str, Any]]:
@@ -269,6 +317,8 @@ def lines_of(raw: bytes) -> list[dict[str, Any]]:
         return []
     if not isinstance(o, dict):
         return []
+    if _is_gemini_event(o):
+        return _gemini_lines(o)
     return _codex_lines(o) if str(o.get("type", "")).startswith("item.") else _claude_lines(o)
 
 

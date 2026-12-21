@@ -199,6 +199,21 @@ export function folderBelongsTo(project: string, composeText: string | null, orc
   }
 }
 
+/** The no-Docker (native) variant (GH #289): `.claude/orcha.json` must say `runtime: "native"`
+ *  and name this project (`project_name`, else the folder's own name — the same rule as
+ *  nativeStacks.readNativeConfig). A compose file left from before a move off Docker is not
+ *  what starts the project any more, so it is not consulted. */
+export function nativeFolderBelongsTo(project: string, folder: string, orchaJson: string | null): boolean {
+  try {
+    const cfg = JSON.parse(orchaJson ?? 'null') as { runtime?: unknown; project_name?: unknown } | null
+    if (!cfg || cfg.runtime !== 'native') return false
+    const name = typeof cfg.project_name === 'string' && cfg.project_name ? cfg.project_name : path.basename(folder)
+    return `orcha-${name}` === project
+  } catch {
+    return false
+  }
+}
+
 /** A folder the cleanup may touch: absolute, normalised, not the filesystem root. */
 export function isSafeFolder(folder: string | null): folder is string {
   return (
@@ -304,12 +319,21 @@ export const SKILL_DIR = /^orcha-[a-z0-9-]+$/
 /** Directories that may be left empty by the cleanup; removed only when empty (rmdir). */
 export const MAYBE_EMPTY_DIRS = ['.claude/commands', '.agents/skills', '.agents', '.codex', '.orcha-worktrees', '.claude']
 
-/** The daemon pid files of a project (stopped daemons leave these behind). */
+/** The daemon pid files inside a project folder (stopped daemons leave these behind). */
+export function folderPidFiles(folder: string | null): string[] {
+  return folder ? [path.join(folder, '.claude', '.orcha-notifier.pid'), path.join(folder, '.claude', '.orcha-terminal-bridge.pid')] : []
+}
+
+/** The notifier pid file in the home folder. The container id in its name is what makes it
+ *  this project's: it is not in the project folder on purpose. */
+export function homePidFile(cid: string | null, home: string): string | null {
+  return cid && /^[A-Za-z0-9-]+$/.test(cid) ? path.join(home, '.orcha', `notifier-${cid}.pid`) : null
+}
+
+/** The daemon pid files of a project: those in its folder, then the one in the home folder. */
 export function daemonPidFiles(folder: string | null, cid: string | null, home: string): string[] {
-  const out: string[] = []
-  if (folder) out.push(path.join(folder, '.claude', '.orcha-notifier.pid'), path.join(folder, '.claude', '.orcha-terminal-bridge.pid'))
-  if (cid && /^[A-Za-z0-9-]+$/.test(cid)) out.push(path.join(home, '.orcha', `notifier-${cid}.pid`))
-  return out
+  const inHome = homePidFile(cid, home)
+  return [...folderPidFiles(folder), ...(inHome ? [inHome] : [])]
 }
 
 // ---- git worktrees ------------------------------------------------------------------------

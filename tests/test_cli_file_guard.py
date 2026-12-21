@@ -321,3 +321,45 @@ def test_codex_headless_gets_hook_trust_bypass_only_when_supported(monkeypatch):
     assert not notifier_headless.codex_supports_hook_trust_bypass(
         "/bin/broken", SimpleNamespace(subprocess=SimpleNamespace())
     )
+
+
+# ---- Antigravity CLI (agy) hook payloads (shape captured from agy 1.6.1, 2026-12-20) ------
+
+
+def _agy_payload(event, name="write_file", path="src/app.py", conv="c1", cwd=None):
+    return {
+        "hookEventName": event,
+        "conversationId": conv,
+        "cwd": str(cwd) if cwd else None,
+        "stepIdx": 2,
+        "toolCall": {"id": "call_1", "name": name, "args": {"Path": path, "Content": "hi"}},
+    }
+
+
+def test_agy_edit_is_locked_per_conversation_and_denied_in_agy_shape(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli_file_lock, "lock_root", lambda cwd: tmp_path / "locks")
+    monkeypatch.setenv("ORCHA_ALIAS", "gem")
+    assert _guard(monkeypatch, capsys, _agy_payload("PreToolUse", conv="holder", cwd=tmp_path)) == ""
+    record = json.loads(next((tmp_path / "locks").glob("*.json")).read_text())
+    assert record["owner"] == "holder"
+    monkeypatch.setenv("ORCHA_FILE_LOCK_WAIT_SECS", "0.3")
+    monkeypatch.setenv("ORCHA_FILE_LOCK_STALE_SECS", "600")
+    monkeypatch.setattr(cli_file_lock, "POLL_SECS", 0.05)
+    out = json.loads(_guard(monkeypatch, capsys,
+                            _agy_payload("PreToolUse", name="edit_file", conv="waiter", cwd=tmp_path)))
+    # agy blocks on a top-level decision printed with exit 0 (its hooks fail open otherwise)
+    assert out["decision"] == "deny" and "held by gem" in out["reason"]
+    # PostToolUse releases the holder's lock; a Stop releases everything left
+    assert _guard(monkeypatch, capsys, _agy_payload("PostToolUse", conv="holder", cwd=tmp_path)) == ""
+    assert _locks(tmp_path / "locks") == []
+    assert _guard(monkeypatch, capsys, _agy_payload("PreToolUse", path="b.py", conv="holder", cwd=tmp_path)) == ""
+    assert _guard(monkeypatch, capsys, {"hookEventName": "Stop", "conversationId": "holder", "cwd": str(tmp_path)}) == ""
+    assert _locks(tmp_path / "locks") == []
+
+
+def test_agy_non_edit_tools_take_no_lock(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli_file_lock, "lock_root", lambda cwd: tmp_path / "locks")
+    payload = _agy_payload("PreToolUse", name="run_command", cwd=tmp_path)
+    payload["toolCall"]["args"] = {"CommandLine": "ls"}
+    assert _guard(monkeypatch, capsys, payload) == ""
+    assert _locks(tmp_path / "locks") == []

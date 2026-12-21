@@ -15,6 +15,41 @@ import { useEffect, useState } from "react";
 import { getJSON } from "../api/client";
 import { registerTestReset } from "./testResets";
 
+/** Superseded Gemini ids → the model the server moves an agent on them to (mirror of
+ *  llm_catalog.MODEL_REPLACEMENTS, Gemini part; a target may itself be retired — follow it
+ *  with replacementModel). */
+export const GEMINI_MODEL_REPLACEMENTS: Readonly<Record<string, string>> = {
+  "gemini-4-hydrogen": "gemini-helium",
+  "gemini-4-argon": "gemini-4-carbon",
+  "gemini-3.8-flash": "gemini-helium",
+  "gemini-3.6-flash": "gemini-helium",
+  "gemini-3.5-flash": "gemini-helium",
+  "gemini-3.1-pro-preview": "gemini-4-carbon",
+  "gemini-3-pro-preview": "gemini-4-carbon",
+  "gemini-3-flash-preview": "gemini-helium",
+  "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
+  "gemini-2.5-pro": "gemini-helium",
+  "gemini-2.5-flash": "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
+};
+const RETIRED_MODEL_IDS = new Set<string>(["claude-fable-5-1", ...Object.keys(GEMINI_MODEL_REPLACEMENTS)]);
+
+/** Explicitly retired choices stay readable in history, but never reappear in pickers. */
+export function isRetiredModel(id: string | null | undefined): boolean {
+  return !!id && RETIRED_MODEL_IDS.has(id);
+}
+
+/** The current model a retired id moves to server-side (chains followed), or null when it has none (then the default applies). */
+export function replacementModel(id: string | null | undefined): string | null {
+  let cur = id || "";
+  for (let hop = 0; hop < 8 && isRetiredModel(cur); hop++) {
+    const next = GEMINI_MODEL_REPLACEMENTS[cur];
+    if (!next) return null;
+    cur = next;
+  }
+  return cur && cur !== id && !isRetiredModel(cur) ? cur : null;
+}
+
 export interface ModelInfo { id: string; name?: string }
 
 /** /api/models rows → {id, name?}. Tolerates bare string ids (older servers). */
@@ -32,7 +67,8 @@ export function normalizeModels(raw: unknown): ModelInfo[] {
 }
 
 /** Readable name for a model id the catalog doesn't name: "claude-opus-5-5" →
- *  "Opus 5.5", "claude-sonnet" → "Sonnet", "gpt-5" → "GPT-5". Display only —
+ *  "Opus 5.5", "claude-sonnet" → "Sonnet", "gpt-5" → "GPT-5",
+ *  "gemini-3.5-flash-lite" → "Gemini 3.5 Flash-Lite". Display only —
  *  the raw id stays in the tooltip and is what gets saved. */
 export function prettyModelId(id: string): string {
   const s = String(id || "").trim();
@@ -40,6 +76,14 @@ export function prettyModelId(id: string): string {
   const low = s.toLowerCase();
   const gpt = /^gpt-(.+)$/.exec(low);
   if (gpt) return "GPT-" + gpt[1].split("-").map((p) => (/^\d/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ").replace(/ (\d)/g, "-$1");
+  // agy's Orchestrators: a Neon or Carbon planner with a faster executor (`agy models` names)
+  if (low === "gemini-pro-orchestrator-neon") return "Orchestrator (Neon)";
+  if (low === "gemini-pro-orchestrator") return "Orchestrator (Carbon)";
+  const gem = /^gemini-(.+)$/.exec(low);
+  if (gem) {
+    const words = gem[1].replace(/flash-lite/g, "flash_lite").split("-").filter(Boolean);
+    return ["Gemini", ...words.map((p) => (p === "flash_lite" ? "Flash-Lite" : /^\d/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1)))].join(" ");
+  }
   const parts = low.replace(/^(claude|anthropic)-/, "").split("-").filter((p) => p && !/^\d{8}$/.test(p));
   const words: string[] = [];
   let nums: string[] = [];

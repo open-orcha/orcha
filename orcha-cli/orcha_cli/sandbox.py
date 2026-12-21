@@ -63,6 +63,9 @@ ENV_PASSTHROUGH = (
     # the project's OpenAI key gets it injected by notifier_agent_keys). The container has no
     # ~/.codex mount, so env auth is the only way Codex authenticates in a sandbox.
     "CODEX_API_KEY",
+    # Gemini CLI: API-key auth, the auth choice that goes with it, and the no-browser switch
+    # (hooks and tool servers ride in the mounted workspace's .gemini/settings.json).
+    "GEMINI_API_KEY", "GEMINI_CLI_AUTH_OVERRIDE", "NO_BROWSER",
     # Subscription (BYOC) auth: a `claude setup-token` long-lived OAuth token
     # reaches the container exactly like an API key does.
     "CLAUDE_CODE_OAUTH_TOKEN",

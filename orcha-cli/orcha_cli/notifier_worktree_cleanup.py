@@ -27,6 +27,8 @@ DIFF_EXCLUDES = (
     ":(exclude).claude/.orcha-*",
     ":(exclude).agents/skills/orcha-*",
     ":(exclude).codex/hooks.json",
+    ":(exclude).gemini/settings.json",
+    ":(exclude).agents/hooks.json",
     ":(exclude).orcha",
     ":(exclude)docs/orcha-project-preferences.md",
 )
@@ -48,6 +50,8 @@ SCAFFOLD_UNSTAGE = (
     ":(glob).agents/skills/orcha-*",
     ":(glob).agents/skills/orcha-*/**",
     ":(glob).codex/hooks.json",
+    ":(glob).gemini/settings.json",
+    ":(glob).agents/hooks.json",
     ":(glob).orcha/**",
     ":(glob)docs/orcha-project-preferences.md",
 )

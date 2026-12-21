@@ -72,12 +72,20 @@ enum ChromeAppearance {
         tab.backgroundColor = barBG
         tab.shadowColor = hairline
         let itemFont = titleFont(skin, 10, .medium)
+        // Count badges: the app's grey count pill (`LBadgeCount`: surface 3 + secondary text) on
+        // every tab, selected or not. It passes 4.5:1 in every skin and mode; the system red
+        // badge with white (3.55:1) does not (Quality design, README 6.2 item 9, Dana's ruling).
+        let badgeFill = dyn(\.surface3)
+        let badgeInk = dyn(\.text2)
         for layout in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
             layout.normal.iconColor = muted
             layout.normal.titleTextAttributes = [.foregroundColor: muted, .font: itemFont]
             layout.selected.iconColor = accent
             layout.selected.titleTextAttributes = [.foregroundColor: accent, .font: itemFont]
-            layout.normal.badgeBackgroundColor = accent
+            for state in [layout.normal, layout.selected] {
+                state.badgeBackgroundColor = badgeFill
+                state.badgeTextAttributes = [.foregroundColor: badgeInk]
+            }
         }
         let tabProxy = UITabBar.appearance()
         tabProxy.standardAppearance = tab

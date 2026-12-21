@@ -17,7 +17,7 @@ def _text(value):
 
 
 def last_error(output):
-    """Read Claude/Codex terminal errors and plain stderr; ignore retries and tool results."""
+    """Read Claude/Codex/Gemini terminal errors and plain stderr; ignore retries and tool results."""
     found = ""
     for line in (output or "").splitlines():
         try:
@@ -33,8 +33,13 @@ def last_error(output):
             continue
         kind = msg.get("type", "")
         text = ""
-        if kind == "result" and (msg.get("is_error") or str(msg.get("subtype", "")).startswith("error")):
+        if kind == "result" and msg.get("status") == "error":
+            # Gemini CLI's fatal end: {"type":"result","status":"error","error":{"message"}}.
+            text = _text(msg.get("error"))
+        elif kind == "result" and (msg.get("is_error") or str(msg.get("subtype", "")).startswith("error")):
             text = _text(msg.get("result")) or _text(msg.get("errors"))
+        elif kind == "error" and msg.get("severity") == "warning":
+            continue                          # Gemini CLI notice, not a failure
         elif kind in ("error", "turn.failed", "response.failed"):
             text = _text(msg.get("error")) or _text(msg.get("message"))
         elif kind in ("item.completed", "item.failed") and isinstance(msg.get("item"), dict):

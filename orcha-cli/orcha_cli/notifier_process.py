@@ -97,6 +97,10 @@ def _usage_from_log(log_path) -> dict:
             tail = f.read()
     except OSError:
         return {}
+    # A non-JSON tail line means a Claude/Codex result is still being written. Gemini CLI
+    # can print plain stderr text (a hook message) AFTER its result line, so its result is
+    # still read past such lines; the other runtimes keep the "not complete yet" answer.
+    partial = False
     for raw in reversed(tail.split(b"\n")):
         s = raw.strip()
         if not s:
@@ -104,9 +108,17 @@ def _usage_from_log(log_path) -> dict:
         try:
             obj = json.loads(s)
         except ValueError:
-            return {}                         # last line still being written → not complete
+            partial = True
+            continue
         if not isinstance(obj, dict):
             continue
+        if obj.get("type") == "result" and isinstance(obj.get("stats"), dict):
+            gemini = _gemini_usage(obj["stats"])
+            if gemini is not None:
+                return gemini
+            continue
+        if partial:
+            return {}                         # last line still being written → not complete
         if obj.get("type") == "result":
             usage = obj.get("usage") or {}
             if not isinstance(usage, dict):
@@ -157,6 +169,31 @@ def _codex_usage(obj: dict):
         "input_tokens": (total_in - cached_n) if total_in is not None else None,
         "output_tokens": output,
         "cache_read_input_tokens": cached_n if (cached is not None or total_in is not None) else None,
+        "cache_creation_input_tokens": 0,
+        "total_cost_usd": None,
+    }
+
+
+def _gemini_usage(stats: dict):
+    """Gemini metering: `gemini -o stream-json` ends with
+    `{"type":"result","status":…,"stats":{"total_tokens","input_tokens","output_tokens","cached",…}}`.
+    Gemini's input_tokens (prompt) INCLUDES the cached part, as OpenAI's does, so input_tokens
+    here is the uncached remainder. Thinking tokens are billed as output but the stream reports
+    them only inside total_tokens, so output is total minus prompt when that is larger. Gemini
+    reports no dollar figure — the portal estimates it from the agent's model."""
+    prompt = _codex_token(stats.get("input_tokens"))
+    cached = _codex_token(stats.get("cached"))
+    output = _codex_token(stats.get("output_tokens"))
+    total = _codex_token(stats.get("total_tokens"))
+    if prompt is None and output is None and total is None:
+        return None
+    cached_n = min(cached or 0, prompt) if prompt is not None else (cached or 0)
+    if total is not None and prompt is not None and total - prompt > (output or 0):
+        output = total - prompt
+    return {
+        "input_tokens": (prompt - cached_n) if prompt is not None else None,
+        "output_tokens": output,
+        "cache_read_input_tokens": cached_n,
         "cache_creation_input_tokens": 0,
         "total_cost_usd": None,
     }

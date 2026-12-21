@@ -97,6 +97,19 @@ object OrchaIcons {
         "M18 6 6 18",
         "m6 6 12 12",
     ) }
+    /** lucide "file": a comment's file attachment chip (GH #423). */
+    val File: ImageVector by lazy { lucide(
+        "file", false,
+        "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+        "M14 2v4a2 2 0 0 0 2 2h4",
+    ) }
+    /** lucide "share" (polyline + line as paths): the attachment viewer's Share action (GH #423). */
+    val Share: ImageVector by lazy { lucide(
+        "share", false,
+        "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8",
+        "M16 6L12 2L8 6",
+        "M12 2L12 15",
+    ) }
     val DesktopWindows: ImageVector by lazy { lucide(
         "monitor", false,
         "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2Z",

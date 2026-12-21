@@ -51,7 +51,7 @@ def parse_output_tail(tail):
     can garble the newest — either way the terminal record, when present, still
     parses. Claude runs end in a `{"type":"result", ...}` record (total_cost_usd +
     usage); Codex runs end in a turn-terminal event whose usage has tokens but no
-    cost. Absent / fully garbled / non-stream output → None (caller treats as
+    cost; Gemini runs end in a `result` record whose `stats` has tokens but no cost. Absent / fully garbled / non-stream output → None (caller treats as
     "this run reported nothing", contributing 0 and staying out of the N-of-M
     cost-coverage count).
     """
@@ -67,6 +67,17 @@ def parse_output_tail(tail):
             continue                         # truncated/garbled line — keep scanning up
         if not isinstance(obj, dict):
             continue
+        if (
+            obj.get("type") == "result"
+            and isinstance(obj.get("stats"), dict)
+            and "subtype" not in obj
+        ):                                   # Gemini terminal record — tokens, no USD
+            stats = obj["stats"]
+            return {
+                "cost": None,
+                "tokens_in": _int(stats.get("input_tokens")),
+                "tokens_out": _int(stats.get("output_tokens")),
+            }
         if obj.get("type") == "result":      # Claude terminal record
             usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
             return {

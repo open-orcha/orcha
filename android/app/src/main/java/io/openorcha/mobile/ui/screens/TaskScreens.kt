@@ -46,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import io.openorcha.mobile.domain.TaskInsightsUx
 import io.openorcha.mobile.ui.rememberTaskInsights
@@ -85,6 +87,7 @@ import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.domain.MarkdownLite
 import io.openorcha.mobile.domain.ActivityCopy
+import io.openorcha.mobile.domain.CommentAttachments
 import io.openorcha.mobile.domain.CommentExpansion
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.ui.OrchaUiState
@@ -141,6 +144,10 @@ fun TaskDetailScreen(
     onSendMessage: ((String) -> Unit)? = null,
     /** Reloads the workspace snapshot after a reassign / reviewer change (wire `viewModel::refreshSelected`). */
     onTaskChanged: (() -> Unit)? = null,
+    /** Quality: reads the task's QA for the Quality section (design board `task-qa`). Null = no section. */
+    quality: io.openorcha.mobile.ui.QualityController? = null,
+    /** A tap on a row of the Quality section. */
+    onOpenQuality: (QualityHomeOpen) -> Unit = {},
     /** W16: whether this task is a workflow member; null when Workflows are not available (legacy task page). */
     membership: io.openorcha.mobile.ui.TaskMembership? = null,
     /** W16: re-reads membership (and the member's workflow). */
@@ -184,6 +191,18 @@ fun TaskDetailScreen(
     }
     // Deliverables (web P2): own state too, see TaskDeliverablesController.
     val deliverables = rememberTaskDeliverables()
+    // Quality section: it loads only while this task page is open and the app is in front.
+    val qaCid = state.selectedContainer?.id
+    val qaTid = state.selectedTask?.id
+    val qaRes = quality?.projects?.collectAsState()?.value?.get(qaCid)?.taskQa?.get(qaTid) ?: io.openorcha.mobile.domain.QaResource()
+    val qaSection = if (quality == null) io.openorcha.mobile.domain.QaTaskSection.Hidden else io.openorcha.mobile.domain.QaTaskRules.section(qaRes)
+    val qaOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val qaScope = rememberQaScope()
+    LaunchedEffect(quality, qaCid, qaTid, qaOwner) {
+        if (quality != null && qaCid != null && qaTid != null) {
+            qaOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { quality.loadTaskQa(qaCid, qaTid) }
+        }
+    }
     val dlv by deliverables.state.collectAsState()
     var openDeliverable by remember { mutableStateOf<DeliverableDto?>(null) }
     LaunchedEffect(task?.id, task?.status, container?.baseUrl) {
@@ -408,10 +427,21 @@ fun TaskDetailScreen(
                     )
                 }
             }
+            if (qaSection != io.openorcha.mobile.domain.QaTaskSection.Hidden) {
+                item(key = "quality") {
+                    TaskQualitySection(
+                        section = qaSection,
+                        res = qaRes,
+                        onReload = { if (quality != null && qaCid != null && qaTid != null) qaScope.launch { quality.loadTaskQa(qaCid, qaTid) } },
+                        onOpen = onOpenQuality,
+                    )
+                }
+            }
             item(key = "panes") {
                 TaskDetailPanes(
                     task = task,
                     messages = state.taskMessages,
+                    loadAttachment = rememberAttachmentLoader(container?.baseUrl),
                     runs = state.taskRuns,
                     agents = agents,
                     tasks = state.snapshot?.tasks.orEmpty(),
@@ -836,6 +866,8 @@ private data class ActivityEntry(
     val glyph: String?,
     val text: String,
     val isMessage: Boolean,
+    /** GH #423: files and images posted with the comment, shown under its text. */
+    val attachments: List<CommentAttachments.Attachment> = emptyList(),
 )
 
 /** Rows the Activity pane lists (lifecycle + the latest [ACTIVITY_MESSAGE_LIMIT] messages); the tab count uses the same list. */
@@ -850,7 +882,13 @@ private fun activityEntries(task: TaskDto, messages: List<TaskMessageDto>): List
     }
     messages.takeLast(ACTIVITY_MESSAGE_LIMIT).forEachIndexed { i, m ->
         val author = m.authorAlias ?: if (m.isHuman) "you" else "system"
-        add(ActivityEntry(m.messageId ?: "m$i", m.createdAt ?: "", MobileUx.agoLabel(m.createdAt), author, !m.isHuman && m.authorId != null, null, ActivityCopy.humanize(m.body), true))
+        add(
+            ActivityEntry(
+                m.messageId ?: "m$i", m.createdAt ?: "", MobileUx.agoLabel(m.createdAt), author,
+                !m.isHuman && m.authorId != null, null, ActivityCopy.humanize(m.body), true,
+                attachments = CommentAttachments.parse(m.attachments),
+            ),
+        )
     }
 }.sortedBy { it.sortKey }
 
@@ -862,6 +900,7 @@ private fun activityEntries(task: TaskDto, messages: List<TaskMessageDto>): List
 internal fun TaskDetailPanes(
     task: TaskDto,
     messages: List<TaskMessageDto>,
+    loadAttachment: AttachmentLoader = NoAttachmentLoader,
     runs: List<RunDto>,
     agents: List<AgentDto>,
     tasks: List<TaskDto>,
@@ -884,7 +923,7 @@ internal fun TaskDetailPanes(
         AnimatedContent(pane, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pane") { current ->
             when (current) {
                 DetailPane.Activity -> ActivityTimeline(
-                    task, messages, agents, tasks,
+                    task, messages, agents, tasks, loadAttachment,
                     expandedIds = expandedIds,
                     onToggle = { id -> expandedIds = CommentExpansion.toggled(expandedIds.toSet(), id).toList() },
                     onOpenThread = onOpenThread,
@@ -902,6 +941,7 @@ private fun ActivityTimeline(
     messages: List<TaskMessageDto>,
     agents: List<AgentDto>,
     tasks: List<TaskDto>,
+    loadAttachment: AttachmentLoader,
     expandedIds: List<String>,
     onToggle: (String) -> Unit,
     onOpenThread: () -> Unit,
@@ -940,6 +980,8 @@ private fun ActivityTimeline(
                             onExpandedChange = { onToggle(e.id) },
                             reveal = reveal,
                         )
+                        // GH #423 / #378 design: outside the collapse, so a collapsed comment still shows them.
+                        CommentAttachmentList(e.attachments, loadAttachment, Modifier.padding(top = 4.dp))
                     }
                 }
             }

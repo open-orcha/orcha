@@ -58,6 +58,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         routeAuthCallback(intent)
+        // A Quality link that started the app applies one time: not again when the system
+        // re-creates the activity (rotation, theme change) with the same intent.
+        if (savedInstanceState == null) routeQualityLink(intent)
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -89,8 +92,10 @@ class MainActivity : ComponentActivity() {
                         AppRoute.RunDetail, AppRoute.Conversation ->
                             state.selectedAgent?.let { viewModel.openAgent(it.id) } ?: viewModel.showWorkspace()
                         AppRoute.GitHubIssueDetail, AppRoute.GitHubPullDetail -> viewModel.showGithubHub()
-                        AppRoute.TaskDetail, AppRoute.RequestDetail, AppRoute.AgentDetail, AppRoute.CreateTask, AppRoute.GitHubHub ->
-                            viewModel.showWorkspace()
+                        AppRoute.TaskDetail, AppRoute.RequestDetail -> viewModel.backFromDetail()
+                        AppRoute.AgentDetail, AppRoute.CreateTask, AppRoute.GitHubHub -> viewModel.showWorkspace()
+                        AppRoute.Quality, AppRoute.QaRun, AppRoute.QaFinding, AppRoute.QaDraft, AppRoute.QaRequest,
+                        AppRoute.QaUnavailable -> viewModel.qaBack()
                         AppRoute.Settings -> viewModel.closeSettings()
                         AppRoute.Workspace, AppRoute.AddContainer, AppRoute.Scanner ->
                             viewModel.showContainers()
@@ -104,6 +109,7 @@ class MainActivity : ComponentActivity() {
                     onTask = viewModel::openTask,
                     onRequest = viewModel::openRequest,
                     onAgent = { ref -> state.snapshot?.agents?.firstOrNull { it.id == ref || it.alias == ref }?.let { viewModel.openAgent(it.id) } },
+                    onQuality = { target -> openQualityChip(viewModel, target) },
                 )
                 CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks) {
                 Box(Modifier.fillMaxSize().paletteChromeBackground()) {
@@ -185,12 +191,48 @@ class MainActivity : ComponentActivity() {
                             onSearchQueryChange = viewModel::setSearchQuery,
                             onSwitchProject = viewModel::openContainer,
                             workflows = viewModel.workflows,
+                            quality = viewModel.quality,
+                            onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
                         )
+                    }
+
+                    AppRoute.Quality, AppRoute.QaRun, AppRoute.QaFinding, AppRoute.QaDraft, AppRoute.QaRequest,
+                    AppRoute.QaUnavailable -> {
+                        val cid = state.selectedContainer?.id
+                        val screen = state.qaStack.lastOrNull()
+                        if (cid == null || screen == null) {
+                            LaunchedEffect(Unit) { viewModel.showWorkspace() }
+                        } else {
+                            io.openorcha.mobile.ui.screens.QualityHost(
+                                screen = screen,
+                                controller = viewModel.quality,
+                                containerId = cid,
+                                onOpen = viewModel::qaOpen,
+                                onOpenTask = viewModel::openTask,
+                                onBack = viewModel::qaBack,
+                                waitingAsk = { agentId ->
+                                    io.openorcha.mobile.domain.QaRules.waitingAsk(
+                                        state.snapshot?.requests.orEmpty(),
+                                        agentId,
+                                        io.openorcha.mobile.domain.OrchaSelectors.humanAgent(state.snapshot)?.id,
+                                    )
+                                },
+                                onOpenAsk = viewModel::openRequest,
+                                landing = io.openorcha.mobile.ui.screens.QaLandingActions(
+                                    projectName = state.selectedContainer?.displayName,
+                                    onOpenQuality = { viewModel.qaShow(listOf(io.openorcha.mobile.domain.QaScreen.Quality), state.qaReturnTaskId) },
+                                    onSignIn = {
+                                        viewModel.beginSignInAgain(cid)
+                                        viewModel.signInWithGitHub(this@MainActivity)
+                                    },
+                                ),
+                            )
+                        }
                     }
 
                     AppRoute.TaskDetail -> TaskDetailScreen(
                         state = state,
-                        onBack = viewModel::showWorkspace,
+                        onBack = viewModel::backFromDetail,
                         onRefresh = viewModel::refreshSelectedTask,
                         onOpenThread = viewModel::openThread,
                         onOpenTask = viewModel::openTask,
@@ -201,6 +243,8 @@ class MainActivity : ComponentActivity() {
                         onOpenRun = viewModel::openRun,
                         onSendMessage = viewModel::sendTaskMessage,
                         onTaskChanged = viewModel::refreshSelected,
+                        quality = viewModel.quality,
+                        onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = state.selectedTask?.id) },
                         membership = run {
                             val ws = viewModel.workflows.state.collectAsState().value
                             val tid = state.selectedTask?.id
@@ -260,7 +304,7 @@ class MainActivity : ComponentActivity() {
 
                     AppRoute.RequestDetail -> RequestDetailScreen(
                         state = state,
-                        onBack = viewModel::showWorkspace,
+                        onBack = viewModel::backFromDetail,
                         onRespond = viewModel::respondSelectedRequest,
                         onClose = viewModel::closeSelectedRequest,
                         onNudge = viewModel::nudgeSelectedRequest,
@@ -407,6 +451,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         routeAuthCallback(intent)
+        routeQualityLink(intent)
+    }
+
+    /**
+     * `orcha://qa/<cid>?view=…` (PRD 7.2): opens the Quality item in its project. Each
+     * delivered intent applies one time. Any other link is left alone.
+     */
+    private fun routeQualityLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val link = io.openorcha.mobile.domain.QaLinks.parseOsLink(intent.dataString ?: return) ?: return
+        openQualityOsLink(viewModel, link)
     }
 
     /**
@@ -469,4 +524,61 @@ private fun Modifier.paletteChromeBackground(): Modifier {
             }
         },
     )
+}
+
+/**
+ * A tap on the Home card, a QA row of Needs you or the task page's Quality section: sets the
+ * filters the tap names, then shows the Quality screen it lands on. [returnTaskId] is the
+ * task page the tap came from (Back from the last Quality screen returns to it); null = Home.
+ */
+private fun openQuality(
+    viewModel: io.openorcha.mobile.ui.OrchaViewModel,
+    containerId: String?,
+    open: io.openorcha.mobile.ui.screens.QualityHomeOpen,
+    returnTaskId: String?,
+) {
+    val screen = when (open) {
+        is io.openorcha.mobile.ui.screens.QualityHomeOpen.Quality -> {
+            if (containerId != null && open.filters != null) viewModel.quality.setFilters(containerId, open.filters)
+            io.openorcha.mobile.domain.QaScreen.Quality
+        }
+        is io.openorcha.mobile.ui.screens.QualityHomeOpen.Request -> io.openorcha.mobile.domain.QaScreen.Request(open.id)
+        is io.openorcha.mobile.ui.screens.QualityHomeOpen.Run -> io.openorcha.mobile.domain.QaScreen.Run(open.id)
+    }
+    viewModel.qaShow(listOf(screen), returnTaskId)
+}
+
+/**
+ * A tap on a Quality link chip in message text (`/qa?view=…`). A section link selects that
+ * section (and the Platform chip, when the link names one) and shows the Quality screen. An
+ * item link opens the item; Back returns to the task page the chip was on, else Home.
+ */
+private fun openQualityChip(viewModel: io.openorcha.mobile.ui.OrchaViewModel, target: io.openorcha.mobile.domain.QaLinkTarget) {
+    val state = viewModel.uiState.value
+    val cid = state.selectedContainer?.id ?: return
+    val onQuality = io.openorcha.mobile.ui.qaRoute(state.qaStack.lastOrNull()) == state.route && state.qaStack.isNotEmpty()
+    val returnTaskId = when {
+        onQuality -> state.qaReturnTaskId
+        state.route == AppRoute.TaskDetail || state.route == AppRoute.TaskThread -> state.selectedTask?.id
+        else -> null
+    }
+    // Only a section link changes the section: an item link opens just the item (as iOS).
+    if (target is io.openorcha.mobile.domain.QaLinkTarget.Section) {
+        viewModel.quality.setFilters(cid) { io.openorcha.mobile.domain.QaNav.filtersForLink(target, it) }
+    }
+    viewModel.qaShow(io.openorcha.mobile.domain.QaNav.forChip(target, state.qaStack, onQuality), returnTaskId)
+}
+
+/**
+ * An OS link `orcha://qa/<cid>?…`: opens the project it names when this phone has paired it,
+ * sets the section the link selects, then shows the item on top of Quality, so Back goes
+ * Finding, Run, Quality, Home. A project this phone has not paired: the open project stays
+ * and the screen says "This item is no longer available".
+ */
+private fun openQualityOsLink(viewModel: io.openorcha.mobile.ui.OrchaViewModel, link: io.openorcha.mobile.domain.QaOsLink) {
+    val state = viewModel.uiState.value
+    val entry = io.openorcha.mobile.domain.QaNav.forOsLink(link, state.selectedContainer?.id, state.containers.map { it.id }) ?: return
+    if (entry.switchProject) viewModel.openContainer(entry.containerId)
+    viewModel.quality.setFilters(entry.containerId) { io.openorcha.mobile.domain.QaNav.filtersForLink(entry.target, it) }
+    viewModel.qaShow(io.openorcha.mobile.domain.QaNav.forLink(entry.target))
 }

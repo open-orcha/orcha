@@ -83,6 +83,7 @@ def claim_queued(cur, cid: str, who: dict, *, kind: str, platform: str, task_id:
     """The queued row an agent's new session takes, when one waits for its task."""
     if not task_id:
         return None
+    require_runnable_task(cur, cid, task_id)
     cur.execute(
         """SELECT * FROM qa_sessions
             WHERE container_id=%s AND task_id=%s AND kind=%s AND platform=%s AND status='running'
@@ -98,7 +99,7 @@ def claim_queued(cur, cid: str, who: dict, *, kind: str, platform: str, task_id:
     cur.execute(
         """UPDATE qa_sessions SET claimed_at=%s, started_at=%s, last_seen_at=%s, agent_id=%s,
                   device_name=COALESCE(%s, device_name), device_udid=COALESCE(%s, device_udid),
-                  app_id=COALESCE(%s, app_id), budget_minutes=COALESCE(%s, budget_minutes),
+                  app_id=COALESCE(%s, app_id), budget_minutes=COALESCE(budget_minutes, %s),
                   goal=COALESCE(%s, goal), draft_sources=COALESCE(%s, draft_sources)
             WHERE id=%s""",
         (at, at, at, who["id"], device_name, device_udid, app_id, budget_minutes, goal, draft_sources, sid),
@@ -106,11 +107,41 @@ def claim_queued(cur, cid: str, who: dict, *, kind: str, platform: str, task_id:
     return qs.load_session(cur, sid)
 
 
+def require_runnable_task(cur, cid: str, task_id: str) -> None:
+    """Cancellation also fences a new worker when no queued session remains."""
+    cur.execute("SELECT status FROM tasks WHERE id=%s AND container_id=%s" + sql.for_update(), (task_id, cid))
+    task = cur.fetchone()
+    if not task:
+        raise HTTPException(404, "This QA task no longer exists.")
+    if task['status'] in ('cancelled', 'completed'):
+        raise HTTPException(409, "This QA task already ended. Start a new run from Quality.")
+
+
+def cancel_sessions(cur, sessions: list[dict], actor_id: Optional[str], why: str) -> None:
+    """End active sessions in the caller's cancellation transaction; keep saved evidence."""
+    from portal_backend.agent_status import log_event
+
+    for s in sessions:
+        if s['status'] != 'running':
+            continue
+        sid = str(s['id'])
+        kept = {k: v for k, v in (qs._json(s.get('result'), {}) or {}).items()
+                if k not in ('waiting', 'starting', 'since')}
+        cur.execute("UPDATE qa_sessions SET status='cancelled', ended_at=%s, result=%s WHERE id=%s AND status='running'",
+                    (qs.now(), qs.dumps({**kept, 'error': why}), sid))
+        if cur.rowcount:
+            qs.end_open_walks(cur, sid, why)
+            log_event(cur, str(s['container_id']), 'human' if actor_id else 'system', actor_id,
+                      'qa_session', sid, 'qa_session_ended', {'status': 'cancelled', 'kind': s['kind'], 'reason': why})
+
+
 def queue_session(cur, cid: str, who: dict, *, kind: str, platform: str, task_id: Optional[str], goal: Optional[str],
                   budget_minutes: Optional[int], agent_id: Optional[str], name: Optional[str] = None,
                   series_id: Optional[str] = None, previous_id: Optional[str] = None, new_series: bool = False,
                   draft_sources: Optional[str] = None) -> dict:
     """A session waiting for its agent. In its series unless `new_series`."""
+    if task_id:
+        require_runnable_task(cur, cid, task_id)
     t = qs.target(cur, cid, platform) or {}
     if not new_series and not series_id:
         series_id, previous_id = series_of(cur, cid, kind, platform, goal)
@@ -124,6 +155,9 @@ def queue_session(cur, cid: str, who: dict, *, kind: str, platform: str, task_id
         (sid, cid, kind, platform, task_id, agent_id, t.get("device_name"), t.get("app_id"), budget_minutes, goal, name,
          series_id or sid, previous_id, at, at, at, draft_sources),
     )
+    # A person queued new work. This is a fresh allowance, unlike a device wait
+    # or the automatic replacement of an interrupted worker.
+    cur.execute("UPDATE qa_sessions SET result=%s WHERE id=%s", (qs.dumps({"new_allowance": True}), sid))
     return qs.load_session(cur, sid)
 
 
@@ -201,6 +235,16 @@ def _why_stopped(cur, s: dict) -> Optional[str]:
     waiting: that is the no-agent state, not a stop."""
     at = qs.now()
     start = _when(s.get("started_at"))
+    if s.get('task_id'):
+        cur.execute('SELECT status FROM tasks WHERE id=%s', (str(s['task_id']),))
+        task = cur.fetchone()
+        if task and task['status'] in ('cancelled', 'completed'):
+            return 'Its task already ended.'
+    if s.get('request_id'):
+        cur.execute('SELECT status FROM qa_requests WHERE id=%s', (str(s['request_id']),))
+        req = cur.fetchone()
+        if req and req['status'] not in ('requested', 'running'):
+            return 'Its QA request already ended.'
     if s.get("task_id") and s.get("agent_id"):
         # The worker died and a new one began the same run: this one can never finish.
         cur.execute("""SELECT 1 AS hit FROM qa_sessions
@@ -279,9 +323,11 @@ def sweep_all() -> None:
 
 def stop_reason(s: dict) -> Optional[str]:
     """Why a session ended short, in words; None while it runs and when it finished."""
+    result = qs._json(s.get("result"), None) or {}
+    if s.get("status") == "done" and result.get("stop_reason") == "time_limit":
+        return result.get("reason") or "Stopped at the time limit."
     if s.get("status") not in _STOP_DEFAULT:
         return None
-    result = qs._json(s.get("result"), None) or {}
     return result.get("error") or result.get("reason") or _STOP_DEFAULT[s["status"]]
 
 

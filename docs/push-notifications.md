@@ -209,7 +209,7 @@ unregister POST/DELETE bodies + swallowed-403 behavior. No XCUITest needed.
    `AuthKey_<KEYID>.p8` (one-time download; vault it). One key serves both
    sandbox and production.
 3. **Relay** — install per `deploy/push-relay/README.md`; add the `APNS_*` env
-   to `relay.env` (`APNS_TOPIC=io.openorcha.mobile.ios`, `APNS_ENV=sandbox`
+   to `relay.env` (`APNS_TOPIC=io.openorcha.mobile`, `APNS_ENV=sandbox`
    for dev/TestFlight-sandbox tokens, `production` for App Store/TestFlight
    builds — note TestFlight builds get PRODUCTION tokens); restart; healthz
    shows `"configured": true`.

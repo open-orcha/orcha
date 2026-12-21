@@ -20,6 +20,7 @@
  * Every surface (workspace header, sidebar, Agents board + roster) calls THIS.
  */
 import type { Agent, Run, Snapshot } from "../../types";
+import { prettyModelId } from "../../lib/models";
 import { leaseOf } from "../../lib/status";
 
 /** Is a host-side notifier serving this project's wakes? (stamp within ~2 min) */
@@ -149,5 +150,6 @@ export function humanizeModelId(id: string): string {
   const cl2 = /^claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)(?:-\d{8})?$/i.exec(s); // claude-3-5-sonnet-20241022
   if (cl2) return cl2[3].charAt(0).toUpperCase() + cl2[3].slice(1) + " " + cl2[1] + (cl2[2] ? "." + cl2[2] : "");
   if (/^gpt-/i.test(s)) return "GPT-" + s.slice(4);
+  if (/^gemini-/i.test(s)) return prettyModelId(s); // gemini-2.5-pro → "Gemini 2.5 Pro"
   return s;
 }

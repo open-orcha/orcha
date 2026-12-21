@@ -108,7 +108,11 @@ export function writeFailure(status: Status): string {
 }
 
 const failed = (reason: string): ProjectProviderKey => ({ state: 'failed', masked: null, reason })
-const allFailed = (reason: string): Record<KeyProvider, ProjectProviderKey> => ({ anthropic: failed(reason), openai: failed(reason) })
+const allFailed = (reason: string): Record<KeyProvider, ProjectProviderKey> => ({
+  anthropic: failed(reason),
+  openai: failed(reason),
+  gemini: failed(reason)
+})
 
 export interface ProviderKeys {
   get(): ProviderKeysState

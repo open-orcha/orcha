@@ -320,18 +320,26 @@ describe("Quality tab", () => {
     const page = await waitFor(() => { const el = document.querySelector<HTMLElement>("[data-exploration-detail]"); expect(el).not.toBeNull(); return el!; });
     await within(page).findByText("1 bug, 1 serious · 1 of 1 flow walked: 1 failed · 1 of 2 missions covered, 1 found a bug");
     expect(page.querySelector("[data-detail-goal]")).toHaveTextContent("Asked: Explore sign-up");
+    // the snapshot leads; the detail is one tab away
+    const openTab = (name: RegExp) => fireEvent.click(within(page).getByRole("tab", { name }));
+    expect(page.querySelector("[data-report-tab]")).toHaveAttribute("data-report-tab", "summary");
+    expect(page.querySelector("[data-top-finding='fd1']")).toHaveTextContent("Reset email never arrives");
+    expect(page.querySelector("[data-report-section='charter']")).toBeNull();
     // the briefing: readable fields only, nested objects are never dumped as JSON
-    expect(within(page).getByText("A notes app with sign-in")).toBeInTheDocument();
+    openTab(/^Background/);
+    expect(await within(page).findByText("A notes app with sign-in")).toBeInTheDocument();
     expect(within(page).getByText("Apple sign-in")).toBeInTheDocument();
     expect(page.textContent).not.toMatch(/[{}]/);
-    const charter = page.querySelector<HTMLElement>("[data-report-section='charter']")!;
+    openTab(/^Coverage/);
+    const charter = await waitFor(() => { const el = page.querySelector<HTMLElement>("[data-report-section='charter']"); expect(el).not.toBeNull(); return el!; });
     expect(within(charter).getByText("Reset a password")).toBeInTheDocument();
     expect(within(charter).getByText("The reset link never arrives")).toBeInTheDocument();
     expect(within(charter).getAllByText(/Bug found/).length).toBeGreaterThan(0);
     // the walk's name comes from the flow queue
     const walk = await waitFor(() => { const el = page.querySelector<HTMLElement>("[data-walk-outcome='failed']"); expect(el?.textContent).toMatch(/Reset a password/); return el!; });
     expect(walk.textContent).toMatch(/Failed at step 2 of 2: Get the email/);
-    const finding = page.querySelector<HTMLElement>("[data-report-finding='fd1']")!;
+    openTab(/^Findings/);
+    const finding = await waitFor(() => { const el = page.querySelector<HTMLElement>("[data-report-finding='fd1']"); expect(el).not.toBeNull(); return el!; });
     expect(within(finding).getByText("Reset email never arrives")).toBeInTheDocument();
     expect(within(finding).getByText("Major", { exact: false })).toBeInTheDocument();
     expect(within(finding).getByText("Nothing after 5 minutes")).toBeInTheDocument();
@@ -359,7 +367,7 @@ describe("Quality tab", () => {
   });
 
   it("web: page events on findings, the start URL app", async () => {
-    mount("/qa?view=sessions&platform=web&session=s7");
+    mount("/qa?view=sessions&platform=web&session=s7&part=findings");
     const sess = await waitFor(() => { const el = document.querySelector<HTMLElement>("[data-exploration-detail]"); expect(el).not.toBeNull(); return el!; });
     await within(sess).findByText("Desktop (1280×800)");
     const events = within(sess).getByRole("list", { name: "Page events" });
@@ -429,8 +437,8 @@ describe("Quality tab", () => {
     // what Start will run is shown before it runs
     expect(document.querySelector("[data-run-preview]")?.textContent).toContain("Explore the iOS app");
     fireEvent.click(screen.getByRole("tab", { name: /Options/ }));
-    fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "3" } });
-    expect(screen.getByRole("alert")).toHaveTextContent("between 5 and 240 minutes");
+    fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "-1" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("between 1 and 480 minutes");
     expect(start).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "30" } });
     fireEvent.change(screen.getByLabelText("Focus"), { target: { value: "password reset" } });
@@ -446,6 +454,73 @@ describe("Quality tab", () => {
         assignee_alias: "forge",
       },
     });
+  });
+
+  it.each(["", "0", "-1", "1.5", "481"])("Run time: invalid Minutes %j stays editable and cannot submit", async (value) => {
+    mount("/qa?view=run&kind=explore&chose=1");
+    const start = await screen.findByRole("button", { name: "Start" });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: /Options/ }));
+    const minutes = screen.getByLabelText("Minutes");
+    fireEvent.change(minutes, { target: { value } });
+    fireEvent.click(start);
+    expect(writes()).toHaveLength(0);
+    expect(minutes).toBeEnabled();
+    expect(minutes).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("checkbox", { name: "No limit" })).not.toBeChecked();
+    expect(start).toBeDisabled();
+    fireEvent.change(minutes, { target: { value: "45" } });
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[0].body.description).toContain("--minutes 45");
+    expect(writes()[1].body.budget_minutes).toBe(45);
+  });
+
+  it.each([20, 1, 480])("Run time: finite choice %i survives toggling No limit", async (value) => {
+    mount("/qa?view=run&kind=explore&chose=1");
+    const start = await screen.findByRole("button", { name: "Start" });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: /Options/ }));
+    const minutes = screen.getByLabelText("Minutes");
+    const unlimited = screen.getByRole("checkbox", { name: "No limit" });
+    expect(minutes).toHaveValue(20);
+    expect(unlimited).not.toBeChecked();
+    fireEvent.change(minutes, { target: { value: String(value) } });
+    fireEvent.click(unlimited);
+    expect(minutes).toBeDisabled();
+    expect(unlimited).toBeChecked();
+    expect(start).toBeEnabled();
+    expect(within(screen.getByRole("region", { name: "What will run" })).getByText("No limit")).toBeInTheDocument();
+    fireEvent.click(unlimited);
+    expect(minutes).toBeEnabled();
+    expect(minutes).toHaveValue(value);
+    fireEvent.click(start);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[0].body.description).toContain(`--minutes ${value}`);
+    expect(writes()[1].body.budget_minutes).toBe(value);
+  });
+
+  it("Run time: only explicit No limit allows unlimited work after clearing Minutes", async () => {
+    mount("/qa?view=run&kind=explore&chose=1");
+    const start = await screen.findByRole("button", { name: "Start" });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: /Options/ }));
+    const minutes = screen.getByLabelText("Minutes");
+    const unlimited = screen.getByRole("checkbox", { name: "No limit" });
+    fireEvent.change(minutes, { target: { value: "" } });
+    expect(start).toBeDisabled();
+    fireEvent.click(unlimited);
+    expect(start).toBeEnabled();
+    fireEvent.click(unlimited);
+    expect(minutes).toBeEnabled();
+    expect(minutes).toHaveValue(null);
+    expect(start).toBeDisabled();
+    fireEvent.click(unlimited);
+    fireEvent.click(start);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[0].body.description).toContain("--minutes 0");
+    expect(writes()[1].body.budget_minutes).toBe(0);
   });
 
   it("Run check: no agent is one clear state, never a form with a disabled button", async () => {

@@ -69,8 +69,11 @@ def test_migration_042_exists_and_is_next_sequential():
     # 098 adds the device a Quality step runs on (qa_requests.device); 099 a task's own choice to go
     # to Quality when it finishes (tasks.qa_on_done); 100 imported Quality reports (qa_reports);
     # 101 run conditions on scenarios, findings, requests and sessions.
-    # 102 the Mobile App Release: step kinds, watch readings, templates, finding fixes.
-    assert numbers[-1] == 102, f"102 must be the latest migration, saw {numbers[-1]:03d}"
+    # 102 identifies each pending launch separately for safe failed-start cleanup.
+    # 103 adds the project reply style and per-conversation/per-task overrides.
+    # 104 widens the conversation and task overrides with the three reply lengths.
+    # 105 the Mobile App Release: step kinds, watch readings, templates, finding fixes.
+    assert numbers[-1] == 105, f"105 must be the latest migration, saw {numbers[-1]:03d}"
 
 
 def test_agents_git_email_column_applied(db):

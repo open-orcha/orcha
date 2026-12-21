@@ -163,6 +163,7 @@ export function measuredFindingOf(m: QaMeasured): ResultFinding {
     severity: (["blocker", "major", "minor", "cosmetic", "info"].includes(m.severity) ? m.severity : "info") as ResultFinding["severity"],
     title: m.summary,
     source: "measured",
+    kind: m.kind,
     ...(m.screen_key ? { screen: m.screen_key } : {}),
     ...(m.step_seq != null ? { step_seq: m.step_seq } : {}),
     ref_id: m.id,

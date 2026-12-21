@@ -71,6 +71,13 @@ describe("agentKeyView", () => {
   it("no manage_keys authority → locked", () => {
     expect(agentKeyView({ provider: "openai", stored: true, agent_runtime: "codex" }, false).disabledReason).toBe("locked");
   });
+  it("Gemini: ON = Gemini CLI on the key, OFF = Antigravity CLI on the person's Google sign-in", () => {
+    const on = agentKeyView({ provider: "gemini", stored: true, use_for_agents: true, agent_runtime: "gemini" }, true);
+    expect(on.stateText).toBe("On — Gemini runs on this project use Gemini CLI and bill this API key.");
+    const off = agentKeyView({ provider: "gemini", stored: true, use_for_agents: false, agent_runtime: "gemini" }, true);
+    expect(off.stateText).toBe("Off — Gemini runs use Antigravity CLI on your own Google sign-in (Google One).");
+    expect(providerUnsetCopy("gemini")).toMatch(/Without it they use Antigravity CLI on your Google sign-in/);
+  });
   it("OpenAI's empty-row copy points at Codex agent runs", () => {
     expect(providerUnsetCopy("openai")).toMatch(/Codex agents on the OpenAI API/);
     expect(providerUnsetCopy("xai")).toMatch(/Use-cases on this provider/);

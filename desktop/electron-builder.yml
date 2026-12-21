@@ -68,6 +68,7 @@ mac:
   # so Gatekeeper opens the app on a normal double-click — no right-click→Open
   # or xattr/quarantine workaround needed. Credentials are supplied via
   # environment variables and are NEVER committed:
+  #   CSC_NAME ............................... a keychain identity name, or
   #   CSC_LINK / CSC_KEY_PASSWORD ............ the .p12 cert + its password
   #   APPLE_API_KEY / _KEY_ID / _ISSUER ...... App Store Connect key (notarize)
   # See scripts/dist-mac-signed.sh, which sources .env.signing.local (gitignored).

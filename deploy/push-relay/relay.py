@@ -25,7 +25,7 @@ Environment:
   APNS_KEY_ID    Apple key id of the .p8 APNs auth key
   APNS_TEAM_ID   Apple Developer team id
   APNS_KEY_P8    path to the .p8 key file
-  APNS_TOPIC     the app bundle id (io.openorcha.mobile.ios)
+  APNS_TOPIC     the app bundle id (io.openorcha.mobile)
   APNS_ENV       sandbox | production (default sandbox)
   RELAY_BIND     host:port to bind (default 127.0.0.1:8787)
 

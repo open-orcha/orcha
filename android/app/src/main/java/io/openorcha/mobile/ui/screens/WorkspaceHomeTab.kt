@@ -57,6 +57,11 @@ import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.WorkspaceTab
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
+import io.openorcha.mobile.domain.NeedsYouRow
+import io.openorcha.mobile.domain.QaRules
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import io.openorcha.mobile.ui.components.ExpandableCommentText
 import io.openorcha.mobile.ui.components.ExpandableText
 import io.openorcha.mobile.ui.components.LAvatar
@@ -94,12 +99,19 @@ internal fun HomeTab(
     /** W17: workflows waiting on an owner decision (limit reached, stalled, missing outcome, ask owner). */
     ownerDecisions: List<io.openorcha.mobile.data.WorkflowDetailDto> = emptyList(),
     onOpenWorkflow: (String) -> Unit = {},
+    /** Quality read state: the Home card loads through it while Home is on screen. */
+    quality: io.openorcha.mobile.ui.QualityController? = null,
+    onOpenQuality: (QualityHomeOpen) -> Unit = {},
+    /** The one Needs you row list (also the Home tab badge); null = build it here from the lists above, with no QA row. */
+    needsRows: List<io.openorcha.mobile.domain.NeedsYouRow>? = null,
     /** GH #378: a task's newest comment in full (Home's Updates only carry its first 140 characters); null on failure. */
     loadNewestComment: suspend (taskId: String) -> TaskMessageDto? = { null },
 ) {
     val snapshot = state.snapshot ?: return
-    val decisions = ownerDecisions.mapNotNull { w -> io.openorcha.mobile.domain.WorkflowLogic.ownerBar(w)?.let { w to it } }
-    val needsCount = planApprovals.size + verifications.size + requestsForMe.size + decisions.size
+    val rows = needsRows ?: io.openorcha.mobile.domain.NeedsYouRows.build(
+        io.openorcha.mobile.domain.NeedsYou(planApprovals, verifications, requestsForMe), null, ownerDecisions,
+    )
+    val needsCount = rows.size
     val active = homeActiveWork(snapshot.tasks)
     val activity = snapshot.tasks
         .mapNotNull { t -> t.messageSummary?.last?.let { m -> t to m } }
@@ -131,6 +143,11 @@ internal fun HomeTab(
                 Spacer(Modifier.height(LSpace.m))
                 PlanUsageCard(planUsage, onOpen = { showPlanUsage = true })
             }
+            // Quality card: after the usage card, directly above Needs you. It draws nothing on an older Orcha.
+            val qualityCid = state.selectedContainer?.id
+            if (quality != null && qualityCid != null) {
+                QualityHomeCard(quality, qualityCid, onOpenQuality, Modifier.padding(top = LSpace.m))
+            }
             HomeObjectiveEditor(state)
         }
 
@@ -139,23 +156,30 @@ internal fun HomeTab(
                 if (needsCount == 0) {
                     HomeQuietRow("Nothing needs you right now.")
                 } else Column {
-                    planApprovals.forEach { task ->
-                        NeedsYouTaskRow(task, kind = "Plan", tint = Orcha.palette.warn) { onPlanSheet(task) }
-                    }
-                    verifications.forEach { task ->
-                        NeedsYouTaskRow(task, kind = "Verify", tint = Orcha.palette.ok) { onVerifySheet(task) }
-                    }
-                    requestsForMe.forEach { req ->
-                        NeedsYouRequestRow(req, snapshot.agents) { onOpenRequest(req.id) }
-                    }
-                    decisions.forEach { (w, bar) ->
-                        LRow(
-                            title = bar.second,
-                            subtitle = w.title,
-                            onClick = { onOpenWorkflow(w.id) },
-                            leading = { LStatusGlyph("blocked") },
-                            trailing = { TrailingMeta("Decide", Orcha.palette.warn, null) },
-                        )
+                    rows.forEach { row ->
+                        when (row) {
+                            is NeedsYouRow.QaTimeLimit -> NeedsYouQaRow(
+                                title = "Approve time limit",
+                                line = listOfNotNull(
+                                    QaRules.timeLimitLine(row.request),
+                                    MobileUx.agoLabel(row.request.createdAt)?.removeSuffix(" ago"),
+                                ).joinToString(" · "),
+                            ) { onOpenQuality(QualityHomeOpen.Request(row.request.id)) }
+                            is NeedsYouRow.QaDrafts -> NeedsYouQaRow(
+                                title = QaRules.draftsRowTitle(row.count),
+                                line = QaRules.draftsRowPlatforms(row.platforms),
+                            ) { onOpenQuality(QualityHomeOpen.Quality { it.draftsToReview() }) }
+                            is NeedsYouRow.Plan -> NeedsYouTaskRow(row.task, kind = "Plan", tint = Orcha.palette.warn) { onPlanSheet(row.task) }
+                            is NeedsYouRow.Verify -> NeedsYouTaskRow(row.task, kind = "Verify", tint = Orcha.palette.ok) { onVerifySheet(row.task) }
+                            is NeedsYouRow.Request -> NeedsYouRequestRow(row.request, snapshot.agents) { onOpenRequest(row.request.id) }
+                            is NeedsYouRow.WorkflowDecision -> LRow(
+                                title = row.title,
+                                subtitle = row.workflow.title,
+                                onClick = { onOpenWorkflow(row.workflow.id) },
+                                leading = { LStatusGlyph("blocked") },
+                                trailing = { TrailingMeta("Decide", Orcha.palette.warn, null) },
+                            )
+                        }
                     }
                 }
             }
@@ -337,6 +361,39 @@ private fun NeedsYouTaskRow(task: TaskDto, kind: String, tint: androidx.compose.
         leading = { LStatusGlyph(task.status) },
         trailing = { TrailingMeta(kind, tint, task.planMessage?.createdAt ?: task.startedAt ?: task.createdAt) },
     )
+}
+
+/**
+ * A Quality row in Needs you (board `home`): the title, then the violet QA tag and one line
+ * under it. One TalkBack element that reads "title, QA, line". The line wraps; nothing is cut off.
+ */
+@Composable
+private fun NeedsYouQaRow(title: String, line: String, onClick: () -> Unit) {
+    val p = Orcha.palette
+    val spoken = listOf(title, "QA", line).filter { it.isNotBlank() }.joinToString(", ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = LSpace.m, vertical = LSpace.s)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick { onClick(); true }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LSpace.s),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LTag("QA", tint = p.violet)
+                if (line.isNotBlank()) Text(line, style = ltype(LType.Meta), color = p.text2)
+            }
+        }
+        androidx.compose.material3.Icon(OrchaIcons.ChevronRight, contentDescription = null, tint = p.muted)
+    }
 }
 
 @Composable

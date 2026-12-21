@@ -1,13 +1,22 @@
-"""Start isolated one-shot Codex workers for pending conversation turns."""
+"""Start isolated one-shot Codex or Gemini workers for pending conversation turns."""
 
 from __future__ import annotations
+
+from .launch_model import admitted_candidate
 
 import pathlib
 import sys
 import time
 
 from . import notifier_startup_preflight as _preflight
+from .notifier_reply_style import (
+    chat_reply_style,
+    delivered_style,
+    forget_delivered,
+    turn_style_note,
+)
 from .notifier_routing_handoff import carry_previous_checkout
+from .notifier_runtime import RUNTIME_GEMINI, _is_one_shot_cli_runtime
 
 
 def _answered_through(turns) -> int:
@@ -16,6 +25,12 @@ def _answered_through(turns) -> int:
         [turn.get("seq", 0) for turn in turns if turn.get("role") == "agent"],
         default=0,
     )
+
+
+def _runtime_for(services, candidate) -> str:
+    """The one-shot runtime serving this conversation (Codex unless the model is Gemini)."""
+    runtime = services._normalize_runtime(candidate.get("model_runtime"))
+    return runtime if _is_one_shot_cli_runtime(runtime) else services.RUNTIME_CODEX
 
 
 def start_candidate(
@@ -29,9 +44,11 @@ def start_candidate(
     quiet,
     dry_run,
 ) -> None:
-    """Claim, launch, and register one pending Codex conversation turn."""
+    """Claim, launch, and register one pending Codex or Gemini conversation turn."""
     if live_residents.get(conv_id) is not None:
         return
+    runtime = _runtime_for(services, candidate)
+    label = "Gemini" if runtime == RUNTIME_GEMINI else "Codex"
     turns = (
         services._get_json(
             f"{api_base}/api/agents/{candidate['agent_id']}"
@@ -51,7 +68,7 @@ def start_candidate(
     if dry_run:
         if not quiet:
             print(
-                "[notifier] DRY-RUN would start Codex conversation worker "
+                f"[notifier] DRY-RUN would start {label} conversation worker "
                 f"for {candidate.get('agent_alias')}"
             )
         return
@@ -72,17 +89,19 @@ def start_candidate(
             "kind": "conversation",
             "event": "conversation_turn",
             "lease_kind": "ephemeral",
+            "expected_model_runtime": runtime,
         },
     )
     if not (claim and claim.get("claimed")):
         if not quiet:
             print(
-                "[notifier] Codex conversation skip "
+                f"[notifier] {label} conversation skip "
                 f"{candidate.get('agent_alias')} — "
                 f"{(claim or {}).get('reason', 'claim failed')}"
             )
         return
 
+    candidate = admitted_candidate(candidate, claim)
     in_git = services._is_git_repo(base_cwd)
     worktree, branch = (
         services._provision_resident_worktree(base_cwd, conv_id)
@@ -113,7 +132,7 @@ def start_candidate(
     ) and not quiet:
         # #288: never block a resident boot on a carry; the previous checkout is preserved as-is.
         print(
-            f"[notifier] Codex conversation {candidate.get('agent_alias')} — starting without "
+            f"[notifier] {label} conversation {candidate.get('agent_alias')} — starting without "
             "the uncommitted files of its previous checkout (preserved; use Bring-in to collect)",
             file=sys.stderr,
         )
@@ -129,6 +148,15 @@ def start_candidate(
         prompt = services._codex_resume_prompt(
             candidate.get("agent_alias"), pending
         )
+        # Reply style: a resumed session keeps its first prompt, so a changed style (or, when
+        # the last one is unknown, the current style) rides on the resume prompt.
+        style_note = turn_style_note(
+            chat_reply_style(candidate),
+            delivered=delivered_style(conv_id),
+        )
+        if style_note:
+            prompt = f"{style_note}\n\n{prompt}"
+        style_sent = style_note is not None
         persona = None
     else:
         prompt = services._conversation_worker_prompt(
@@ -144,6 +172,7 @@ def start_candidate(
         persona = services._build_persona(
             api_base, candidate["agent_id"], lane="conversation"
         )
+        style_sent = True
     token = services._mint_embodiment_token(
         api_base, candidate["agent_id"], "conversation", "headless"
     )
@@ -157,10 +186,11 @@ def start_candidate(
         system_prompt=persona,
         model=candidate.get("model"),
         reasoning_effort=candidate.get("reasoning_effort"),
-        runtime=services.RUNTIME_CODEX,
+        runtime=runtime,
         resume_session_id=session_id if use_resume else None,
         log_path=log_path,
-        last_message_path=reply_path,
+        # Gemini has no last-message file; its reply is read from the stream log.
+        last_message_path=reply_path if runtime == services.RUNTIME_CODEX else None,
         run_token=token,
         conversation=True,
         spawn_info=_spawn_info,
@@ -174,22 +204,30 @@ def start_candidate(
             candidate,
             conv_id,
             kind="codex_conversation_failed",
-            reason="The Codex worker process could not be launched.",
+            reason=f"The {label} worker process could not be launched.",
             release_lease=True,
             quiet=quiet,
         )
         return
+    # This launch carries style rules (the cold persona, or the resume prompt's style note). The
+    # worker may still die before Codex reads them (an aborted launch below, a crash, a stop), so
+    # the session's style stays unknown until the turn's reply is posted (see
+    # notifier_codex_conversation.finish); a retry meanwhile states the current style again.
+    if style_sent:
+        forget_delivered(conv_id)
     _run_payload = {
         "wake_kind": "ephemeral",
         "wake_event": "conversation_turn",
         "log_path": str(log_path) if log_path else None,
         "pid": process.pid,
-        "runtime": services.RUNTIME_CODEX,
+        "runtime": runtime,
         "conversation_id": conv_id,
         "conversation_ack_ts": candidate.get(
             "conversation_ack_ts"
         ),
-        "last_message_path": str(reply_path) if reply_path else None,
+        "last_message_path": (
+            str(reply_path) if reply_path and runtime == services.RUNTIME_CODEX else None
+        ),
         "worktree": worktree,
         "branch": branch,
         "base_cwd": base_cwd,
@@ -220,13 +258,13 @@ def start_candidate(
         return
     _preflight.record_success(conv_id)
     live_residents[conv_id] = {
-        "runtime": services.RUNTIME_CODEX,
+        "runtime": runtime,
         "proc": process,
         "agent_id": candidate["agent_id"],
         "conversation_id": conv_id,
         "alias": candidate.get("agent_alias"),
         "log_path": log_path,
-        "last_message_path": reply_path,
+        "last_message_path": reply_path if runtime == services.RUNTIME_CODEX else None,
         "worktree": worktree,
         "branch": branch,
         "base_cwd": base_cwd,
@@ -238,6 +276,8 @@ def start_candidate(
         "sandbox_container_id": _spawn_info.get("sandbox_container_id"),
         "conversation_ack_ts": candidate.get("conversation_ack_ts"),
         "resume_session_id": session_id if use_resume else None,
+        # The style this turn delivered, recorded once its reply is posted (finish()).
+        **({"reply_style_sent": chat_reply_style(candidate)} if style_sent else {}),
         "run_token": token,
         "hard_deadline": time.time() + services.HARD_CAP_MIN_SECS,
         "last_size": 0,
@@ -249,7 +289,7 @@ def start_candidate(
     }
     if not quiet:
         print(
-            "[notifier] Codex conversation worker for "
+            f"[notifier] {label} conversation worker for "
             f"{candidate.get('agent_alias')} spawned (pid {process.pid})"
         )
 
@@ -266,6 +306,6 @@ def _fail(services, api_base, candidate, quiet, reason=None) -> None:
     )
     if reason and not quiet:
         print(
-            "[notifier] Codex conversation skip "
+            "[notifier] conversation skip "
             f"{candidate.get('agent_alias')} — {reason}"
         )

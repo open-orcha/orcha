@@ -24,7 +24,7 @@
  * original signature for Tasks (D) and Code Space LivePanel (F).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { classifyLine, type LogEvent } from "../lib/classify";
+import { classifyLine, joinDelta, pushEvents, type LogEvent } from "../lib/classify";
 import type { Run } from "../types";
 
 const MAX_ROWS = 400; // appendLine's unbounded-growth cap
@@ -53,7 +53,7 @@ export function finishedRows(run: Run): LogEvent[] {
   if (!output.trim()) out.push({ type: "narrate", label: "log", text: "(no captured output)" });
   else
     output.split("\n").forEach((line) => {
-      if (line.trim()) classifyLine(line).forEach((e) => out.push(e));
+      if (line.trim()) pushEvents(out, classifyLine(line)); // Gemini text chunks join into one row
     });
   out.push({
     type: "done",
@@ -102,7 +102,14 @@ export function useRunLog(run: Run | null): RunLog {
     const append = (evts: LogEvent[], state?: RunStreamState) => {
       if (!evts.length && !state) return;
       setLog((prev) => {
-        const merged = prev.rows.concat(toRows(evts));
+        // a streamed text chunk (Gemini delta) grows the previous row in place (same id)
+        const merged = prev.rows.slice();
+        for (const ev of evts) {
+          const last = merged[merged.length - 1];
+          const joined = last ? joinDelta(last.ev, ev) : null;
+          if (joined) merged[merged.length - 1] = { id: last.id, ev: joined };
+          else merged.push(...toRows([ev]));
+        }
         const over = Math.max(0, merged.length - MAX_ROWS);
         return { rows: over ? merged.slice(over) : merged, state: state ?? prev.state, dropped: prev.dropped + over };
       });

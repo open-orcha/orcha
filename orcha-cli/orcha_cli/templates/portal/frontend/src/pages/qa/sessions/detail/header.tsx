@@ -107,8 +107,9 @@ export function EditableName({ id, name, actor, canRename, onRenamed }: { id: st
 }
 
 /** The facts of a session, the row under its title on every face: its job and minutes, the lenses,
- * where it ran, the agent and the task. */
-export function ExplorationFacts({ exploration, kind, session, agent }: { exploration: Exploration; kind: TargetKind | null; session: QaSession; agent: string | null }) {
+ * where it ran, the agent and the task. `brief`: a finished run's title row keeps the job, where
+ * it ran and the task (no lenses, agent or source); the full row is in its Background tab. */
+export function ExplorationFacts({ exploration, kind, session, agent, brief = false }: { exploration: Exploration; kind: TargetKind | null; session: QaSession; agent: string | null; brief?: boolean }) {
   const { cid } = useSnapshot();
   const source = useProvenance(cid, { requestId: session.request_id, sessionId: session.id, taskId: session.task_id });
   const e = exploration;
@@ -122,7 +123,7 @@ export function ExplorationFacts({ exploration, kind, session, agent }: { explor
           {e.minutes != null ? <span className="shrink-0 tabular text-muted">· {e.minutes} min</span> : null}
         </span>
       </WorkFact>
-      <WorkFact label={e.lenses.length === 1 ? "Lens" : "Lenses"}>{e.lenses.map(lensLabel).join(", ")}</WorkFact>
+      {brief ? null : <WorkFact label={e.lenses.length === 1 ? "Lens" : "Lenses"}>{e.lenses.map(lensLabel).join(", ")}</WorkFact>}
       {kind ? (
         <WorkFact label="Platform">
           <PlatformIcon kind={kind} />
@@ -135,13 +136,13 @@ export function ExplorationFacts({ exploration, kind, session, agent }: { explor
           {session.app_id}
         </WorkFact>
       ) : null}
-      {agent ? <WorkFact label="Agent">{agent}</WorkFact> : null}
+      {agent && !brief ? <WorkFact label="Agent">{agent}</WorkFact> : null}
       {session.task_id ? (
         <WorkFact label="Task">
           <TaskLink id={session.task_id} title={session.task_title} className="truncate" />
         </WorkFact>
       ) : null}
-      {source ? <WorkFact label="Came from"><ProvenanceLinks r={source} /></WorkFact> : null}
+      {source && !brief ? <WorkFact label="Came from"><ProvenanceLinks r={source} /></WorkFact> : null}
     </WorkFacts>
   );
 }

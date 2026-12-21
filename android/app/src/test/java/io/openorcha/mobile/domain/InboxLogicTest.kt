@@ -190,4 +190,21 @@ class InboxLogicTest {
         assertEquals(listOf("acme/api"), RepoConnectLogic.filter(repos, "backend").map { it.fullName })
         assertEquals(2, RepoConnectLogic.filter(repos, " ").size)
     }
+
+    @Test
+    fun `quality addresses in text become chips that open in the app`() {
+        val rid = "99999999-8888-4777-8666-555555555555"
+        val text = "Result is at /qa?view=requests&request=$rid. All runs: /qa"
+        val m = PortalLinks.find(text, null)
+        assertEquals(2, m.size)
+        assertEquals("/qa?view=requests&request=$rid", m[0].path)
+        assertEquals("Open QA request", m[0].label)
+        assertEquals(PortalTarget.Quality(QaLinkTarget.Request(rid)), m[0].target)
+        assertEquals("Open Quality", m[1].label)
+        assertEquals(PortalTarget.Quality(QaLinkTarget.Section(QaSection.Runs)), m[1].target)
+        // A full address on the paired laptop reads the same; another word that starts with /qa is no link.
+        val full = PortalLinks.find("See http://127.0.0.1:8001/qa?view=scenarios&platform=ios", "http://127.0.0.1:8001")
+        assertEquals(PortalTarget.Quality(QaLinkTarget.Section(QaSection.Drafts, "ios")), full.single().target)
+        assertTrue(PortalLinks.find("/qatar and /qa/foo", null).isEmpty())
+    }
 }

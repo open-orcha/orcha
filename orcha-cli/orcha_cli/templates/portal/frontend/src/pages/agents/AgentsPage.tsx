@@ -40,7 +40,7 @@ import { Conversation } from "./Conversation";
 import { BringInDialog, type BringInDirection } from "../settings/BringInDialog";
 import type { WorktreeItem, WorktreesPayload } from "../settings/AgentWorktreesSection";
 import { RunsFeed, runReasonText, useAgentRuns } from "./runlog";
-import { modelLabel } from "../../lib/models";
+import { isRetiredModel, modelLabel, replacementModel } from "../../lib/models";
 import { agentPresence, humanizeModelId, type ConvPresence } from "./presence";
 import { SortCtl, sortComparator, type SortAcc } from "../../lib/sort";
 import { SnapshotPending } from "../../components/SnapshotPending";
@@ -56,7 +56,7 @@ import { AgentQualityRuns } from "../qa/runTask/AgentQualityRuns";
 import { pausedById, useContainerBudgets } from "./budget/budgetModel";
 import { AgentConfigHistory } from "./history/AgentConfigHistory";
 import { BrandLogo } from "../../components/primitives/BrandLogo";
-import { ModelPicker, type ManagedRuntime } from "./ModelPicker";
+import { MANAGED_RUNTIMES, ModelPicker, managedRuntimeOf, runtimeName, type ManagedRuntime } from "./ModelPicker";
 import "./agents.css";
 
 /* ---------- constants (verbatim from agents.html) ------------------------- */
@@ -74,34 +74,43 @@ interface ModelInfo {
   name: string;
   runtime?: string;
   reasoning_efforts?: string[];
+  /** Gemini only: the paths that offer the model (model_policy "gemini_paths") */
+  gemini_paths?: string[];
 }
+/** Which CLI a Gemini agent runs on, from the project's Gemini key switch (null = not known). */
+export function geminiPathText(keyOn: boolean | null): string {
+  // Gemini CLI takes no effort setting (notifier_headless passes none), so say where it applies.
+  const effortNote = " Reasoning effort applies only on Antigravity CLI.";
+  if (keyOn == null) return "Runs through Gemini CLI when this project's Gemini key is on for agent runs, otherwise Antigravity CLI on your Google sign-in." + effortNote;
+  return keyOn
+    ? "Runs through Gemini CLI on this project's Gemini API key (billed per token)." + effortNote
+    : "Runs through Antigravity CLI on your own Google sign-in (Google One plan). Sandboxed runs, and a computer without Antigravity CLI, use Gemini CLI instead. Turn on the Gemini key in Settings to use Gemini CLI.";
+}
+
 // Seeded with the backend's curated list so the control renders correctly
 // pre-fetch; GET /api/models is the source of truth (picks up new ids).
 const SEED_MODELS: ModelInfo[] = [
   { id: "claude-fable-5-2", name: "Fable 5.2", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "claude-fable-5-1", name: "Fable 5.1", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-opus-5-5", name: "Opus 5.5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-sonnet-5-5", name: "Sonnet 5.5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-fable-5", name: "Fable 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-opus-5", name: "Opus 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-sonnet-5", name: "Sonnet 5", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5", runtime: "claude", reasoning_efforts: [] },
-  { id: "gpt-6-astra", name: "GPT-6 Astra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id: "gpt-5.6-terra", name: "GPT-5.6 Terra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "gpt-5.5", name: "GPT-5.5", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.4", name: "GPT-5.4", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.4-mini", name: "GPT-5.4 mini", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.3-codex-spark", name: "GPT-5.3 Codex Spark", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
+  { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: ["low", "medium", "high"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-4-neon", name: "Gemini 4 Neon", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["api_key"] },
+  { id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["google_sign_in"] },
+  { id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["google_sign_in"] },
 ];
-const MODEL_RUNTIMES = [
-  { id: "claude", name: "Claude" },
-  { id: "codex", name: "Codex" },
-] as const;
-function modelRuntimeName(runtime: string): string {
-  return runtime === "codex" ? "Codex" : "Claude";
-}
+// the Provider segments: one per managed runtime (ModelPicker.MANAGED_RUNTIMES)
+const MODEL_RUNTIMES = MANAGED_RUNTIMES;
+const modelRuntimeName = runtimeName;
 
 /* ---------- reasoning-effort control (GH #51) ------------------------------
    Labels come from GET /api/reasoning-efforts and are filtered through the
@@ -462,6 +471,19 @@ export function AgentsPage() {
       })
       .catch(() => { /* keep the seed */ });
   }, []);
+  // Which CLI a Gemini agent runs: Gemini CLI on this project's Gemini key when its "Use for
+  // agent runs" switch is on, otherwise Antigravity CLI (agy) on the person's own Google
+  // sign-in (Google One). null = not known (no access to the key settings, or an old portal).
+  const [geminiKeyOn, setGeminiKeyOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!cid) return;
+    getJSON<any>("/api/containers/" + encodeURIComponent(cid) + "/settings/provider-keys")
+      .then((d) => {
+        const row = (d && Array.isArray(d.keys) ? d.keys : []).find((k: any) => k && k.provider === "gemini");
+        setGeminiKeyOn(row && row.agent_runtime ? !!(row.stored && row.use_for_agents) : null);
+      })
+      .catch(() => setGeminiKeyOn(null));
+  }, [cid]);
   // the Provider control opens the model picker on that runtime's group (the runtime follows the model)
   const [pickerOpenOn, setPickerOpenOn] = useState<{ runtime: ManagedRuntime; n: number } | null>(null);
   // optimistic overrides (reconciled by the next snapshot / reverted on failure)
@@ -469,22 +491,18 @@ export function AgentsPage() {
   const [modelOverride, setModelOverride] = useState<{ aid: string; model: string } | null>(null);
   const [effortOverride, setEffortOverride] = useState<{ aid: string; val: string | null } | null>(null);
 
-  const modelRuntimeOf = (modelId: string | null): "claude" | "codex" => {
+  const modelRuntimeOf = (modelId: string | null): ManagedRuntime => {
     const m = models.find((x) => x.id === modelId);
-    if (m && m.runtime) return String(m.runtime).toLowerCase() === "codex" ? "codex" : "claude";
-    return String(modelId || "").startsWith("gpt-") ? "codex" : "claude";
+    return managedRuntimeOf(m && m.runtime ? m : { id: String(modelId || "") }) || "claude";
   };
-  const modelsForRuntime = (runtime: string): ModelInfo[] => {
-    const wanted = runtime === "codex" ? "codex" : "claude";
-    return models.filter((m) => modelRuntimeOf(m.id) === wanted);
-  };
+  const modelsForRuntime = (runtime: ManagedRuntime): ModelInfo[] => models.filter((m) => modelRuntimeOf(m.id) === runtime);
   const reasoningEffortsForModel = (modelId: string | null): ReasoningEffortInfo[] => {
     const model = models.find((m) => m.id === modelId) || models.find((m) => m.id === defaultModel);
     if (!model || !Array.isArray(model.reasoning_efforts)) return reasoningEfforts;
     const supported = new Set(model.reasoning_efforts);
     return reasoningEfforts.filter((effort) => effort.id == null || supported.has(effort.id));
   };
-  const modelRuntimeForAgent = (ag: Agent): "claude" | "codex" => {
+  const modelRuntimeForAgent = (ag: Agent): ManagedRuntime => {
     const effModel = modelOverride && modelOverride.aid === ag.id ? modelOverride.model : ag.model;
     return modelRuntimeOf(effModel);
   };
@@ -625,14 +643,15 @@ export function AgentsPage() {
   }, [a?.id, cfgTabOpen]);
 
   /* ---------- controls (human-gated mutations) ---------- */
-  const onRuntimeClick = (runtime: string) => {
+  const onRuntimeClick = (runtime: ManagedRuntime) => {
     if (agentsDenied) {
       toast(agentsDenied, "danger");
       return;
     }
     // no provider-only write exists: switching provider = picking one of its models
     // (POST /model), so open the picker on that runtime's group
-    setPickerOpenOn((cur) => ({ runtime: runtime === "codex" ? "codex" : "claude", n: (cur ? cur.n : 0) + 1 }));
+    // (Gemini opens on gemini-helium, the model a switch to Gemini lands on)
+    setPickerOpenOn((cur) => ({ runtime, n: (cur ? cur.n : 0) + 1 }));
   };
 
   const onModelClick = (ag: Agent, model: string) => {
@@ -642,10 +661,19 @@ export function AgentsPage() {
     }
     const name = (models.find((m) => m.id === model) || { name: model }).name || model;
     setModelOverride({ aid: ag.id, model }); // optimistic; the snapshot reconciles
+    // the server drops an effort the new model lacks (High -> a Gemini model, which has
+    // none): show "Default" at once instead of the old value until the next snapshot
+    const prevEffortOverride = effortOverride;
+    const shownEffort = effortOverride && effortOverride.aid === ag.id ? effortOverride.val
+      : ag.reasoning_effort != null ? ag.reasoning_effort : null;
+    if (shownEffort != null && !reasoningEffortsForModel(model).some((e) => e.id === shownEffort)) {
+      setEffortOverride({ aid: ag.id, val: null });
+    }
     sendJSON("POST", "/api/agents/" + encodeURIComponent(ag.id) + "/model", { model })
       .then(() => toast("Model → " + name, "ok"))
       .catch((e) => {
         setModelOverride(null);
+        setEffortOverride(prevEffortOverride);
         toast(failMsg("Model change", e), "danger");
       });
   };
@@ -816,9 +844,10 @@ export function AgentsPage() {
     const selectedRuntime = modelRuntimeForAgent(a);
     const modelVal = modelOverride && modelOverride.aid === a.id ? modelOverride.model : a.model;
     // null model = the runtime default: mark (and light) the default model instead of nothing
-    const litModel = modelVal || defaultModel;
-    const legacyModel = modelVal && models.length > 0 && !models.some((m) => m.id === modelVal) && modelRuntimeOf(modelVal) === selectedRuntime ? modelVal : null;
-    const visibleReasoningEfforts = reasoningEffortsForModel(modelVal);
+    // a retired id shows the model the server moves it to (gemini-2.5-pro → Gemini Helium)
+    const litModel = isRetiredModel(modelVal) ? replacementModel(modelVal) || defaultModel : modelVal || defaultModel;
+    const legacyModel = modelVal && !isRetiredModel(modelVal) && models.length > 0 && !models.some((m) => m.id === modelVal) && modelRuntimeOf(modelVal) === selectedRuntime ? modelVal : null;
+    const visibleReasoningEfforts = reasoningEffortsForModel(litModel); // a retired id: its replacement's efforts
     const awakeVal = awakeOverride && awakeOverride.aid === a.id ? awakeOverride.val : a.auto_wake_interval_secs != null ? a.auto_wake_interval_secs : null;
     const effortVal = effortOverride && effortOverride.aid === a.id ? effortOverride.val : a.reasoning_effort != null ? a.reasoning_effort : null;
     const full = personaFull[a.id];
@@ -1184,7 +1213,12 @@ export function AgentsPage() {
                     <div className="ctrl">
                       <div className="grow">
                         <div className="lbl">Provider</div>
-                        <div className="desc">Claude Code or Codex</div>
+                        <div className="desc">Claude Code, Codex or Gemini CLI</div>
+                        {selectedRuntime === "gemini" ? (
+                          <div className="desc" id="geminiPath" data-path={geminiKeyOn == null ? "unknown" : geminiKeyOn ? "gemini-cli" : "agy"}>
+                            {geminiPathText(geminiKeyOn)}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="seg v2-seg v2-seg-sm" id="modelRuntimeSeg" role="group" aria-label="Model provider">
                         {MODEL_RUNTIMES.map((r) => (
