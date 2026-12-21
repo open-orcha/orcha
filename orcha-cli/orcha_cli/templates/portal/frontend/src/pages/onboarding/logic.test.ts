@@ -123,6 +123,12 @@ describe("#293 normalizeRoster (SPEC-292 §3 binding constraints)", () => {
     expect(r.agents.map((a) => a.name)).toEqual(["Atlas", "Forge"]);
     expect(r.agents.find((a) => a.name === "Atlas")?.model).toBe("m-x"); // model_hint carried
     expect(r.agents.find((a) => a.name === "Forge")?.model).toBe("DEFAULT"); // null hint -> default
+    // a retired Claude hint becomes the model the server moves it to, never the retired id
+    const moved = normalizeRoster({ agents: [
+      { name: "Opal", role: "r", charter: "c", model_hint: "claude-opus-5-5" },
+      { name: "Sage", role: "r", charter: "c", model_hint: "claude-sonnet-5-5" },
+    ], tasks: [] }, "DEFAULT");
+    expect(moved.agents.map((a) => a.model)).toEqual(["claude-opus-5-6", "claude-sonnet-5-6"]);
     const t1 = r.tasks.find((t) => t.title === "T1")!;
     const t2 = r.tasks.find((t) => t.title === "T2")!;
     const t3 = r.tasks.find((t) => t.title === "T3")!;
@@ -169,7 +175,8 @@ import { createdLede, groupModels, modelProvider, proposeErrorCopy, ERR_COPY as 
 
 describe("V2 presentation helpers", () => {
   it("groups models by provider in server order", () => {
-    expect(modelProvider("claude-opus-5-5")).toBe("Anthropic");
+    expect(modelProvider("claude-opus-5-6")).toBe("Anthropic");
+    expect(modelProvider("claude-opus-5-5")).toBe("Anthropic"); // a retired id in history keeps its provider
     expect(modelProvider("gpt-5")).toBe("OpenAI");
     expect(modelProvider("grok-4")).toBe("xAI");
     expect(modelProvider("mystery")).toBe("Other");
@@ -224,7 +231,9 @@ describe("V2 roster/model display helpers", () => {
     expect(modelLabel(null, ms)).toBe("");
   });
   it("prettyModelId reads like a model name", () => {
-    expect(prettyModelId("claude-opus-5-5")).toBe("Opus 5.5");
+    expect(prettyModelId("claude-opus-5-6")).toBe("Opus 5.6");
+    expect(prettyModelId("claude-sonnet-5-6")).toBe("Sonnet 5.6");
+    expect(prettyModelId("claude-opus-5-5")).toBe("Opus 5.5"); // retired ids read as their own name
     expect(prettyModelId("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
     expect(prettyModelId("gpt-5")).toBe("GPT-5");
     expect(prettyModelId("gpt-5-mini")).toBe("GPT-5 Mini");

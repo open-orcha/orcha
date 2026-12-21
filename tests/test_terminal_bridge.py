@@ -297,13 +297,13 @@ async def test_live_spawn_uses_admitted_model_after_retirement(monkeypatch):
     monkeypatch.setattr(notifier, "_get_json", get)
     monkeypatch.setattr(tb, "claim_live_lease", lambda *a, **k: {
         "claimed": True, "cold": False, "session_id": "old-pin", "cold_required": True,
-        "model": "claude-opus-5-5", "model_runtime": "claude",
+        "model": "claude-opus-5-6", "model_runtime": "claude",
     })
     captured = {}
     monkeypatch.setattr(tb, "spawn_pty", lambda alias, cold, sid, cwd, **k:
                         captured.update(cold=cold, **k) or (_DEAD_PID, os.open(os.devnull, os.O_RDONLY)))
     await tb.handle_connection(_FakeWS("/terminal?agent_id=AID&actor_agent_id=HUMAN"), "http://x", "/base", quiet=True)
-    assert captured["model"] == "claude-opus-5-5"
+    assert captured["model"] == "claude-opus-5-6"
     assert captured["cold"] is True
 
 

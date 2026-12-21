@@ -29,7 +29,7 @@ async def test_retired_model_is_not_offered_or_newly_assignable(client, containe
     models = (await client.get("/api/models")).json()["models"]
     ids = {m["id"] for m in models}
     assert RETIRED not in ids
-    assert {"claude-fable-5-2", "claude-fable-5", "claude-opus-5-5", "claude-sonnet-5-5"} <= ids
+    assert {"claude-fable-5-2", "claude-fable-5", "claude-opus-5-6", "claude-sonnet-5-6"} <= ids
     aid = (await make_agent("Supported", "engineer"))["agent_id"]
     response = await client.post(f"/api/agents/{aid}/model", json={"model": RETIRED})
     assert response.status_code == 400, response.text

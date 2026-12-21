@@ -608,13 +608,13 @@ def test_resident_spawn_discards_candidate_model_and_pin_after_admission(monkeyp
     def post(url, body, **kwargs):
         result = previous_post(url, body, **kwargs)
         if url.endswith("/wake-claim"):
-            result.update(model="claude-opus-5-5", model_runtime="claude", reasoning_effort="high", cold_required=True)
+            result.update(model="claude-opus-5-6", model_runtime="claude", reasoning_effort="high", cold_required=True)
         return result
     monkeypatch.setattr(notifier, "_post_json", post)
     spawned = []
     monkeypatch.setattr(notifier, "spawn_resident", lambda *a, **k: spawned.append(k) or (True, "repr", ResidentProc()))
     notifier.service_residents("http://x", "cid", {}, quiet=True, base_cwd=str(tmp_path))
-    assert spawned[0]["model"] == "claude-opus-5-5"
+    assert spawned[0]["model"] == "claude-opus-5-6"
     assert spawned[0]["reasoning_effort"] == "high"
     assert spawned[0]["resume_session_id"] is None
 

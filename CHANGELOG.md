@@ -25,6 +25,17 @@ missing.
   "not a bug" is remembered.
 
 ### Changed
+- Claude Opus 5.6 (`claude-opus-5-6`) and Sonnet 5.6 (`claude-sonnet-5-6`) replace Opus 5.5 and
+  Sonnet 5.5 in the model picker, with all five effort levels (low to max). Opus 5.6 is the default
+  for agents that never picked a model, and the built-in LLM helper (onboarding, curation, vision)
+  uses Sonnet 5.6 with its Opus option on Opus 5.6. Source: platform.claude.com models overview and
+  effort page, 2026-12-21. An agent saved on Opus 5.5 or Sonnet 5.5 launches on its 5.6 successor at
+  once and moves to it at the next idle boundary with its effort kept, recorded once. Runs, usage,
+  config history and saved LLM settings on 5.5 are untouched and keep their readable names. The
+  desktop cost estimate prices Opus 5.6 ($4 input / $20 output / $0.20 cache read per million
+  tokens) and Sonnet 5.6 ($2 / $10 / $0.10), and now prices Sonnet 5.5 cache reads at the official
+  $0.10 (was $0.20); desktop version 2.7.1. The web portal, iOS and Android apps read the list from
+  the server.
 - The Codex model picker offers only the newest Codex models: GPT-6.3 Astra, GPT-6.2 Sol,
   GPT-6.1 Terra and GPT-6 Luna (source: the installed Codex CLI's model list, 2026-12-14).
   GPT-6 Astra, GPT-5.6 Sol/Terra/Luna, GPT-5.5, GPT-5.4, GPT-5.4 mini and GPT-5.3 Codex Spark are

@@ -414,7 +414,7 @@ def test_checkpoint_never_reuses_a_retired_cached_model(tmp_path, monkeypatch, a
     def post(url, body, **kwargs):
         posts.append((url, body))
         if url.endswith("/wake-claim"):
-            return {"claimed": admitted, "model": "claude-opus-5-5",
+            return {"claimed": admitted, "model": "claude-opus-5-6",
                     "model_runtime": "claude", "reasoning_effort": "high", "claim_id": body['claim_id']}
         return {}
     monkeypatch.setattr(notifier, "_post_json", post)
@@ -423,9 +423,9 @@ def test_checkpoint_never_reuses_a_retired_cached_model(tmp_path, monkeypatch, a
     live = {"agent-X": worker}
     notifier._checkpoint_and_respawn("http://x", "agent-X", worker, live, quiet=True)
     if admitted and finished:
-        assert [x["model"] for x in launches] == ["claude-opus-5-5"]
+        assert [x["model"] for x in launches] == ["claude-opus-5-6"]
         assert launches[0]["reasoning_effort"] == "high"
-        assert live["agent-X"]["respawn_ctx"]["model"] == "claude-opus-5-5"
+        assert live["agent-X"]["respawn_ctx"]["model"] == "claude-opus-5-6"
         assert live["agent-X"]["worktree"] == wt
         assert live["agent-X"]["respawn_ctx"]["task_id"] == "retired-model"
     else:

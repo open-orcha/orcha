@@ -10,12 +10,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import io.openorcha.mobile.data.ModelsResponse
+import io.openorcha.mobile.domain.AgentConfigHistoryUx
 import io.openorcha.mobile.domain.ModelProvider
 import io.openorcha.mobile.domain.UsageFormat
 import io.openorcha.mobile.domain.providerFor
 import io.openorcha.mobile.ui.components.ModelTag
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,6 +38,10 @@ import org.robolectric.annotation.GraphicsMode
  * gpt-5.4, gpt-5.4-mini, gpt-5.3-codex-spark). The catalog offers only the newest Codex model of
  * each line; an agent saved on an old id can move to its replacement from the phone, and old ids in
  * history keep their OpenAI mark and raw id.
+ *
+ * Task 1a67fbe4: Opus 5.6 and Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5. The catalog offers only
+ * the 5.6 models; an agent saved on a 5.5 id can move to 5.6 from the phone, and 5.5 ids in runs,
+ * usage and config history keep their Claude mark and their own readable name.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -43,18 +49,18 @@ import org.robolectric.annotation.GraphicsMode
 class ModelCatalogRemovalTest {
     @get:Rule val rule = createComposeRule()
 
-    /** The live `/api/models` shape (extra `reasoning_efforts` and `default`) with Fable 5.1 and the old Codex ids removed. */
+    /** The live `/api/models` shape (extra `reasoning_efforts` and `default`) with Fable 5.1, the old Codex ids and the Claude 5.5 ids removed. */
     private val catalogJson = """
         {"models":[
           {"id":"claude-fable-5-2","name":"Fable 5.2","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
-          {"id":"claude-opus-5-5","name":"Opus 5.5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
-          {"id":"claude-sonnet-5-5","name":"Sonnet 5.5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
+          {"id":"claude-opus-5-6","name":"Opus 5.6","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
+          {"id":"claude-sonnet-5-6","name":"Sonnet 5.6","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
           {"id":"claude-fable-5","name":"Fable 5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
           {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
           {"id":"gpt-6.2-sol","name":"GPT-6.2 Sol","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
           {"id":"gpt-6.1-terra","name":"GPT-6.1 Terra","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
           {"id":"gpt-6-luna","name":"GPT-6 Luna","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max"]}
-        ],"default":"claude-opus-5-5"}
+        ],"default":"claude-opus-5-6"}
     """.trimIndent()
 
     /** Same tolerant reader settings as `createOrchaHttpClient`. */
@@ -148,5 +154,48 @@ class ModelCatalogRemovalTest {
         rule.setContent { OrchaTheme { ModelTag("gpt-6-astra") } }
         rule.onNodeWithText("gpt-6-astra").assertExists()
         rule.onNodeWithContentDescription(ModelProvider.OpenAI.label).assertExists()
+    }
+
+    private val removedClaude55 = mapOf("claude-opus-5-5" to "Opus 5.5", "claude-sonnet-5-5" to "Sonnet 5.5")
+
+    @Test fun catalogOffersOpusAndSonnet56NotThe55Models() {
+        val claude = catalog.filter { it.runtime == "claude" }.map { it.id }
+        assertEquals(listOf("claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6"), claude.take(3))
+        assertTrue(catalog.none { it.id in removedClaude55.keys })
+        assertTrue(catalog.none { it.name in removedClaude55.values })
+    }
+
+    @Test fun agentOnOpus55SeesOnlyTheCatalogAndCanMoveToOpus56() {
+        mountPicker(current = "claude-opus-5-5")
+        rule.onAllNodesWithText("claude-opus-5-5").assertCountEquals(0)
+        rule.onAllNodesWithText("Opus 5.5").assertCountEquals(0)
+        rule.onAllNodesWithText("Current").assertCountEquals(0) // the saved 5.5 id is not re-inserted as a row
+        rule.onNodeWithText("Pick a different model").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Opus 5.6").performScrollTo().performClick()
+        rule.onNodeWithText("Change to Opus 5.6").performScrollTo().assertIsEnabled().performClick()
+        assertEquals("claude-opus-5-6", confirmed)
+    }
+
+    @Test fun agentOnSonnet55CanMoveToSonnet56() {
+        mountPicker(current = "claude-sonnet-5-5")
+        rule.onAllNodesWithText("Sonnet 5.5").assertCountEquals(0)
+        rule.onNodeWithText("Sonnet 5.6").performScrollTo().performClick()
+        rule.onNodeWithText("Change to Sonnet 5.6").performScrollTo().assertIsEnabled().performClick()
+        assertEquals("claude-sonnet-5-6", confirmed)
+    }
+
+    @Test fun historicalClaude55IdsKeepTheirClaudeMarkAndOwnName() {
+        val names = catalog.mapNotNull { m -> m.name?.let { m.id to it } }.toMap() // as ProjectMetricsScreen builds it
+        removedClaude55.forEach { (id, name) ->
+            assertFalse(id in names)
+            assertEquals(ModelProvider.Claude, providerFor(id))
+            assertEquals(name, UsageFormat.modelName(id, names)) // never the 5.6 successor's catalog name
+            assertEquals(id, AgentConfigHistoryUx.value("model", JsonPrimitive(id)))
+        }
+        assertEquals("Opus 5.6", UsageFormat.modelName("claude-opus-5-6", names))
+        assertEquals("Sonnet 5.6", UsageFormat.modelName("claude-sonnet-5-6", names))
+        rule.setContent { OrchaTheme { ModelTag("claude-opus-5-5") } }
+        rule.onNodeWithText("claude-opus-5-5").assertExists()
+        rule.onNodeWithContentDescription(ModelProvider.Claude.label).assertExists()
     }
 }

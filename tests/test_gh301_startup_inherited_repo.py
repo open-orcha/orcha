@@ -78,7 +78,7 @@ def _conv(runtime):
         "agent_id": "A301",
         "agent_alias": "Atlas",
         "model_runtime": runtime,
-        "model": "gpt-6.2-sol" if runtime == "codex" else "claude-opus-5-5",
+        "model": "gpt-6.2-sol" if runtime == "codex" else "claude-opus-5-6",
         "session_id": None,
         "pending_human": True,
         "last_turn_seq": 2,
@@ -454,7 +454,7 @@ async def test_blocked_message_stays_pending_and_is_answered_once_after_recovery
     human = await make_agent("Kedar301", "human", kind="human")
     ai = await make_agent("Atlas301")
     aid = ai["agent_id"]
-    model = {"claude": "claude-opus-5-5", "codex": "gpt-6.3-astra"}[runtime]
+    model = {"claude": "claude-opus-5-6", "codex": "gpt-6.3-astra"}[runtime]
     selected = await client.post(f"/api/agents/{aid}/model", json={"model": model})
     assert selected.status_code == 200, selected.text
     started = await client.post(
@@ -548,7 +548,7 @@ async def test_recovery_runs_the_real_reply_and_finish_path_once(
     human = await make_agent("Kedar301b", "human", kind="human")
     ai = await make_agent("Atlas301b")
     aid = ai["agent_id"]
-    model = {"claude": "claude-opus-5-5", "codex": "gpt-6.3-astra"}[runtime]
+    model = {"claude": "claude-opus-5-6", "codex": "gpt-6.3-astra"}[runtime]
     selected = await client.post(f"/api/agents/{aid}/model", json={"model": model})
     assert selected.status_code == 200, selected.text
     started = await client.post(

@@ -336,7 +336,7 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     vi.restoreAllMocks();
   });
 
-  it("contains Fable 5.2, Opus 5.5, Sonnet 5.5 and only the newest Codex models alongside the current model families", async () => {
+  it("contains Fable 5.2, Opus 5.6, Sonnet 5.6 and only the newest Codex models alongside the current model families", async () => {
     stubFetch(); // /api/models returns { models: [] } — the seed stays in effect
     const { container } = mount("/agents?tab=config");
     await screen.findByText("Roster · 3");
@@ -345,8 +345,11 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     const all = modelLabels(openModels(container));
     expect(all).toContain("Fable 5.2");
     expect(all).not.toContain("Fable 5.1");
-    expect(all).toContain("Opus 5.5");
-    expect(all).toContain("Sonnet 5.5");
+    expect(all).toContain("Opus 5.6");
+    expect(all).toContain("Sonnet 5.6");
+    // Opus 5.5 and Sonnet 5.5 left the seed with the backend list (agents on them move to 5.6)
+    expect(all).not.toContain("Opus 5.5");
+    expect(all).not.toContain("Sonnet 5.5");
     expect(all).toContain("Opus 5");
     // Codex: only the newest model of each line (superseded ids left the seed with the backend list)
     expect(all).toEqual(expect.arrayContaining(["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"]));

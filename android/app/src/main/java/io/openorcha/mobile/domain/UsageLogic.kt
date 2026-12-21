@@ -115,7 +115,7 @@ object UsageFormat {
                 .thenBy { (it.alias ?: "").lowercase() },
         )
 
-    /** Catalog name, else a readable id ("claude-opus-5-5" → "Opus 5.5"), else null. */
+    /** Catalog name, else a readable id ("claude-opus-5-5" → "Opus 5.5", so a retired id in history keeps its own name), else null. */
     fun modelName(id: String?, catalog: Map<String, String>): String? {
         val raw = id?.trim().orEmpty()
         if (raw.isEmpty()) return null

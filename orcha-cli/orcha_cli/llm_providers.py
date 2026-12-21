@@ -52,11 +52,11 @@ def adapt_forced_tool_choice(
 ) -> tuple[Optional[str], Optional[dict]]:
     """Return a (system, tool_choice) pair the given Claude model accepts.
 
-    Claude Fable 5.2, Fable 5.1, Opus 5.5 and Sonnet 5.5 reject a forced
-    tool_choice ({"type": "tool"} / {"type": "any"}) with a 400. For those models the
-    equivalent is {"type": "auto"} with parallel calls disabled plus a
-    system-prompt instruction naming the tool. Older models keep the forced
-    shape untouched.
+    Claude Fable 5.2, Opus 5.6 and Sonnet 5.6 (and the retired Fable 5.1, Opus 5.5 and
+    Sonnet 5.5) reject a forced tool_choice ({"type": "tool"} / {"type": "any"}) with a
+    400. For those models the equivalent is {"type": "auto"} with parallel calls disabled
+    plus a system-prompt instruction naming the tool. Older models keep the forced shape
+    untouched.
     """
     if not tool_choice or model not in FORCED_TOOL_CHOICE_UNSUPPORTED:
         return system, tool_choice

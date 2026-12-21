@@ -351,6 +351,30 @@ describe("ModelPicker (isolated)", () => {
     expect(list().querySelector('[data-runtime="gemini"] .mpk-gh-cur')?.textContent).toBe("Current provider");
   });
 
+  it.each([
+    ["claude-opus-5-5", "claude-opus-5-6", "Opus 5.6"],
+    ["claude-sonnet-5-5", "claude-sonnet-5-6", "Sonnet 5.6"],
+  ])("an agent still on %s shows %s as current and never re-adds the 5.5 row", (old, successor, label) => {
+    const onPick = vi.fn();
+    const withNew: PickerModel[] = [
+      { id: "claude-opus-5-6", name: "Opus 5.6", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
+      { id: "claude-sonnet-5-6", name: "Sonnet 5.6", runtime: "claude", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
+      ...MODELS,
+    ];
+    render(
+      <ModelPicker
+        agentAlias="atlas" models={withNew} runtime="claude" currentId={old} legacyId={old} legacyLabel={`${old} (legacy)`}
+        defaultId="claude-opus-5-6" label={label} lockReason="" effortName={effortName} onPick={onPick}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    expect(list().querySelector(`[data-model="${old}"]`)).toBeNull();
+    // claude-*-5-5 → claude-*-5-6 (the server's MODEL_REPLACEMENTS)
+    expect(list().querySelector(`[data-model="${successor}"]`)?.getAttribute("aria-selected")).toBe("true");
+    expect(within(list()).queryByText(/5\.5/)).toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
   it("a legacy id is listed first in its runtime group, current and not pickable", () => {
     const onPick = vi.fn();
     render(

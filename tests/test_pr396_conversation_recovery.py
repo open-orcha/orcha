@@ -33,7 +33,7 @@ async def test_two_agents_reply_once_and_recover_visible_startup_errors(
 ):
     human = await make_agent("Fixture owner", "human", kind="human")
     session_id = str(uuid.uuid4())
-    models = {"codex": "gpt-6.3-astra", "claude": "claude-opus-5-5"}
+    models = {"codex": "gpt-6.3-astra", "claude": "claude-opus-5-6"}
     actors = {}
     for runtime in ("codex", "claude"):
         actor = await make_agent("Fixture " + runtime)

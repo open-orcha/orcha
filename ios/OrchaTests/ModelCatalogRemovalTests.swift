@@ -8,16 +8,20 @@ import Testing
 /// Task cbba072e — the same holds for the superseded Codex models (gpt-6-astra, gpt-5.6-*,
 /// gpt-5.5, gpt-5.4, gpt-5.4-mini, gpt-5.3-codex-spark): the catalog offers only the newest
 /// Codex model of each line, and old ids in history keep their OpenAI mark.
+/// Task 1a67fbe4 — Opus 5.6 and Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5: the catalog offers
+/// the 5.6 models only, and 5.5 ids in agents, runs and usage keep the Claude mark and their own
+/// readable name (never the 5.6 catalog name).
 @MainActor
 @Suite("Model catalog removal (GH #432)")
 struct ModelCatalogRemovalTests {
     /// `/api/models` as the server returns it after the removals (the live shape, extra
-    /// `reasoning_efforts` key included, with `claude-fable-5-1` and the old Codex ids gone).
+    /// `reasoning_efforts` key included, with `claude-fable-5-1`, the old Codex ids and the Claude
+    /// 5.5 ids gone).
     private static let catalogJson = #"""
     {"models":[
      {"id":"claude-fable-5-2","name":"Fable 5.2","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
-     {"id":"claude-opus-5-5","name":"Opus 5.5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
-     {"id":"claude-sonnet-5-5","name":"Sonnet 5.5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
+     {"id":"claude-opus-5-6","name":"Opus 5.6","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
+     {"id":"claude-sonnet-5-6","name":"Sonnet 5.6","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
      {"id":"claude-fable-5","name":"Fable 5","runtime":"claude","reasoning_efforts":["low","medium","high","xhigh","max"]},
      {"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","runtime":"claude","reasoning_efforts":["low","medium","high"]},
      {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","runtime":"codex","reasoning_efforts":["low","medium","high","xhigh","max","ultra"]},
@@ -88,5 +92,28 @@ struct ModelCatalogRemovalTests {
             #expect(!models.contains { $0.name == name })
         }
         #expect(UsageUx.modelName("gpt-6.3-astra", catalog: models) == "GPT-6.3 Astra")
+    }
+
+    private static let removedClaude55 = ["claude-opus-5-5": "Claude Opus 5.5", "claude-sonnet-5-5": "Claude Sonnet 5.5"]
+
+    @Test func claudeGroupOffersOpusAndSonnet56NotThe55Models() throws {
+        let groups = ModelPickerSheet.groups(try catalog())
+        let claude = groups.first { $0.0 == "Claude" }?.1.map(\.id) ?? []
+        #expect(Array(claude.prefix(3)) == ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6"])
+        #expect(Set(claude).isDisjoint(with: Self.removedClaude55.keys))
+        let names = groups.flatMap { $0.1.compactMap(\.name) }
+        #expect(!names.contains("Opus 5.5") && !names.contains("Sonnet 5.5"))
+    }
+
+    @Test func historicalClaude55IdsKeepTheClaudeMarkAndTheirOwnName() throws {
+        let models = try catalog()
+        for (id, name) in Self.removedClaude55 {
+            #expect(ModelProvider.for(id) == .claude)
+            #expect(AgentConfigHistoryUx.value("model", .string(id)) == id)
+            // Not in the catalog → its own readable name, never the 5.6 successor's catalog name.
+            #expect(UsageUx.modelName(id, catalog: models) == name)
+        }
+        #expect(UsageUx.modelName("claude-opus-5-6", catalog: models) == "Opus 5.6")
+        #expect(UsageUx.modelName("claude-sonnet-5-6", catalog: models) == "Sonnet 5.6")
     }
 }

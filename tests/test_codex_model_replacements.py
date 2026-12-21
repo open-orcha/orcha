@@ -43,7 +43,7 @@ async def scan(client, container):
 
 def test_replacement_map_is_the_approved_plan_and_targets_current_codex_models():
     codex_entries = {
-        old: new for old, new in MODEL_REPLACEMENTS.items() if not old.startswith("gemini-")
+        old: new for old, new in MODEL_REPLACEMENTS.items() if old.startswith("gpt-")
     }
     assert codex_entries == REPLACEMENTS
     assert set(REPLACEMENTS) <= RETIRED_MODEL_IDS

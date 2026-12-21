@@ -123,7 +123,7 @@ async def test_model_change_records_model_effort_and_derived_provider(client, bo
     assert effort["actor"] is None
     # haiku supports no effort → the route clears it; the revision says so
     assert _changes(haiku) == {
-        "model": ("claude-opus-5-5", "claude-haiku-4-5-20251001"),  # #260: new agents default to Opus 5.5
+        "model": ("claude-opus-5-6", "claude-haiku-4-5-20251001"),  # #260: new agents default to Opus 5.6
         "reasoning_effort": ("high", None),
     }
     gpt = revs[0]

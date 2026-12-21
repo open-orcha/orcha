@@ -44,7 +44,7 @@ async def test_yield_original_supervisor_survives_and_notifier_launches_once(
     db.execute("UPDATE tasks SET autonomy='on' WHERE id=%s",(managed['tid'],))
     db.execute('UPDATE worker_runs SET runtime=%s WHERE run_id=%s',(runtime,managed['rid']))
     db.execute('UPDATE agents SET model=%s WHERE id=%s',
-               ('gpt-6.3-astra' if runtime == 'codex' else 'claude-opus-5-5', managed['aid']))
+               ('gpt-6.3-astra' if runtime == 'codex' else 'claude-opus-5-6', managed['aid']))
     api=JobAPI(service[0],managed['token'],managed['tid'])
     store=JobStore(tmp_path)
     code="import os,time;from pathlib import Path;p=Path(os.environ['ORCHA_JOB_SCRATCH'])/'starts';p.write_text('once');time.sleep(3);print('private-result-marker')"
