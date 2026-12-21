@@ -23,7 +23,7 @@ from typing import Optional
 
 from orcha_cli import cli_logs, cli_runtime_mode, cli_serve, cli_serve_support, cli_service
 
-TOOLS = ("claude", "codex", "gemini", "git", "gh")
+TOOLS = ("claude", "codex", "gemini", "agy", "git", "gh")
 LOGS = cli_logs.CHILDREN + ("launchd",)
 LOG_LINES = 20
 MIN_SQLITE = (3, 38, 0)
@@ -52,6 +52,15 @@ def _tools(path_env: str) -> dict:
             path = pathlib.Path(candidate).expanduser()
             if path.is_file() and os.access(path, os.X_OK):
                 found["gemini"] = str(path)
+                break
+    if not found["agy"]:
+        # Antigravity CLI (the Gemini Google One path) installs to ~/.local/bin by default.
+        from orcha_cli.notifier_runtime import _AGY_EXEC_FALLBACKS
+
+        for candidate in _AGY_EXEC_FALLBACKS:
+            path = pathlib.Path(candidate).expanduser()
+            if path.is_file() and os.access(path, os.X_OK):
+                found["agy"] = str(path)
                 break
     return found
 
@@ -92,9 +101,10 @@ def collect(root: pathlib.Path) -> dict:
     if not report["tools"]["git"]:
         problems.append("git was not found; install the Xcode command line tools "
                         "(`xcode-select --install`) or Homebrew git")
-    if not (report["tools"]["claude"] or report["tools"]["codex"] or report["tools"]["gemini"]):
-        problems.append("none of the claude, codex or gemini commands was found, so agents "
-                        "cannot run; install Claude Code, Codex or Gemini CLI")
+    if not (report["tools"]["claude"] or report["tools"]["codex"] or report["tools"]["gemini"]
+            or report["tools"]["agy"]):
+        problems.append("none of the claude, codex, gemini or agy commands was found, so agents "
+                        "cannot run; install Claude Code, Codex, Gemini CLI or Antigravity CLI")
 
     sqlite_ok = _version_tuple(sqlite3.sqlite_version) >= MIN_SQLITE
     report["sqlite"] = {"version": sqlite3.sqlite_version, "ok": sqlite_ok}

@@ -32,6 +32,7 @@ def native(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(bindir))
     # Off-PATH Gemini spots (nvm, Homebrew) must not leak in from the machine running the tests.
     monkeypatch.setattr(notifier_runtime, "_gemini_exec_fallbacks", lambda: ())
+    monkeypatch.setattr(notifier_runtime, "_AGY_EXEC_FALLBACKS", ())
     root = tmp_path / "proj"
     (root / ".claude").mkdir(parents=True)
     (root / ".claude" / "orcha.json").write_text(json.dumps(
@@ -48,7 +49,7 @@ def test_healthy_native_project_reports_everything_and_ok(native):
     assert rep["tools"]["claude"] == str(native.bindir / "claude")
     assert rep["tools"]["git"] == str(native.bindir / "git")
     assert rep["tools"]["codex"] is None and rep["tools"]["gh"] is None
-    assert rep["tools"]["gemini"] is None
+    assert rep["tools"]["gemini"] is None and rep["tools"]["agy"] is None
     assert rep["ports"]["api"] == {"port": 8123, "listening": True, "answers": True}
     assert rep["ports"]["bridge"] == {"port": 8770, "listening": True}
     assert rep["database"]["size_bytes"] == 2048
@@ -67,7 +68,7 @@ def test_problems_are_plain_english(native, monkeypatch):
     rep = cli_doctor.collect(native.root)
     assert rep["ok"] is False
     text = " | ".join(rep["problems"])
-    for needle in ("git was not found", "none of the claude, codex or gemini",
+    for needle in ("git was not found", "none of the claude, codex, gemini or agy",
                    "SQLite 3.37.2 is too old", "less than 1 GB", "portal is not answering"):
         assert needle in text
 
@@ -80,6 +81,16 @@ def test_gemini_is_found_where_npm_puts_it_off_the_path(native, monkeypatch, tmp
                         lambda: (str(tmp_path / "nowhere" / "gemini"), str(nvm_bin / "gemini")))
     rep = cli_doctor.collect(native.root)
     assert rep["tools"]["gemini"] == str(nvm_bin / "gemini")
+
+
+def test_agy_is_found_where_its_installer_puts_it_off_the_path(native, monkeypatch, tmp_path):
+    """Antigravity CLI's installer writes ~/.local/bin/agy, often off the service PATH."""
+    local_bin = tmp_path / "home" / ".local" / "bin"
+    _tool(local_bin, "agy")
+    monkeypatch.setattr(notifier_runtime, "_AGY_EXEC_FALLBACKS",
+                        (str(tmp_path / "nowhere" / "agy"), str(local_bin / "agy")))
+    rep = cli_doctor.collect(native.root)
+    assert rep["tools"]["agy"] == str(local_bin / "agy")
 
 
 def test_tools_are_looked_up_on_the_service_path(native, monkeypatch, tmp_path):
