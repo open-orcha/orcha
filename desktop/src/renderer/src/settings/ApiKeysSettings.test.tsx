@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import ApiKeysSettings, { API_KEYS_CAPTION } from './ApiKeysSettings'
+import ApiKeysSettings, { API_KEYS_CAPTION, GEMINI_PATH_NOTE } from './ApiKeysSettings'
 import SettingsView from './SettingsView'
 import type { ProviderKeysApi, ProviderKeysState } from '../../../shared/providerKeys'
 
@@ -57,6 +57,10 @@ describe('Settings › API keys', () => {
     expect(await screen.findByText('Gemini API key')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('AIza…')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Gemini' })).toBeInTheDocument()
+    // only the Gemini row names its two paths: Gemini CLI on the key, Antigravity CLI without it
+    expect(within(screen.getByTestId('api-key-gemini')).getByTestId('api-key-gemini-path')).toHaveTextContent(GEMINI_PATH_NOTE)
+    expect(GEMINI_PATH_NOTE).toMatch(/Gemini CLI with this key.*Antigravity CLI on your Google sign-in/)
+    expect(within(screen.getByTestId('api-key-openai')).queryByTestId('api-key-gemini-path')).toBeNull()
   })
 
   it('explains itself and shows each project’s state per provider', async () => {
