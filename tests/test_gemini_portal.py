@@ -29,7 +29,7 @@ from portal_backend.model_policy import (  # noqa: E402
 
 GEMINI_PICKER = ["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite"]
 MASTER = "gemini-agent-keys-master-0123456789"
-GEMINI_KEY = "AIzaSyGEMINI-AGENTRUN-KEY-0000000009999"
+GEMINI_KEY = "test-gemini-key-not-real-0009999"
 
 
 @pytest.fixture(autouse=True)
