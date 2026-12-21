@@ -61,7 +61,10 @@ def test_argv_has_no_prompts_a_time_cap_and_persona_in_the_prompt():
     assert "--dangerously-skip-permissions" in argv
     assert argv[argv.index("--output-format") + 1] == "stream-json"
     assert argv[argv.index("--model") + 1] == "gemini-helium-medium"
-    assert argv[argv.index("--print-timeout") + 1] == "1200s"
+    # a minute under the 20-minute worker cap, so agy's own timeout result reaches the log
+    assert argv[argv.index("--print-timeout") + 1] == "1140s"
+    # never attach to a person's shared agy server (its tools would run without this run's env)
+    assert "--no-server" in argv
     assert "--conversation" not in argv
 
 
@@ -150,6 +153,29 @@ def test_key_switch_off_runs_agy_through_the_bridge(monkeypatch, tmp_path):
     assert set(hooks[agy.AGY_HOOK_SET]) == {"PreToolUse", "PostToolUse", "Stop"}
 
 
+def test_agy_hook_handlers_have_the_shape_agy_accepts(tmp_path):
+    """agy 1.6.1 drops the whole set when Stop nests a matcher level ("Stop[0]: command hook
+    must specify 'command'", real cli log 2026-12-20): Stop is a flat handler list, the tool
+    events keep matcher + hooks."""
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=True)
+    orcha_set = json.loads(agy.workspace_hooks_path(str(tmp_path)).read_text())[agy.AGY_HOOK_SET]
+    assert orcha_set["Stop"] == [{"type": "command", "command": "orcha file-guard", "timeout": 10}]
+    for event in ("PreToolUse", "PostToolUse"):
+        for group in orcha_set[event]:
+            assert group["matcher"] == agy.AGY_EDIT_TOOLS_MATCHER
+            assert all(h["type"] == "command" and h["command"] for h in group["hooks"])
+
+
+def test_agy_hooks_file_with_the_old_nested_stop_is_rewritten(tmp_path):
+    path = agy.workspace_hooks_path(str(tmp_path))
+    path.parent.mkdir()
+    old = json.loads(json.dumps(agy._AGY_HOOKS))
+    old["Stop"] = [{"hooks": [{"type": "command", "command": "orcha file-guard", "timeout": 10}]}]
+    path.write_text(json.dumps({agy.AGY_HOOK_SET: old}))
+    assert agy.ensure_workspace_hooks(str(tmp_path), hooks=True)
+    assert json.loads(path.read_text())[agy.AGY_HOOK_SET]["Stop"][0]["command"] == "orcha file-guard"
+
+
 def test_agy_hooks_file_keeps_a_persons_own_sets_and_reconciles_orchas(tmp_path):
     path = agy.workspace_hooks_path(str(tmp_path))
     path.parent.mkdir()
@@ -197,6 +223,27 @@ def test_key_switch_on_runs_gemini_cli_with_the_key(monkeypatch, tmp_path):
     assert sent is True and cap["argv"][0].endswith("gemini")
     assert cap["env"]["GEMINI_API_KEY"] == "sealed-key"
     assert cap["env"]["GEMINI_CLI_AUTH_OVERRIDE"] == "gemini-api-key"
+
+
+def test_switching_paths_in_one_folder_removes_the_other_paths_orcha_entries(monkeypatch, tmp_path):
+    """A reused folder (resident worktree, main checkout) never keeps the other path's Orcha
+    entries: an agy run removes Gemini CLI's QA server/allow-list/hooks, a key run removes the
+    agy hook set. A person's own entries stay."""
+    qa = {"orcha-qa": {"command": "orcha-qa-mcp", "args": [], "trust": True}}
+    monkeypatch.setattr("orcha_cli.notifier_gemini.qa_mcp_servers", lambda *a, **k: qa)
+    _spawn(monkeypatch, tmp_path, key_on=True)
+    settings = tmp_path / ".gemini" / "settings.json"
+    assert "orcha-qa" in json.loads(settings.read_text())["mcpServers"]
+    _spawn(monkeypatch, tmp_path, key_on=False)            # key switched OFF -> agy
+    assert not settings.exists()                            # Orcha's entries only -> file removed
+    assert (tmp_path / ".agents" / "hooks.json").exists()
+    own = tmp_path / ".agents" / "hooks.json"
+    data = json.loads(own.read_text())
+    data["lint"] = {"PostToolUse": [{"matcher": "write_file", "hooks": [{"type": "command", "command": "lint"}]}]}
+    own.write_text(json.dumps(data))
+    _spawn(monkeypatch, tmp_path, key_on=True)              # key switched back ON -> Gemini CLI
+    assert json.loads(own.read_text()) == {"lint": data["lint"]}
+    assert "orcha-qa" in json.loads(settings.read_text())["mcpServers"]
 
 
 def test_no_agy_installed_falls_back_to_gemini_cli(monkeypatch, tmp_path):
@@ -252,6 +299,68 @@ def test_bridged_failure_keeps_the_cause_and_names_a_missing_sign_in(tmp_path):
     assert events.result_error(log) == "invalid model selection: model x is not recognized"
     auth = {"event": "result", "result": {"status": "ERROR", "error": "authentication required"}}
     assert events.result_error(_bridged(tmp_path, [auth])) == agy_bridge.NOT_SIGNED_IN
+
+
+# Real agy 1.6.1 sample (agy-hookprobe out2, 2026-12-20): a write denied by the pre-tool hook
+# ends its step in state ERROR with tool_info.error {type, message}.
+DENIED_WRITE = [
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 2, "state": "ACTIVE",
+     "step_type": "tool", "tool_name": "write_file",
+     "tool_info": {"name": "write_file", "parameters": {"Path": "/w/hello.txt"}}}},
+    {"event": "step_update", "step_update": {"conversation_id": CONV, "step_index": 2, "state": "ERROR",
+     "step_type": "tool", "tool_name": "write_file", "duration_seconds": 0.185269,
+     "tool_info": {"name": "write_file", "parameters": {"Path": "/w/hello.txt"},
+                   "error": {"type": "TOOL_ERROR", "message": "tool call denied by pre-tool hook: "
+                             "hello.txt is locked by another agent; edit another file."}}}},
+]
+
+
+def test_a_tool_step_ending_in_error_closes_the_tool_call(tmp_path):
+    log = _bridged(tmp_path, [AGY_RUN[0], *DENIED_WRITE])
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    result = rows[-1]
+    assert result["type"] == "tool_result" and result["tool_id"] == "agy-2"
+    assert result["status"] == "error"
+    assert result["error"] == {"message": "tool call denied by pre-tool hook: "
+                                          "hello.txt is locked by another agent; edit another file."}
+    # the stall watchdog is not held off by a step that already ended
+    assert events.tail_is_live(log) is False
+    assert events.tail_is_live(_bridged(tmp_path, [AGY_RUN[0], DENIED_WRITE[0]])) is True
+
+
+@pytest.mark.parametrize("state", ["CANCELED", "INTERRUPTED"])
+def test_a_cancelled_or_interrupted_shell_step_still_shows_in_the_evidence(tmp_path, state):
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
+                           / "orcha-cli" / "orcha_cli" / "templates" / "portal"))
+    from portal_backend.evidence_parse import extract_commands
+
+    active = AGY_RUN[2]
+    ended = json.loads(json.dumps(AGY_RUN[3]))
+    ended["step_update"]["state"] = state
+    ended["step_update"]["tool_info"]["output"] = "partial output"
+    log = _bridged(tmp_path, [AGY_RUN[0], active, ended])
+    assert events.tail_is_live(log) is False
+    cmds = extract_commands(log.read_text())
+    assert [(c["command"], c["is_error"]) for c in cmds] == [("pytest -q", True)]
+
+
+@pytest.mark.parametrize("text", ["Usage limit reached", "5-hour usage limit reached. Try again at 3 PM."])
+def test_a_google_one_usage_limit_counts_as_rate_limited(tmp_path, text):
+    """agy 1.6.1 plan-limit texts: a limit pauses like a Codex 429, never as a failed run."""
+    limit = {"event": "result", "result": {"conversation_id": CONV, "status": "ERROR", "error": text}}
+    assert events.exit_status(_bridged(tmp_path, [AGY_RUN[0], limit]), 1) == "rate_limited"
+
+
+def test_the_result_names_the_model_agy_ran_for_the_cost_estimate(tmp_path):
+    from portal_backend.gemini_pricing import run_model_from_output
+
+    text = _bridged(tmp_path, AGY_RUN).read_text()
+    assert json.loads(text.splitlines()[-1])["model"] == "gemini-helium-low"
+    assert run_model_from_output(text) == "gemini-helium"   # effort suffix off, priced model
+    assert run_model_from_output("...[truncated]...\n" + text.splitlines()[-1]) == "gemini-helium"
+    # a Gemini CLI log names no model on its result: the agent's saved model is priced
+    assert run_model_from_output('{"type":"result","status":"success","stats":{}}') is None
+    assert run_model_from_output(None) is None
 
 
 def test_bridge_runs_a_command_and_returns_its_exit_code(tmp_path, capfdbinary):

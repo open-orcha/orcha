@@ -15,9 +15,11 @@ import re
 from typing import Optional
 
 _TAIL_BYTES = 65536
-# Quota / rate-limit wording from the Gemini API (HTTP 429 RESOURCE_EXHAUSTED) and the CLI.
+# Quota / rate-limit wording from the Gemini API (HTTP 429 RESOURCE_EXHAUSTED) and the CLI,
+# plus the Google One plan limits agy reports ("Usage limit reached", "5-hour usage limit
+# reached"; strings in the agy 1.6.1 binary).
 _RATE_LIMIT_RE = re.compile(
-    r"\b429\b|resource[_ ]exhausted|quota|rate[- ]?limit|too many requests",
+    r"\b429\b|resource[_ ]exhausted|quota|rate[- ]?limit|too many requests|usage limit",
     re.IGNORECASE,
 )
 

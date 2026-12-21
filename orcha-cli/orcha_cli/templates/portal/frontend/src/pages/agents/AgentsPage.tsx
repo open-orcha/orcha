@@ -80,7 +80,7 @@ export function geminiPathText(keyOn: boolean | null): string {
   if (keyOn == null) return "Runs through Gemini CLI when this project's Gemini key is on for agent runs, otherwise Antigravity CLI on your Google sign-in.";
   return keyOn
     ? "Runs through Gemini CLI on this project's Gemini API key (billed per token)."
-    : "Runs through Antigravity CLI on your own Google sign-in (Google One plan). Turn on the Gemini key in Settings to use Gemini CLI.";
+    : "Runs through Antigravity CLI on your own Google sign-in (Google One plan). Sandboxed runs, and a computer without Antigravity CLI, use Gemini CLI instead. Turn on the Gemini key in Settings to use Gemini CLI.";
 }
 
 // Seeded with the backend's curated list so the control renders correctly

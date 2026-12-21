@@ -188,6 +188,8 @@ describe("AgentsPage (vanilla agents.html parity)", () => {
   it("geminiPathText names Gemini CLI for key ON, Antigravity for OFF, both when unknown", () => {
     expect(geminiPathText(true)).toMatch(/^Runs through Gemini CLI on this project's Gemini API key/);
     expect(geminiPathText(false)).toMatch(/^Runs through Antigravity CLI on your own Google sign-in \(Google One plan\)/);
+    // the server falls back to Gemini CLI for sandboxed runs and when agy is not installed
+    expect(geminiPathText(false)).toMatch(/Sandboxed runs, and a computer without Antigravity CLI, use Gemini CLI instead/);
     expect(geminiPathText(null)).toMatch(/Gemini CLI when .* otherwise Antigravity CLI/);
   });
 
