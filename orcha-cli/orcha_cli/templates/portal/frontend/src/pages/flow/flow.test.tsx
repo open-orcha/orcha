@@ -126,3 +126,36 @@ it("the reorder spring settles exactly at rest", () => {
   expect(frames.at(-1)).toEqual({ transform: "translateY(0px)" });
   expect(frames.length).toBe(31);
 });
+
+it("stacks long role pickers cleanly and strips duplicate stage numbers", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const compiled = {
+    template: summary,
+    stages: [{ key: "strategy", title: "1. Funnel & Campaign Plan" }],
+    loops: [],
+    roles: [
+      { key: "owner", label: "Owner (holds approval gate)", kind: "human" },
+      { key: "strategist", label: "Strategist — Opus 5.5 (funnel, positioning, analytics)", kind: "ai" },
+    ],
+    parameters: [],
+    values: {},
+    people: [
+      { id: "owner", alias: "Owner", kind: "human", role: "owner" },
+      { id: "a1", alias: "Funnel", kind: "ai", role: "strategist" },
+    ],
+    steps: [{
+      client_key: "brief", title: "Define funnel", kind: "agent", stage: "strategy", role: "strategist",
+      required: true, locked_reason: null, removed: false, platforms: [], irreversible: false, outward: null,
+      done_when: "Brief posted", description: "", after: [], loop: null, branches: [], assignee_id: null, added: false,
+    }],
+    problems: [],
+    ready: true,
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => json(compiled)));
+  render(<MemoryRouter initialEntries={["/workflows/new?cid=project&template=mobile_app_release"]}><Routes><Route path="/workflows/new" element={<Editor />} /></Routes></MemoryRouter>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+  const select = await screen.findByLabelText(/Strategist — Opus 5.5/);
+  expect(select.closest(".fl-role")).not.toBeNull();
+  expect(screen.getByText("Funnel & Campaign Plan")).toBeVisible();
+  expect(screen.queryByText("1. Funnel & Campaign Plan")).toBeNull();
+});

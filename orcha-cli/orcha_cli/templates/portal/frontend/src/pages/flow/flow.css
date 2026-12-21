@@ -164,9 +164,9 @@
 
 /* ---- editor: one vertical line --------------------------------------------------------- */
 .fl-editor { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 900px) { .fl-editor { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .fl-editor { grid-template-columns: 1fr; } .fl-params { position: static; max-height: none; overflow: visible; } }
 .fl-panel { border: 1px solid var(--v2-border); background: var(--v2-surface); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-.fl-params { position: sticky; top: 12px; animation: land-rise 420ms var(--fl-rise) both; }
+.fl-params { position: sticky; top: 12px; max-height: calc(100vh - 110px); overflow-y: auto; animation: land-rise 420ms var(--fl-rise) both; }
 .fl-field { display: flex; flex-direction: column; gap: 6px; }
 .fl-field > label, .fl-label { font-size: 12px; font-weight: 600; color: var(--v2-text-2); }
 .fl-help { font-size: 11.5px; color: var(--v2-text-3); }
@@ -191,7 +191,9 @@
 .fl-switch[aria-checked="true"] { background: color-mix(in srgb, var(--v2-ok) 30%, var(--v2-panel)); border-color: var(--v2-ok); }
 .fl-switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--v2-ok); }
 .fl-switch:disabled { opacity: 0.45; cursor: not-allowed; }
-.fl-roles { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.fl-roles { display: flex; flex-direction: column; gap: 10px; }
+.fl-role { display: flex; flex-direction: column; gap: 4px; }
+.fl-role > label { font-size: 12.5px; line-height: 17px; color: var(--v2-text-2); }
 
 .fl-line { position: relative; padding: 6px 0 6px 0; }
 .fl-line-rule { position: absolute; left: 19px; top: 24px; bottom: 24px; width: 2px; border-radius: 2px; transform-origin: top center;
