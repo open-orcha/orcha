@@ -11,7 +11,7 @@ import { ToastProvider } from "../../components/ui";
 import { extensions, type Identity } from "../../extensions";
 import { SnapshotProvider, _setActingIdentity } from "../../state/SnapshotProvider";
 import { AgentsPage } from "./AgentsPage";
-import { ModelPicker, managedRuntimeOf, type PickerModel } from "./ModelPicker";
+import { ModelPicker, geminiPathHint, managedRuntimeOf, type PickerModel } from "./ModelPicker";
 
 // the real backend's shape (model_policy.py): all three runtimes (Gemini 4 Carbon listed before
 // the Gemini default, Helium), plus a row tagged with a runtime the portal cannot wake a managed
@@ -368,5 +368,48 @@ describe("ModelPicker (isolated)", () => {
     expect(onPick).not.toHaveBeenCalled();
     fireEvent.click(within(list()).getByText("Opus 5"));
     expect(onPick).toHaveBeenCalledWith("claude-opus-5");
+  });
+});
+
+// task bf042823: the Gemini rows as model_policy serves them — agy effort levels per model, the two
+// agy-only Orchestrators, and a note on a model only one Gemini path offers
+const GEMINI_MODELS: PickerModel[] = [
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: ["low", "medium", "high"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-4-neon", name: "Gemini 4 Neon", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"], gemini_paths: ["api_key", "google_sign_in"] },
+  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["api_key"] },
+  { id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["google_sign_in"] },
+  { id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", runtime: "gemini", reasoning_efforts: [], gemini_paths: ["google_sign_in"] },
+];
+
+describe("Gemini rows: agy efforts, Orchestrators, one-path notes", () => {
+  const hints = (id: string) =>
+    Array.from(list().querySelectorAll(`[data-model="${id}"] .mpk-hint`)).map((h) => h.textContent);
+
+  it("lists every Gemini model with its effort range and a note where only one path runs it", () => {
+    const onPick = vi.fn();
+    render(
+      <ModelPicker
+        agentAlias="gem" models={GEMINI_MODELS} runtime="gemini" currentId="gemini-helium" legacyId={null}
+        defaultId="gemini-helium" label="Gemini Helium" lockReason="" effortName={effortName} onPick={onPick}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Gemini Helium/ }));
+    expect(within(list()).getAllByRole("option").map((o) => o.getAttribute("data-model"))).toEqual(GEMINI_MODELS.map((m) => m.id));
+    expect(hints("gemini-4-neon")).toEqual(["Effort to Extra-high"]);
+    expect(hints("gemini-4-carbon")).toEqual(["Effort to High"]);
+    expect(hints("gemini-helium")).toEqual(["Effort to Extra-high"]);
+    expect(hints("gemini-3.5-flash-lite")).toEqual(["Gemini key only", "No effort control"]);
+    expect(hints("gemini-pro-orchestrator-neon")).toEqual(["Google sign-in only", "No effort control"]);
+    expect(hints("gemini-pro-orchestrator")).toEqual(["Google sign-in only", "No effort control"]);
+    fireEvent.click(within(list()).getByText("Orchestrator (Neon)"));
+    expect(onPick).toHaveBeenCalledWith("gemini-pro-orchestrator-neon");
+  });
+
+  it("geminiPathHint names the one path, and stays quiet for both or none", () => {
+    expect(geminiPathHint(GEMINI_MODELS[3])?.title).toMatch(/Gemini CLI on this project's Gemini API key/);
+    expect(geminiPathHint(GEMINI_MODELS[4])?.title).toMatch(/Antigravity CLI on your Google sign-in/);
+    expect(geminiPathHint(GEMINI_MODELS[0])).toBeNull();
+    expect(geminiPathHint({ id: "claude-opus-5", name: "Opus 5" })).toBeNull();
   });
 });

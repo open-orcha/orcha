@@ -156,12 +156,12 @@ describe("AgentsPage (vanilla agents.html parity)", () => {
     });
   });
 
-  it("switching to a model without that effort shows Default at once (High -> Gemini 4 Carbon)", async () => {
+  it("switching to a model without that effort shows Default at once (High -> Orchestrator (Neon))", async () => {
     const { container } = mount("/agents?tab=config");
     await screen.findByText("Roster · 3");
-    // forge (a1) runs Sonnet 5 at High; Gemini models offer no reasoning effort
+    // forge (a1) runs Sonnet 5 at High; the agy Orchestrators offer no reasoning effort
     await waitFor(() => expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("high"));
-    fireEvent.click(within(openModels(container)).getByText("Gemini 4 Carbon"));
+    fireEvent.click(within(openModels(container)).getByText("Orchestrator (Neon)"));
     fireEvent.click(screen.getByRole("button", { name: "Switch" })); // another runtime: confirm
     await waitFor(() => expect(calls.some((c) => c.url === "/api/agents/a1/model" && c.init?.method === "POST")).toBe(true));
     expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("null");
@@ -396,12 +396,16 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     await waitFor(() => expect(efforts()).not.toContain("Ultra"));
     expect(efforts()).toContain("Maximum");
 
-    // Gemini 4 Carbon: no effort control (API-key only; Gemini CLI takes no per-run thinking
-    // level), only the default. Gemini Helium offers effort for its Google One (agy) path.
+    // Gemini 4 Carbon: the levels agy lists for it (no Extra-high); they apply on the Google
+    // sign-in (agy) path. An Orchestrator has no levels: only the default.
     fireEvent.click(within(openModels(container)).getByText("Gemini 4 Carbon"));
     fireEvent.click(screen.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(efforts()).not.toContain("Maximum"));
-    expect(efforts()).toEqual(["Default"]);
+    expect(efforts()).toEqual(["Default", "Low", "Medium", "High"]);
+    fireEvent.click(within(openModels(container)).getByText("Gemini 4 Neon")); // same runtime: no confirm
+    await waitFor(() => expect(efforts()).toContain("Extra-high"));
+    fireEvent.click(within(openModels(container)).getByText("Orchestrator (Carbon)"));
+    await waitFor(() => expect(efforts()).toEqual(["Default"]));
   });
 });
 

@@ -45,6 +45,8 @@ export interface PickerModel {
   name: string;
   runtime?: string;
   reasoning_efforts?: string[];
+  /** Gemini only: "api_key" (Gemini CLI on the project's key), "google_sign_in" (Antigravity CLI) */
+  gemini_paths?: string[];
 }
 
 export interface ModelPickerProps {
@@ -91,6 +93,22 @@ function effortHint(m: PickerModel, effortName: (id: string) => string): { text:
   if (!m.reasoning_efforts.length) return { text: "No effort control", title: "This model has no reasoning-effort setting" };
   const names = m.reasoning_efforts.map(effortName);
   return { text: "Effort to " + names[names.length - 1], title: "Reasoning effort: " + names.join(", ") };
+}
+
+/** A note for a Gemini model only one of the two paths offers (a run on the other path stops
+ *  with a message, never as another model). Null when both paths, or not Gemini. */
+export function geminiPathHint(m: PickerModel): { text: string; title: string } | null {
+  const paths = Array.isArray(m.gemini_paths) ? m.gemini_paths : null;
+  if (!paths || paths.length !== 1) return null;
+  if (paths[0] === "api_key") return {
+    text: "Gemini key only",
+    title: "Runs only through Gemini CLI on this project's Gemini API key. Antigravity CLI (your Google sign-in) does not offer it.",
+  };
+  if (paths[0] === "google_sign_in") return {
+    text: "Google sign-in only",
+    title: "Runs only through Antigravity CLI on your Google sign-in. Gemini CLI on an API key cannot run it.",
+  };
+  return null;
 }
 
 export function ModelPicker(p: ModelPickerProps) {
@@ -279,6 +297,7 @@ export function ModelPicker(p: ModelPickerProps) {
                 {rows.map((row) => {
                   const isCur = row.legacy || (!legacyId && row.m.id === currentId);
                   const hint = row.legacy ? null : effortHint(row.m, effortName);
+                  const pathHint = row.legacy ? null : geminiPathHint(row.m);
                   const dis = row.legacy || locked;
                   return (
                     <div
@@ -301,6 +320,7 @@ export function ModelPicker(p: ModelPickerProps) {
                       </span>
                       {row.legacy ? null : <span className="mpk-id">{row.m.id}</span>}
                       <span className="grow" />
+                      {pathHint ? <span className="mpk-hint" data-hint="gemini-path" title={pathHint.title}>{pathHint.text}</span> : null}
                       {hint ? <span className="mpk-hint" title={hint.title}>{hint.text}</span> : null}
                       <span className="mpk-check" aria-hidden="true">{isCur ? <Icon name="check" cls="v2-ico" /> : null}</span>
                     </div>

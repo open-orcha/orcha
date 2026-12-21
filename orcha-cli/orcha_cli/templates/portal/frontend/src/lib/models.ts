@@ -76,6 +76,9 @@ export function prettyModelId(id: string): string {
   const low = s.toLowerCase();
   const gpt = /^gpt-(.+)$/.exec(low);
   if (gpt) return "GPT-" + gpt[1].split("-").map((p) => (/^\d/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ").replace(/ (\d)/g, "-$1");
+  // agy's Orchestrators: a Neon or Carbon planner with a faster executor (`agy models` names)
+  if (low === "gemini-pro-orchestrator-neon") return "Orchestrator (Neon)";
+  if (low === "gemini-pro-orchestrator") return "Orchestrator (Carbon)";
   const gem = /^gemini-(.+)$/.exec(low);
   if (gem) {
     const words = gem[1].replace(/flash-lite/g, "flash_lite").split("-").filter(Boolean);

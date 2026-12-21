@@ -1,9 +1,10 @@
 """Gemini as a third agent runtime, portal side: catalog, settings writes, wake-scan, key slot,
 cost estimate, run metrics and command evidence.
 
-Plan for task 09eaa764 (approved 2026-12-20): the picker offers only the newest Gemini models
-(gemini-4-carbon, gemini-4-neon, gemini-helium, gemini-3.5-flash-lite); an agent on one wakes on
-the `gemini` runtime; superseded Gemini ids move to their replacement, never to Claude.
+Plan for task 09eaa764 (approved 2026-12-20): the picker offers only the newest Gemini models;
+an agent on one wakes on the `gemini` runtime; superseded Gemini ids move to their replacement,
+never to Claude. Task bf042823 (approved 2026-12-21) added the agy effort levels and the two
+agy-only Orchestrator models.
 """
 
 import json
@@ -27,7 +28,26 @@ from portal_backend.model_policy import (  # noqa: E402
     resolve_model_runtime,
 )
 
-GEMINI_PICKER = ["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite"]
+GEMINI_PICKER = [
+    "gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite",
+    "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator",
+]
+# Effort levels per Gemini model = what `agy models` lists (agy 1.6.1, 2026-12-21), and the paths
+# that offer each model (Gemini CLI on the API key, Antigravity CLI on the Google sign-in).
+GEMINI_EFFORTS = {
+    "gemini-4-carbon": ["low", "medium", "high"],
+    "gemini-4-neon": ["low", "medium", "high", "xhigh"],
+    "gemini-helium": ["low", "medium", "high", "xhigh"],
+    "gemini-3.5-flash-lite": [],
+    "gemini-pro-orchestrator-neon": [],
+    "gemini-pro-orchestrator": [],
+}
+BOTH = ["api_key", "google_sign_in"]
+GEMINI_PATHS = {
+    "gemini-4-carbon": BOTH, "gemini-4-neon": BOTH, "gemini-helium": BOTH,
+    "gemini-3.5-flash-lite": ["api_key"],
+    "gemini-pro-orchestrator-neon": ["google_sign_in"], "gemini-pro-orchestrator": ["google_sign_in"],
+}
 MASTER = "gemini-agent-keys-master-0123456789"
 GEMINI_KEY = "test-gemini-key-not-real-0009999"
 
@@ -51,13 +71,28 @@ def test_catalog_lists_only_the_newest_gemini_models_on_the_gemini_runtime():
     gemini = [m["id"] for m in AVAILABLE_MODELS if m["runtime"] == "gemini"]
     assert gemini == GEMINI_PICKER
     assert DEFAULT_GEMINI_MODEL == "gemini-helium" and DEFAULT_GEMINI_MODEL in gemini
-    # Gemini CLI (API key) takes no per-run thinking level, so the API-key-only models offer no
-    # effort; Gemini Helium is also the Google One (agy) model, whose slug carries the effort
-    assert MODELS_BY_ID["gemini-helium"]["reasoning_efforts"] == ["low", "medium", "high", "xhigh"]
-    assert all(MODELS_BY_ID[m]["reasoning_efforts"] == [] for m in GEMINI_PICKER if m != "gemini-helium")
-    from orcha_cli.notifier_agy import AGY_EFFORTS, AGY_MODELS
-    assert list(AGY_EFFORTS) == MODELS_BY_ID["gemini-helium"]["reasoning_efforts"]
-    assert set(AGY_MODELS) <= set(GEMINI_PICKER)
+    assert {m: MODELS_BY_ID[m]["reasoning_efforts"] for m in GEMINI_PICKER} == GEMINI_EFFORTS
+    assert {m: MODELS_BY_ID[m]["gemini_paths"] for m in GEMINI_PICKER} == GEMINI_PATHS
+    assert MODELS_BY_ID["gemini-pro-orchestrator-neon"]["name"] == "Orchestrator (Neon)"
+    assert MODELS_BY_ID["gemini-pro-orchestrator"]["name"] == "Orchestrator (Carbon)"
+    # Helium succeeds Hydrogen; agy's Claude models are never a Gemini choice
+    assert "gemini-4-hydrogen" not in MODEL_IDS
+    assert MODEL_REPLACEMENTS["gemini-4-hydrogen"] == "gemini-helium"
+    # the agy table agrees with the catalog: same efforts, and exactly the sign-in models
+    from orcha_cli.notifier_agy import AGY_MODEL_EFFORTS, AGY_ONLY_MODELS
+    sign_in = [m for m in GEMINI_PICKER if "google_sign_in" in GEMINI_PATHS[m]]
+    assert sorted(AGY_MODEL_EFFORTS) == sorted(sign_in)
+    assert all(list(AGY_MODEL_EFFORTS[m]) == GEMINI_EFFORTS[m] for m in sign_in)
+    assert sorted(AGY_ONLY_MODELS) == sorted(m for m in GEMINI_PICKER if GEMINI_PATHS[m] == ["google_sign_in"])
+
+
+def test_gemini_efforts_resolve_per_model():
+    from portal_backend.model_policy import resolve_reasoning_effort
+
+    assert resolve_reasoning_effort("xhigh", "gemini-4-neon") == "xhigh"
+    assert resolve_reasoning_effort("xhigh", "gemini-4-carbon") == "medium"   # Carbon tops at high
+    assert resolve_reasoning_effort("high", "gemini-pro-orchestrator") is None
+    assert resolve_reasoning_effort("low", "gemini-3.5-flash-lite") is None
 
 
 def test_superseded_gemini_ids_resolve_to_a_current_gemini_model_never_claude():
@@ -76,7 +111,12 @@ async def test_models_route_offers_gemini_with_its_runtime(client):
     by_id = {m["id"]: m for m in models}
     for mid in GEMINI_PICKER:
         assert by_id[mid]["runtime"] == "gemini"
-    assert "gemini-2.5-pro" not in by_id
+        assert by_id[mid]["reasoning_efforts"] == GEMINI_EFFORTS[mid]
+        assert by_id[mid]["gemini_paths"] == GEMINI_PATHS[mid]
+    assert by_id["gemini-pro-orchestrator-neon"]["name"] == "Orchestrator (Neon)"
+    assert by_id["gemini-pro-orchestrator"]["name"] == "Orchestrator (Carbon)"
+    assert "gemini-2.5-pro" not in by_id and "gemini-4-hydrogen" not in by_id
+    assert not any(m["runtime"] == "gemini" and not m["id"].startswith("gemini-") for m in models)
 
 
 # ---- settings writes + wake-scan -----------------------------------------------------------
@@ -96,11 +136,20 @@ async def test_agent_switched_to_gemini_wakes_on_the_gemini_runtime(client, cont
     assert (await _scan_candidate(client, container, aid))["model_runtime"] == "claude"
 
 
-async def test_gemini_agents_take_no_reasoning_effort(client, make_agent):
+async def test_gemini_efforts_are_saved_only_where_agy_offers_them(client, make_agent):
     aid = (await make_agent("Carbon", "engineer"))["agent_id"]
     assert (await client.post(f"/api/agents/{aid}/model", json={"model": "gemini-4-carbon"})).status_code == 200
     r = await client.post(f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "high"})
-    assert r.status_code == 400, r.text
+    assert r.status_code == 200, r.text
+    r = await client.post(f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "xhigh"})
+    assert r.status_code == 400, r.text                     # agy has no gemini-4-carbon-xhigh
+    assert (await client.post(f"/api/agents/{aid}/model", json={"model": "gemini-4-neon"})).status_code == 200
+    r = await client.post(f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "xhigh"})
+    assert r.status_code == 200, r.text
+    for model in ("gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-3.5-flash-lite"):
+        assert (await client.post(f"/api/agents/{aid}/model", json={"model": model})).status_code == 200
+        r = await client.post(f"/api/agents/{aid}/reasoning-effort", json={"reasoning_effort": "high"})
+        assert r.status_code == 400, (model, r.text)        # no levels on these
 
 
 async def test_retired_gemini_id_is_refused_for_a_new_choice(client, make_agent):

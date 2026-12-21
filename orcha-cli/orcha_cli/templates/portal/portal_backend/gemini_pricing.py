@@ -62,9 +62,10 @@ _EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh|max)$")
 def run_model_from_output(output: Optional[str]) -> Optional[str]:
     """The model a Gemini run really used, from its run log, or None.
 
-    The Antigravity CLI bridge writes it on the terminal ``result`` line (agy runs an
-    API-key-only model such as gemini-4-carbon as gemini-helium), so the estimate prices
-    the model that ran, not the agent's saved one. Reads from the end: the result line is
+    The Antigravity CLI bridge writes it on the terminal ``result`` line, with the effort in
+    the id (gemini-4-neon-high), so the estimate prices the model that ran, not the agent's
+    saved one. A model Google publishes no API price for (the agy-only Orchestrators) stays
+    unpriced. Reads from the end: the result line is
     last and survives the tail cap on long logs."""
     if not output:
         return None
