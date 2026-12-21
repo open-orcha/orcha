@@ -191,6 +191,10 @@ describe("AgentsPage (vanilla agents.html parity)", () => {
     // the server falls back to Gemini CLI for sandboxed runs and when agy is not installed
     expect(geminiPathText(false)).toMatch(/Sandboxed runs, and a computer without Antigravity CLI, use Gemini CLI instead/);
     expect(geminiPathText(null)).toMatch(/Gemini CLI when .* otherwise Antigravity CLI/);
+    // Gemini CLI ignores reasoning effort: the key-on and unknown texts say so
+    expect(geminiPathText(true)).toMatch(/Reasoning effort applies only on Antigravity CLI\.$/);
+    expect(geminiPathText(null)).toMatch(/Reasoning effort applies only on Antigravity CLI\.$/);
+    expect(geminiPathText(false)).not.toMatch(/Reasoning effort/);
   });
 
   it("D9 header: the model + effort chip shows the agent's REAL current values, status once, one meta line", async () => {

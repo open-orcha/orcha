@@ -50,6 +50,9 @@ AGY_ONLY_MODELS = ("gemini-pro-orchestrator-neon", "gemini-pro-orchestrator")
 AGY_DEFAULT_MODEL = "gemini-helium"
 # Used when the agent has no saved effort; every agy model with levels has it.
 AGY_DEFAULT_EFFORT = "high"
+# Used for a saved effort the model does not list (only an older server sends one): the
+# portal's own fallback (model_policy.DEFAULT_REASONING_EFFORT), so both sides agree.
+AGY_UNLISTED_EFFORT = "medium"
 # Readable names for the messages below (the /api/models names).
 _MODEL_NAMES = {
     "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
@@ -140,16 +143,19 @@ def model_slug(model: Optional[str], effort: Optional[str]) -> str:
     """The exact ``agy models`` id: ``gemini-4-neon`` + ``xhigh`` -> ``gemini-4-neon-xhigh``;
     an Orchestrator -> its bare id. No saved model -> the runtime default (Gemini Helium).
 
-    The portal already resolves the effort per model (model_policy), so an effort the model
-    does not list arrives only from an older server; it runs at ``high`` then. Raises
-    ``ValueError`` for a model agy does not offer: check ``refusal`` first."""
+    No saved effort -> ``high``. The portal already resolves the effort per model
+    (model_policy), so an effort the model does not list arrives only from an older server; it
+    runs at ``medium`` then, as the portal would resolve it. Raises ``ValueError`` for a model
+    agy does not offer: check ``refusal`` first."""
     base = model or AGY_DEFAULT_MODEL
     if base not in AGY_MODEL_EFFORTS:
         raise ValueError(f"agy does not offer {base}")
     levels = AGY_MODEL_EFFORTS[base]
     if not levels:
         return base
-    return f"{base}-{effort if effort in levels else AGY_DEFAULT_EFFORT}"
+    if effort in levels:
+        return f"{base}-{effort}"
+    return f"{base}-{AGY_DEFAULT_EFFORT if effort is None else AGY_UNLISTED_EFFORT}"
 
 
 def _model_name(model: str) -> str:
@@ -171,19 +177,43 @@ def refusal(model: Optional[str]) -> Optional[str]:
     )
 
 
-def gemini_cli_refusal(model: Optional[str]) -> Optional[str]:
-    """The message that ends a Gemini CLI run of a model only agy offers, else None.
+# Why a run of a Gemini agent would use Gemini CLI, with what the person can change. Each
+# message names only the cause that applies (``gemini_cli_refusal``).
+GEMINI_CLI_CAUSES = {
+    "key": (
+        "this run would use Gemini CLI, because the project's Gemini key is on for agent runs",
+        "Turn off the Gemini key for agent runs in Settings",
+    ),
+    "sandbox": (
+        "this run would use Gemini CLI, because sandboxed runs cannot use agy",
+        "Turn off sandbox mode for this project (orcha sandbox off)",
+    ),
+    "no_agy": (
+        "this run would use Gemini CLI, because Antigravity CLI is not installed on this computer",
+        "Install Antigravity CLI and sign in with your Google account",
+    ),
+    "terminal": (
+        "the agent terminal opens Gemini CLI, so it cannot start for this agent "
+        "(the agent's own runs are not affected)",
+        "To use the terminal",
+    ),
+}
 
-    Gemini CLI runs when the project's Gemini key is on for agent runs, in a sandboxed run, or
-    when Antigravity CLI is not installed; the run is not moved to agy, because that would
+
+def gemini_cli_refusal(model: Optional[str], cause: str) -> Optional[str]:
+    """The message that ends a Gemini CLI start of a model only agy offers, else None.
+
+    ``cause`` (a ``GEMINI_CLI_CAUSES`` key) says why Gemini CLI would run: the project's Gemini
+    key is on for agent runs, the run is sandboxed, Antigravity CLI is not installed, or it is
+    the agent terminal (always Gemini CLI). The run is not moved to agy, because that would
     change who pays for it."""
     if model not in AGY_ONLY_MODELS:
         return None
+    why, change = GEMINI_CLI_CAUSES[cause]
+    joiner = ", " if cause == "terminal" else ", or "
     return (
         f"{_model_name(model)} runs only through Antigravity CLI (agy) on your Google sign-in, "
-        "and this run would use Gemini CLI (the project's Gemini key is on for agent runs, the "
-        "run is sandboxed, or agy is not installed). Turn off the Gemini key for agent runs in "
-        "Settings, or pick another Gemini model for this agent."
+        f"and {why}. {change}{joiner}pick another Gemini model for this agent."
     )
 
 
