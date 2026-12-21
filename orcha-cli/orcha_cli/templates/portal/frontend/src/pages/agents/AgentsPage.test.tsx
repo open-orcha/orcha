@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ToastProvider } from "../../components/ui";
 import { SnapshotProvider } from "../../state/SnapshotProvider";
-import { AgentsPage } from "./AgentsPage";
+import { AgentsPage, geminiPathText } from "./AgentsPage";
 
 interface Call {
   url: string;
@@ -34,12 +34,16 @@ function jsonRes(data: unknown) {
   return { ok: true, status: 200, json: async () => data } as Response;
 }
 
+// GET …/settings/provider-keys rows (the Gemini row's switch picks the Gemini CLI vs agy path)
+let providerKeys: unknown[] = [];
+
 function stubFetch(efforts: { id: string; name: string }[] = []) {
   calls = [];
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
     calls.push({ url, init });
     if (url === "/api/containers") return jsonRes([{ id: "c1", status: "active" }]);
+    if (url === "/api/containers/c1/settings/provider-keys") return jsonRes({ keys: providerKeys });
     if (url.startsWith("/api/containers/c1")) return jsonRes(RAW_SNAPSHOT);
     if (url === "/api/models") return jsonRes({ models: [] }); // keep the seeded curated list
     if (url === "/api/reasoning-efforts") return jsonRes({ efforts }); // stubbed per-test; [] keeps the seeded curated list
@@ -152,15 +156,39 @@ describe("AgentsPage (vanilla agents.html parity)", () => {
     });
   });
 
-  it("switching to a model without that effort shows Default at once (High -> Gemini)", async () => {
+  it("switching to a model without that effort shows Default at once (High -> Gemini 4 Carbon)", async () => {
     const { container } = mount("/agents?tab=config");
     await screen.findByText("Roster · 3");
     // forge (a1) runs Sonnet 5 at High; Gemini models offer no reasoning effort
     await waitFor(() => expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("high"));
-    fireEvent.click(within(openModels(container)).getByText("Gemini Helium"));
+    fireEvent.click(within(openModels(container)).getByText("Gemini 4 Carbon"));
     fireEvent.click(screen.getByRole("button", { name: "Switch" })); // another runtime: confirm
     await waitFor(() => expect(calls.some((c) => c.url === "/api/agents/a1/model" && c.init?.method === "POST")).toBe(true));
     expect(container.querySelector("#effortSeg")?.getAttribute("data-effort")).toBe("null");
+  });
+
+  it("a Gemini agent shows which CLI runs it: Antigravity when the project's Gemini key switch is off", async () => {
+    providerKeys = [{ provider: "gemini", stored: true, use_for_agents: false, agent_runtime: "gemini" }];
+    try {
+      const { container } = mount("/agents?tab=config");
+      await screen.findByText("Roster · 3");
+      // Claude agent: no Gemini path line
+      await waitFor(() => expect(container.querySelector("#modelSeg button")).toBeTruthy());
+      expect(container.querySelector("#geminiPath")).toBeNull();
+      fireEvent.click(within(openModels(container)).getByText("Gemini Helium"));
+      fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+      await waitFor(() => expect(container.querySelector("#geminiPath")?.getAttribute("data-path")).toBe("agy"));
+      expect(container.querySelector("#geminiPath")?.textContent).toBe(geminiPathText(false));
+      expect(calls.some((c) => c.url === "/api/containers/c1/settings/provider-keys")).toBe(true);
+    } finally {
+      providerKeys = [];
+    }
+  });
+
+  it("geminiPathText names Gemini CLI for key ON, Antigravity for OFF, both when unknown", () => {
+    expect(geminiPathText(true)).toMatch(/^Runs through Gemini CLI on this project's Gemini API key/);
+    expect(geminiPathText(false)).toMatch(/^Runs through Antigravity CLI on your own Google sign-in \(Google One plan\)/);
+    expect(geminiPathText(null)).toMatch(/Gemini CLI when .* otherwise Antigravity CLI/);
   });
 
   it("D9 header: the model + effort chip shows the agent's REAL current values, status once, one meta line", async () => {
@@ -366,8 +394,9 @@ describe("SEED_MODELS fallback list (model catalog refresh)", () => {
     await waitFor(() => expect(efforts()).not.toContain("Ultra"));
     expect(efforts()).toContain("Maximum");
 
-    // Gemini: no effort control (Gemini CLI takes no per-run thinking level), only the default
-    fireEvent.click(within(openModels(container)).getByText("Gemini Helium"));
+    // Gemini 4 Carbon: no effort control (API-key only; Gemini CLI takes no per-run thinking
+    // level), only the default. Gemini Helium offers effort for its Google One (agy) path.
+    fireEvent.click(within(openModels(container)).getByText("Gemini 4 Carbon"));
     fireEvent.click(screen.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(efforts()).not.toContain("Maximum"));
     expect(efforts()).toEqual(["Default"]);

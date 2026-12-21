@@ -4,7 +4,8 @@
  * (migration 071). Rendered inside the Anthropic, OpenAI and Gemini key rows only:
  *   anthropic → Claude Code runs (ANTHROPIC_API_KEY)
  *   openai    → Codex runs      (CODEX_API_KEY + OPENAI_API_KEY)
- *   gemini    → Gemini CLI runs (GEMINI_API_KEY; billed per token to the key's Google Cloud project)
+ *   gemini    → Gemini CLI runs (GEMINI_API_KEY; billed per token to the key's Google Cloud project);
+ *               switch off → Antigravity CLI (agy) on the person's own Google sign-in (Google One)
  *
  * Wire contract (portal_backend/provider_key_routes.py, in /openapi.json):
  *   GET …/settings/provider-keys  -> {keys:[{provider, stored, use_for_agents, agent_runtime, …}]}
@@ -29,7 +30,7 @@ export const AGENT_KEY_CAPTION =
 /** The Gemini key serves Gemini agent runs only: there is no subscription to replace, the CLI's
  *  alternative is its own Google sign-in. */
 export const GEMINI_AGENT_KEY_CAPTION =
-  "Gemini agent runs on this project use this key (GEMINI_API_KEY), billed per token to the key's Google Cloud project.";
+  "On: Gemini agent runs on this project use Gemini CLI with this key (GEMINI_API_KEY), billed per token to the key's Google Cloud project. Off: they use Antigravity CLI on your own Google sign-in (Google One).";
 
 /** The caption under "Use for agent runs" for a provider's key row. */
 export function agentKeyCaption(provider: string): string {
@@ -42,7 +43,7 @@ const RUNTIME_NAME: Record<string, string> = { claude: "Claude Code", codex: "Co
 export function providerUnsetCopy(provider: string): string {
   if (provider === "openai") return "Add one to run Codex agents on the OpenAI API instead of a ChatGPT subscription.";
   if (provider === "gemini")
-    return "Add one to run Gemini agents on the Gemini API (GEMINI_API_KEY), billed per token to the key's Google Cloud project.";
+    return "Add one to run Gemini agents through Gemini CLI on the Gemini API (GEMINI_API_KEY), billed per token to the key's Google Cloud project. Without it they use Antigravity CLI on your Google sign-in.";
   return "Use-cases on this provider stay off until you add one.";
 }
 
@@ -84,9 +85,11 @@ export function agentKeyView(entry: AgentKeyEntry | null, canWrite: boolean): {
   const stored = !!(entry && entry.stored);
   const disabledReason = !stored && !on ? "Save a key on this project first." : !canWrite ? "locked" : null;
   const stateText = on
-    ? "On — " + runtimeName + " runs on this project bill this API key."
+    ? runtime === "gemini"
+      ? "On — Gemini runs on this project use Gemini CLI and bill this API key."
+      : "On — " + runtimeName + " runs on this project bill this API key."
     : runtime === "gemini"
-      ? "Off — Gemini runs use the Gemini CLI's own Google sign-in."
+      ? "Off — Gemini runs use Antigravity CLI on your own Google sign-in (Google One)."
       : "Off — " + runtimeName + " runs use the CLI's own Claude/ChatGPT login.";
   return { on, runtimeName, disabledReason, stateText };
 }
