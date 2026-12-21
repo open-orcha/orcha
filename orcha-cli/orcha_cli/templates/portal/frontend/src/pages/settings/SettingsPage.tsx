@@ -954,7 +954,7 @@ function UcRow({
   );
 }
 
-/** Human model name from the catalog ("Claude Opus 5.5"), falling back to the raw id. */
+/** Human model name from the catalog ("Opus 5.6"), falling back to the raw id. */
 export function modelName(catalog: Provider[] | null | undefined, providerId: string, modelId: string | null | undefined): string {
   if (!modelId) return "—";
   const p = (catalog || []).find((x) => x.id === providerId);

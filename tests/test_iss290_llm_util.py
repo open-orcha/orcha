@@ -237,16 +237,18 @@ def _anthropic_tool_response(name, payload):
 
 def test_catalog_anthropic_defaults_are_current_generation():
     # Sonnet is the default for onboarding/curation/vision; Opus is the selectable upgrade.
-    assert L.MODEL_SONNET == "claude-sonnet-5-5"
-    assert L.MODEL_OPUS == "claude-opus-5-5"
+    assert L.MODEL_SONNET == "claude-sonnet-5-6"
+    assert L.MODEL_OPUS == "claude-opus-5-6"
     assert L.MODEL_HAIKU == "claude-haiku-4-5-20251001"
     assert {L.MODEL_SONNET, L.MODEL_OPUS} <= L.FORCED_TOOL_CHOICE_UNSUPPORTED
     assert L.MODEL_HAIKU not in L.FORCED_TOOL_CHOICE_UNSUPPORTED
     assert {"claude-fable-5-2", "claude-fable-5-1"} <= L.FORCED_TOOL_CHOICE_UNSUPPORTED
+    # The retired 5.5 ids stay in the set: a saved LLM setting may still send them.
+    assert {"claude-opus-5-5", "claude-sonnet-5-5"} <= L.FORCED_TOOL_CHOICE_UNSUPPORTED
 
 
 def test_anthropic_forced_tool_choice_translated_for_models_that_reject_it(monkeypatch):
-    # Opus 5.5 / Sonnet 5.5 / Fable 5.1 / Fable 5.2 return 400 on tool_choice {"type": "tool"|"any"}; the
+    # Opus 5.6 / Sonnet 5.6 / Fable 5.2 (and retired 5.5 / Fable 5.1) return 400 on tool_choice {"type": "tool"|"any"}; the
     # provider must send {"type": "auto"} (single call) plus a system instruction naming the tool.
     captured = {}
 
@@ -261,7 +263,7 @@ def test_anthropic_forced_tool_choice_translated_for_models_that_reject_it(monke
         tools=[{"name": "emit_result", "description": "d", "input_schema": {"type": "object"}}],
         tool_choice={"type": "tool", "name": "emit_result"}, api_key="k")
     body = captured["body"]
-    assert body["model"] == "claude-sonnet-5-5"
+    assert body["model"] == "claude-sonnet-5-6"
     assert body["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
     assert body["system"].startswith("sys\n\n") and "`emit_result`" in body["system"]
     assert body["tools"][0]["name"] == "emit_result"           # tools untouched

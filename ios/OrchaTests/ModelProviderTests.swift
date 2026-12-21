@@ -50,7 +50,7 @@ struct ModelProviderTests {
          {"id":"llama3","name":"Llama 3","runtime":"ollama"},
          {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","runtime":"codex"},
          {"id":"gemini-4-neon","name":"Gemini 4 Neon","runtime":"gemini"},
-         {"id":"claude-opus-5-5","name":"Opus 5.5","runtime":"claude"},
+         {"id":"claude-opus-5-6","name":"Opus 5.6","runtime":"claude"},
          {"id":"gemini-helium","name":"Gemini Helium","runtime":"gemini"},
          {"id":"gemini-3.5-flash-lite","name":"Gemini 3.5 Flash-Lite","runtime":"gemini"}
         ]}

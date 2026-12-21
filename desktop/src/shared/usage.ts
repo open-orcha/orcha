@@ -60,9 +60,9 @@ export function cacheShare(t: TokenCounts): number | null {
 export type UsageProviderId = AgentId
 
 export interface ModelUsage {
-  /** Raw model id as logged (`claude-opus-5-5`, `gpt-5.5-codex` …). */
+  /** Raw model id as logged (`claude-opus-5-6`, `gpt-5.5-codex` …). */
   model: string
-  /** Display name (`Opus 5.5`, `GPT-5.5 Codex`) from the price table, else the raw id. */
+  /** Display name (`Opus 5.6`, `GPT-5.5 Codex`) from the price table, else the raw id. */
   label: string
   tokens: TokenCounts
   /** Est. USD — null when the model is not in the price table (tokens still count). */

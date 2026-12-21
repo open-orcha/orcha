@@ -11,8 +11,8 @@ ANTHROPIC_VERSION = "2023-06-01"
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 MODEL_HAIKU = "claude-haiku-4-5-20251001"
-MODEL_SONNET = "claude-sonnet-5-5"
-MODEL_OPUS = "claude-opus-5-5"
+MODEL_SONNET = "claude-sonnet-5-6"
+MODEL_OPUS = "claude-opus-5-6"
 MODEL_GROK_4_3 = "grok-4.3"
 MODEL_GROK_4_20_REASONING = "grok-4.20-0309-reasoning"
 MODEL_GROK_4_20_NONREASONING = "grok-4.20-0309-non-reasoning"
@@ -21,6 +21,11 @@ MODEL_GROK_4_20_NONREASONING = "grok-4.20-0309-non-reasoning"
 # it names one, else the nearest current model of the same line). A retired id with no entry
 # here (claude-fable-5-1) moves to the portal's DEFAULT_MODEL.
 MODEL_REPLACEMENTS: dict[str, str] = {
+    # Claude Opus 5.6 and Sonnet 5.6 succeed the 5.5 models (platform.claude.com/docs models
+    # overview, checked 2026-12-21). Anthropic still serves the 5.5 ids, so a run or a saved
+    # LLM setting that names one keeps working; they are only no longer offered.
+    "claude-opus-5-5": "claude-opus-5-6",
+    "claude-sonnet-5-5": "claude-sonnet-5-6",
     "gpt-6-astra": "gpt-6.3-astra",
     "gpt-5.6-sol": "gpt-6.2-sol",
     "gpt-5.6-terra": "gpt-6.1-terra",
@@ -52,7 +57,10 @@ RETIRED_MODEL_IDS = frozenset({"claude-fable-5-1", *MODEL_REPLACEMENTS})
 FORCED_TOOL_CHOICE_UNSUPPORTED: frozenset[str] = frozenset(
     {
         "claude-fable-5-2",
-        "claude-fable-5-1",  # retired choice; keep transport compatibility for in-flight callers
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        # Retired choices; keep transport compatibility for in-flight callers and saved settings.
+        "claude-fable-5-1",
         "claude-opus-5-5",
         "claude-sonnet-5-5",
     }
@@ -88,8 +96,8 @@ PROVIDER_CATALOG: list[dict] = [
         "available": True,
         "models": [
             {"id": MODEL_HAIKU, "name": "Haiku 4.5"},
-            {"id": MODEL_SONNET, "name": "Sonnet 5.5"},
-            {"id": MODEL_OPUS, "name": "Opus 5.5"},
+            {"id": MODEL_SONNET, "name": "Sonnet 5.6"},
+            {"id": MODEL_OPUS, "name": "Opus 5.6"},
         ],
     },
     {

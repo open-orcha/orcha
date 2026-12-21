@@ -62,7 +62,9 @@ class UsageLogicTest {
 
     @Test
     fun `model names prefer the catalog then a readable id`() {
-        assertEquals("Opus 5.5", UsageFormat.modelName("claude-opus-5-5", mapOf("claude-opus-5-5" to "Opus 5.5")))
+        assertEquals("Opus 5.6", UsageFormat.modelName("claude-opus-5-6", mapOf("claude-opus-5-6" to "Opus 5.6")))
+        // A usage row recorded on the retired Opus 5.5 keeps its own readable name.
+        assertEquals("Opus 5.5", UsageFormat.modelName("claude-opus-5-5", mapOf("claude-opus-5-6" to "Opus 5.6")))
         assertEquals("Haiku 4.5", UsageFormat.modelName("claude-haiku-4-5-20251001", emptyMap()))
         assertEquals("gpt-5-codex", UsageFormat.modelName("gpt-5-codex", emptyMap()))
         assertNull(UsageFormat.modelName(null, emptyMap()))

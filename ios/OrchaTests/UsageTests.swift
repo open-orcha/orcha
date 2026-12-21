@@ -124,8 +124,10 @@ import Testing
     }
 
     @Test func modelNames() throws {
-        let catalog = try JSONDecoder().decode([ModelDto].self, from: Data(#"[{"id":"claude-opus-5-5","name":"Opus 5.5"}]"#.utf8))
-        #expect(UsageUx.modelName("claude-opus-5-5", catalog: catalog) == "Opus 5.5")
+        let catalog = try JSONDecoder().decode([ModelDto].self, from: Data(#"[{"id":"claude-opus-5-6","name":"Opus 5.6"}]"#.utf8))
+        #expect(UsageUx.modelName("claude-opus-5-6", catalog: catalog) == "Opus 5.6")
+        // A usage row recorded on the retired Opus 5.5 keeps its own readable name.
+        #expect(UsageUx.modelName("claude-opus-5-5", catalog: catalog) == "Claude Opus 5.5")
         #expect(UsageUx.modelName("claude-haiku-4-5-20251001", catalog: []) == "Claude Haiku 4.5")
         #expect(UsageUx.modelName(nil, catalog: catalog) == nil)
     }

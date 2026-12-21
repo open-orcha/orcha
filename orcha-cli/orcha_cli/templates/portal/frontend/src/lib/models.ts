@@ -32,7 +32,14 @@ export const GEMINI_MODEL_REPLACEMENTS: Readonly<Record<string, string>> = {
   "gemini-2.5-flash": "gemini-3.5-flash-lite",
   "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
 };
-const RETIRED_MODEL_IDS = new Set<string>(["claude-fable-5-1", ...Object.keys(GEMINI_MODEL_REPLACEMENTS)]);
+/** Superseded Claude ids → their successor (mirror of llm_catalog.MODEL_REPLACEMENTS, Claude
+ *  part): Opus 5.6 and Sonnet 5.6 replace the 5.5 models. */
+export const CLAUDE_MODEL_REPLACEMENTS: Readonly<Record<string, string>> = {
+  "claude-opus-5-5": "claude-opus-5-6",
+  "claude-sonnet-5-5": "claude-sonnet-5-6",
+};
+const MODEL_REPLACEMENTS: Readonly<Record<string, string>> = { ...CLAUDE_MODEL_REPLACEMENTS, ...GEMINI_MODEL_REPLACEMENTS };
+const RETIRED_MODEL_IDS = new Set<string>(["claude-fable-5-1", ...Object.keys(MODEL_REPLACEMENTS)]);
 
 /** Explicitly retired choices stay readable in history, but never reappear in pickers. */
 export function isRetiredModel(id: string | null | undefined): boolean {
@@ -43,7 +50,7 @@ export function isRetiredModel(id: string | null | undefined): boolean {
 export function replacementModel(id: string | null | undefined): string | null {
   let cur = id || "";
   for (let hop = 0; hop < 8 && isRetiredModel(cur); hop++) {
-    const next = GEMINI_MODEL_REPLACEMENTS[cur];
+    const next = MODEL_REPLACEMENTS[cur];
     if (!next) return null;
     cur = next;
   }
@@ -66,8 +73,8 @@ export function normalizeModels(raw: unknown): ModelInfo[] {
   return out;
 }
 
-/** Readable name for a model id the catalog doesn't name: "claude-opus-5-5" →
- *  "Opus 5.5", "claude-sonnet" → "Sonnet", "gpt-5" → "GPT-5",
+/** Readable name for a model id the catalog doesn't name (a retired id in history keeps its
+ *  own name): "claude-opus-5-5" → "Opus 5.5", "claude-sonnet" → "Sonnet", "gpt-5" → "GPT-5",
  *  "gemini-3.5-flash-lite" → "Gemini 3.5 Flash-Lite". Display only —
  *  the raw id stays in the tooltip and is what gets saved. */
 export function prettyModelId(id: string): string {
@@ -182,7 +189,7 @@ export function useModelCatalog(): ModelCatalog {
 }
 
 /** A display-name resolver bound to the shared catalog:
- *    const name = useModelName(); name("claude-opus-5-5") → "Claude Opus 5.5"
+ *    const name = useModelName(); name("claude-opus-5-6") → "Claude Opus 5.6"
  *  Before the catalog answers it already returns the readable fallback, so
  *  a raw id never flashes. Keep the raw id in the element's title. */
 export function useModelName(): (id: string | null | undefined) => string {

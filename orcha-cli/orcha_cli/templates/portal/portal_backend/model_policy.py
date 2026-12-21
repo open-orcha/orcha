@@ -32,15 +32,18 @@ AVAILABLE_MODELS = [
         "runtime": "claude",
         "reasoning_efforts": _MAX_EFFORTS,
     },
+    # Opus 5.6 and Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5, which move to them through
+    # MODEL_REPLACEMENTS. Both take all five effort levels (platform.claude.com/docs effort
+    # page, checked 2026-12-21).
     {
-        "id": "claude-opus-5-5",
-        "name": "Opus 5.5",
+        "id": "claude-opus-5-6",
+        "name": "Opus 5.6",
         "runtime": "claude",
         "reasoning_efforts": _MAX_EFFORTS,
     },
     {
-        "id": "claude-sonnet-5-5",
-        "name": "Sonnet 5.5",
+        "id": "claude-sonnet-5-6",
+        "name": "Sonnet 5.6",
         "runtime": "claude",
         "reasoning_efforts": _MAX_EFFORTS,
     },
@@ -142,7 +145,7 @@ AVAILABLE_MODELS = [
         "gemini_paths": [_GEMINI_SIGN_IN],
     },
 ]
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 # The model an agent lands on when a person switches it to the Gemini runtime.
 DEFAULT_GEMINI_MODEL = "gemini-helium"
 MODEL_IDS = {model["id"] for model in AVAILABLE_MODELS}

@@ -163,7 +163,8 @@ enum UsageUx {
 
     // MARK: models
 
-    /// Catalog name, else a readable id (`claude-opus-5-5` → `Claude Opus 5.5`), else nil.
+    /// Catalog name, else a readable id (`claude-opus-5-5` → `Claude Opus 5.5`, so a retired id in
+    /// history keeps its own name), else nil.
     static func modelName(_ id: String?, catalog: [ModelDto]) -> String? {
         guard let id, !id.isEmpty else { return nil }
         if let name = catalog.first(where: { $0.id == id })?.name, !name.isEmpty { return name }

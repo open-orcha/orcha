@@ -3,11 +3,12 @@
  *  report — a subscription (Claude Max/Pro, ChatGPT Plus/Pro) is billed differently, which is
  *  why every figure carries an "Est." label.
  *
- *  Sources (checked 2026-09-30; Fable 5.2 added 2026-11-09):
+ *  Sources (checked 2026-09-30; Fable 5.2 added 2026-11-09; Opus 5.6 / Sonnet 5.6 added and the
+ *  Sonnet 5.5 cache-read rate corrected 2026-12-21):
  *  - Anthropic: platform.claude.com pricing / Claude API model table (first-party rates).
  *    Cache writes are 1.25× input for the 5-minute TTL and 2× for the 1-hour TTL; cache reads
- *    are listed per model (0.1× on most, $0.25 on Fable 5.1, $0.20 on Fable 5.2 / Opus 5.5 /
- *    Sonnet 5.5).
+ *    are listed per model (0.1× on most, $0.25 on Fable 5.1, $0.20 on Fable 5.2 / Opus 5.6 /
+ *    Opus 5.5, $0.10 on Sonnet 5.6 / Sonnet 5.5).
  *  - OpenAI: openai.com/api/pricing (standard tier), as maintained in Orca's Codex price table
  *    (github.com/stablyai/orca, MIT © Lovecast Inc.) for the GPT-5.3+ / GPT-6 Codex models,
  *    including their long-context (>272K input) rates. OpenAI bills cached input at the
@@ -61,9 +62,12 @@ export const PRICE_TABLE: Readonly<Record<string, Price>> = {
   'claude-mythos-5-1': anthropic('Mythos 5.1', 10, 50, 0.25),
   'claude-fable-5': anthropic('Fable 5', 10, 50, 1),
   'claude-mythos-5': anthropic('Mythos 5', 10, 50, 1),
+  'claude-opus-5-6': anthropic('Opus 5.6', 4, 20, 0.2),
+  // Opus 5.5 / Sonnet 5.5: replaced by 5.6 in model selection; retained to price historical logs.
   'claude-opus-5-5': anthropic('Opus 5.5', 4, 20, 0.2),
   'claude-opus-5': anthropic('Opus 5', 5, 25, 0.5),
-  'claude-sonnet-5-5': anthropic('Sonnet 5.5', 2, 10, 0.2),
+  'claude-sonnet-5-6': anthropic('Sonnet 5.6', 2, 10, 0.1),
+  'claude-sonnet-5-5': anthropic('Sonnet 5.5', 2, 10, 0.1),
   'claude-sonnet-5': anthropic('Sonnet 5', 2, 10, 0.2),
   // ---- Anthropic — Claude 4.x ----
   'claude-opus-4-8': anthropic('Opus 4.8', 5, 25, 0.5),
