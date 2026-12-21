@@ -16,7 +16,9 @@ from one slug (``gemini-helium-high``), so the agent's reasoning effort applies 
 
 from __future__ import annotations
 
+import json
 import os
+import pathlib
 import sys
 from typing import Optional
 
@@ -33,6 +35,72 @@ AGY_DEFAULT_EFFORT = "high"
 # default). Matches the 20-minute headless worker cap.
 AGY_PRINT_TIMEOUT_S = 20 * 60
 _BASE_FLAGS = ("--output-format", "stream-json", "--dangerously-skip-permissions")
+
+# agy reads hooks from ``<workspace>/.agents/hooks.json`` (no flag, no trust prompt in print
+# mode; checked 2026-12-20 on agy 1.6.1). Each top-level key is one named hook set, so Orcha
+# owns exactly the ``orcha-file-guard`` key and leaves a person's own sets alone. The hook
+# payload names the canonical tool (``write_file``, ``edit_file``); the other names are the
+# model-facing tool ids agy lists at start-up, matched too in case a version reports them.
+AGY_HOOKS_FILE = (".agents", "hooks.json")
+AGY_HOOK_SET = "orcha-file-guard"
+AGY_EDIT_TOOLS_MATCHER = (
+    "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content"
+    "|sed_file|notebook_edit"
+)
+# agy hook timeouts are seconds. The pre-edit guard may wait on another session's lock for up
+# to ORCHA_FILE_LOCK_WAIT_SECS (600 s by default), as the Claude/Codex/Gemini entries allow.
+_AGY_HOOKS = {
+    "PreToolUse": [{"matcher": AGY_EDIT_TOOLS_MATCHER, "hooks": [
+        {"type": "command", "command": "orcha file-guard", "timeout": 660}]}],
+    "PostToolUse": [{"matcher": AGY_EDIT_TOOLS_MATCHER, "hooks": [
+        {"type": "command", "command": "orcha file-guard", "timeout": 10}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "orcha file-guard", "timeout": 10}]}],
+}
+
+
+def workspace_hooks_path(cwd: str) -> pathlib.Path:
+    return pathlib.Path(cwd, *AGY_HOOKS_FILE)
+
+
+def ensure_workspace_hooks(cwd: str, *, hooks: bool = True) -> bool:
+    """Bring Orcha's file-lock hook set in ``<cwd>/.agents/hooks.json`` to what THIS run wants.
+
+    Adds the ``orcha-file-guard`` set when wanted and removes it when not (a workflow launch);
+    every other hook set stays as it is. A file left empty after the removal is deleted (and
+    an empty ``.agents`` folder with it). Written only when something changed. Returns False
+    when the file is unreadable or not a JSON object: it is then left alone and the caller logs
+    it (agy fails open on a broken hooks file, so the run itself still works)."""
+    path = workspace_hooks_path(cwd)
+    data: dict = {}
+    existed = path.exists()
+    if existed:
+        try:
+            data = json.loads(path.read_text() or "{}")
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+    if hooks:
+        if data.get(AGY_HOOK_SET) == _AGY_HOOKS:
+            return True
+        data[AGY_HOOK_SET] = json.loads(json.dumps(_AGY_HOOKS))
+    else:
+        if AGY_HOOK_SET not in data:
+            return True
+        del data[AGY_HOOK_SET]
+    try:
+        if not data:
+            path.unlink()
+            try:
+                path.parent.rmdir()   # only when empty
+            except OSError:
+                pass
+            return True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n")
+    except OSError:
+        return False
+    return True
 
 
 def model_slug(model: Optional[str], effort: Optional[str]) -> str:

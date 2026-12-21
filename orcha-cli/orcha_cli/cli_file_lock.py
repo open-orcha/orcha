@@ -33,13 +33,17 @@ from typing import Any, Callable, Optional
 
 # Claude Code edit tools carry one path; Codex edits arrive as one ``apply_patch``
 # call whose patch text names every touched file; Gemini CLI edits with ``replace`` and
-# ``write_file`` (both carry ``file_path``).
+# ``write_file`` (both carry ``file_path``); Antigravity CLI (agy) hooks report
+# ``write_file``/``edit_file`` with a ``Path`` argument (its model-facing tool ids, such as
+# ``write_to_file``, are matched too in case a version reports those instead).
 EDIT_TOOLS = frozenset(
-    {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "replace", "write_file"}
+    {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "replace", "write_file",
+     "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
+     "sed_file", "notebook_edit"}
 )
 # Gemini CLI hook events -> the Claude/Codex names the guard already handles.
 GEMINI_EVENTS = {"BeforeTool": "PreToolUse", "AfterTool": "PostToolUse"}
-PATH_KEYS = ("file_path", "notebook_path", "path")
+PATH_KEYS = ("file_path", "notebook_path", "path", "Path", "TargetFile")
 PATCH_FILE_RE = re.compile(
     r"^\*\*\* (?:Update|Add|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$",
     re.MULTILINE,
@@ -290,6 +294,23 @@ class FileLock:
         return released
 
 
+def _from_agy(payload: dict) -> Optional[dict]:
+    """An agy hook payload in the Claude/Codex shape the guard reads, or None if not agy.
+
+    agy sends ``{"hookEventName", "toolCall": {"name", "args"}, "cwd", "conversationId"}``
+    and blocks a tool on ``{"decision": "deny"}`` printed with exit 0, as Gemini CLI does."""
+    if "hookEventName" not in payload:
+        return None
+    call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    return {
+        "hook_event_name": payload.get("hookEventName"),
+        "tool_name": call.get("name") or "",
+        "tool_input": call.get("args"),
+        "cwd": payload.get("cwd"),
+        "session_id": payload.get("conversationId"),
+    }
+
+
 def _event_name(payload: dict) -> str:
     event = payload.get("hook_event_name")
     if isinstance(event, str) and event:
@@ -323,6 +344,9 @@ def file_guard(services) -> None:
         return
     try:
         payload = services._read_hook_stdin()
+        agy = _from_agy(payload)
+        if agy is not None:
+            payload = agy
         event = _event_name(payload)
         if not event:
             return
@@ -348,7 +372,8 @@ def file_guard(services) -> None:
                     lock.release_all()
                     who = (holder or {}).get("alias") or "another agent"
                     _deny(
-                        gemini=payload.get("hook_event_name") in GEMINI_EVENTS,
+                        gemini=agy is not None
+                        or payload.get("hook_event_name") in GEMINI_EVENTS,
                         reason=f"{tool_name} on {path} is waiting on a file lock held by {who} "
                         f"for more than {int(wait_secs())}s. Work on another file and "
                         "retry this edit shortly; the lock releases when their edit "
