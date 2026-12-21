@@ -10,10 +10,13 @@ except ImportError:
 _STANDARD_EFFORTS = ["low", "medium", "high", "xhigh"]
 _MAX_EFFORTS = [*_STANDARD_EFFORTS, "max"]
 _ULTRA_EFFORTS = [*_MAX_EFFORTS, "ultra"]
-# Gemini models offer no reasoning effort: Gemini CLI 0.74 sets a thinking level only through
-# a settings file, which it reads per project, never per run (notifier_gemini), so each
-# model thinks at its own default.
+# Gemini CLI (the API-key path) cannot set a thinking level per run: it reads one only from a
+# settings file per project (notifier_gemini), so those models offer no reasoning effort.
 _GEMINI_EFFORTS: list[str] = []
+# Gemini Helium is also the Google One model of Antigravity CLI (agy), which takes the effort
+# in its model slug (gemini-helium-<effort>; notifier_agy). The effort applies on that path;
+# the Gemini CLI path runs Helium at its own default.
+_GEMINI_AGY_EFFORTS = list(_STANDARD_EFFORTS)
 
 AVAILABLE_MODELS = [
     {
@@ -100,7 +103,7 @@ AVAILABLE_MODELS = [
         "id": "gemini-helium",
         "name": "Gemini Helium",
         "runtime": "gemini",
-        "reasoning_efforts": _GEMINI_EFFORTS,
+        "reasoning_efforts": _GEMINI_AGY_EFFORTS,
     },
     {
         "id": "gemini-3.5-flash-lite",

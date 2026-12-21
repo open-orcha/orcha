@@ -75,6 +75,14 @@ interface ModelInfo {
   runtime?: string;
   reasoning_efforts?: string[];
 }
+/** Which CLI a Gemini agent runs on, from the project's Gemini key switch (null = not known). */
+export function geminiPathText(keyOn: boolean | null): string {
+  if (keyOn == null) return "Runs through Gemini CLI when this project's Gemini key is on for agent runs, otherwise Antigravity CLI on your Google sign-in.";
+  return keyOn
+    ? "Runs through Gemini CLI on this project's Gemini API key (billed per token)."
+    : "Runs through Antigravity CLI on your own Google sign-in (Google One plan). Turn on the Gemini key in Settings to use Gemini CLI.";
+}
+
 // Seeded with the backend's curated list so the control renders correctly
 // pre-fetch; GET /api/models is the source of truth (picks up new ids).
 const SEED_MODELS: ModelInfo[] = [
@@ -91,7 +99,7 @@ const SEED_MODELS: ModelInfo[] = [
   { id: "gpt-6-luna", name: "GPT-6 Luna", runtime: "codex", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
   { id: "gemini-4-carbon", name: "Gemini 4 Carbon", runtime: "gemini", reasoning_efforts: [] },
   { id: "gemini-4-neon", name: "Gemini 4 Neon", runtime: "gemini", reasoning_efforts: [] },
-  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: [] },
+  { id: "gemini-helium", name: "Gemini Helium", runtime: "gemini", reasoning_efforts: ["low", "medium", "high", "xhigh"] },
   { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", runtime: "gemini", reasoning_efforts: [] },
 ];
 // the Provider segments: one per managed runtime (ModelPicker.MANAGED_RUNTIMES)
@@ -457,6 +465,19 @@ export function AgentsPage() {
       })
       .catch(() => { /* keep the seed */ });
   }, []);
+  // Which CLI a Gemini agent runs: Gemini CLI on this project's Gemini key when its "Use for
+  // agent runs" switch is on, otherwise Antigravity CLI (agy) on the person's own Google
+  // sign-in (Google One). null = not known (no access to the key settings, or an old portal).
+  const [geminiKeyOn, setGeminiKeyOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!cid) return;
+    getJSON<any>("/api/containers/" + encodeURIComponent(cid) + "/settings/provider-keys")
+      .then((d) => {
+        const row = (d && Array.isArray(d.keys) ? d.keys : []).find((k: any) => k && k.provider === "gemini");
+        setGeminiKeyOn(row && row.agent_runtime ? !!(row.stored && row.use_for_agents) : null);
+      })
+      .catch(() => setGeminiKeyOn(null));
+  }, [cid]);
   // the Provider control opens the model picker on that runtime's group (the runtime follows the model)
   const [pickerOpenOn, setPickerOpenOn] = useState<{ runtime: ManagedRuntime; n: number } | null>(null);
   // optimistic overrides (reconciled by the next snapshot / reverted on failure)
@@ -1187,6 +1208,11 @@ export function AgentsPage() {
                       <div className="grow">
                         <div className="lbl">Provider</div>
                         <div className="desc">Claude Code, Codex or Gemini CLI</div>
+                        {selectedRuntime === "gemini" ? (
+                          <div className="desc" id="geminiPath" data-path={geminiKeyOn == null ? "unknown" : geminiKeyOn ? "gemini-cli" : "agy"}>
+                            {geminiPathText(geminiKeyOn)}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="seg v2-seg v2-seg-sm" id="modelRuntimeSeg" role="group" aria-label="Model provider">
                         {MODEL_RUNTIMES.map((r) => (

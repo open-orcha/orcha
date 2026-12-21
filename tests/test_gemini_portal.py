@@ -51,8 +51,13 @@ def test_catalog_lists_only_the_newest_gemini_models_on_the_gemini_runtime():
     gemini = [m["id"] for m in AVAILABLE_MODELS if m["runtime"] == "gemini"]
     assert gemini == GEMINI_PICKER
     assert DEFAULT_GEMINI_MODEL == "gemini-helium" and DEFAULT_GEMINI_MODEL in gemini
-    # Gemini CLI takes no per-run thinking level, so no Gemini model offers an effort
-    assert all(MODELS_BY_ID[m]["reasoning_efforts"] == [] for m in GEMINI_PICKER)
+    # Gemini CLI (API key) takes no per-run thinking level, so the API-key-only models offer no
+    # effort; Gemini Helium is also the Google One (agy) model, whose slug carries the effort
+    assert MODELS_BY_ID["gemini-helium"]["reasoning_efforts"] == ["low", "medium", "high", "xhigh"]
+    assert all(MODELS_BY_ID[m]["reasoning_efforts"] == [] for m in GEMINI_PICKER if m != "gemini-helium")
+    from orcha_cli.notifier_agy import AGY_EFFORTS, AGY_MODELS
+    assert list(AGY_EFFORTS) == MODELS_BY_ID["gemini-helium"]["reasoning_efforts"]
+    assert set(AGY_MODELS) <= set(GEMINI_PICKER)
 
 
 def test_superseded_gemini_ids_resolve_to_a_current_gemini_model_never_claude():
