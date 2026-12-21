@@ -53,20 +53,23 @@ def codex_supports_hook_trust_bypass(executable, services) -> bool:
     return _CODEX_HOOK_TRUST_BYPASS[key]
 
 
-def _gemini_agy_executable(services, runtime: str, cwd: str) -> Optional[str]:
-    """The agy executable when this Gemini run takes the Google One path, else None.
+def _gemini_path(services, runtime: str, cwd: str) -> tuple[Optional[str], Optional[str]]:
+    """``(agy executable, None)`` when this Gemini run takes the Google One path, else
+    ``(None, cause)`` with the ``notifier_agy.GEMINI_CLI_CAUSES`` key for why it uses Gemini CLI.
 
-    The project's Gemini key switch ON with a key that opens -> Gemini CLI (None here).
-    Otherwise agy, on the person's own Google sign-in, when it is installed. A sandboxed
-    run keeps Gemini CLI: the runner image has no agy and no keychain sign-in."""
+    The project's Gemini key switch ON with a key that opens -> Gemini CLI (``key``).
+    Otherwise agy, on the person's own Google sign-in, when it is installed (``no_agy`` when
+    not). A sandboxed run keeps Gemini CLI (``sandbox``): the runner image has no agy and no
+    keychain sign-in. Not a Gemini run (or no folder) -> ``(None, None)``."""
     if runtime != services.RUNTIME_GEMINI or not cwd:
-        return None
+        return None, None
     if _sandbox.SandboxConfig.load(cwd).enabled:
-        return None
+        return None, "sandbox"
     inject_key = getattr(services, "_inject_agent_key", None)
     if inject_key is not None and inject_key({}, runtime, cwd):
-        return None
-    return _runtime._resolve_agy_executable()
+        return None, "key"
+    agy_executable = _runtime._resolve_agy_executable()
+    return (agy_executable, None) if agy_executable else (None, "no_agy")
 
 
 def spawn_headless(
@@ -106,15 +109,15 @@ def spawn_headless(
         services._resolve_runtime_executable(runtime)
         or services._runtime_executable(runtime)
     )
-    agy_executable = _gemini_agy_executable(services, runtime, cwd)
+    agy_executable, gemini_cli_cause = _gemini_path(services, runtime, cwd)
     # A Gemini model the chosen path cannot run never starts as another model: the run is the
     # bridge writing why as its failed result (agy lacks Flash-Lite; only agy has the
     # Orchestrators), so the agent's reply tells the person what to change.
     refusal = None
     if agy_executable:
         refusal = _agy.refusal(model)
-    elif runtime == services.RUNTIME_GEMINI:
-        refusal = _agy.gemini_cli_refusal(model)
+    elif gemini_cli_cause:
+        refusal = _agy.gemini_cli_refusal(model, gemini_cli_cause)
     if refusal:
         argv = _agy.refusal_argv(refusal)
     elif agy_executable:

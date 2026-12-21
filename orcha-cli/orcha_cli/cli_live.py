@@ -220,6 +220,15 @@ def exec_live_session(
     live_model, runtime = _launch_selection(
         api_base, agent_id, agent_launch=agent_launch, normalize=normalize
     )
+    if runtime == RUNTIME_GEMINI:
+        from .notifier_agy import gemini_cli_refusal
+
+        # The terminal always opens Gemini CLI, which has no model only agy offers (the
+        # Orchestrators): say so plainly instead of a raw Gemini API model error. A warm
+        # resume is refused too, or Gemini CLI would quietly run its own default model.
+        refusal = gemini_cli_refusal(live_model, "terminal")
+        if refusal:
+            sys.exit(f"error: {refusal}")
     argv = build_argv(
         cold,
         os.environ.get("ORCHA_LIVE_RESUME_SID"),

@@ -61,8 +61,10 @@ AGY_LISTED_IDS = {
     ("gemini-4-carbon", "medium", "gemini-4-carbon-medium"),
     ("gemini-helium", "xhigh", "gemini-helium-xhigh"),
     ("gemini-helium", None, "gemini-helium-high"),            # no saved effort -> high
-    ("gemini-4-carbon", "xhigh", "gemini-4-carbon-high"),     # agy has no carbon-xhigh
-    ("gemini-helium", "max", "gemini-helium-high"),           # not an agy level
+    # an effort the model lacks (only an older server sends one) -> medium, as the portal
+    # resolves it (model_policy.resolve_reasoning_effort)
+    ("gemini-4-carbon", "xhigh", "gemini-4-carbon-medium"),   # agy has no carbon-xhigh
+    ("gemini-helium", "max", "gemini-helium-medium"),         # not an agy level
     ("gemini-pro-orchestrator-neon", "high", "gemini-pro-orchestrator-neon"),  # no levels
     ("gemini-pro-orchestrator", None, "gemini-pro-orchestrator"),
     (None, None, "gemini-helium-high"),                       # no saved model -> runtime default
@@ -90,11 +92,67 @@ def test_a_model_agy_does_not_offer_is_refused_never_run_as_helium():
         assert agy.refusal(model) is None
 
 
-def test_an_agy_only_model_is_refused_on_the_gemini_cli_path():
-    assert "Orchestrator (Neon)" in agy.gemini_cli_refusal("gemini-pro-orchestrator-neon")
-    assert "Orchestrator (Carbon)" in agy.gemini_cli_refusal("gemini-pro-orchestrator")
+def test_unlisted_effort_runs_at_the_effort_the_portal_resolves():
+    from portal_backend import model_policy
+
+    assert agy.AGY_UNLISTED_EFFORT == model_policy.DEFAULT_REASONING_EFFORT
+    for model, levels in agy.AGY_MODEL_EFFORTS.items():
+        for effort in ("xhigh", "max", "ultra"):
+            if levels and effort not in levels:
+                portal = model_policy.resolve_reasoning_effort(effort, model)
+                assert agy.model_slug(model, effort) == f"{model}-{portal}"
+
+
+@pytest.mark.parametrize("cause,names,not_names", [
+    ("key", "Gemini key is on", ("sandbox", "not installed", "terminal")),
+    ("sandbox", "orcha sandbox off", ("Gemini key", "not installed", "terminal")),
+    ("no_agy", "not installed", ("Gemini key", "sandbox", "terminal")),
+    ("terminal", "agent terminal", ("Gemini key", "sandbox", "not installed")),
+])
+def test_an_agy_only_model_is_refused_on_the_gemini_cli_path(cause, names, not_names):
+    neon = agy.gemini_cli_refusal("gemini-pro-orchestrator-neon", cause)
+    assert neon.startswith("Orchestrator (Neon) ")
+    assert "Orchestrator (Carbon)" in agy.gemini_cli_refusal("gemini-pro-orchestrator", cause)
+    # names only the cause that applies
+    assert names in neon and not any(n in neon for n in not_names)
     for model in (None, "gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-3.5-flash-lite"):
-        assert agy.gemini_cli_refusal(model) is None
+        assert agy.gemini_cli_refusal(model, cause) is None
+
+
+def _live(monkeypatch, tmp_path, *, model, cold=True):
+    """Start the agent terminal (`orcha use` with ORCHA_LIVE, as the portal's bridge does)."""
+    import argparse
+
+    from orcha_cli import __main__ as cli
+
+    monkeypatch.setenv("ORCHA_LIVE", "1")
+    monkeypatch.setenv("ORCHA_LIVE_COLD", "1" if cold else "0")
+    monkeypatch.setenv("ORCHA_LIVE_RESUME_SID", "sess-abc")
+    monkeypatch.setenv("ORCHA_LIVE_MODEL", model)
+    monkeypatch.setenv("ORCHA_LIVE_RUNTIME", "gemini")
+    monkeypatch.chdir(tmp_path)
+    tabs = tmp_path / ".claude" / "orcha-tabs"
+    tabs.mkdir(parents=True)
+    (tmp_path / ".claude" / "orcha.json").write_text(json.dumps({"api_base_url": "http://test:8000"}))
+    (tabs / "Gem.json").write_text(json.dumps({"alias": "Gem", "agent_id": "a1", "container_id": "c"}))
+    monkeypatch.setattr(cli.shutil, "which", lambda x: f"/usr/bin/{x}")
+    monkeypatch.setattr(cli, "_live_boot_prefix", lambda api, aid: "BOOT")
+    execs = []
+    monkeypatch.setattr(cli.os, "execvpe", lambda f, a, e: execs.append(a))
+    cli.cmd_use(argparse.Namespace(alias="Gem"))
+    return execs
+
+
+@pytest.mark.parametrize("cold", [True, False])
+def test_the_agent_terminal_refuses_an_orchestrator_and_starts_nothing(monkeypatch, tmp_path, cold):
+    with pytest.raises(SystemExit) as stop:
+        _live(monkeypatch, tmp_path, model="gemini-pro-orchestrator-neon", cold=cold)
+    assert str(stop.value) == "error: " + agy.gemini_cli_refusal("gemini-pro-orchestrator-neon", "terminal")
+
+
+def test_the_agent_terminal_still_opens_gemini_cli_for_other_gemini_models(monkeypatch, tmp_path):
+    execs = _live(monkeypatch, tmp_path, model="gemini-4-neon")
+    assert execs == [["gemini", "--model", "gemini-4-neon", "--prompt-interactive", "BOOT"]]
 
 
 def test_argv_has_no_prompts_a_time_cap_and_persona_in_the_prompt():
@@ -326,6 +384,8 @@ def test_key_switch_off_with_flash_lite_starts_no_cli_and_says_why(monkeypatch, 
     assert code == agy_bridge.REFUSE_EXIT_CODE
     assert events.log_is_gemini(log) and events.exit_status(log, code) == "failed"
     assert events.result_error(log) == agy.refusal("gemini-3.5-flash-lite")
+    # no "cli" in the init line: no CLI ran
+    assert json.loads(log.read_text().splitlines()[0]) == {"type": "init", "session_id": "", "model": None}
 
 
 @pytest.mark.parametrize("agy_path", ["/Users/k/.local/bin/agy", None])
@@ -339,7 +399,8 @@ def test_an_orchestrator_on_the_gemini_cli_path_starts_no_cli_and_says_why(monke
     assert "GEMINI_API_KEY" not in cap["env"]          # nothing that could bill runs
     code, log = _run_refusal(monkeypatch, argv, tmp_path)
     assert events.exit_status(log, code) == "failed"
-    assert events.result_error(log) == agy.gemini_cli_refusal("gemini-pro-orchestrator")
+    cause = "key" if key_on else "no_agy"
+    assert events.result_error(log) == agy.gemini_cli_refusal("gemini-pro-orchestrator", cause)
 
 
 def test_an_orchestrator_in_a_sandboxed_run_is_refused_on_the_host(monkeypatch, tmp_path):
@@ -352,6 +413,7 @@ def test_an_orchestrator_in_a_sandboxed_run_is_refused_on_the_host(monkeypatch, 
     monkeypatch.setattr(notifier_sandbox, "preflight", lambda *a, **k: pytest.fail("no docker for a refusal"))
     sent, _, cap = _spawn(monkeypatch, tmp_path, key_on=False, model="gemini-pro-orchestrator-neon", effort=None)
     assert sent is True and cap["argv"][0] == sys.executable and cap["argv"][3] == agy_bridge.REFUSE_FLAG
+    assert cap["argv"][4] == agy.gemini_cli_refusal("gemini-pro-orchestrator-neon", "sandbox")
 
 
 def test_no_agy_installed_falls_back_to_gemini_cli(monkeypatch, tmp_path):

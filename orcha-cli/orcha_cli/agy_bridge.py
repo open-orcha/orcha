@@ -195,7 +195,8 @@ def translate_lines(lines: Iterable[bytes]) -> Iterable[bytes]:
 def refuse(message: str) -> int:
     """Write a Gemini-shaped init + failed result naming ``message``; return the exit code."""
     out = sys.stdout
-    out.write(json.dumps({"type": "init", "session_id": "", "model": None, "cli": "agy"}) + "\n")
+    # no "cli" key: no CLI ran (the refusal also serves the Gemini CLI path)
+    out.write(json.dumps({"type": "init", "session_id": "", "model": None}) + "\n")
     out.write(json.dumps({"type": "result", "status": "error", "stats": {}, "error": {
         "type": "model_not_offered", "message": message}}, ensure_ascii=False) + "\n")
     out.flush()

@@ -79,9 +79,11 @@ interface ModelInfo {
 }
 /** Which CLI a Gemini agent runs on, from the project's Gemini key switch (null = not known). */
 export function geminiPathText(keyOn: boolean | null): string {
-  if (keyOn == null) return "Runs through Gemini CLI when this project's Gemini key is on for agent runs, otherwise Antigravity CLI on your Google sign-in.";
+  // Gemini CLI takes no effort setting (notifier_headless passes none), so say where it applies.
+  const effortNote = " Reasoning effort applies only on Antigravity CLI.";
+  if (keyOn == null) return "Runs through Gemini CLI when this project's Gemini key is on for agent runs, otherwise Antigravity CLI on your Google sign-in." + effortNote;
   return keyOn
-    ? "Runs through Gemini CLI on this project's Gemini API key (billed per token)."
+    ? "Runs through Gemini CLI on this project's Gemini API key (billed per token)." + effortNote
     : "Runs through Antigravity CLI on your own Google sign-in (Google One plan). Sandboxed runs, and a computer without Antigravity CLI, use Gemini CLI instead. Turn on the Gemini key in Settings to use Gemini CLI.";
 }
 
