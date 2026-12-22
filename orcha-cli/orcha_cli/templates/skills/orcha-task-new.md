@@ -47,6 +47,9 @@ the task in another Orcha instance.
    - Request not clear enough for that: in a chat, ask the person first, at most 5 questions in one message, and create the task after the answers. Clear enough: ask nothing.
    - Work that helps your own running task: add `"helper_for_task_id": "<your task id>"`. Your task waits for it.
    - Always send the run token header below: the server keeps the person's own words with the task by it, and refuses an agent's call without it (403 `run_token_required`).
+   - `created_by_agent_id` is required (422 `creator_required`): your own agent id, never a person's (403 `agent_run_as_person`).
+   - Your run is on no task: add `"for_request_id": "<request id>"`, the request that a person sent you or answered. The server refuses a task that no person asked for (409 `persons_words_required`).
+   - Your run tests another task for QA: create no task. Record the problem as a failed line (409 `qa_run_creates_no_tasks`).
 
 5. **POST** the task. **Include `protocol` only if at least one of `--review-chain` / `--handoff-to` / `--autonomy` / `--notes` was given** — and put only the fields actually supplied inside it (omit the rest; the server stores only set keys and leaves the protocol NULL when the block is absent). **Capture the HTTP status code separately from the body** (plain `curl -fsS` swallows the response body on any non-2xx — you'd see only a generic `curl: (22) ...` and lose the server's real error detail, which is exactly the "silent failure narrated as success" gap GH #152 closes):
    ```bash

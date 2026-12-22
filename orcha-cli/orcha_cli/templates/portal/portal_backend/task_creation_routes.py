@@ -70,9 +70,11 @@ def create_task(cid: str, body: TaskCreateBody, request: Request):
 
         task_intents.require_agent_token(cur, cid, body.created_by_agent_id, request)
         # A task an agent creates from its own hands-free task helps that task: it waits for it.
-        parent = hands_free.parent_for(
-            cur, cid, body.created_by_agent_id, request, body.helper_for_task_id
+        origin = hands_free.origin_of(
+            cur, cid, body.created_by_agent_id, request,
+            helper_for=body.helper_for_task_id, for_request=body.for_request_id,
         )
+        parent = origin["parent"]
         if parent:
             hands_free.check_helper(cur, parent, body.depends_on)
 
@@ -121,7 +123,7 @@ def create_task(cid: str, body: TaskCreateBody, request: Request):
         tid = str(cur.fetchone()["id"])
         # The project's Autonomy and Send to QA (both off: nothing changes).
         project_defaults.apply(
-            cur, cid, tid, creator_id=body.created_by_agent_id, request=request, parent=parent
+            cur, cid, tid, creator_id=body.created_by_agent_id, parent=parent, said=origin["said"]
         )
 
         for dep in dict.fromkeys(body.depends_on):

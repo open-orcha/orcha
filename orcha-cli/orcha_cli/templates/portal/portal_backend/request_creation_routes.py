@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import HTTPException, Request
 
-from portal_backend import sql
+from portal_backend import hands_free, sql, task_intents
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -223,6 +223,20 @@ def create_request(cid: str, body: RequestCreate, request: Request):
             if promoted_verb is not None:
                 detail["promoted_from_info"] = True
                 detail["matched_verb"] = promoted_verb
+            # With the project's Autonomy on, the accepted task runs by itself: whose words it comes
+            # from and which task it helps are settled now, while the caller's run says so.
+            if task_intents._kind(cur, target_id) == "ai":
+                task_intents.require_agent_token(cur, cid, body.requester_agent_id, request)
+                origin = hands_free.origin_of(
+                    cur, cid, body.requester_agent_id, request,
+                    on_task=originating_task_id, for_request=parent_request_id,
+                )
+                helped = origin["parent"]
+                if helped:
+                    hands_free.check_helper(cur, helped, [])
+                    originating_task_id = str(helped["id"])
+                elif origin["said"]:
+                    detail["said"] = origin["said"]
         elif effective_task is not None:
             raise HTTPException(400, "`task` field is only valid with type='task'")
 

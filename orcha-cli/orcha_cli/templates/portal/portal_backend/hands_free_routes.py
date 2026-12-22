@@ -245,15 +245,20 @@ def create_agent_for_task(tid: str, body: TaskAgentCreate, request: Request):
 
 @app.post("/api/qa/requests/{rid}/lines", status_code=201)
 def record_output_verdict(rid: str, body: OutputVerdict, request: Request):
-    """QA of work without a screen: a verdict on one acceptance line, with the output that shows it.
-    Only the agent on the QA task, never an author of the work."""
+    """QA of work without a screen, for a task that runs by itself: a verdict on one acceptance line, with
+    the output that shows it. Only the agent on the QA task, never an author of the work. Every other QA
+    request needs a session."""
     qs.require_uuid(body.agent_id, "agent_id")
     with db_cursor() as (conn, cur):
         req = qa_handoff.load(cur, rid)
         require_work_lane(cur, body.agent_id, task_intents.run_token(request), request)
         if req["status"] not in qa_handoff.OPEN:
             raise HTTPException(409, f"This QA request already ended ({req['status']}).")
-        cur.execute("SELECT 1 AS hit FROM agent_tasks WHERE task_id=%s AND agent_id=%s LIMIT 1", (str(req["qa_task_id"]), body.agent_id))
+        source = hands_free._task(cur, str(req["source_task_id"])) if req.get("source_task_id") else None
+        if req.get("platform") or not hands_free.is_hands_free(source):
+            raise HTTPException(409, {"code": "session_required",
+                                      "message": "This QA request needs a session: record the verdict there, with the screen as evidence."})
+        cur.execute("SELECT 1 AS hit FROM agent_tasks WHERE task_id=%s AND agent_id=%s LIMIT 1", (req["qa_task_id"] and str(req["qa_task_id"]), body.agent_id))
         if not req.get("qa_task_id") or not cur.fetchone():
             raise HTTPException(403, "only the agent on this QA task records its verdicts")
         if req.get("source_task_id"):

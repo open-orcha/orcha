@@ -59,7 +59,8 @@ def convert_to_task(rid: str, body: RequestConvert, request: Request):
                 cur, str(r["container_id"]), body.assignee_alias
             )
         task_intents.require_agent_token(cur, str(r["container_id"]), body.requester_agent_id, request)
-        parent = hands_free.parent_for(cur, str(r["container_id"]), body.requester_agent_id, request, None)
+        origin = hands_free.origin_of(cur, str(r["container_id"]), body.requester_agent_id, request, for_request=rid)
+        parent = origin["parent"]
         if parent:
             hands_free.check_helper(cur, parent, [])
         initial_status = "in_progress" if assignee_id else "ready"
@@ -81,7 +82,7 @@ def convert_to_task(rid: str, body: RequestConvert, request: Request):
             ),
         )
         tid = str(cur.fetchone()["id"])
-        project_defaults.apply(cur, r["container_id"], tid, creator_id=body.requester_agent_id, request=request, parent=parent)
+        project_defaults.apply(cur, r["container_id"], tid, creator_id=body.requester_agent_id, parent=parent, said=origin["said"])
         if parent:
             hands_free.link_helper(cur, parent, tid)
         if assignee_id:

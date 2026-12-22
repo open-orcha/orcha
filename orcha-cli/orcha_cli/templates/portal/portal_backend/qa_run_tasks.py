@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
-from portal_backend import evidence_pack, qa_explorations as qx, qa_final_decision as fd, qa_handoff, qa_store as qs, qa_time, qa_triage, sql
+from portal_backend import evidence_pack, project_defaults, qa_explorations as qx, qa_final_decision as fd, qa_handoff, qa_store as qs, qa_time, qa_triage, sql
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.database import db_cursor
 from portal_backend.event_acknowledgement import _ack_events_handled
@@ -40,6 +40,8 @@ def mark(cur, cid: str, tid: str, origin: str, *, kind: Optional[str] = None, pl
     """This task is a run task. A task keeps its first mark."""
     cur.execute("""INSERT INTO qa_runs (task_id, container_id, origin, kind, platform, created_at)
                    VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (task_id) DO NOTHING""", (tid, cid, origin, kind, platform, qs.now()))
+    if origin != "workflow":
+        project_defaults.as_qa_task(cur, cid, tid)
 
 
 def origin_for(kind: Optional[str]) -> str:

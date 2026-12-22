@@ -1004,7 +1004,8 @@ def patch_qa_finding(fid: str, body: FindingPatchBody, request: Request):
         cid,
         TaskCreateBody(title=title, description=description, definition_of_done=dod,
                        created_by_agent_id=who["id"], assignee_alias=assignee_alias),
-        qs.internal_request(),
+        # An agent's own call keeps its run: with Autonomy on, that says which task the work helps.
+        request if who["kind"] != "human" else qs.internal_request(),
     )
     tid = str(created["task_id"])
     with db_cursor() as (conn, cur):

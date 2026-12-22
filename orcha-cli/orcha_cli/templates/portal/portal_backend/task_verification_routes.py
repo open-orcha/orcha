@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, Request
 
-from portal_backend import hands_free
+from portal_backend import hands_free, task_intents
 from portal_backend import sql
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.application import app
@@ -45,6 +45,7 @@ def verify_task(tid: str, body: TaskVerify, request: Request):
             cur, request, str(t["container_id"]), body.actor_agent_id
         )
         _require_kind(cur, body.actor_agent_id, ("human",))  # Orcha#30
+        task_intents.refuse_as_person(cur, str(t["container_id"]), body.actor_agent_id, request)
         # Issue #11 follow-up: agents can't /done the root task, so it never
         # reaches needs_verification on its own. The human must be able to
         # /verify it from any non-terminal status to declare the container

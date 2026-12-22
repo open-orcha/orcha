@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, Request
 
-from portal_backend import hands_free
+from portal_backend import hands_free, task_intents
 from portal_backend import sql
 from portal_backend.agent_status import bump_agent, log_event
 from portal_backend.application import app
@@ -77,6 +77,7 @@ def post_message(tid: str, body: TaskMessage, request: Request):
                     "author agent isn't a member of this task's container — cannot post",
                 )
             author_kind = arow["kind"]
+            task_intents.refuse_as_person(cur, str(t["container_id"]), body.author_agent_id, request)
         if body.system_notice_key and not body.system_notice:
             raise HTTPException(422, 'A system notice key requires an anonymous system notice')
         notice_digest = hashlib.sha256(body.body.encode()).hexdigest()

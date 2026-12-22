@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException, Request
 
+from portal_backend import task_intents
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -66,6 +67,7 @@ def respond_request(rid: str, body: RequestRespond, request: Request):
         body.responder_agent_id = _trusted_actor(
             cur, request, str(r["container_id"]), body.responder_agent_id
         )
+        task_intents.refuse_as_person(cur, str(r["container_id"]), body.responder_agent_id, request)
         _reject_if_retired(cur, body.responder_agent_id)  # ISS-51 [P1]
         _require_container_active(
             cur, str(r["container_id"]), body.responder_agent_id

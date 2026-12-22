@@ -14,8 +14,12 @@ The way through:
   stopped          one notice. The task is an ordinary needs_verification task for a person, and a
                    person's reply starts it again with a new count.
 
-`qa_hold` is JSON: {state: waiting|retry|fixing|stopped, failed, tries, reason, at}. A held task
-never completes on a missing or failed QA result.
+`qa_hold` is JSON: {state: waiting|retry|fixing|stopped, request_id, previous_id, failed, tries,
+reason, at}. `request_id` is the QA request this hold started: only its result counts. A held task
+never completes on a missing or failed QA result, or on the result of any other request.
+
+A task that runs by itself always carries a person's words (`origin_of`): the task an agent works on,
+the chat, or a request that a person sent or answered. An agent's task without them is refused.
 """
 
 from __future__ import annotations
@@ -98,7 +102,7 @@ def for_prompt(cur, cid: str, tid: Optional[str]) -> Optional[dict]:
     alone = is_hands_free(task)
     if not project_on and not alone:
         return None
-    out: dict[str, Any] = {"project_on": project_on, "task": alone,
+    out: dict[str, Any] = {"project_on": project_on, "task": alone, "has_task": task is not None,
                            "task_autonomy_on": bool(task and task.get("autonomy") == "on" and task.get("autonomy_source") == pd.PROJECT)}
     if task and alone:
         words = task_intents.of_task(cur, str(task["id"]))
@@ -110,45 +114,155 @@ def for_prompt(cur, cid: str, tid: Optional[str]) -> Optional[dict]:
 # ---------------------------------------------------------------- helper tasks
 
 def open_helpers(cur, tid: str) -> list[dict]:
-    cur.execute("""SELECT id, title, status FROM tasks WHERE helper_parent_task_id=%s
+    """The helpers this task still waits for. One that stopped for a person is not waited for: the
+    parent's agent replaces it or does that part."""
+    cur.execute("""SELECT id, title, status, qa_hold FROM tasks WHERE helper_parent_task_id=%s
                      AND status NOT IN ('completed','cancelled') ORDER BY created_at""", (tid,))
-    return [dict(r) for r in cur.fetchall()]
+    return [{k: r[k] for k in ("id", "title", "status")} for r in cur.fetchall() if hold_of(r).get("state") != STOPPED]
 
 
-def parent_for(cur, cid: str, creator_id: Optional[str], request: Any, explicit: Optional[str]) -> Optional[dict]:
-    """The hands-free task this new task helps: the one named, else the one the calling agent's
-    own work run is on. None for a person, for a chat and for ordinary projects."""
-    tid = explicit
-    if tid:
-        qs.require_uuid(tid, "helper_for_task_id")
-    else:
-        token = task_intents.token_row(cur, request, creator_id)
-        if not token or token["lane"] != "work" or not token["run_id"]:
-            return None
-        cur.execute("SELECT task_id FROM worker_runs WHERE run_id=%s", (str(token["run_id"]),))
-        run = cur.fetchone()
-        tid = str(run["task_id"]) if run and run["task_id"] else None
-        if not tid:
-            return None
+def asked_helpers(cur, tid: str) -> list[dict]:
+    """Helpers this task asked for that nobody accepted yet: open task requests to other agents."""
+    cur.execute("""SELECT r.id, r.payload FROM requests r JOIN agents a ON a.id=r.target_id
+                    WHERE r.originating_task_id=%s AND r.type='task' AND r.status='open' AND a.kind='ai' ORDER BY r.created_at""", (tid,))
+    return [{"request_id": str(r["id"]), "title": (r["payload"] or "")[:120], "status": "requested"} for r in cur.fetchall()]
+
+
+def _run_tasks(cur, token: Optional[dict]) -> list[dict]:
+    """The tasks the calling worker's run is on: the one it was started for, then those it took on."""
+    if not token or token["lane"] != "work" or not token["run_id"]:
+        return []
+    rid = str(token["run_id"])
+    cur.execute("SELECT task_id FROM worker_runs WHERE run_id=%s AND task_id IS NOT NULL", (rid,))
+    ids = [str(r["task_id"]) for r in cur.fetchall()]
+    cur.execute("SELECT task_id FROM worker_run_tasks WHERE run_id=%s", (rid,))
+    ids += [str(r["task_id"]) for r in cur.fetchall()]
+    return [t for t in (_task(cur, i) for i in dict.fromkeys(ids)) if t]
+
+
+def _tested_by(cur, tid: str) -> Optional[dict]:
+    """The task that runs by itself whose work this QA task tests."""
+    cur.execute("SELECT source_task_id FROM qa_requests WHERE qa_task_id=%s AND source_task_id IS NOT NULL ORDER BY created_at DESC LIMIT 1", (tid,))
+    row = cur.fetchone()
+    source = _task(cur, str(row["source_task_id"])) if row and str(row["source_task_id"]) != tid else None
+    return source if is_hands_free(source) else None
+
+
+def _task_words(cur, task: dict) -> list[dict]:
+    """A person's words behind a task that does not run by itself: the ones it carries, else its own
+    text when a person wrote it."""
+    rows = task_intents.of_task(cur, str(task["id"]))
+    if rows:
+        return [{"body": r["body"], "author_id": str(r["author_id"]) if r["author_id"] else None, "turn_id": r["source_turn_id"],
+                 "request_id": r["source_request_id"]} for r in rows]
+    author = str(task["created_by_agent_id"]) if task.get("created_by_agent_id") else None
+    if task_intents._kind(cur, author) != "human":
+        return []
+    return [{"body": "\n\n".join(x for x in (task["title"], task["description"], task["definition_of_done"]) if (x or "").strip()), "author_id": author}]
+
+
+def _said_after(cur, task: dict) -> list[dict]:
+    """What a person wrote on a finished task after it finished: a new ask."""
+    if not task.get("completed_at"):
+        return []
+    cur.execute("""SELECT m.body, m.author_id FROM task_messages m JOIN agents a ON a.id=m.author_id
+                    WHERE m.task_id=%s AND a.kind='human' AND m.created_at > %s ORDER BY m.created_at""", (str(task["id"]), task["completed_at"]))
+    return [{"body": r["body"], "author_id": str(r["author_id"])} for r in cur.fetchall()]
+
+
+def _helps(cur, task: dict) -> dict:
+    task = _task(cur, str(task["id"]), lock=True) or task
+    if task["status"] != "in_progress":
+        raise HTTPException(409, {"code": "task_not_in_progress",
+                                  "message": f"Your task is '{task['status']}', so it cannot get a helper. If a person's message changes the work, take it back first."})
+    return {"parent": task, "said": []}
+
+
+def _from_request(cur, cid: str, agent_id: str, rid: str, depth: int = 0) -> Optional[dict]:
+    """Whose words a request carries: a person sent it to this agent, a person answered it, or it
+    serves another agent's task that runs by itself."""
+    qs.require_uuid(rid, "request_id")
+    cur.execute("SELECT * FROM requests WHERE id=%s AND container_id=%s", (rid, cid))
+    row = cur.fetchone()
+    if not row or agent_id not in (str(row["requester_id"]), str(row["target_id"])):
+        raise HTTPException(404, "that is not a request of yours in this project")
+    asker, target = str(row["requester_id"]), str(row["target_id"])
+    if task_intents._kind(cur, asker) == "human":
+        return {"parent": None, "said": [{"body": row["payload"], "author_id": asker, "request_id": rid}]}
+    if asker == agent_id and task_intents._kind(cur, target) == "human" and (row["response"] or "").strip():
+        return {"parent": None, "said": [{"body": row["response"], "author_id": target, "request_id": rid}]}
+    if row["originating_task_id"]:
+        task = _task(cur, str(row["originating_task_id"]))
+        if is_hands_free(task):
+            return _helps(cur, task)
+    if row["parent_request_id"] and depth < 10:
+        cur.execute("SELECT requester_id FROM requests WHERE id=%s", (str(row["parent_request_id"]),))
+        up = cur.fetchone()
+        return _from_request(cur, cid, str(up["requester_id"]), str(row["parent_request_id"]), depth + 1) if up else None
+    said = (qs._json(row["detail"], None) or {}).get("said")
+    return {"parent": None, "said": said} if said else None
+
+
+def origin_of(cur, cid: str, creator_id: Optional[str], request: Any, *, helper_for: Optional[str] = None,
+              on_task: Optional[str] = None, for_request: Optional[str] = None) -> dict:
+    """Where a new task comes from: {parent, said}. `parent` is the task that runs by itself and waits
+    for this one; `said` holds a person's words when there is no parent. With the project's Autonomy
+    ON, an agent's task with neither is refused, so no task runs by itself without a person's ask."""
+    none: dict = {"parent": None, "said": []}
+    if helper_for:
+        return {"parent": parent_for(cur, cid, creator_id, helper_for), "said": []}
+    if task_intents._kind(cur, creator_id) != "ai" or not getattr(request, "scope", {}).get("client"):
+        return none
+    on = pd.autonomy_on(cur, cid)
+    token = task_intents.token_row(cur, request, creator_id)
+    mine = _run_tasks(cur, token)
+    said: list[dict] = []
+    for task in mine:
+        tested = _tested_by(cur, str(task["id"]))
+        if tested:
+            raise HTTPException(409, {"code": "qa_run_creates_no_tasks",
+                                      "message": f"This run tests task {tested['id']}. Record what is wrong as a failed line: its agent fixes it."})
+        if is_hands_free(task):
+            if task["status"] not in CLOSED:
+                return _helps(cur, task)
+            said += _said_after(cur, task)
+        else:
+            said += _task_words(cur, task)
+    if on_task:
+        task = _task(cur, on_task)
+        if is_hands_free(task):
+            return _helps(cur, task)
+    if not on:
+        return none
+    if for_request:
+        out = _from_request(cur, cid, str(creator_id), for_request)
+        if out:
+            return out
+    if token and token["lane"] == "conversation":
+        said = [{"body": t["content"], "author_id": str(t["author_agent_id"]), "turn_id": str(t["id"]), "at": qs.iso(t["created_at"])}
+                for t in task_intents._asking_turns(cur, str(creator_id))]
+    if not said:
+        raise HTTPException(409, {"code": "persons_words_required",
+                                  "message": "This task would run by itself, and no person asked for it here. Name where a person asked: "
+                                             "helper_for_task_id (your task) or for_request_id (a request a person sent you or answered; "
+                                             "on a request: parent_request_id). With none of these, ask a person first."})
+    return {"parent": None, "said": said}
+
+
+def parent_for(cur, cid: str, creator_id: Optional[str], tid: str) -> dict:
+    """The task that runs by itself which a caller named as the one the new task helps."""
+    qs.require_uuid(tid, "helper_for_task_id")
     task = _task(cur, tid, lock=True)
-    if explicit and (not task or str(task["container_id"]) != str(cid)):
+    if not task or str(task["container_id"]) != str(cid):
         raise HTTPException(404, "helper_for_task_id is not a task in this project")
     if not is_hands_free(task):
-        if explicit:
-            raise HTTPException(409, {"code": "not_hands_free",
-                                      "message": "Only a task that runs by itself can have helper tasks. Use depends_on."})
-        return None
-    if task["status"] != "in_progress":
-        if explicit:
-            raise HTTPException(409, f"the task is '{task['status']}', not 'in_progress', so it cannot get a helper")
-        return None
+        raise HTTPException(409, {"code": "not_hands_free",
+                                  "message": "Only a task that runs by itself can have helper tasks. Use depends_on."})
     if creator_id:
         cur.execute("SELECT 1 AS hit FROM agent_tasks WHERE task_id=%s AND agent_id=%s LIMIT 1", (tid, creator_id))
         if not cur.fetchone():
-            if explicit:
-                raise HTTPException(403, "only the agent on a task can create a helper for it")
-            return None
-    return task
+            raise HTTPException(403, "only the agent on a task can create a helper for it")
+    return _helps(cur, task)["parent"]
 
 
 def _reaches(cur, start: list[str], goal: str) -> bool:
@@ -167,7 +281,7 @@ def check_helper(cur, parent: dict, depends_on: list[str]) -> None:
     if int(parent["helper_level"] or 0) >= MAX_HELPER_LEVEL:
         raise HTTPException(409, {"code": "helper_level_limit",
                                   "message": "A level 2 helper cannot create helpers. Do this part in the task itself."})
-    if int(parent["helper_count"] or 0) >= MAX_HELPERS:
+    if int(parent["helper_count"] or 0) + len(asked_helpers(cur, str(parent["id"]))) >= MAX_HELPERS:
         raise HTTPException(409, {"code": "helper_limit",
                                   "message": f"This task already created {MAX_HELPERS} helpers, the most it can. Do the rest in the task itself."})
     if depends_on and _reaches(cur, depends_on, str(parent["id"])):
@@ -210,10 +324,11 @@ def helper_ended(cur, tid: str) -> None:
 def check_done(cur, task: dict, minutes: Optional[int] = None, why: Optional[str] = None) -> None:
     """Refuse /done while something this task waits for is open."""
     tid = str(task["id"])
-    helpers = open_helpers(cur, tid)
+    helpers = [{**h, "id": str(h["id"])} for h in open_helpers(cur, tid)] + asked_helpers(cur, tid)
     if helpers:
-        raise HTTPException(409, {"code": "helpers_open", "helpers": [{**h, "id": str(h["id"])} for h in helpers],
-                                  "message": "Helper tasks are still open. Stop here: you are woken when one ends."})
+        raise HTTPException(409, {"code": "helpers_open", "helpers": helpers,
+                                  "message": "Helper tasks are still open. Stop here: you are woken when one ends. A request nobody "
+                                             "accepted counts too: close it if you do not need it."})
     words = task_intents.open_ones(cur, tid)
     if words:
         raise HTTPException(409, {"code": "person_message_open", "messages": [task_intents.public(i) for i in words],
@@ -231,14 +346,64 @@ def hold_for_qa(cur, task: dict, result_json: str, minutes: Optional[int], why: 
     before = hold_of(task)
     cur.execute("UPDATE tasks SET status='needs_verification', result=%s WHERE id=%s", (result_json, tid))
     cur.execute("DELETE FROM agent_self_wake WHERE task_id=%s", (tid,))
-    _set_hold(cur, tid, {"state": WAITING, "failed": int(before.get("failed") or 0), "tries": 0,
-                         "minutes": minutes, "why": (why or "").strip()})
+    _set_hold(cur, tid, {"state": WAITING, "failed": int(before.get("failed") or 0), "tries": 0, "request_id": None,
+                         "previous_id": _last_request(before), "minutes": minutes, "why": (why or "").strip()})
 
 
-def next_qa(cur, task: dict, agent_id: Optional[str], latest: Optional[dict]) -> Any:
-    """What sends this held task to QA: a callable, or None when it has to stop."""
+def _last_request(hold: dict) -> Optional[str]:
+    return hold.get("request_id") or hold.get("previous_id")
+
+
+def own_request(cur, task: dict) -> Optional[dict]:
+    """The QA request this hold started, whatever its state."""
+    rid = hold_of(task).get("request_id")
+    if not rid:
+        return None
+    cur.execute("SELECT * FROM qa_requests WHERE id=%s", (rid,))
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+
+def bind_request(cur, tid: str, rid: str) -> None:
+    """Only this request's result counts for the held task from now on."""
+    task = _task(cur, tid, lock=True)
+    if not is_hands_free(task) or not waits_for_qa(task) or task["status"] != "needs_verification":
+        raise HTTPException(409, "This task does not wait for QA any more.")
+    hold = hold_of(task)
+    _set_hold(cur, tid, {**hold, "request_id": rid, "previous_id": _last_request(hold)})
+
+
+def lines_for(cur, source: dict) -> tuple[list[str], str]:
+    """The lines QA has to pass for this task as it is now, and the person's words it gets with them."""
+    from portal_backend import evidence_parse, qa_handoff
+
+    words, more = brief(cur, source)
+    return qa_handoff._clean_lines(evidence_parse.split_dod(source.get("definition_of_done") or "")) + qa_handoff._clean_lines(more), words
+
+
+def _cancel_open_qa(cur, tid: str, why: str) -> None:
+    """The work changes: what QA still tests is old work."""
     from portal_backend import qa_handoff
 
+    cur.execute("SELECT * FROM qa_requests WHERE source_task_id=%s AND kind<>'triage' AND status IN ('requested','running')", (tid,))
+    for req in map(dict, cur.fetchall()):
+        qa_handoff._cancel_row(cur, req, None, why)
+        if req.get("qa_task_id"):
+            cur.execute("UPDATE tasks SET status='cancelled' WHERE id=%s AND status NOT IN ('completed','cancelled')", (str(req["qa_task_id"]),))
+
+
+def next_qa(cur, task: dict, agent_id: Optional[str]) -> Any:
+    """What sends this held task to QA: a callable, or None when its own request is still open."""
+    from portal_backend import qa_handoff
+
+    own_req = own_request(cur, task)
+    if own_req and own_req["status"] in qa_handoff.OPEN:
+        return None
+    latest = own_req
+    if latest is None and hold_of(task).get("previous_id"):
+        cur.execute("SELECT * FROM qa_requests WHERE id=%s", (hold_of(task)["previous_id"],))
+        row = cur.fetchone()
+        latest = dict(row) if row else None
     tid, cid = str(task["id"]), str(task["container_id"])
     conf = qa_handoff.settings(cur, cid)
     cur.execute("SELECT agent_id FROM agent_tasks WHERE task_id=%s", (tid,))
@@ -250,7 +415,7 @@ def next_qa(cur, task: dict, agent_id: Optional[str], latest: Optional[dict]) ->
     own = qs._json(task.get("qa_on_done"), None) or {}
     who = qa_handoff._who(cur, own.get("by")) or qa_handoff._who(cur, agent_id) or qa_handoff._who(cur, conf["agent_id"])
     spec = {"platform": own.get("platform") or conf.get("default_platform"), "device": own.get("device"),
-            "kind": own.get("kind"), "on_fail": "report", "conditions": own.get("conditions")}
+            "kind": own.get("kind"), "on_fail": "report", "conditions": own.get("conditions"), "held": True}
     hold = hold_of(task)
     if hold.get("minutes"):
         spec.update(minutes=int(hold["minutes"]), time_plan={"minutes": int(hold["minutes"]), "why": hold.get("why"), "extensions": 0})
@@ -264,7 +429,10 @@ def _send(cid: str, who: dict, spec: dict, tid: str, latest: Optional[dict]) -> 
         qa_handoff.hand_off(cid, who, spec, source_task_id=tid, origin="reopen" if latest else "trigger", previous=latest)
     except HTTPException as e:
         said = e.detail.get("message") if isinstance(e.detail, dict) else str(e.detail)
-        if e.status_code == 409 and "still open" in said:
+        with db_cursor(readonly=True) as (_, cur):
+            task = _task(cur, tid)
+            own = own_request(cur, task) if task else None
+        if own and own["status"] in qa_handoff.OPEN:
             return  # QA has it already
         stop_now(tid, f"QA could not start: {said}")
 
@@ -303,19 +471,19 @@ def qa_task_text(req: dict, source: dict, words: str) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
-def requested_by_task(cur, req: dict) -> Optional[dict]:
-    """The hands-free task a task request was sent for: the accepted task helps it. None when it is
-    past the helper limits (the request is then ordinary work)."""
-    if not req.get("originating_task_id"):
-        return None
-    task = _task(cur, str(req["originating_task_id"]), lock=True)
-    if not is_hands_free(task) or task["status"] != "in_progress":
-        return None
-    cur.execute("SELECT 1 AS hit FROM agent_tasks WHERE task_id=%s AND agent_id=%s LIMIT 1", (str(task["id"]), str(req["requester_id"])))
-    if not cur.fetchone():
-        return None
-    check_helper(cur, task, [])
-    return task
+def requested_by_task(cur, req: dict) -> dict:
+    """Where an accepted task request comes from, {parent, said}, as `origin_of` settled it when the
+    request was sent: its place among the helpers was counted then. A request from before the
+    project's Autonomy was on has neither, and a person approves that task (project_defaults.apply)."""
+    if req.get("originating_task_id"):
+        task = _task(cur, str(req["originating_task_id"]), lock=True)
+        if is_hands_free(task):
+            if task["status"] != "in_progress":
+                raise HTTPException(409, {"code": "task_not_in_progress",
+                                          "message": f"The task that asked for this is '{task['status']}' and no longer waits for it. Reject this request."})
+            if int(task["helper_level"] or 0) < MAX_HELPER_LEVEL and int(task["helper_count"] or 0) < MAX_HELPERS:
+                return {"parent": task, "said": []}
+    return {"parent": None, "said": (qs._json(req.get("detail"), None) or {}).get("said") or []}
 
 
 # ---------------------------------------------------------------- QA time
@@ -331,13 +499,16 @@ def _unjudged(cur, req: dict) -> list[int]:
     return [x["index"] for x in qa_handoff._line_results(cur, req) if not x["verdict"]]
 
 
-def extend(cur, req: dict) -> Optional[dict]:
-    """The same time again for a run that used up its time, or None: no estimate, or no extension left."""
+def extend(cur, req: dict, *, ran: Optional[float] = None) -> Optional[dict]:
+    """The same time again for a run that used up its time, or None: no estimate, or no extension left.
+    `ran` is the run time so far: the new time starts there."""
     plan = time_plan(req)
     used = int(plan.get("extensions") or 0)
     if not plan.get("minutes") or used >= MAX_EXTENSIONS:
         return None
     plan = {**plan, "extensions": used + 1, "extended_at": qs.now().isoformat()}
+    if ran is not None:
+        plan["ran"] = round(ran, 2)
     cur.execute("UPDATE qa_requests SET time_plan=%s WHERE id=%s", (qs.dumps(plan), str(req["id"])))
     log_event(cur, req["container_id"], "system", None, "qa_request", str(req["id"]), "qa_time_extended",
               {"extension": used + 1, "of": MAX_EXTENSIONS, "minutes": plan["minutes"]})
@@ -383,21 +554,20 @@ def check_qa_task_done(cur, tid: str) -> None:
 
 
 def overdue(cur, cid: str) -> list[str]:
-    """QA runs without a device session, by the clock of their worker: past the estimate they get the
-    next extension; past the last one the request ends as blocked. Returns the ended requests."""
+    """QA runs without a device session, by the time their worker really ran: past the estimate they get
+    the next extension, one for each check; past the last one the request ends as blocked. Time with no
+    worker does not count. Returns the ended requests."""
     cur.execute("""SELECT q.* FROM qa_requests q WHERE q.container_id=%s AND q.time_plan IS NOT NULL AND q.status IN ('requested','running')
-                     AND NOT EXISTS (SELECT 1 FROM qa_sessions s WHERE s.request_id=q.id)""", (cid,))
+                     AND q.qa_task_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM qa_sessions s WHERE s.request_id=q.id)""", (cid,))
     ended = []
     for req in map(dict, cur.fetchall()):
-        cur.execute("SELECT min(started_at) AS at FROM worker_runs WHERE task_id=%s", (str(req["qa_task_id"]),))
-        started = _when(cur.fetchone()["at"])
+        cur.execute("""SELECT started_at, ended_at FROM worker_runs WHERE task_id=%s
+                          OR run_id IN (SELECT run_id FROM worker_run_tasks WHERE task_id=%s)""", (str(req["qa_task_id"]), str(req["qa_task_id"])))
+        spent = sum(max(0.0, ((_when(r["ended_at"]) or qs.now()) - _when(r["started_at"])).total_seconds()) for r in cur.fetchall()) / 60
         plan = time_plan(req)
-        if started is None:
+        if not plan or spent < float(plan.get("ran") or 0) + plan["minutes"]:
             continue
-        spent = (qs.now() - started).total_seconds() / 60
-        while plan and spent >= plan["minutes"] * (1 + int(plan.get("extensions") or 0)):
-            plan = extend(cur, {**req, "time_plan": plan})
-        if plan is None:
+        if extend(cur, req, ran=spent) is None:
             ended.append(str(req["id"]))
     return ended
 
@@ -448,6 +618,8 @@ def qa_result(cur, req: dict, source: Optional[dict], result: dict) -> Optional[
         return None
     tid, cid = str(source["id"]), str(source["container_id"])
     hold = hold_of(source)
+    if str(req["id"]) != hold.get("request_id"):
+        return {"other": True}  # not the check this task waits for: a report on the thread, nothing more
     failed, tries = int(hold.get("failed") or 0), int(hold.get("tries") or 0) + 1
     why = _not_proven(cur, req, source, result)
     if req["status"] == "failed":
@@ -456,7 +628,7 @@ def qa_result(cur, req: dict, source: Optional[dict], result: dict) -> Optional[
         if failed >= top:
             stop(cur, source, f"QA failed {failed} time{'s' if failed != 1 else ''}, the limit for this project.", failed=failed)
             return {"stopped": True}
-        _set_hold(cur, tid, {"state": FIXING, "failed": failed, "tries": 0})
+        _set_hold(cur, tid, {"state": FIXING, "failed": failed, "tries": 0, "previous_id": str(req["id"])})
         return {"reopen": True, "failed": failed, "limit": top}
     if why:
         if result.get("stop_reason") == "time_limit":
@@ -468,7 +640,7 @@ def qa_result(cur, req: dict, source: Optional[dict], result: dict) -> Optional[
         stop(cur, source, f"QA could not check this work: {why}", failed=failed)
         return {"stopped": True}
     if task_intents.open_ones(cur, tid):
-        _set_hold(cur, tid, {"state": FIXING, "failed": failed, "tries": 0})
+        _set_hold(cur, tid, {"state": FIXING, "failed": failed, "tries": 0, "previous_id": str(req["id"])})
         return {"reopen": True, "message": True}
     _complete(cur, source, req)
     return {"completed": True}
@@ -486,6 +658,9 @@ def _not_proven(cur, req: dict, source: dict, result: dict) -> Optional[str]:
     missing = [x["index"] + 1 for x in lines if x.get("verdict") != "pass"]
     if missing:
         return "no pass for line " + ", ".join(map(str, missing)) + "."
+    now, _ = lines_for(cur, source)
+    if [t for t in now if t not in {x.get("text") for x in lines}]:
+        return "the definition of done changed after this check started."
     if any(s.get("verdict") != "pass" and not s.get("quarantined") for s in result.get("scenarios") or []):
         return "a scenario has no pass."
     if int(req.get("source_work_revision") or 1) != int(source.get("work_revision") or 1):
@@ -536,12 +711,23 @@ def stop(cur, task: dict, reason: str, *, failed: int = 0) -> None:
     for r in cur.fetchall():
         recompute_agent_status(cur, str(r["agent_id"]))
     cur.execute("DELETE FROM agent_self_wake WHERE task_id=%s", (tid,))
-    _set_hold(cur, tid, {"state": STOPPED, "failed": failed, "tries": 0, "reason": reason})
+    _set_hold(cur, tid, {"state": STOPPED, "failed": failed, "tries": 0, "reason": reason, "previous_id": _last_request(hold_of(task))})
     _say(cur, task, f"[Needs a person] {reason} Reply on this thread to start it again, or verify it yourself.")
     log_event(cur, cid, "system", None, "task", tid, "hands_free_stopped", {"reason": reason, "failed_rounds": failed})
     for person in qa_handoff._people(cur, {"container_id": cid, "requested_by_agent_id": None}, task):
         publish_event(cur, cid, person, "qa_result", {"task_id": tid, "request_id": None, "status": "stopped", "round": failed,
                                                       "reopened": False, "preview": f"{task['title']}: {reason}"[:200]})
+    _helper_stopped(cur, task, reason)
+
+
+def _helper_stopped(cur, helper: dict, reason: str) -> None:
+    """A helper stopped: its parent goes on without it."""
+    parent = _task(cur, str(helper["helper_parent_task_id"])) if helper.get("helper_parent_task_id") else None
+    if not parent or parent["status"] in CLOSED or not is_hands_free(parent):
+        return
+    left = open_helpers(cur, str(parent["id"]))
+    _say(cur, parent, f"[Helper stopped] {helper['title']} (task {helper['id']}) stopped: {reason} Replace it or do that part yourself: "
+                      "this task does not wait for it any more." + (f" Still open: {len(left)}." if left else " No helper is open now."), wake=True)
 
 
 def _tell(cid: str, tid: str) -> None:
@@ -578,10 +764,8 @@ def follow_up(tid: str) -> None:
                 conn.commit()
                 call = lambda: _tell(str(task["container_id"]), tid)  # noqa: E731
             elif state == RETRY and is_hands_free(task):
-                cur.execute("SELECT * FROM qa_requests WHERE source_task_id=%s AND kind<>'triage' ORDER BY created_at DESC LIMIT 1", (tid,))
-                latest = cur.fetchone()
                 _set_hold(cur, tid, {**hold_of(task), "state": WAITING})
-                call = next_qa(cur, task, _submitter(cur, task), dict(latest) if latest else None)
+                call = next_qa(cur, task, _submitter(cur, task)) or (lambda: None)
                 conn.commit()
             else:
                 return
@@ -622,7 +806,7 @@ def person_wrote(cur, task: dict, person_id: str, body: str, message_id: str) ->
     iid = task_intents.add(cur, tid, "message", body, author_id=person_id, message_id=message_id)
     if hold_of(task).get("state") == STOPPED and task["status"] == "needs_verification":
         reopen(cur, task, "a person replied")
-        _set_hold(cur, tid, {"state": FIXING, "failed": 0, "tries": 0})
+        _set_hold(cur, tid, {"state": FIXING, "failed": 0, "tries": 0, "previous_id": _last_request(hold_of(task))})
     return iid
 
 
@@ -643,16 +827,10 @@ def person_said_in_chat(cur, task: dict, turn: dict) -> Optional[str]:
 
 def take_back(cur, task: dict, agent_id: str) -> None:
     """The agent takes held work back because a person's message changes it: not a failed round."""
-    from portal_backend import qa_handoff
-
     tid = str(task["id"])
     reopen(cur, task, "a person's message changes the work")
-    _set_hold(cur, tid, {"state": FIXING, "failed": int(hold_of(task).get("failed") or 0), "tries": 0})
-    cur.execute("SELECT * FROM qa_requests WHERE source_task_id=%s AND status IN ('requested','running')", (tid,))
-    for req in map(dict, cur.fetchall()):
-        qa_handoff._cancel_row(cur, req, None, "The work changed because of a person's message.")
-        if req.get("qa_task_id"):
-            cur.execute("UPDATE tasks SET status='cancelled' WHERE id=%s AND status NOT IN ('completed','cancelled')", (str(req["qa_task_id"]),))
+    _set_hold(cur, tid, {"state": FIXING, "failed": int(hold_of(task).get("failed") or 0), "tries": 0, "previous_id": _last_request(hold_of(task))})
+    _cancel_open_qa(cur, tid, "The work changed because of a person's message.")
 
 
 def qa_cancelled(cur, req: dict, why: str) -> None:
@@ -660,7 +838,8 @@ def qa_cancelled(cur, req: dict, why: str) -> None:
     if not req.get("source_task_id") or req["kind"] == "triage":
         return
     task = _task(cur, str(req["source_task_id"]))
-    if is_hands_free(task) and waits_for_qa(task) and task["status"] == "needs_verification":
+    if (is_hands_free(task) and waits_for_qa(task) and task["status"] == "needs_verification"
+            and hold_of(task).get("request_id") == str(req["id"])):
         stop(cur, task, f"The QA run was cancelled: {why}", failed=int(hold_of(task).get("failed") or 0))
 
 
@@ -684,25 +863,38 @@ def release(cur, task: dict) -> None:
 
 
 def verified(cur, task: dict, person_id: str, approve: bool, feedback: Optional[str]) -> None:
-    """A person verified or rejected it: the count starts again, and the feedback is their words."""
+    """A person verified or rejected it: the count starts again, and the feedback is their words. After a
+    rejection QA stops the run on the old work: the finished rework gets a new one."""
     if not hold_of(task) and not is_hands_free(task):
         return
     tid = str(task["id"])
-    _set_hold(cur, tid, None)
-    if not approve and is_hands_free(task) and (feedback or "").strip():
+    if approve or not is_hands_free(task):
+        _set_hold(cur, tid, None)
+        return
+    _set_hold(cur, tid, {"state": FIXING, "failed": 0, "tries": 0, "previous_id": _last_request(hold_of(task))})
+    _cancel_open_qa(cur, tid, "A person sent the work back.")
+    if (feedback or "").strip():
         task_intents.add(cur, tid, "message", feedback, author_id=person_id)
 
 
 def sweep(cur, cid: Optional[str] = None) -> list[str]:
-    """Held tasks with no QA request on the way (the server stopped between two steps)."""
-    q = """SELECT t.id FROM tasks t WHERE t.qa_hold IS NOT NULL AND t.status='needs_verification'
-             AND t.autonomy='on' AND t.autonomy_source='project'
-             AND NOT EXISTS (SELECT 1 FROM qa_requests r WHERE r.source_task_id=t.id AND r.status IN ('requested','running'))"""
+    """Held tasks with no QA request of their own on the way (the server stopped between two steps), and
+    stopped tasks whose people did not get their notice yet."""
+    q = """SELECT t.* FROM tasks t WHERE t.qa_hold IS NOT NULL AND t.status='needs_verification'
+             AND t.autonomy='on' AND t.autonomy_source='project'"""
     args: tuple = ()
     if cid:
         q, args = q + " AND t.container_id=%s", (cid,)
     cur.execute(q, args)
-    return [str(r["id"]) for r in cur.fetchall()]
+    out = []
+    for task in map(dict, cur.fetchall()):
+        hold = hold_of(task)
+        if hold.get("state") == STOPPED:
+            if not hold.get("told"):
+                out.append(str(task["id"]))
+        elif (own_request(cur, task) or {}).get("status") not in ("requested", "running"):
+            out.append(str(task["id"]))
+    return out
 
 
 def recover(cid: Optional[str] = None, *, older_than_seconds: int = 120) -> int:
@@ -716,6 +908,9 @@ def recover(cid: Optional[str] = None, *, older_than_seconds: int = 120) -> int:
             for tid in sweep(cur, cid):
                 task = _task(cur, tid, lock=True)
                 hold = hold_of(task)
+                if hold.get("state") == STOPPED:
+                    ids.append(tid)
+                    continue
                 if hold.get("state") not in (WAITING, RETRY):
                     continue
                 at = dt.datetime.fromisoformat(hold["at"]) if hold.get("at") else None
