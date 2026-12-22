@@ -79,10 +79,13 @@ private func task(_ extra: String = "", status: String = "needs_verification") t
         #expect(TaskAutonomyUx.autonomyChange(false, now: TaskDefaultsDto(autonomy: "on", sendToQa: "on")) == TaskDefaultsChange(autonomy: false))
     }
 
-    @Test func oneTasksQaIsLockedOnlyByTheProjectsAutonomy() throws {
+    @Test func oneTasksQaIsLockedByTheAutonomyThatBroughtIt() throws {
         let project = try task(#""autonomy":"on","autonomy_source":"project""#, status: "in_progress")
         #expect(TaskAutonomyUx.qaLocked(project, sendToQa: true))
         #expect(!TaskAutonomyUx.qaLocked(project, sendToQa: false))
+        let person = try task(#""autonomy":"on","autonomy_source":"person""#, status: "in_progress")
+        #expect(TaskAutonomyUx.qaLocked(person, sendToQa: true))
+        // Switched on by hand before Autonomy brought Send to QA with it.
         let byHand = try task(#""autonomy":"on""#, status: "in_progress")
         let off = try task(#""autonomy":"off","autonomy_source":"project""#, status: "in_progress")
         #expect(!TaskAutonomyUx.qaLocked(byHand, sendToQa: true) && !TaskAutonomyUx.qaLocked(off, sendToQa: true))

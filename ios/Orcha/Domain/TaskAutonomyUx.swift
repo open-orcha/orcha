@@ -34,9 +34,10 @@ enum TaskAutonomyUx {
         !task.isRoot && task.workflowId == nil && qa?.hasOnDone == true
     }
 
-    /// Autonomy from the project's setting needs QA, so QA cannot go off before Autonomy.
+    /// Autonomy brings Send to QA with it (from the project, a person's switch or the task it helps),
+    /// so QA cannot go off before Autonomy.
     static func qaLocked(_ task: TaskDto, sendToQa: Bool) -> Bool {
-        sendToQa && task.autonomyOn && task.autonomySource == "project" && !isFinished(task)
+        sendToQa && task.autonomyOn && task.autonomySource != nil && !isFinished(task)
     }
 }
 

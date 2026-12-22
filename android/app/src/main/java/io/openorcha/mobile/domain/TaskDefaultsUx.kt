@@ -66,7 +66,8 @@ object TaskRunRules {
     fun showsQa(task: TaskDto, onDone: QaOnDone?): Boolean =
         !task.isRoot && task.workflowId == null && onDone?.supported == true
 
-    /** The pair rule on one task: it took Autonomy from the project and still runs by itself. */
+    /** The pair rule on one task: Autonomy brought Send to QA with it (from the project, a
+     *  person's switch or the task it helps), and the task still runs by itself. */
     fun qaLocked(task: TaskDto, qaOn: Boolean): Boolean =
-        qaOn && task.autonomy == "on" && task.autonomySource == "project" && !finished(task)
+        qaOn && task.autonomy == "on" && task.autonomySource != null && !finished(task)
 }

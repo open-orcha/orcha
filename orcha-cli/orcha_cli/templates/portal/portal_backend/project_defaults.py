@@ -5,8 +5,12 @@
 
 `apply` is the ONE rule every task creation path calls right after its INSERT INTO tasks. With both
 settings OFF it changes nothing. Otherwise the task copies the values and carries
-`autonomy_source='project'`, which is what the hands-free rules (`hands_free.py`) look for: a task
-whose autonomy a person switched on by hand keeps its earlier behaviour.
+`autonomy_source='project'`. A helper task is the exception: it copies Autonomy and Send to QA from the
+task it helps, whatever the project settings are now.
+
+A person who turns Autonomy on for one task (`switch_on`) gives it `autonomy_source='person'` and turns
+Send to QA on with it. The hands-free rules (`hands_free.py`) look for either source. A task that was
+switched on by hand before this rule has no source and keeps its earlier behaviour.
 """
 
 from __future__ import annotations
@@ -20,7 +24,10 @@ from portal_backend import sql
 from portal_backend.agent_status import log_event
 
 ON, OFF = "on", "off"
-PROJECT = "project"
+PROJECT, PERSON = "project", "person"
+#: Where the Autonomy of a task that runs by itself can come from.
+SOURCES = (PROJECT, PERSON)
+_SOURCES_SQL = "autonomy_source IN ('project','person')"
 DEFAULT_MAX_FAILED_ROUNDS = 3
 
 
@@ -74,10 +81,10 @@ def save(cur, cid: str, who_id: str, *, autonomy: str, send_to_qa: str, max_fail
     return read(cur, cid)
 
 
-def on_done_value(by: Optional[str]) -> dict:
-    """`tasks.qa_on_done` as "Send to Quality when finished" stores it, for a project default."""
+def on_done_value(by: Optional[str], source: str = PROJECT) -> dict:
+    """`tasks.qa_on_done` as "Send to Quality when finished" stores it, turned on with Autonomy."""
     return {"enabled": True, "platform": None, "device": None, "kind": None, "conditions": None,
-            "by": by, "at": qs.now().isoformat(), "source": PROJECT}
+            "by": by, "at": qs.now().isoformat(), "source": source}
 
 
 def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None,
@@ -91,6 +98,8 @@ def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None,
     a request with no person's ask behind it, and work the portal starts for an agent.
     `by_person=False`: the caller cannot show that a person made this task."""
     conf = read(cur, str(cid))
+    if parent:
+        return _as_helper(cur, conf, str(cid), tid, parent, creator_id)
     if conf["autonomy"] == OFF and conf["send_to_qa"] == OFF:
         return conf
     cur.execute(
@@ -102,15 +111,83 @@ def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None,
 
         cur.execute("SELECT workflow_id FROM tasks WHERE id=%s", (tid,))
         step = cur.fetchone()["workflow_id"]
-        kept = by_person and task_intents.record_first(cur, str(cid), tid, creator_id=creator_id, parent=parent, words=words, said=said)
+        kept = by_person and task_intents.record_first(cur, str(cid), tid, creator_id=creator_id, parent=None, words=words, said=said)
         if not kept and not step:
             cur.execute("UPDATE tasks SET autonomy='off' WHERE id=%s", (tid,))
             return {**conf, "autonomy": OFF}
     return conf
 
 
-def as_qa_task(cur, cid: str, tid: str) -> None:
-    """A QA run's own task: it keeps the project's Autonomy and never goes to QA itself."""
+def _as_helper(cur, conf: dict, cid: str, tid: str, parent: dict, creator_id: Optional[str]) -> dict:
+    """A helper runs by itself because the task it helps does. The routes name only such a parent."""
+    from portal_backend import task_intents
+
+    source = parent.get("autonomy_source") or PERSON
+    by = (qs._json(parent.get("qa_on_done"), None) or {}).get("by")
+    cur.execute("UPDATE tasks SET autonomy='on', qa_on_done=%s, autonomy_source=%s WHERE id=%s",
+                (qs.dumps(on_done_value(by, source)), source, tid))
+    task_intents.record_first(cur, cid, tid, creator_id=creator_id, parent=parent, words=None, said=None)
+    return {**conf, "autonomy": ON, "send_to_qa": ON}
+
+
+def tools_problem() -> Optional[str]:
+    """Why work cannot go to QA here: the QA tools are off. None when they are on, and when this portal
+    cannot tell (it runs without the QA package or the project folder)."""
+    from portal_backend import qa_setup_routes
+
+    state = qa_setup_routes.tools_state()
+    if state["tools_on"]:
+        return None
+    if state["can_enable"]:
+        return "The QA tools are off for this project. Turn them on in the Quality tab."
+    return None if state["reason"] in (qa_setup_routes.NO_PACKAGE, qa_setup_routes.NO_FOLDER) else state["reason"]
+
+
+def require_tools() -> None:
+    """Nothing runs by itself without QA, so Autonomy cannot be turned on while the QA tools are off."""
+    problem = tools_problem()
+    if problem:
+        raise HTTPException(409, {"code": "qa_tools_required", "message": f"Autonomy needs QA. {problem}"})
+
+
+def switch_on(cur, task: dict, person_id: str) -> bool:
+    """A person turned Autonomy on for one task: it goes to QA when finished, and QA gets what people said
+    on it. False for a workflow step and for a QA run's own task: neither goes to QA by itself."""
+    from portal_backend import hands_free_agents, task_intents
+
+    tid, cid = str(task["id"]), str(task["container_id"])
+    cur.execute("SELECT 1 AS hit FROM qa_runs WHERE task_id=%s", (tid,))
+    if task.get("workflow_id") or cur.fetchone():
+        return False
+    require_tools()
+    hands_free_agents.ensure_qa_agent(cur, cid, person_id, agent_id=None, create=True)
+    own = qs._json(task.get("qa_on_done"), None)
+    if not (isinstance(own, dict) and own.get("enabled")):
+        own = on_done_value(person_id, PERSON)
+    cur.execute("UPDATE tasks SET qa_on_done=%s, autonomy_source=%s WHERE id=%s",
+                (qs.dumps(own), task.get("autonomy_source") or PERSON, tid))
+    task_intents.catch_up(cur, task)
+    return True
+
+
+def switched_off(cur, task: dict) -> None:
+    """Autonomy went off: the Send to QA that came with a person's switch goes with it, and people get
+    their approvals back."""
+    from portal_backend import hands_free
+
+    own = qs._json(task.get("qa_on_done"), None)
+    if isinstance(own, dict) and own.get("source") == PERSON:
+        cur.execute("UPDATE tasks SET qa_on_done=NULL WHERE id=%s", (str(task["id"]),))
+    hands_free.release(cur, task)
+
+
+def as_qa_task(cur, cid: str, tid: str, tested: Optional[dict] = None) -> None:
+    """A QA run's own task never goes to QA itself. It runs by itself when the task it tests does
+    (`tested`), else it keeps the project's Autonomy."""
+    if tested:
+        cur.execute("UPDATE tasks SET qa_on_done=NULL, autonomy='on', autonomy_source=%s WHERE id=%s AND workflow_id IS NULL",
+                    (tested["autonomy_source"], tid))
+        return
     cur.execute("UPDATE tasks SET qa_on_done=NULL, autonomy=%s WHERE id=%s AND autonomy_source=%s AND workflow_id IS NULL",
                 (read(cur, cid)["autonomy"], tid, PROJECT))
 
@@ -118,18 +195,16 @@ def as_qa_task(cur, cid: str, tid: str) -> None:
 def open_tasks_with_autonomy(cur, cid: str) -> int:
     """How many unfinished tasks still run by themselves after the project turned Autonomy off."""
     cur.execute(
-        """SELECT count(*) AS n FROM tasks WHERE container_id=%s AND autonomy='on' AND autonomy_source=%s
-             AND NOT is_root AND status NOT IN ('completed','cancelled')""", (cid, PROJECT))
+        f"""SELECT count(*) AS n FROM tasks WHERE container_id=%s AND autonomy='on' AND {_SOURCES_SQL}
+             AND NOT is_root AND status NOT IN ('completed','cancelled')""", (cid,))
     return int(cur.fetchone()["n"] or 0)
 
 
 def turn_off_open_tasks(cur, cid: str, who_id: str) -> list[str]:
     """The owner also wants people back on the open tasks. One change record per task."""
-    from portal_backend import hands_free
-
     cur.execute(
-        """SELECT * FROM tasks WHERE container_id=%s AND autonomy='on' AND autonomy_source=%s
-             AND NOT is_root AND status NOT IN ('completed','cancelled')""", (cid, PROJECT))
+        f"""SELECT * FROM tasks WHERE container_id=%s AND autonomy='on' AND {_SOURCES_SQL}
+             AND NOT is_root AND status NOT IN ('completed','cancelled')""", (cid,))
     out = []
     for task in map(dict, cur.fetchall()):
         tid = str(task["id"])
@@ -140,6 +215,6 @@ def turn_off_open_tasks(cur, cid: str, who_id: str) -> list[str]:
         log_event(cur, cid, "human", who_id, "task", tid, "task_autonomy_changed",
                   {"from": "on", "to": "off", "autonomy_revision": task["autonomy_revision"] + 1,
                    "applies_to": "future_actions_only", "via": "project_setting"})
-        hands_free.release(cur, task)
+        switched_off(cur, task)
         out.append(tid)
     return out

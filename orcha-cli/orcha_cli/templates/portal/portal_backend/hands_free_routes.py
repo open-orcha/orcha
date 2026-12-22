@@ -255,7 +255,8 @@ def record_output_verdict(rid: str, body: OutputVerdict, request: Request):
         if req["status"] not in qa_handoff.OPEN:
             raise HTTPException(409, f"This QA request already ended ({req['status']}).")
         source = hands_free._task(cur, str(req["source_task_id"])) if req.get("source_task_id") else None
-        if req.get("platform") or not hands_free.is_hands_free(source):
+        # A run that started for a task that ran by itself may finish after a person took that task back.
+        if req.get("platform") or not (hands_free.is_hands_free(source) or hands_free.time_plan(req)):
             raise HTTPException(409, {"code": "session_required",
                                       "message": "This QA request needs a session: record the verdict there, with the screen as evidence."})
         cur.execute("SELECT 1 AS hit FROM agent_tasks WHERE task_id=%s AND agent_id=%s LIMIT 1", (req["qa_task_id"] and str(req["qa_task_id"]), body.agent_id))

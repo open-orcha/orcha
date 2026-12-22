@@ -1,4 +1,4 @@
-"""Agent instructions for a project with Autonomy ON (server: portal_backend/hands_free.py).
+"""Agent instructions for a project with Autonomy ON and for a task that runs by itself (server: portal_backend/hands_free.py).
 
 The server sends `hands_free` on GET /api/agents/{aid}/protocol only when the project setting is ON or
 the resolved task runs by itself. Without it every function here returns None and the prompts stay
@@ -55,6 +55,13 @@ WORK_SECTION = (
 NEW_TASKS_SECTION = (
     "## New tasks in this project run by themselves (Autonomy ON, Send to QA ON)\n"
     "This is about tasks you create. The task you work on now has Autonomy OFF: its own approval rules stay as they are.\n"
+    f"{_GOOD_TASK}"
+)
+
+#: For a task that runs by itself in a project with Autonomy OFF: its helpers do too, other new tasks do not.
+HELPERS_SECTION = (
+    "## Helpers of this task run by themselves too\n"
+    "The project's own Autonomy is OFF. A helper of this task still gets Autonomy ON and Send to QA ON from it.\n"
     f"{_GOOD_TASK}"
 )
 
@@ -117,6 +124,8 @@ def sections(protocol: Optional[dict], lane: str) -> list[str]:
         approves = not info.get("has_task") or info.get("task") or info.get("task_autonomy_on")
         out.append(CHAT_SECTION if lane == "conversation" else WORK_SECTION if approves else NEW_TASKS_SECTION)
     if info.get("task") and lane != "conversation":
+        if not info.get("project_on") and int(info.get("helper_level") or 0) < 2:
+            out.append(HELPERS_SECTION)
         out.append(task_section(info))
     return out
 

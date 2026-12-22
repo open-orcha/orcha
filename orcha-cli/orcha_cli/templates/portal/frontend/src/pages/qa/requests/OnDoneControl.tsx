@@ -99,7 +99,7 @@ export function OnDoneRow({ cid, taskId, value, onChange, needed }: { cid: strin
   };
   // Off where the project sends tasks by itself means "not this one"; else it clears the choice.
   const off = () => void save(d.settings.trigger === "manual" ? null : false);
-  // Autonomy from the project setting needs QA (the server refuses the pair).
+  // A task that runs by itself needs QA (the server refuses the pair).
   const lock = on && needed ? "Autonomy needs Send to QA. Turn off Autonomy first." : null;
   const sw = <Switch checked={on} disabled={!auth.can || busy || !!lock} aria-label="Send to Quality when finished" onCheckedChange={(next) => (next ? setEditing(true) : off())} />;
   return (
@@ -113,7 +113,7 @@ export function OnDoneRow({ cid, taskId, value, onChange, needed }: { cid: strin
       {err ? <span className="qa-error" role="alert">{err}</span> : null}
       {editing ? (
         <Dialog title="Send to Quality when finished" size="md" onClose={() => setEditing(false)}
-          description="When the agent finishes this task, Quality tests it here and the result comes back to the task. A person still accepts the task."
+          description={"When the agent finishes this task, Quality tests it here and the result comes back to the task." + (needed ? " The task completes when QA passes." : " A person still accepts the task.")}
           footer={<>
             <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
             <Button variant="primary" busy={busy} disabled={!d.platform} onClick={() => void save(true)}>Save</Button>

@@ -13,6 +13,7 @@ import { plural } from "./qaWords";
 import { useLoad } from "./parts";
 import type { QaNav } from "./QaPage";
 import { QaSubEnd } from "./SubNav";
+import { ScreenlessRuns, useScreenlessRuns } from "./requests/ScreenlessRuns";
 import { QaLiveWall } from "./runs/QaLiveWall";
 import { QaRun } from "./runs/QaRun";
 import { ImportReportButton, ReportsView } from "./report/ReportsView";
@@ -86,6 +87,7 @@ function SessionsHome({ cid, nav, auth, runs }: { cid: string; nav: QaNav; auth:
     again,
   );
   const map = useLoad((s) => getMap(cid, nav.platform, s), [cid, nav.platform], nav.nonce);
+  const screenless = useScreenlessRuns(cid, runs, nav.nonce);
   const running = (res.data?.sessions ?? []).some((s) => s.status === "running");
   useEffect(() => {
     if (!running) return;
@@ -116,7 +118,8 @@ function SessionsHome({ cid, nav, auth, runs }: { cid: string; nav: QaNav; auth:
         <section className="flex flex-col gap-8 px-4.5 py-5 pb-10" data-runs-home>
           <ExplorationHistory explorations={data.explorations} routes={data.routes} kind={kind} onKind={(k) => nav.set({ kind: k, session: null })} actor={auth.human?.id ?? null} canAct={auth.can} />
         </section>
-      ) : <EmptyState title="No runs yet" body="Every check, exploration and drafting run shows here." />}
+      ) : screenless?.length ? null : <EmptyState title="No runs yet" body="Every check, exploration and drafting run shows here." />}
+      {runs && screenless ? <ScreenlessRuns rows={screenless} nav={nav} /> : null}
     </>
   );
 }

@@ -31,7 +31,8 @@ class TaskDefaults(BaseModel):
     updated_by_alias: Optional[str] = None
     qa_agent_id: Optional[str] = Field(default=None, description="The agent that tests. Send to QA needs one.")
     qa_agent_alias: Optional[str] = None
-    open_autonomous_tasks: int = Field(default=0, description="Unfinished tasks that took Autonomy from this setting.")
+    open_autonomous_tasks: int = Field(default=0, description="Unfinished tasks that run by themselves: from this setting, from a person's switch, and helpers.")
+    autonomy_blocked: Optional[str] = Field(default=None, description="Why Autonomy cannot be turned on now: the QA tools are off.")
     tasks_turned_off: list[str] = Field(default_factory=list, description="Open tasks this change turned Autonomy off for.")
 
 
@@ -54,7 +55,7 @@ def refuse_agents(request: Request) -> None:
 def _out(cur, cid: str, **extra) -> dict:
     conf, qa = project_defaults.read(cur, cid), qa_handoff.settings(cur, cid)
     return {**conf, "updated_by_alias": qa_handoff._alias(cur, conf["updated_by_agent_id"]) or None,
-            "qa_agent_id": qa["agent_id"], "qa_agent_alias": qa["agent_alias"],
+            "qa_agent_id": qa["agent_id"], "qa_agent_alias": qa["agent_alias"], "autonomy_blocked": project_defaults.tools_problem(),
             "open_autonomous_tasks": project_defaults.open_tasks_with_autonomy(cur, cid), **extra}
 
 
@@ -73,7 +74,7 @@ def get_task_defaults(cid: str, request: Request):
 def put_task_defaults(cid: str, body: TaskDefaultsUpdate, request: Request):
     """Change the settings for new tasks. Existing tasks keep their values, unless `also_open_tasks`
     is sent with Autonomy OFF. Autonomy ON with Send to QA OFF is refused (422 autonomy_needs_qa).
-    Send to QA needs a QA agent (409 qa_agent_required): name one or ask to create one."""
+    Autonomy needs the QA tools (409 qa_tools_required). Send to QA needs a QA agent (409 qa_agent_required): name one or ask to create one."""
     if not valid_uuid(cid):
         raise HTTPException(400, "container_id is not a valid UUID")
     refuse_agents(request)
@@ -88,6 +89,8 @@ def put_task_defaults(cid: str, body: TaskDefaultsUpdate, request: Request):
         project_defaults.check_pair(autonomy, send_to_qa)
         if body.also_open_tasks and autonomy == "on":
             raise HTTPException(422, "also_open_tasks only goes with Autonomy off")
+        if autonomy == "on" and now["autonomy"] != "on":
+            project_defaults.require_tools()
         if send_to_qa == "on":
             hands_free_agents.ensure_qa_agent(cur, cid, str(who["id"]), agent_id=body.qa_agent_id, create=body.create_qa_agent)
         project_defaults.save(cur, cid, str(who["id"]), autonomy=autonomy, send_to_qa=send_to_qa,

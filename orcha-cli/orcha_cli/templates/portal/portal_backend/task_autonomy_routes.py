@@ -2,7 +2,7 @@
 
 from fastapi import HTTPException, Request
 
-from portal_backend import hands_free, project_defaults, qa_store, sql
+from portal_backend import project_defaults, qa_handoff, sql
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -21,6 +21,10 @@ from portal_backend.schemas.task_operations import (
     openapi_extra={"x-workflow-operation": "task_autonomy"},
 )
 def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
+    """Turn Autonomy on or off for one task. ON also turns Send to QA on for it, whatever the project
+    settings are, and adds a QA agent when the project has none. Refused while the project's QA tools are
+    off (409 qa_tools_required). OFF gives the approvals back to a person. A workflow step and a QA run's
+    own task change only their Autonomy."""
     if not valid_uuid(tid):
         raise HTTPException(400, "task_id is not a valid UUID")
     with db_cursor() as (_, cur):
@@ -41,10 +45,8 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
                 "autonomy_revision": task["autonomy_revision"],
                 "changed": False,
             }
-        if body.autonomy == "on" and task.get("autonomy_source") == project_defaults.PROJECT:
-            own = qa_store._json(task.get("qa_on_done"), None)
-            if not (isinstance(own, dict) and own.get("enabled")) and not task.get("workflow_id"):
-                project_defaults.check_pair("on", "off")
+        had_qa_agent = bool(qa_handoff.qa_agent_id(cur, str(task["container_id"])))
+        with_qa = body.autonomy == "on" and project_defaults.switch_on(cur, task, str(owner["id"]))
         cur.execute(
             """UPDATE tasks SET autonomy=%s,autonomy_revision=autonomy_revision+1,
                       autonomy_changed_at=%s,autonomy_changed_by=%s
@@ -54,7 +56,7 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
         )
         changed = cur.fetchone()
         if body.autonomy == "off":
-            hands_free.release(cur, task)
+            project_defaults.switched_off(cur, task)
         log_event(
             cur,
             task["container_id"],
@@ -68,14 +70,19 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
                 "to": changed["autonomy"],
                 "autonomy_revision": changed["autonomy_revision"],
                 "applies_to": "future_actions_only",
+                "send_to_qa": with_qa,
             },
         )
+        qa = qa_handoff.settings(cur, str(task["container_id"])) if with_qa else {}
         return {
             "task_id": tid,
             "autonomy": changed["autonomy"],
             "autonomy_revision": changed["autonomy_revision"],
             "changed_at": changed["autonomy_changed_at"],
             "changed": True,
+            "send_to_qa": with_qa,
+            "qa_agent_alias": qa.get("agent_alias"),
+            "qa_agent_created": with_qa and not had_qa_agent,
         }
 
 

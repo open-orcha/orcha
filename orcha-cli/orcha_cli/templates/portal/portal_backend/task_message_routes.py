@@ -77,7 +77,7 @@ def post_message(tid: str, body: TaskMessage, request: Request):
                     "author agent isn't a member of this task's container — cannot post",
                 )
             author_kind = arow["kind"]
-            task_intents.refuse_as_person(cur, str(t["container_id"]), body.author_agent_id, request)
+            task_intents.refuse_as_person(cur, str(t["container_id"]), body.author_agent_id, request, task=t)
         if body.system_notice_key and not body.system_notice:
             raise HTTPException(422, 'A system notice key requires an anonymous system notice')
         notice_digest = hashlib.sha256(body.body.encode()).hexdigest()

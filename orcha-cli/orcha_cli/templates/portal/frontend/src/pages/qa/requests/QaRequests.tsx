@@ -33,7 +33,7 @@ function resultWord(r: QaRequest): string | null {
   return linesTally(r) ?? (r.result?.finding_ids.length ? `${r.result.finding_ids.length} ${r.result.finding_ids.length === 1 ? "finding" : "findings"}` : null);
 }
 
-function RequestRow({ r, selected, onOpen }: { r: QaRequest; selected: boolean; onOpen: () => void }) {
+export function RequestRow({ r, selected, onOpen }: { r: QaRequest; selected: boolean; onOpen: () => void }) {
   const { snap } = useSnapshot();
   const taskTitle = r.source_task_id ? taskById(snap, r.source_task_id)?.title ?? null : null;
   const result = resultWord(r);

@@ -94,7 +94,10 @@ export function TaskQaSection({ taskId, task }: { taskId: string; task?: SendToQ
   const changed = useRequestsChanged();
   const [tick, setTick] = useState(0);
   const [sending, setSending] = useState(false);
-  const res = useLoad((s) => getTaskQa(taskId, s), [taskId], tick + changed);
+  // Autonomy changes Send to QA on the server: read it again.
+  const authority = `${task?.autonomy ?? ""}:${task?.autonomy_source ?? ""}`;
+  useEffect(() => { setOnDone(null); }, [authority]);
+  const res = useLoad((s) => getTaskQa(taskId, s), [taskId, authority], tick + changed);
   const requests = useMemo(() => newestFirst((res.data?.requests ?? []).map(normalizeRequest)), [res.data]);
   const live = requests.some(isOpenRequest);
   useEffect(() => {
@@ -108,8 +111,9 @@ export function TaskQaSection({ taskId, task }: { taskId: string; task?: SendToQ
   const q: TaskQa | null = res.data;
   // The QA task itself lists the request it serves; only the work it tests goes to QA.
   const canSend = !!task && !requests.some((r) => r.qa_task_id === taskId);
-  const fromProject = task?.autonomy_source === "project";
-  const toggle = !!cid && !!q && (hasApp || fromProject) && canSend && !task!.workflow_id && !task!.is_root && !FINISHED.includes(task!.status ?? "");
+  // Autonomy brought Send to QA with it: from the project, from a person's switch, or from the task it helps.
+  const alone = !!task?.autonomy_source;
+  const toggle = !!cid && !!q && (hasApp || alone) && canSend && !task!.workflow_id && !task!.is_root && !FINISHED.includes(task!.status ?? "");
   const onDoneValue = onDone ? onDone.value : readOnDone(q?.on_done);
   if (taskQaIsEmpty(q) && !toggle) return null;
   const qa = q!;
@@ -126,7 +130,7 @@ export function TaskQaSection({ taskId, task }: { taskId: string; task?: SendToQ
           : <Tooltip label={auth.reason || "Only a person can send work to QA from here"} placement="bottom"><Button size="sm" variant="ghost" icon="phone" disabled>Send to QA</Button></Tooltip>) : null}
       </div>
       {sending && canSend ? <SendToQaDialog task={task!} onClose={() => setSending(false)} /> : null}
-      {toggle ? <OnDoneRow cid={cid!} taskId={taskId} value={onDoneValue} needed={fromProject && task?.autonomy === "on"} onChange={(value) => setOnDone({ value })} /> : null}
+      {toggle ? <OnDoneRow cid={cid!} taskId={taskId} value={onDoneValue} needed={alone && task?.autonomy === "on"} onChange={(value) => setOnDone({ value })} /> : null}
       {finish?.finished ? <FinishedAlone d={finish} /> : null}
       {requests.length ? (
         <ul className="qa-plain qa-taskqa-list" aria-label="QA requests">

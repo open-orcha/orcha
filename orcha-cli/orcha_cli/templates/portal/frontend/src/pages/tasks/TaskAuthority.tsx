@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchSnapshot, getJSON } from "../../api/client";
 import { Button, Property, PropertySection } from "../../components/primitives";
+import { getTaskDefaults, type TaskDefaults } from "../../lib/taskDefaults";
 import { useActingAuthority, useSnapshot } from "../../state/SnapshotProvider";
 import type { Task } from "../../types";
 import { workflowRequest, WorkflowApiError } from "../workflows/workflowApi";
@@ -42,6 +43,18 @@ function TaskAuthorityState({ task }: { task: Task }) {
   const [history, setHistory] = useState<TaskApprovalHistory | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [project, setProject] = useState<TaskDefaults | null>(null);
+  // A workflow step keeps its own QA steps; every other task takes Send to QA with Autonomy.
+  const withQa = !task.workflow_id && !member;
+  const asksOn = confirm === "on" && withQa;
+  useEffect(() => {
+    setProject(null);
+    if (!asksOn || !cid) return;
+    const ac = new AbortController();
+    void getTaskDefaults(cid, ac.signal).then((d) => { if (!ac.signal.aborted) setProject(d); });
+    return () => ac.abort();
+  }, [asksOn, cid]);
+  const noTools = asksOn ? project?.autonomy_blocked ?? null : null;
   const mode = saved && saved.autonomy_revision > (task.autonomy_revision ?? 0) ? saved.autonomy : task.autonomy === "on" ? "on" : "off";
   useEffect(() => {
     const controller = new AbortController(); let active = true;
@@ -66,14 +79,14 @@ function TaskAuthorityState({ task }: { task: Task }) {
     || (["completed", "cancelled"].includes(task.status) ? "Finished tasks keep their recorded autonomy history." : null)
     || discoveryError || (support === null ? "Checking task authority support…" : !support.autonomy ? "Task autonomy changes are unavailable on this server." : null);
   async function save() {
-    if (!confirm || blocked || busy || uncertain || !authority.human) return;
+    if (!confirm || blocked || noTools || busy || uncertain || !authority.human) return;
     const desired = confirm; setBusy(true); setMessage("");
     try {
       const result = await workflowRequest("TaskAutonomyResult", `/api/tasks/${encodeURIComponent(task.id)}/autonomy`, {
         method: "PUT", body: { autonomy: desired, actor_agent_id: authority.human.id },
       });
       if (result.task_id !== task.id || result.autonomy !== desired) throw new WorkflowApiError("The saved setting could not be matched to this task.", 0, "scope_mismatch", true);
-      setSaved(result); setMessage(`Task autonomy ${result.autonomy.toUpperCase()} saved. It applies to future actions.`);
+      setSaved(result); setMessage(`Task autonomy ${result.autonomy.toUpperCase()} saved. It applies to future actions.${result.send_to_qa ? ` Send to QA is on too.${result.qa_agent_created && result.qa_agent_alias ? ` Orcha added a QA agent: ${result.qa_agent_alias}.` : ""}` : ""}`);
       void refresh();
     } catch (e) {
       const unknown = !(e instanceof WorkflowApiError) || e.uncertain;
@@ -111,14 +124,17 @@ function TaskAuthorityState({ task }: { task: Task }) {
   return <PropertySection title="Task authority">
     <Property label="Autonomy" layout="stack"><div className="td-task-authority" data-task-autonomy={mode}>
       <strong>{mode.toUpperCase()}</strong>
-      <p>{mode === "on" ? "The agent may approve its plan, start work and accept its finished result." : "The plan and finished work each need approval."}</p>
+      <p>{mode === "on" && task.autonomy_source && withQa ? "This task runs by itself. QA tests the finished work, and the task completes when QA passes. Its helper tasks do the same." : mode === "on" ? "The agent may approve its plan, start work and accept its finished result." : "The plan and finished work each need approval."}</p>
       <p>Changes apply to future actions. Completed work, dependencies, holds and stop instructions stay in effect. A person still finishes the workflow. Direct requests are always allowed.</p>
       {blocked && <p>{blocked}</p>}
       <button type="button" role="switch" aria-label="Task autonomy" aria-checked={mode === "on"} className="wf-switch" disabled={!!blocked || busy || uncertain} title={blocked ?? undefined} onClick={() => setConfirm(mode === "on" ? "off" : "on")}><span aria-hidden="true" />{mode.toUpperCase()}</button>
       {confirm && <div role="group" aria-label="Confirm task autonomy change">
         <p>{confirm === "on" ? "Allow this agent to approve its own future plan and finished work?" : "Require approval for this task’s future plan and finished work?"}</p>
+        {asksOn && <p>Send to QA turns on too: QA tests the finished work, and the task completes when QA passes. Helper tasks do the same.</p>}
+        {asksOn && project && !noTools && !project.qa_agent_id && <p>This project has no QA agent, so Orcha adds one.</p>}
+        {noTools && <p role="alert">Autonomy needs QA. {noTools}</p>}
         <Button disabled={busy} onClick={() => setConfirm(null)}>Keep current setting</Button>
-        <Button disabled={!!blocked || busy || uncertain} onClick={() => void save()}>Save {confirm.toUpperCase()}</Button>
+        <Button disabled={!!blocked || !!noTools || busy || uncertain} onClick={() => void save()}>Save {confirm.toUpperCase()}</Button>
       </div>}
       {message && <p role="status">{message}</p>}
       {uncertain && <Button disabled={busy} onClick={() => void checkCurrent()}>Check current setting</Button>}
