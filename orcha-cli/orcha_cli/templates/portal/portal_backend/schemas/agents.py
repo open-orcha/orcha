@@ -38,6 +38,13 @@ class AgentCreate(BaseModel):
     kind: str = Field(default="ai", pattern="^(ai|human)$")
     model: Optional[str] = Field(default=None, max_length=64)
     initial_task: Optional[InitialTask] = None
+    created_by_agent_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "who asks for `initial_task`. In a project with Autonomy on, the task runs by itself "
+            "only when a person asks for it; without this a person approves it"
+        ),
+    )
     # P-10 (onboarding "Pick a task"): claim an EXISTING ready, unassigned task in this
     # project as the new agent's first task instead of inserting a duplicate. Mutually
     # exclusive with `initial_task`; AI agents only.

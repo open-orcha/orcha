@@ -61,6 +61,15 @@ def refuse_as_person(cur, cid: str, person_id: Optional[str], request: Any) -> N
                                   "message": "This call carries an agent's run token, so it cannot act as a person. Use your own agent id."})
 
 
+def by_person(cur, cid: str, creator_id: Optional[str], request: Any) -> bool:
+    """A person of this project made this call: it names them, and carries no agent's run token."""
+    if not creator_id or not qs.valid_uuid(creator_id) or run_token(request):
+        return False
+    cur.execute("SELECT kind FROM agents WHERE id=%s AND container_id=%s", (str(creator_id), cid))
+    row = cur.fetchone()
+    return bool(row and row["kind"] == "human")
+
+
 def add(cur, tid: str, kind: str, body: str, *, author_id: Optional[str], handled: bool = False,
         message_id: Optional[str] = None, turn_id: Optional[str] = None, request_id: Optional[str] = None,
         inherited_from: Optional[str] = None, at: Any = None) -> Optional[str]:

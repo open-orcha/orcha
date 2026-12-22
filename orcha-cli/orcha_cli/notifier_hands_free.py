@@ -21,7 +21,8 @@ _GOOD_TASK = (
     "- Keep every part of the request. Never leave out, weaken or add a goal.\n"
     "- Send your run token with the call that creates it (header X-Orcha-Run-Token: $ORCHA_RUN_TOKEN). The server then "
     "keeps the person's own words with the task.\n"
-    "- A person has to have asked for it. The server finds their words by your run. When your run is on no task, add "
+    "- A person has to have asked for it. The server finds their words by your run. When your run is on no task, or a person "
+    "asked for this in a request that is not part of your task, add "
     "\"for_request_id\": the request that a person sent you or answered (on a request to another agent: "
     "\"parent_request_id\"). No person asked: ask one first."
 )

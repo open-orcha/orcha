@@ -51,7 +51,7 @@ import urllib.request
 
 from fastapi import HTTPException, Query, Request
 
-from portal_backend import local_git
+from portal_backend import local_git, task_intents
 from portal_backend.application import app
 from portal_backend.database import db_cursor
 from portal_backend.guards import require_container, valid_uuid
@@ -1303,6 +1303,7 @@ def start_from_github(cid: str, body: GithubStartBody, request: Request):
         # creator (non-member 403, viewer write-banned); trust-off passes the body actor
         # through unchanged (the self-host convention).
         created_by = trusted_actor(cur, request, cid, body.created_by_agent_id)
+        task_intents.refuse_as_person(cur, cid, created_by, request)
         _start_assignee(cur, cid, body.assignee_agent_id)
         already_tracked = find_open_gh_task(cur, cid, body.number)
 
@@ -1344,6 +1345,7 @@ def start_from_github(cid: str, body: GithubStartBody, request: Request):
             assignee_agent_id=assignee_id,
             dod_override=dod_override,
             source="github_hub",
+            by_person=task_intents.by_person(cur, cid, created_by, request),
         )
         conn.commit()
     # A newly-tracked item's issue/PR state may change (assignee, etc.); drop the cache

@@ -44,6 +44,7 @@ def create_request(cid: str, body: RequestCreate, request: Request):
         _require_container_active(
             cur, cid, body.requester_agent_id
         )  # GH #24 (was _require_container)
+        task_intents.refuse_as_person(cur, cid, body.requester_agent_id, request)
         req_ag = _require_agent(cur, body.requester_agent_id)
         _reject_if_retired(cur, body.requester_agent_id)  # ISS-51 [P1]
         if str(req_ag["container_id"]) != cid:
@@ -225,18 +226,25 @@ def create_request(cid: str, body: RequestCreate, request: Request):
                 detail["matched_verb"] = promoted_verb
             # With the project's Autonomy on, the accepted task runs by itself: whose words it comes
             # from and which task it helps are settled now, while the caller's run says so.
+            # With no person's words the request still goes out, and a person approves the accepted task.
             if task_intents._kind(cur, target_id) == "ai":
-                task_intents.require_agent_token(cur, cid, body.requester_agent_id, request)
-                origin = hands_free.origin_of(
-                    cur, cid, body.requester_agent_id, request,
-                    on_task=originating_task_id, for_request=parent_request_id,
-                )
-                helped = origin["parent"]
-                if helped:
-                    hands_free.check_helper(cur, helped, [])
-                    originating_task_id = str(helped["id"])
-                elif origin["said"]:
-                    detail["said"] = origin["said"]
+                try:
+                    task_intents.require_agent_token(cur, cid, body.requester_agent_id, request)
+                    origin = hands_free.origin_of(
+                        cur, cid, body.requester_agent_id, request,
+                        on_task=originating_task_id, for_request=parent_request_id, refuse=False,
+                    )
+                    helped = origin["parent"]
+                    if helped:
+                        hands_free.check_helper(cur, helped, [])
+                        originating_task_id = str(helped["id"])
+                    elif origin["said"]:
+                        detail["said"] = origin["said"]
+                except HTTPException:
+                    if promoted_verb is None:
+                        raise
+                    # A plain question that only reads like work: it goes out as the question it was.
+                    effective_type, detail, promoted_verb = "info", None, None
         elif effective_task is not None:
             raise HTTPException(400, "`task` field is only valid with type='task'")
 

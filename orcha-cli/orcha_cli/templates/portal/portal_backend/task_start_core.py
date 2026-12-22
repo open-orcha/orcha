@@ -284,7 +284,8 @@ def find_open_gh_task(cur, container_id, number: int):
 def start_task_from_github(cur, container_id, *, kind: str, number: int,
                            gh_title: str, body_excerpt: str, html_url: str,
                            created_by_agent_id, assignee_agent_id=None,
-                           source: str = "github_hub", dod_override: str = None):
+                           source: str = "github_hub", dod_override: str = None,
+                           by_person: bool = True):
     """Create (or idempotently return) the Orcha task for a GitHub issue/PR.
 
     Reuses create_task's DB mechanics verbatim. Returns
@@ -322,6 +323,7 @@ def start_task_from_github(cur, container_id, *, kind: str, number: int,
         assignee_agent_id=assignee_agent_id,
         source=source,
         audit_extra={"gh_kind": kind, "gh_number": number},
+        by_person=by_person,
     )
     tid = result["task_id"]
     assignee_id = str(assignee_agent_id) if assignee_agent_id else None
@@ -366,7 +368,8 @@ def find_orchestrator_agent(cur, container_id):
 
 def _finish_task_insert(cur, container_id, *, title: str, description: str,
                         definition_of_done: str, created_by_agent_id,
-                        assignee_agent_id, source: str, audit_extra: dict) -> dict:
+                        assignee_agent_id, source: str, audit_extra: dict,
+                        by_person: bool = True) -> dict:
     """Shared INSERT/assign/wake/audit tail for both start_task_from_github and
     start_task_from_slack_capture — the two functions differ only in HOW they build
     `title`/`description`/`definition_of_done` and whether an idempotency probe runs
@@ -420,7 +423,7 @@ def _finish_task_insert(cur, container_id, *, title: str, description: str,
         ),
     )
     tid = str(cur.fetchone()["id"])
-    project_defaults.apply(cur, container_id, tid, creator_id=created_by_agent_id)
+    project_defaults.apply(cur, container_id, tid, creator_id=created_by_agent_id, by_person=by_person)
 
     if assignee_id:
         cur.execute(

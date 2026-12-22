@@ -128,6 +128,12 @@ def asked_helpers(cur, tid: str) -> list[dict]:
     return [{"request_id": str(r["id"]), "title": (r["payload"] or "")[:120], "status": "requested"} for r in cur.fetchall()]
 
 
+def can_give_up(cur, req: dict) -> bool:
+    """An open task request that a task that runs by itself waits for: its agent may close it."""
+    return bool(req["type"] == "task" and req["status"] == "open" and req.get("originating_task_id")
+                and is_hands_free(_task(cur, str(req["originating_task_id"]))))
+
+
 def _run_tasks(cur, token: Optional[dict]) -> list[dict]:
     """The tasks the calling worker's run is on: the one it was started for, then those it took on."""
     if not token or token["lane"] != "work" or not token["run_id"]:
@@ -190,7 +196,8 @@ def _from_request(cur, cid: str, agent_id: str, rid: str, depth: int = 0) -> Opt
     if task_intents._kind(cur, asker) == "human":
         return {"parent": None, "said": [{"body": row["payload"], "author_id": asker, "request_id": rid}]}
     if asker == agent_id and task_intents._kind(cur, target) == "human" and (row["response"] or "").strip():
-        return {"parent": None, "said": [{"body": row["response"], "author_id": target, "request_id": rid}]}
+        return {"parent": None, "said": [{"body": f"[The agent asked] {row['payload']}\n[The person answered] {row['response']}",
+                                          "author_id": target, "request_id": rid}]}
     if row["originating_task_id"]:
         task = _task(cur, str(row["originating_task_id"]))
         if is_hands_free(task):
@@ -203,11 +210,31 @@ def _from_request(cur, cid: str, agent_id: str, rid: str, depth: int = 0) -> Opt
     return {"parent": None, "said": said} if said else None
 
 
+def _new_ask(cur, cid: str, agent_id: str, rid: str, mine: list[dict]) -> Optional[dict]:
+    """A person's request to this agent that the run's own tasks did not come from: work of its own,
+    whatever task the run is on. The ask that a task came from gives it helpers, not new tasks."""
+    qs.require_uuid(rid, "request_id")
+    cur.execute("SELECT * FROM requests WHERE id=%s AND container_id=%s", (rid, cid))
+    row = cur.fetchone()
+    if not row or str(row["target_id"]) != agent_id or task_intents._kind(cur, str(row["requester_id"])) != "human":
+        return None
+    for task in mine:
+        if any(str(w["source_request_id"]) == rid for w in task_intents.of_task(cur, str(task["id"]))):
+            return None
+        up: Optional[dict] = task
+        while up:
+            if str(row["spawned_task_id"]) == str(up["id"]):
+                return None
+            up = _task(cur, str(up["helper_parent_task_id"])) if up.get("helper_parent_task_id") else None
+    return _from_request(cur, cid, agent_id, rid)
+
+
 def origin_of(cur, cid: str, creator_id: Optional[str], request: Any, *, helper_for: Optional[str] = None,
-              on_task: Optional[str] = None, for_request: Optional[str] = None) -> dict:
+              on_task: Optional[str] = None, for_request: Optional[str] = None, refuse: bool = True) -> dict:
     """Where a new task comes from: {parent, said}. `parent` is the task that runs by itself and waits
     for this one; `said` holds a person's words when there is no parent. With the project's Autonomy
-    ON, an agent's task with neither is refused, so no task runs by itself without a person's ask."""
+    ON, an agent's task with neither is refused, so no task runs by itself without a person's ask.
+    `refuse=False` (a request to another agent) returns neither: a person approves the accepted task."""
     none: dict = {"parent": None, "said": []}
     if helper_for:
         return {"parent": parent_for(cur, cid, creator_id, helper_for), "said": []}
@@ -216,6 +243,10 @@ def origin_of(cur, cid: str, creator_id: Optional[str], request: Any, *, helper_
     on = pd.autonomy_on(cur, cid)
     token = task_intents.token_row(cur, request, creator_id)
     mine = _run_tasks(cur, token)
+    if on and for_request and not on_task:
+        ask = _new_ask(cur, cid, str(creator_id), for_request, mine)
+        if ask:
+            return ask
     said: list[dict] = []
     for task in mine:
         tested = _tested_by(cur, str(task["id"]))
@@ -241,11 +272,11 @@ def origin_of(cur, cid: str, creator_id: Optional[str], request: Any, *, helper_
     if token and token["lane"] == "conversation":
         said = [{"body": t["content"], "author_id": str(t["author_agent_id"]), "turn_id": str(t["id"]), "at": qs.iso(t["created_at"])}
                 for t in task_intents._asking_turns(cur, str(creator_id))]
-    if not said:
+    if not said and refuse:
         raise HTTPException(409, {"code": "persons_words_required",
                                   "message": "This task would run by itself, and no person asked for it here. Name where a person asked: "
-                                             "helper_for_task_id (your task) or for_request_id (a request a person sent you or answered; "
-                                             "on a request: parent_request_id). With none of these, ask a person first."})
+                                             "helper_for_task_id (your task) or for_request_id (a request a person sent you or answered). "
+                                             "With none of these, ask a person first."})
     return {"parent": None, "said": said}
 
 
@@ -382,14 +413,19 @@ def lines_for(cur, source: dict) -> tuple[list[str], str]:
 
 
 def _cancel_open_qa(cur, tid: str, why: str) -> None:
-    """The work changes: what QA still tests is old work."""
+    """The work changes: what QA still tests is old work. The QA agent is free again."""
     from portal_backend import qa_handoff
+    from portal_backend.task_completion_support import end_assignments
 
     cur.execute("SELECT * FROM qa_requests WHERE source_task_id=%s AND kind<>'triage' AND status IN ('requested','running')", (tid,))
     for req in map(dict, cur.fetchall()):
         qa_handoff._cancel_row(cur, req, None, why)
         if req.get("qa_task_id"):
-            cur.execute("UPDATE tasks SET status='cancelled' WHERE id=%s AND status NOT IN ('completed','cancelled')", (str(req["qa_task_id"]),))
+            qa_tid = str(req["qa_task_id"])
+            cur.execute("UPDATE tasks SET status='cancelled', completed_at=now() WHERE id=%s AND status NOT IN ('completed','cancelled')", (qa_tid,))
+            if cur.rowcount:
+                log_event(cur, req["container_id"], "system", None, "task", qa_tid, "cancelled", {"reason": why})
+                end_assignments(cur, qa_tid)
 
 
 def next_qa(cur, task: dict, agent_id: Optional[str]) -> Any:
@@ -398,7 +434,12 @@ def next_qa(cur, task: dict, agent_id: Optional[str]) -> Any:
 
     own_req = own_request(cur, task)
     if own_req and own_req["status"] in qa_handoff.OPEN:
-        return None
+        if own_req.get("qa_task_id"):
+            return None
+        # The server stopped before this request got its QA task: nobody will answer it.
+        _set_hold(cur, str(task["id"]), {**hold_of(task), "request_id": None, "previous_id": str(own_req["id"])})
+        qa_handoff._cancel_row(cur, own_req, None, "Its QA task was never created.")
+        task = _task(cur, str(task["id"])) or task
     latest = own_req
     if latest is None and hold_of(task).get("previous_id"):
         cur.execute("SELECT * FROM qa_requests WHERE id=%s", (hold_of(task)["previous_id"],))
@@ -892,8 +933,10 @@ def sweep(cur, cid: Optional[str] = None) -> list[str]:
         if hold.get("state") == STOPPED:
             if not hold.get("told"):
                 out.append(str(task["id"]))
-        elif (own_request(cur, task) or {}).get("status") not in ("requested", "running"):
-            out.append(str(task["id"]))
+        else:
+            own = own_request(cur, task) or {}
+            if own.get("status") not in ("requested", "running") or not own.get("qa_task_id"):
+                out.append(str(task["id"]))
     return out
 
 

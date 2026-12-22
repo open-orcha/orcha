@@ -41,7 +41,9 @@ User arguments: `$ARGUMENTS`
      }
    }
    ```
-   Without `--initial-task`, omit the `initial_task` field entirely.
+   Without `--initial-task`, omit the `initial_task` field entirely. When a person runs this command themselves, add
+   `"created_by_agent_id": "<their agent_id>"` next to `initial_task`: in a project with Autonomy ON the first task runs
+   by itself only when a person asks for it. An agent's own run leaves it out, and a person approves that task.
 
 4. **POST** to register:
    ```bash
