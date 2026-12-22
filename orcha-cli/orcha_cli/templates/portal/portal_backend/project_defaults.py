@@ -81,13 +81,15 @@ def on_done_value(by: Optional[str]) -> dict:
 
 
 def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None,
-          parent: Optional[dict] = None, words: Optional[str] = None, said: Optional[list[dict]] = None) -> dict:
+          parent: Optional[dict] = None, words: Optional[str] = None, said: Optional[list[dict]] = None,
+          by_person: bool = True) -> dict:
     """Give a new task the project's values. Call it after every INSERT INTO tasks, in the same
     transaction. The root task never comes here. Returns the values the task has now.
 
     An agent's task with no person's words behind it does not run by itself: it still goes to QA, and
     a person approves it. The routes refuse such a task first (hands_free.origin_of); what is left is
-    a request sent before Autonomy was on, and work the portal starts for an agent."""
+    a request with no person's ask behind it, and work the portal starts for an agent.
+    `by_person=False`: the caller cannot show that a person made this task."""
     conf = read(cur, str(cid))
     if conf["autonomy"] == OFF and conf["send_to_qa"] == OFF:
         return conf
@@ -100,7 +102,8 @@ def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None,
 
         cur.execute("SELECT workflow_id FROM tasks WHERE id=%s", (tid,))
         step = cur.fetchone()["workflow_id"]
-        if not task_intents.record_first(cur, str(cid), tid, creator_id=creator_id, parent=parent, words=words, said=said) and not step:
+        kept = by_person and task_intents.record_first(cur, str(cid), tid, creator_id=creator_id, parent=parent, words=words, said=said)
+        if not kept and not step:
             cur.execute("UPDATE tasks SET autonomy='off' WHERE id=%s", (tid,))
             return {**conf, "autonomy": OFF}
     return conf

@@ -23,6 +23,7 @@ from portal_backend.review_routing import (
 from portal_backend.schemas.task_operations import TaskCancel
 from portal_backend.task_completion_support import (
     _recalibrate_task_owners,
+    stop_task_work,
     unblock_downstream,
 )
 
@@ -112,10 +113,7 @@ def close_task(tid: str, body: TaskCancel, request: Request, tell_owners: bool =
             "UPDATE tasks SET status='cancelled', completed_at=now() WHERE id=%s",
             (tid,),
         )
-        cur.execute('''UPDATE managed_job_monitors SET revoked_at=COALESCE(revoked_at,now()),
-            stop_reason=COALESCE(stop_reason,'task_cancelled'),suppress_wake=true
-            WHERE job_id IN (SELECT job_id FROM managed_jobs WHERE task_id=%s)''', (tid,))
-        cur.execute("DELETE FROM agent_self_wake WHERE task_id=%s", (tid,))
+        stop_task_work(cur, tid)
         # Mig 057: a cancelled task needs no AI manager pre-review — close it.
         _supersede_pending_prereview(cur, t["container_id"], tid, reason="task_cancelled")
         # Review P2: clear the now-stale assignments so assignees don't stay 'working'.

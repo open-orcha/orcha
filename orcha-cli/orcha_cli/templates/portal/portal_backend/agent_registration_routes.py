@@ -3,7 +3,7 @@
 from fastapi import HTTPException, Request
 
 from portal_backend import project_defaults
-from portal_backend import sql
+from portal_backend import sql, task_intents
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -77,13 +77,17 @@ def register_agent(cid: str, body: AgentCreate, request: Request):
         )
     if body.initial_task_id is not None and not _valid_uuid(body.initial_task_id):
         raise HTTPException(400, "initial_task_id is not a valid UUID")
+    if body.created_by_agent_id is not None and not _valid_uuid(body.created_by_agent_id):
+        raise HTTPException(400, "created_by_agent_id is not a valid UUID")
     with db_cursor() as (conn, cur):
         _require_container(cur, cid)
         # Per-project identity: once this container has a mapped member, only members
         # may create agents through the trusted browser lane (403 otherwise). The
         # fresh-container bootstrap (no mapped human yet — `orcha init` / onboarding)
         # passes through, mirroring the binding rule's NOT-EXISTS guard.
-        _trusted_actor(cur, request, cid, None)
+        creator = _trusted_actor(cur, request, cid, None) or body.created_by_agent_id
+        if body.initial_task is not None:
+            task_intents.refuse_as_person(cur, cid, creator, request)
         # Access model: registering agents is owner-or-manage_agents (trusted lane;
         # the CLI's headerless `orcha init` registration is untouched).
         _enforce_grant(cur, request, cid, "manage_agents")
@@ -169,7 +173,8 @@ def register_agent(cid: str, body: AgentCreate, request: Request):
                 ),
             )
             tid = str(cur.fetchone()["id"])
-            project_defaults.apply(cur, cid, tid)
+            project_defaults.apply(cur, cid, tid, creator_id=creator,
+                                   by_person=task_intents.by_person(cur, cid, creator, request))
             cur.execute(
                 """INSERT INTO agent_tasks (agent_id, task_id, assignment_status)
                    VALUES (%s, %s, 'working')""",

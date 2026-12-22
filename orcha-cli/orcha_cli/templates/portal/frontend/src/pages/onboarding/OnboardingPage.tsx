@@ -614,7 +614,12 @@ function StepCreateAgent({ f }: { f: Flow }) {
     }
 
     const body: Record<string, unknown> = { alias, role, kind: "ai", prompt, model: draft.model || undefined };
-    if (initial_task) body.initial_task = initial_task;
+    if (initial_task) {
+      body.initial_task = initial_task;
+      // whose ask it is: with the project's Autonomy on, only a person's task runs by itself
+      const h = actingHuman(f.snap);
+      if (h) body.created_by_agent_id = h.id;
+    }
     if (picked) body.initial_task_id = picked.id;
 
     setBusy(true);

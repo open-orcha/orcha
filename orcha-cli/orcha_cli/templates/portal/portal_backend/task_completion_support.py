@@ -3,7 +3,8 @@
 import json
 import time
 
-from portal_backend.agent_status import log_event
+from portal_backend.agent_status import log_event, recompute_agent_status
+from portal_backend.event_acknowledgement import _ack_events_handled
 from portal_backend.events import publish_event as _publish_event
 from portal_backend.guards import valid_uuid as _valid_uuid
 from portal_backend.request_backstop import (
@@ -245,3 +246,23 @@ def _complete_and_unblock(cur, container_id, tid):
         cur, container_id, tid, tr["title"], verification_pending=False
     )
     return unblocked
+
+
+def stop_task_work(cur, tid: str) -> None:
+    """A cancelled task's commands stop and its planned wake goes."""
+    cur.execute('''UPDATE managed_job_monitors SET revoked_at=COALESCE(revoked_at,now()),
+        stop_reason=COALESCE(stop_reason,'task_cancelled'),suppress_wake=true
+        WHERE job_id IN (SELECT job_id FROM managed_jobs WHERE task_id=%s)''', (tid,))
+    cur.execute("DELETE FROM agent_self_wake WHERE task_id=%s", (tid,))
+
+
+def end_assignments(cur, tid: str) -> None:
+    """The system cancelled this task: its agents are free, and nothing about it wakes them."""
+    stop_task_work(cur, tid)
+    cur.execute("""UPDATE agent_tasks SET assignment_status='done'
+                    WHERE task_id=%s AND assignment_status IN ('assigned','accepted','working')""", (tid,))
+    cur.execute("SELECT agent_id FROM agent_tasks WHERE task_id=%s", (tid,))
+    for aid in [str(r["agent_id"]) for r in cur.fetchall()]:
+        recompute_agent_status(cur, aid)
+        for event in ("task_assigned", "task_ready", "task_verified"):
+            _ack_events_handled(cur, aid, event, "task_id", tid)

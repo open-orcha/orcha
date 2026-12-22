@@ -41,7 +41,8 @@ and the task completes when QA passes every line of the definition of done on th
   agent handled it.
 - Tasks that agents create carry a concrete definition of done with verification steps, and a person
   asked for them: on a task, in chat or in a request. The server refuses an agent's task that no person
-  asked for. A run that tests work for QA creates no tasks.
+  asked for. A request to another agent is always sent: with no person's ask behind it, a person
+  approves the accepted task. A run that tests work for QA creates no tasks.
 - With both settings off, none of this applies.
 
 The old project `autonomy_level`, enforcement flag and per-agent override are retired authority.

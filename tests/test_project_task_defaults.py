@@ -195,7 +195,7 @@ async def test_every_path_gives_the_projects_values(team, db, autonomy, make_age
     assert r.status_code in (200, 201), r.text
     made["converted request"] = r.json().get("task_id") or r.json()["spawned_task_id"]
     r = await c.post(f"/api/containers/{cid}/agents", json={"alias": "New", "role": "dev", "kind": "ai", "prompt": "p",
-                     "initial_task": {"title": "I", "definition_of_done": "D"}})
+                     "created_by_agent_id": team["human"], "initial_task": {"title": "I", "definition_of_done": "D"}})
     made["first task of a new agent"] = r.json()["initial_task"]["task_id"]
     from portal_backend.database import db_cursor
     from portal_backend.task_start_core import _finish_task_insert
@@ -672,7 +672,8 @@ async def test_a_run_on_no_task_names_the_persons_request(team, db):
     head = await run_on(team, db, team["dev"])
     mine = {"headers": head, "created_by_agent_id": team["dev"]}
     assert code(await make(team, 409, **mine)) == "persons_words_required"
-    assert code(await ask(team, 409, headers=head)) == "persons_words_required"
+    task = row(db, await accept(team, await ask(team, headers=head)))  # sent all the same: a person approves it
+    assert (task["autonomy"], task["autonomy_source"]) == ("off", "project")
     r = await team["client"].post(f"/api/containers/{team['cid']}/requests", json={"requester_agent_id": team["human"], "target_alias": "Dev", "payload": "I want a dark theme"})
     rid = r.json()["request_id"]
     direct = await make(team, for_request_id=rid, **mine)
@@ -804,3 +805,130 @@ async def test_a_task_with_autonomy_off_keeps_its_own_rules_in_an_on_project(tea
     assert "Do not ask a person for approval" not in text and np.MULTI_HUMAN_STEERING in text and "New tasks in this project run by themselves" in text
     alone = np.format_persona({"system_prompt": "You are Dev."}, None, (await c.get(f"/api/agents/{team['dev']}/protocol", params={"task_id": await make(team)})).json())
     assert "definition-of-done outranks chat steering" not in alone and "messages outrank its definition-of-done" in alone
+
+
+# ---------------------------------------------------------------- review round 2
+
+async def send(team, frm, to, headers=None, status=201, **body):
+    r = await team["client"].post(f"/api/containers/{team['cid']}/requests", headers=headers or {}, json={
+        "type": "info", "requester_agent_id": frm, "target_alias": to, "payload": "Why is the page slow?", **body})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+async def words_of(team, tid):
+    return [i["body"] for i in (await team["client"].get(f"/api/tasks/{tid}/hands-free")).json()["intents"]]
+
+
+async def test_an_agent_can_give_up_the_request_its_task_waits_for(team, db):
+    async def close(rid, status):
+        r = await team["client"].post(f"/api/requests/{rid}/close", headers=await team["lane"](team["dev"]), json={"requester_agent_id": team["dev"]})
+        assert r.status_code == status, r.text
+    before = await ask(team)
+    await close(before, 409)
+    await both_on(team)
+    tid = await make(team)
+    head = await run_on(team, db, team["dev"], tid)
+    rid = await ask(team, headers=head)
+    assert code(await done(team, tid, status=409)) == "helpers_open"
+    question = (await send(team, team["dev"], "Other", head, originating_task_id=tid))["request_id"]
+    await close(question, 409)
+    await close(rid, 200)
+    assert (await done(team, tid))["waits_for"] == "qa"
+
+
+async def test_a_persons_other_request_is_not_a_helper(team, db):
+    await both_on(team)
+    a = await make(team)
+    head = await run_on(team, db, team["dev"], a)
+    rid = (await send(team, team["human"], "Dev", payload="I want a dark theme"))["request_id"]
+    mine = {"created_by_agent_id": team["dev"], "for_request_id": rid}
+    b = await make(team, headers=head, **mine)
+    asked = await accept(team, await ask(team, headers=head, parent_request_id=rid))
+    for tid in (b, asked):
+        assert row(db, tid)["helper_parent_task_id"] is None and took(db, tid)
+        assert await words_of(team, tid) == ["I want a dark theme"]
+    # The request a task came from gives that task helpers: it is no way past the helper limits.
+    again = await make(team, headers=await run_on(team, db, team["dev"], b), **mine)
+    assert str(row(db, again)["helper_parent_task_id"]) == b
+    r = await team["client"].post(f"/api/containers/{team['cid']}/requests", json={"type": "task", "requester_agent_id": team["human"], "target_alias": "Dev",
+                                  "payload": "x", "task": {"title": "T", "definition_of_done": "D"}})
+    rid = r.json()["request_id"]
+    c = await accept(team, rid, team["dev"])
+    h = await make(team, headers=await run_on(team, db, team["dev"], c), created_by_agent_id=team["dev"], for_request_id=rid, assignee_alias="Other")
+    assert str(row(db, h)["helper_parent_task_id"]) == c
+    deep = await make(team, headers=await run_on(team, db, team["dev"], h), created_by_agent_id=team["dev"], for_request_id=rid)
+    assert row(db, deep)["helper_level"] == 2
+
+
+async def test_ordinary_requests_between_agents_are_sent(team, db):
+    old = await make(team, created_by_agent_id=team["other"])
+    await both_on(team)
+    work = "Review PR 12 and tell me what you find."
+    assert (await send(team, team["dev"], "Other", await run_on(team, db, team["dev"]), payload=work))["type"] == "task"
+    head = await run_on(team, db, team["dev"], old)
+    task = row(db, await accept(team, await ask(team, headers=head, originating_task_id=old)))
+    assert task["autonomy"] == "off" and task["helper_parent_task_id"] is None
+    tid = await make(team)
+    one = await helper(team, tid, team["dev"], assignee_alias="Other")
+    two = await helper(team, one, team["other"], assignee_alias="Dev")
+    # A question that only reads like work is still sent where no helper is allowed.
+    out = await send(team, team["dev"], "Other", await run_on(team, db, team["dev"], two), payload=work)
+    assert (out["type"], out["task"]) == ("info", None)
+
+
+async def test_no_route_makes_an_agents_text_a_persons(team, db):
+    c, cid = team["client"], team["cid"]
+    await both_on(team)
+    head = await run_on(team, db, team["dev"])
+    assert code(await send(team, team["human"], "Dev", head, 403)) == "agent_run_as_person"
+    first = {"role": "r", "prompt": "p", "initial_task": {"title": "Agent idea", "definition_of_done": "- x"}}
+    start = {"kind": "issue", "title": "Agent idea", "body_excerpt": "b", "html_url": "https://x/7"}
+    for path, body in (("agents", {"alias": "N0", **first}), ("github/start", {"number": 6, **start})):
+        r = await c.post(f"/api/containers/{cid}/{path}", headers=head, json={**body, "created_by_agent_id": team["human"]})
+        assert r.status_code == 403 and code(r.json()) == "agent_run_as_person", path
+    for n, headers in enumerate((head, {})):
+        r = await c.post(f"/api/containers/{cid}/agents", headers=headers, json={"alias": f"A{n}", **first})
+        new = r.json()["initial_task"]["task_id"]
+        r = await c.post(f"/api/containers/{cid}/github/start", headers=headers, json={"number": 7 + n, **start})
+        for tid in (new, r.json()["task_id"]):
+            assert took(db, tid, "off") and await words_of(team, tid) == []
+    r = await c.post(f"/api/containers/{cid}/github/start", json={"number": 9, "created_by_agent_id": team["human"], **start})
+    assert took(db, r.json()["task_id"])
+
+
+async def test_an_answer_keeps_its_question(team, db):
+    await both_on(team)
+    head = await run_on(team, db, team["dev"])
+    rid = (await send(team, team["dev"], "Hussein", head, payload="May I rewrite the export?", agent_payload="z"))["request_id"]
+    r = await team["client"].post(f"/api/requests/{rid}/respond", json={"responder_agent_id": team["human"], "response": "Yes"})
+    assert r.status_code == 200, r.text
+    tid = await make(team, headers=head, created_by_agent_id=team["dev"], for_request_id=rid)
+    assert await words_of(team, tid) == ["[The agent asked] May I rewrite the export?\n[The person answered] Yes"]
+
+
+async def test_qa_is_free_after_the_work_goes_back(team, db):
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    qa_task = str(newest(db, tid)["qa_task_id"])
+    r = await team["client"].post(f"/api/tasks/{tid}/verify", json={"actor_agent_id": team["human"], "approve": False, "feedback": "Also JSON"})
+    assert r.status_code == 200, r.text
+    assert row(db, qa_task)["status"] == "cancelled" and row(db, qa_task)["completed_at"]
+    assert db.execute("SELECT assignment_status FROM agent_tasks WHERE task_id=%s", (qa_task,))[0]["assignment_status"] == "done"
+    assert db.execute("SELECT status FROM agents WHERE id=%s", (team["qa"],))[0]["status"] != "working"
+
+
+async def test_a_qa_request_without_its_task_is_started_again(team, db):
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    lost = newest(db, tid)
+    db.execute("UPDATE qa_requests SET qa_task_id=NULL WHERE id=%s", (str(lost["id"]),))
+    assert hands_free.recover(team["cid"]) == 0  # not old enough: it may be in between
+    assert hands_free.recover(team["cid"], older_than_seconds=0) == 1
+    assert db.execute("SELECT status FROM qa_requests WHERE id=%s", (str(lost["id"]),))[0]["status"] == "cancelled"
+    assert hands_free.hold_of(row(db, tid))["request_id"] == str(newest(db, tid)["id"]) != str(lost["id"])
+    assert hands_free.recover(team["cid"], older_than_seconds=0) == 0
+    await judge(team, db, tid)
+    assert row(db, tid)["status"] == "completed"

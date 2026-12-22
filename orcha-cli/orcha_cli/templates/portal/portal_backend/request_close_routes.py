@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException, Request
 
+from portal_backend import hands_free
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -50,8 +51,9 @@ def close_request(rid: str, body: RequestActorBody, request: Request):
         if r["status"] == "closed":
             return {"request_id": rid, "status": "closed", "already_closed": True}
         # Non-humans keep the answered-only rule; a human may force-close from any non-closed
-        # status (authoritative abandon).
-        if not is_human and r["status"] != "answered":
+        # status (authoritative abandon). An agent may also give up a task request that its own
+        # running task waits for (hands_free.asked_helpers): nobody else would free that task.
+        if not is_human and r["status"] != "answered" and not hands_free.can_give_up(cur, dict(r)):
             raise HTTPException(
                 409, f"request is '{r['status']}', not 'answered' — cannot close"
             )

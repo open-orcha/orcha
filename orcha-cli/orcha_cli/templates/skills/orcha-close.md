@@ -42,7 +42,7 @@ User arguments: `$ARGUMENTS`
 ## Errors
 
 - **403** "only the requester (or a human) may close" → a non-human tried to close a request it didn't originate. Only the owner or a human can.
-- **409** "request is '<status>', not 'answered'" → a non-human can only close an `answered` request (a human may force-close from any non-closed status). Already-closed is a safe no-op (200).
+- **409** "request is '<status>', not 'answered'" → a non-human can only close an `answered` request (a human may force-close from any non-closed status). One exception: a task request nobody accepted yet, sent for a task of yours that runs by itself. Close it when you do not need it any more; `/orcha-done` waits for it until then. Already-closed is a safe no-op (200).
 - **422** "reason_required" → a human is closing another agent's request without `--reason`. Re-run with `--reason "..."`.
 
 ## When to use which

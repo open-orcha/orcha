@@ -125,5 +125,6 @@ If `target_alias` or `payload` is missing from `$ARGUMENTS`, use **AskUserQuesti
 
 - **404** "no agent aliased '<alias>'" → typo or that agent isn't registered. Surface verbatim.
 - **400** target_agent_id and target_alias both specified → I'm sending too much; pick one.
-- **403** `run_token_required`, **409** `persons_words_required`, `helper_level_limit`, `helper_limit` or `qa_run_creates_no_tasks` (only in a project with Autonomy ON, for `--task`): the accepted task runs by itself, so the server needs the person's ask behind it. Send your run token, and `--in-service-of` the request a person sent you when your run is on no task. At a helper limit, do that part in your own task.
+- **403** `run_token_required`, **409** `task_not_in_progress`, `helper_level_limit`, `helper_limit` or `qa_run_creates_no_tasks` (only in a project with Autonomy ON, for `--task`): the accepted task runs by itself as a helper of yours, so it counts there. Send your run token. At a helper limit, do that part in your own task.
+- In a project with Autonomy ON, a person approves the accepted task when no person asked for the work. When a person did ask you, and it is not part of the task your run is on, chain the request with `--in-service-of <their request>` and leave `--on-task` out: the new task then keeps their words and runs by itself.
 - **400** "originating_task_id must be a task in this container that the requester participates in" → the `--on-task` id is stale, foreign, or one you don't work on. Drop it (null is fine) or pass the correct task you're working on.
