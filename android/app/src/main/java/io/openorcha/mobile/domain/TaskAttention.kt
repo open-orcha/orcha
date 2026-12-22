@@ -30,4 +30,13 @@ val TaskDto.qaStoppedReason: String?
 
 /** The status to draw and group by: [IN_QA] while QA holds the task, else the server's status. */
 val TaskDto.shownStatus: String
-    get() = if (inQa) IN_QA else status
+    get() = if (waitsForPerson != null) "blocked" else if (inQa) IN_QA else status
+
+/** What a blocked task waits for, in two words. */
+val TaskDto.waitTag: String?
+    get() = when (waitsForPerson?.reason) {
+        "plan" -> "Approve plan"
+        "question" -> "Answer question"
+        "qa_stopped" -> "QA stopped"
+        else -> null
+    }

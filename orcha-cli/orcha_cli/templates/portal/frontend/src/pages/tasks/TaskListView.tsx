@@ -44,6 +44,7 @@ import { PageToolbar } from "../../shell/PageChrome";
 import {
   SCOPES,
   SORT_KEYS,
+  groupOf,
   groupTasks,
   latestActivity,
   scopeCount,
@@ -135,6 +136,9 @@ export function taskIsWorking(snap: Snapshot | null, t: Task): boolean {
   });
 }
 
+/** What a blocked task waits for. */
+export const WAIT_WORDS: Record<string, string> = { plan: "Approve plan", question: "Answer question", qa_stopped: "QA stopped" };
+
 /** ≤ 2 metadata chips, most decision-relevant first. */
 function taskChips(snap: Snapshot | null, t: Task, opts: { reviewOn: boolean; level: string }): ReactNode[] {
   const out: ReactNode[] = [];
@@ -142,7 +146,10 @@ function taskChips(snap: Snapshot | null, t: Task, opts: { reviewOn: boolean; le
   // author's (else the assignee's) EFFECTIVE autonomy is "plan" — the same
   // rule as Needs you / Overview (planAwaitsHuman). An agent at pr/full posts
   // progress notes, not plans awaiting approval.
-  if (planAwaitsHuman(snap, t)) {
+  const wait = t.waits_for_person;
+  if (wait && WAIT_WORDS[wait.reason]) {
+    out.push(<Chip key="waits" dot="danger" size="sm" title={wait.text || WAIT_WORDS[wait.reason]}>{WAIT_WORDS[wait.reason]}</Chip>);
+  } else if (planAwaitsHuman(snap, t)) {
     out.push(
       <Chip key="plan" dot="warn" size="sm" title="Plan awaiting your approval">
         Plan waiting
@@ -232,7 +239,7 @@ export function TaskRow({ t, snap, selected, onSelect, compact, groupedBy, revie
     >
       <PriorityIcon priority={t.priority} className="tl-prio" />
       <span className="tl-id">{shortId(t.id)}</span>
-      <WorkflowTaskStatus taskId={t.id} fallback={t.status} className="tl-st" />
+      <WorkflowTaskStatus taskId={t.id} fallback={groupOf(t)} className="tl-st" />
       <span className="tl-title">{run ? qualityName(t.title) : t.title}{member && !member.detail.hidden && <WorkflowTaskStatus taskId={t.id} fallback={t.status} className="wf-task-label" showLabel />}</span>
       {chips.length ? <span className="tl-chips">{chips}</span> : null}
       <span className="tl-who">
@@ -430,7 +437,7 @@ export function TaskBoard({ tasks, selected, onSelect, snap, reviewOn, level, st
                         <span className="tl-noone is-sm" title="Unassigned"><span className="v2-sr">Unassigned</span></span>
                       )
                     }
-                    glyph={<WorkflowTaskStatus taskId={x.id} fallback={x.status} />}
+                    glyph={<WorkflowTaskStatus taskId={x.id} fallback={groupOf(x)} />}
                     title={x.title}
                     label={x.title}
                     chips={

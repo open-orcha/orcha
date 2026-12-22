@@ -1,3 +1,4 @@
+import { taskById, useSnapshot } from "../../../state/SnapshotProvider";
 import { QaTimeChoice } from "../QaTimeChoice";
 /**
  * One request: what was asked (the lines to prove, the build), each line's verdict with its
@@ -64,6 +65,15 @@ export function requestFindings(r: QaRequest | null): QaFinding[] {
   return r.findings.length ? r.findings : r.result?.findings ?? [];
 }
 
+/** Who has the last word on the work this request tests. */
+function GateWords({ taskId }: { taskId: string | null }) {
+  const { snap } = useSnapshot();
+  const task = taskId ? taskById(snap, taskId) : null;
+  return <p className="qa-muted qa-gate">{task?.autonomy_source && task.autonomy !== "off"
+    ? "This task runs by itself: it completes when QA passes every line."
+    : "A QA result never verifies a task. A person still does."}</p>;
+}
+
 export function RequestDetail({ id, seed, auth, nonce, onClose, onChanged }: {
   id: string; seed: QaRequest | null; auth: QaAuthority; nonce: number; onClose: () => void; onChanged: () => void;
 }) {
@@ -111,7 +121,7 @@ export function RequestDetail({ id, seed, auth, nonce, onClose, onChanged }: {
               {session ? <ButtonLink size="sm" to={sessionHref(session, r.platform)}>Open the session</ButtonLink> : null}
               {session ? <ButtonLink size="sm" variant="ghost" icon={open ? "live" : undefined} to={runPageHref(session, r.platform)}>{open ? "Watch the device" : "Open the run page"}</ButtonLink> : null}
             </div>
-            <p className="qa-muted qa-gate">A QA result never verifies a task. A person still does.</p>
+            <GateWords taskId={r.source_task_id} />
           </QaSection>
           {r.status === "requested" && auth.can ? <QaSection title="Approve this run">
             <QaTimeChoice value={minutes ?? r.minutes ?? 20} onChange={setMinutes} disabled={busy} />

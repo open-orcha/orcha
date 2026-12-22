@@ -238,6 +238,8 @@
 /* ---- task detail QA block ---- */
 .qa-taskqa { display: flex; flex-direction: column; gap: 8px; }
 .qa-taskqa-group { display: flex; flex-direction: column; gap: 4px; }
+.qa-screenless { padding: 12px; }
+.qa-screenless > .qa-taskqa-k { margin: 0 0 6px; padding-left: 10px; }
 .qa-taskqa-k { color: var(--v2-text-3); font-size: var(--v2-fs-meta); }
 .qa-taskqa-list { gap: 2px; }
 .qa-taskqa-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; color: inherit; text-decoration: none; font-size: var(--v2-fs-body); }

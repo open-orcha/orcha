@@ -78,6 +78,8 @@ def post_message(tid: str, body: TaskMessage, request: Request):
                 )
             author_kind = arow["kind"]
             task_intents.refuse_as_person(cur, str(t["container_id"]), body.author_agent_id, request, task=t)
+        if body.asks_person is not None and author_kind != "ai":
+            raise HTTPException(422, "asks_person is for an agent's post")
         if body.system_notice_key and not body.system_notice:
             raise HTTPException(422, 'A system notice key requires an anonymous system notice')
         notice_digest = hashlib.sha256(body.body.encode()).hexdigest()
@@ -105,9 +107,9 @@ def post_message(tid: str, body: TaskMessage, request: Request):
         if author_kind == "ai" and not attachments:
             lock_result_requests(cur, tid, body.author_agent_id)
         cur.execute(
-            "INSERT INTO task_messages (task_id, author_id, body, attachments) "
-            "VALUES (%s, %s, %s, %s) RETURNING id",
-            (tid, body.author_agent_id, body.body, json.dumps(attachments)),
+            "INSERT INTO task_messages (task_id, author_id, body, attachments, asks_person) "
+            "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (tid, body.author_agent_id, body.body, json.dumps(attachments), body.asks_person),
         )
         mid = str(cur.fetchone()["id"])
         if author_kind == "human":

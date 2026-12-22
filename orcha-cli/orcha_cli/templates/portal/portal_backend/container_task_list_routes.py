@@ -9,6 +9,7 @@ from portal_backend.database import db_cursor
 from portal_backend.guards import require_container, valid_uuid
 from portal_backend.identity_routes import require_member_read
 from portal_backend.list_sorting import sort_clause, validate_sort
+from portal_backend import task_waits
 from portal_backend.task_list_query import _task_list_sql
 
 
@@ -85,7 +86,7 @@ def list_container_tasks(
                 default=default_order,
             )
         cur.execute(_task_list_sql(where, order), (*params, limit, offset))
-        tasks = cur.fetchall()
+        tasks = task_waits.add(cur.fetchall())
     return {
         "tasks": tasks,
         "total": total,

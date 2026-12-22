@@ -104,8 +104,8 @@ object MobileUx {
     fun needsMe(tasks: List<TaskDto>): List<TaskDto> = tasks.filter { it.needsPerson }
 
     fun taskGroupRank(status: String): Int = when (status) {
-        "in_progress" -> 0
-        "blocked" -> 1
+        "blocked" -> 0
+        "in_progress" -> 1
         "needs_verification" -> 2
         IN_QA -> 3
         "ready" -> 4

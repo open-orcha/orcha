@@ -4,6 +4,7 @@ import io.openorcha.mobile.domain.needsPlanDecision
 import io.openorcha.mobile.domain.needsVerify
 import io.openorcha.mobile.domain.inQa
 import io.openorcha.mobile.domain.shownStatus
+import io.openorcha.mobile.domain.waitTag
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -348,7 +349,8 @@ fun TaskRow(task: TaskDto, onOpenTask: (String) -> Unit, agents: List<AgentDto> 
             Text(task.title, style = ltype(LType.Body), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(task.shortId, style = ltype(LType.Mono), color = p.faint, maxLines = 1)
-                if (isPlanWaiting(task)) LTag("Plan waiting", tint = p.violet, dot = true)
+                val wait = task.waitTag
+                if (wait != null) LTag(wait, tint = p.danger, dot = true) else if (isPlanWaiting(task)) LTag("Plan waiting", tint = p.violet, dot = true)
                 if (task.needsVerify) LTag("Review", tint = p.ok, dot = true)
                 if (task.inQa) LTag("In QA", tint = p.accent, dot = true)
                 if (task.dependsOn.isNotEmpty()) LTag("Waits on ${task.dependsOn.size}", tint = p.warn)

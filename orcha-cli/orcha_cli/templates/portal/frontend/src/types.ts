@@ -111,6 +111,8 @@ export interface Task {
   /** mig 106: "project" when the task took the project's Autonomy / Send to QA */
   autonomy_source?: string | null;
   /** mig 106: a finished task that waits for QA, or stopped for a person */
+  /** What a person has to do before this task goes on (portal_backend/task_waits.py). */
+  waits_for_person?: { reason: "plan" | "question" | "qa_stopped"; text: string | null; since: string | null; message_id: string | null } | null;
   qa_hold?: { state?: string; failed?: number; reason?: string | null } | null;
   /** mig 106: the task this one helps (that task waits for it) */
   helper_parent_task_id?: string | null;

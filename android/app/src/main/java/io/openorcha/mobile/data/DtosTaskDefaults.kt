@@ -65,6 +65,10 @@ data class TaskDefaultsChange(
     private fun onOff(on: Boolean) = if (on) "on" else "off"
 }
 
+/** What a person has to do before this task goes on: `plan` | `question` | `qa_stopped`. */
+@Serializable
+data class TaskWaitDto(val reason: String = "", val text: String? = null)
+
 /** `tasks.qa_hold`: where a finished task is in its QA rounds. */
 data class QaHoldDto(
     /** `waiting` | `retry` | `fixing` | `stopped` */

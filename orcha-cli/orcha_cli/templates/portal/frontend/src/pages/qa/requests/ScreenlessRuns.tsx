@@ -35,7 +35,7 @@ export function useScreenlessRuns(cid: string, active: boolean, nonce: number): 
 export function ScreenlessRuns({ rows, nav }: { rows: QaRequest[]; nav: QaNav }) {
   if (!rows.length) return null;
   return (
-    <section className="qa-listwrap" aria-labelledby="qa-screenless-h" data-screenless-runs>
+    <section className="qa-listwrap qa-screenless" aria-labelledby="qa-screenless-h" data-screenless-runs>
       <h3 id="qa-screenless-h" className="qa-taskqa-k">Checks without an app screen</h3>
       <List label="Checks without an app screen" className="qa-req-list">
         {rows.map((r) => <RequestRow key={r.id} r={r} selected={false} onOpen={() => nav.set({ view: "requests", request: r.id, kind: null, session: null })} />)}

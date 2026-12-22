@@ -286,8 +286,8 @@ enum MobileUx {
 
     static func taskGroupRank(_ status: String) -> Int {
         switch status {
-        case "in_progress": 0
-        case "blocked": 1
+        case "blocked": 0
+        case "in_progress": 1
         case "needs_verification": 2
         case "in_qa": 3
         case "ready": 4

@@ -79,6 +79,15 @@ private func task(_ extra: String = "", status: String = "needs_verification") t
         #expect(TaskAutonomyUx.autonomyChange(false, now: TaskDefaultsDto(autonomy: "on", sendToQa: "on")) == TaskDefaultsChange(autonomy: false))
     }
 
+    @Test func aTaskThatWaitsForAPersonIsBlocked() throws {
+        let asks = try task(#""autonomy":"on","waits_for_person":{"reason":"question","text":"Comma or semicolon?","since":null,"message_id":null}"#, status: "in_progress")
+        #expect(asks.displayStatus == "blocked" && asks.waitTag == "Answer question")
+        let stopped = try task(#""qa_hold":{"state":"stopped"},"waits_for_person":{"reason":"qa_stopped"}"#, status: "needs_verification")
+        #expect(stopped.displayStatus == "blocked" && stopped.waitTag == "QA stopped")
+        let free = try task(#""waits_for_person":null"#, status: "in_progress")
+        #expect(free.displayStatus == "in_progress" && free.waitTag == nil)
+    }
+
     @Test func oneTasksQaIsLockedByTheAutonomyThatBroughtIt() throws {
         let project = try task(#""autonomy":"on","autonomy_source":"project""#, status: "in_progress")
         #expect(TaskAutonomyUx.qaLocked(project, sendToQa: true))
