@@ -39,7 +39,9 @@ and the task completes when QA passes every line of the definition of done on th
   the definition of done to serve them, and names the message it serves. It never weakens them.
 - A person's message on the thread or in chat is an instruction. The task cannot finish before its
   agent handled it.
-- Tasks that agents create carry a concrete definition of done with verification steps.
+- Tasks that agents create carry a concrete definition of done with verification steps, and a person
+  asked for them: on a task, in chat or in a request. The server refuses an agent's task that no person
+  asked for. A run that tests work for QA creates no tasks.
 - With both settings off, none of this applies.
 
 The old project `autonomy_level`, enforcement flag and per-agent override are retired authority.

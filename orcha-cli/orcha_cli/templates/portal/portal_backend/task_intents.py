@@ -34,17 +34,31 @@ def token_row(cur, request: Any, agent_id: Optional[str]) -> Optional[dict]:
 
 
 def require_agent_token(cur, cid: str, creator_id: Optional[str], request: Any) -> None:
-    """With the project's Autonomy ON, an agent's call that creates a task must carry its run token: it
-    says whose words the task comes from, and which task it helps. Portal-internal calls and people
-    are not asked for one."""
+    """With the project's Autonomy ON, a call that creates a task says who makes it, and an agent's call
+    carries its own run token: it says whose words the task comes from, and which task it helps. A call
+    with a run token is an agent's, so it never acts as a person. Portal-internal calls are not asked."""
     from portal_backend import project_defaults
 
-    if _kind(cur, creator_id) != "ai" or not getattr(request, "scope", {}).get("client"):
+    if not getattr(request, "scope", {}).get("client") or not project_defaults.autonomy_on(cur, cid):
         return
-    if project_defaults.autonomy_on(cur, cid) and not token_row(cur, request, creator_id):
+    if not creator_id:
+        raise HTTPException(422, {"code": "creator_required",
+                                  "message": "This project has Autonomy on: say who creates this task (created_by_agent_id)."})
+    refuse_as_person(cur, cid, creator_id, request)
+    if _kind(cur, creator_id) == "ai" and not token_row(cur, request, creator_id):
         raise HTTPException(403, {"code": "run_token_required",
                                   "message": "This project has Autonomy on: send your run token with this call "
                                              "(header X-Orcha-Run-Token: $ORCHA_RUN_TOKEN), so the task keeps the person's own words."})
+
+
+def refuse_as_person(cur, cid: str, person_id: Optional[str], request: Any) -> None:
+    """With the project's Autonomy ON, words count as a person's, so a call that carries an agent's run
+    token cannot send them as one."""
+    from portal_backend import project_defaults
+
+    if run_token(request) and _kind(cur, person_id) == "human" and project_defaults.autonomy_on(cur, cid):
+        raise HTTPException(403, {"code": "agent_run_as_person",
+                                  "message": "This call carries an agent's run token, so it cannot act as a person. Use your own agent id."})
 
 
 def add(cur, tid: str, kind: str, body: str, *, author_id: Optional[str], handled: bool = False,
@@ -134,26 +148,25 @@ def copy(cur, source_tid: str, tid: str) -> int:
     return len(rows)
 
 
-def record_first(cur, cid: str, tid: str, *, creator_id: Optional[str], request: Any,
-                 parent: Optional[dict], words: Optional[str], inherit_from: Optional[str]) -> None:
-    """The first ask of a new hands-free task, from where it came: its parent task, the chat, or
-    the text a person wrote in the task itself."""
-    source = str(parent["id"]) if parent else inherit_from
-    if source and copy(cur, source, tid):
-        return
-    kind = _kind(cur, creator_id)
-    if kind == "ai":
-        token = token_row(cur, request, creator_id)
-        if token and token["lane"] == "conversation":
-            for t in _asking_turns(cur, str(creator_id)):
-                add(cur, tid, "prompt", t["content"], author_id=str(t["author_agent_id"]), handled=True,
-                    turn_id=str(t["id"]), at=t["created_at"])
-        return
+def record_first(cur, cid: str, tid: str, *, creator_id: Optional[str],
+                 parent: Optional[dict], words: Optional[str], said: Optional[list[dict]]) -> bool:
+    """The first ask of a new hands-free task, from where it came: its parent task, a person's words
+    that hands_free.origin_of found, or the text a person wrote in the task itself. False when an
+    agent created it and no person's words are known."""
+    if parent and copy(cur, str(parent["id"]), tid):
+        return True
+    kept = [add(cur, tid, "prompt", s["body"], author_id=s.get("author_id"), handled=True, turn_id=s.get("turn_id"),
+                request_id=s.get("request_id"), at=s.get("at")) for s in said or []]
+    if any(kept):
+        return True
+    if _kind(cur, creator_id) == "ai":
+        return False
     if words is None:
         cur.execute("SELECT title, description, definition_of_done FROM tasks WHERE id=%s", (tid,))
         t = cur.fetchone()
         words = "\n\n".join(x for x in (t["title"], t["description"], t["definition_of_done"]) if (x or "").strip())
     add(cur, tid, "prompt", words, author_id=str(creator_id) if creator_id else None, handled=True)
+    return True
 
 
 def quote(rows: Iterable[dict], limit: int = 6000) -> str:

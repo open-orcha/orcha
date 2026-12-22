@@ -50,4 +50,8 @@ class TaskCreateBody(BaseModel):
         default=None,
         description="Your own task that runs by itself and waits for this one. Left out: the task your run works on.",
     )
+    for_request_id: Optional[str] = Field(
+        default=None,
+        description="Where a person asked for this: a request a person sent you or answered. Used when your run is on no task and the project has Autonomy on.",
+    )
     not_ready: bool = False

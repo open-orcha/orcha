@@ -102,6 +102,7 @@ import urllib.request
 from fastapi import HTTPException, Request
 
 from portal_backend import github_hub_routes as _hub
+from portal_backend import hands_free
 from portal_backend.application import app
 from portal_backend.database import db_cursor
 from portal_backend.github_hub_routes import _excerpt
@@ -452,13 +453,14 @@ def _needs_attention_summary(cur, container_id) -> dict:
     linking), plus ready-unassigned and open-request counts — the same "needs you"
     signals the portal surfaces. Read-only OBSERVE; no state change."""
     cur.execute(
-        """SELECT id, title FROM tasks
+        """SELECT id, title, qa_hold FROM tasks
            WHERE container_id=%s AND status='needs_verification'
-           ORDER BY started_at ASC NULLS LAST, created_at ASC
-           LIMIT 5""",
+           ORDER BY started_at ASC NULLS LAST, created_at ASC""",
         (container_id,),
     )
-    needs_verification = [{"id": str(r["id"]), "title": r["title"]} for r in cur.fetchall()]
+    # Work that QA tests now waits for nobody.
+    needs_verification = [{"id": str(r["id"]), "title": r["title"]} for r in cur.fetchall()
+                          if not hands_free.waits_for_qa(r)][:5]
     cur.execute(
         """SELECT count(*) AS n FROM tasks t
            WHERE t.container_id=%s AND t.status='ready' AND t.is_root=false

@@ -147,8 +147,9 @@ def accept_task_request(
             ),
         )
         tid = str(cur.fetchone()["id"])
-        helped = hands_free.requested_by_task(cur, dict(r))
-        project_defaults.apply(cur, r["container_id"], tid, creator_id=str(r["requester_id"]), parent=helped)
+        origin = hands_free.requested_by_task(cur, dict(r))
+        helped = origin["parent"]
+        project_defaults.apply(cur, r["container_id"], tid, creator_id=str(r["requester_id"]), parent=helped, said=origin["said"])
         if helped:
             hands_free.link_helper(cur, helped, tid)
         cur.execute(

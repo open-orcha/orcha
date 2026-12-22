@@ -20,7 +20,10 @@ _GOOD_TASK = (
     "by itself.\n"
     "- Keep every part of the request. Never leave out, weaken or add a goal.\n"
     "- Send your run token with the call that creates it (header X-Orcha-Run-Token: $ORCHA_RUN_TOKEN). The server then "
-    "keeps the person's own words with the task."
+    "keeps the person's own words with the task.\n"
+    "- A person has to have asked for it. The server finds their words by your run. When your run is on no task, add "
+    "\"for_request_id\": the request that a person sent you or answered (on a request to another agent: "
+    "\"parent_request_id\"). No person asked: ask one first."
 )
 
 CHAT_SECTION = (
@@ -45,6 +48,13 @@ WORK_SECTION = (
     "## This project runs by itself (Autonomy ON, Send to QA ON)\n"
     f"{_GOOD_TASK}\n"
     "- Do not ask a person for approval of a plan or of finished work, and do not ask a person to send work to QA."
+)
+
+#: For a run on a task with Autonomy OFF: only the new tasks it creates run by themselves.
+NEW_TASKS_SECTION = (
+    "## New tasks in this project run by themselves (Autonomy ON, Send to QA ON)\n"
+    "This is about tasks you create. The task you work on now has Autonomy OFF: its own approval rules stay as they are.\n"
+    f"{_GOOD_TASK}"
 )
 
 
@@ -103,7 +113,8 @@ def sections(protocol: Optional[dict], lane: str) -> list[str]:
         return []
     out = []
     if info.get("project_on"):
-        out.append(CHAT_SECTION if lane == "conversation" else WORK_SECTION)
+        approves = not info.get("has_task") or info.get("task") or info.get("task_autonomy_on")
+        out.append(CHAT_SECTION if lane == "conversation" else WORK_SECTION if approves else NEW_TASKS_SECTION)
     if info.get("task") and lane != "conversation":
         out.append(task_section(info))
     return out
@@ -114,9 +125,14 @@ def task_is_autonomous(protocol: Optional[dict]) -> bool:
 
 
 def steering(text: str, protocol: Optional[dict]) -> str:
-    """The standing steering rules, without the line that sends every change of done through a person."""
-    if not (protocol or {}).get("hands_free"):
+    """The standing steering rules for a task that runs by itself, or for a project with Autonomy ON when
+    no task is in play: a person's words come before the definition of done, and a change of done does
+    not go through a person first. Every other task keeps the standing rules."""
+    info = (protocol or {}).get("hands_free")
+    if not info or (info.get("has_task") and not info.get("task")):
         return text
+    text = text.replace("the task's definition-of-done outranks chat steering.",
+                        "on a task that runs by itself, a person's messages outrank its definition-of-done.")
     return "\n".join(line for line in text.split("\n") if not line.startswith("- Chat guidance is advisory.")) + (
         "\n- What a person says in chat about a running task is an instruction for that task, the same as a message on its thread.")
 

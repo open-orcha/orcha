@@ -86,6 +86,7 @@ safety net for a missed flag, not the intended path, and it synthesizes a minima
    ```bash
    curl -fsS -X POST "<api_base_url>/api/containers/<cid>/requests" \
      -H 'Content-Type: application/json' \
+     -H "X-Orcha-Run-Token: $ORCHA_RUN_TOKEN" \
      -d '<body>'
    ```
    Response: `{"request_id": "...", "type": "info|task", "status": "open", "target_alias": "...", "expires_at": "...", "parent_request_id": "...|null", "chain_depth": N, "originating_task_id": "...|null", "task": {...}|null}`
@@ -124,4 +125,5 @@ If `target_alias` or `payload` is missing from `$ARGUMENTS`, use **AskUserQuesti
 
 - **404** "no agent aliased '<alias>'" → typo or that agent isn't registered. Surface verbatim.
 - **400** target_agent_id and target_alias both specified → I'm sending too much; pick one.
+- **403** `run_token_required`, **409** `persons_words_required`, `helper_level_limit`, `helper_limit` or `qa_run_creates_no_tasks` (only in a project with Autonomy ON, for `--task`): the accepted task runs by itself, so the server needs the person's ask behind it. Send your run token, and `--in-service-of` the request a person sent you when your run is on no task. At a helper limit, do that part in your own task.
 - **400** "originating_task_id must be a task in this container that the requester participates in" → the `--on-task` id is stale, foreign, or one you don't work on. Drop it (null is fine) or pass the correct task you're working on.

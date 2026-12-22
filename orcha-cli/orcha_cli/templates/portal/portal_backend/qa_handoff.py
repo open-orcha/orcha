@@ -464,10 +464,9 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
         elif source and not spec["acceptance"]:
             spec["acceptance"] = ep.split_dod(source.get("definition_of_done") or "")
             if hands_free.is_hands_free(source):
-                words, more = hands_free.brief(cur, source)
-                spec["acceptance"] += _clean_lines(more)
+                spec["acceptance"], words = hands_free.lines_for(cur, source)
                 spec["kind"] = "check" if not spec["platform"] else spec["kind"]
-        if source:
+        if source and not spec.get("held"):  # a held task's own check starts beside any other request
             cur.execute(f"""SELECT id FROM qa_requests WHERE source_task_id=%s AND kind=%s AND status IN ('requested','running')
                              AND {'platform IS NULL' if not spec['platform'] else 'platform=%s'} LIMIT 1""",
                         (source_task_id, spec["kind"]) + ((spec["platform"],) if spec["platform"] else ()))
@@ -485,6 +484,8 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
                       previous=str(previous["id"]) if previous else None, finding_id=finding_id,
                       round_no=int(previous["round"]) + 1 if previous else 1,
                       max_rounds=previous.get("max_rounds") if previous else None, approved_by=approved_by, qa_task_id=reuse)
+        if source and spec.get("held"):
+            hands_free.bind_request(cur, str(source["id"]), str(req["id"]))
         title, description, dod = _task_texts(req, source, approver_alias)
         if source and hands_free.is_hands_free(source):
             description = hands_free.qa_task_text(req, source, words)[:MAX_DESC_LEN]
@@ -510,8 +511,6 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
             cur.execute("UPDATE tasks SET description=%s, definition_of_done=%s WHERE id=%s", (description, dod, tid))
         from portal_backend import qa_run_tasks
 
-        if not reuse:
-            project_defaults.as_qa_task(cur, tid)
         qa_run_tasks.mark(cur, cid, tid, "request", kind=spec["kind"], platform=spec["platform"])
         if approved_by:
             alone = source is not None and hands_free.is_hands_free(source)
@@ -719,6 +718,8 @@ def cancel(cid: str, rid: str, who: dict, request: Any) -> dict:
         step = bool(req.get("qa_task_id") and str(req.get("source_task_id")) == str(req["qa_task_id"]))
         result = public(cur, out)
         conn.commit()
+    if req.get("source_task_id"):
+        hands_free.follow_up(str(req["source_task_id"]))
     if req.get("qa_task_id") and not step:
         from portal_backend.schemas.task_operations import TaskCancel
         from portal_backend.task_cancellation_routes import cancel_task
@@ -1257,7 +1258,7 @@ def _return_path(cur, req: dict, result: dict) -> dict:
         if asker and asker["kind"] != "human":
             publish_event(cur, cid, str(req["requested_by_agent_id"]), "qa_result", payload)
     # A held task tells its people once, when it stops or completes (hands_free.py).
-    for person in _people(cur, req, source) if held is None or held.get("completed") else ():
+    for person in _people(cur, req, source) if held is None or held.get("completed") or held.get("other") else ():
         publish_event(cur, cid, person, "qa_result", payload)
     _changed(cur, cid, req)
     cur.execute("UPDATE qa_requests SET result=%s WHERE id=%s", (qs.dumps(result), rid))
@@ -1425,10 +1426,10 @@ def _next_for(cur, task: dict, agent_id: str) -> Any:
     cur.execute("SELECT * FROM qa_requests WHERE source_task_id=%s ORDER BY created_at DESC LIMIT 1", (tid,))
     latest = cur.fetchone()
     latest = dict(latest) if latest else None
+    if hands_free.is_hands_free(task):
+        return hands_free.next_qa(cur, task, agent_id) if hands_free.waits_for_qa(task) else None
     if latest and latest["status"] in OPEN:
         return None
-    if hands_free.is_hands_free(task):
-        return hands_free.next_qa(cur, task, agent_id, latest) if hands_free.waits_for_qa(task) else None
     if latest and latest["status"] == "failed" and (qs._json(latest.get("result"), None) or {}).get("reopened"):
         who = _who(cur, latest.get("requested_by_agent_id")) or _who(cur, agent_id)
         spec = {k: qs._json(latest.get(k), None) if k in ("scenario_ids", "tags", "acceptance", "build") else latest.get(k)

@@ -4,7 +4,7 @@ import json
 
 from fastapi import HTTPException, Request
 
-from portal_backend import sql
+from portal_backend import sql, task_intents
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
 from portal_backend.attachment_references import (
@@ -81,6 +81,8 @@ def append_turn(conv_id: str, body: TurnAppend, request: Request):
         if body.role == "human" and effective is not None:
             body.author_agent_id = effective
         _validate_turn_actor(cur, conversation, body)
+        if body.role == "human":
+            task_intents.refuse_as_person(cur, str(conversation["container_id"]), body.author_agent_id, request)
         llm_key = _container_llm_key(cur, str(conversation["container_id"]))
         attachments = _validate_conv_attachment_refs(
             conv_id, body.attachments, api_key=llm_key

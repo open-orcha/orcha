@@ -1,7 +1,9 @@
 """Project settings Autonomy and Send to QA (migration 106): the pair rule, the one rule in every
 task creation path, and the way a hands-free task goes from the ask to completion with no person."""
 
+import datetime as dt
 import re
+import uuid
 from pathlib import Path
 
 import pytest
@@ -81,6 +83,35 @@ async def judge(team, db, tid, verdicts=None, finish=True):
     return req
 
 
+async def run_on(team, db, agent, tid=None):
+    """The headers of a real worker run of `agent`, started for `tid` or for no task."""
+    head = await team["lane"](agent)
+    rid = str(uuid.uuid4())
+    db.execute("INSERT INTO worker_runs (run_id, agent_id, task_id, status, started_at) VALUES (%s,%s,%s,'running',%s)", (rid, agent, tid, qa_handoff.qs.now()))
+    db.execute("UPDATE embodiment_tokens SET run_id=%s WHERE run_token=%s", (rid, head["X-Orcha-Run-Token"]))
+    return head
+
+
+async def ask(team, status=201, headers=None, target="Other", **body):
+    """A task request from Dev to another agent."""
+    r = await team["client"].post(f"/api/containers/{team['cid']}/requests", headers=headers or {}, json={
+        "type": "task", "requester_agent_id": team["dev"], "target_alias": target, "payload": "x",
+        "task": {"title": "T", "definition_of_done": "D"}, **body})
+    assert r.status_code == status, r.text
+    return r.json() if status != 201 else r.json()["request_id"]
+
+
+async def accept(team, rid, agent=None, status=200):
+    agent = agent or team["other"]
+    r = await team["client"].post(f"/api/requests/{rid}/accept-task", json={"responder_agent_id": agent}, headers=await team["lane"](agent))
+    assert r.status_code == status, r.text
+    return r.json().get("spawned_task_id") or r.json()
+
+
+def code(out):
+    return out["detail"]["code"]
+
+
 def messages(db, tid):
     return [m["body"] for m in db.execute("SELECT body FROM task_messages WHERE task_id=%s ORDER BY created_at", (tid,))]
 
@@ -151,20 +182,16 @@ def took(db, tid, autonomy="on"):
 async def test_every_path_gives_the_projects_values(team, db, autonomy, make_agent):
     c, cid = team["client"], team["cid"]
     await put(team, autonomy=autonomy, send_to_qa="on")
-    made = {"person": await make(team), "agent for itself": await make(team, created_by_agent_id=team["dev"]),
-            "agent for another": await make(team, created_by_agent_id=team["dev"], assignee_alias="Other"),
-            "unassigned": await make(team, assignee_alias=None)}
-    r = await c.post(f"/api/containers/{cid}/requests", json={"type": "task", "requester_agent_id": team["dev"], "target_alias": "Other", "payload": "x",
-                     "task": {"title": "T", "definition_of_done": "D"}})
-    assert r.status_code == 201, r.text
-    acc = await c.post(f"/api/requests/{r.json()['request_id']}/accept-task", json={"responder_agent_id": team["other"]}, headers=await team["lane"](team["other"]))
-    assert acc.status_code in (200, 201), acc.text
-    made["accepted request"] = acc.json().get("spawned_task_id") or acc.json()["task_id"]
+    first = await make(team)
+    head = await run_on(team, db, team["dev"], first)
+    made = {"person": first, "agent for itself": await make(team, headers=head, created_by_agent_id=team["dev"]),
+            "agent for another": await make(team, headers=head, created_by_agent_id=team["dev"], assignee_alias="Other"),
+            "unassigned": await make(team, assignee_alias=None), "accepted request": await accept(team, await ask(team, headers=head))}
     r = await c.post(f"/api/containers/{cid}/requests", json={"type": "info", "requester_agent_id": team["dev"], "target_alias": "Other", "payload": "x"})
     rid = r.json()["request_id"]
     r = await c.post(f"/api/requests/{rid}/respond", json={"responder_agent_id": team["other"], "response": "no"})
     assert r.status_code == 200, r.text
-    r = await c.post(f"/api/requests/{rid}/convert-to-task", json={"requester_agent_id": team["dev"], "title": "C", "definition_of_done": "D"}, headers=await team["lane"](team["dev"]))
+    r = await c.post(f"/api/requests/{rid}/convert-to-task", json={"requester_agent_id": team["dev"], "title": "C", "definition_of_done": "D"}, headers=head)
     assert r.status_code in (200, 201), r.text
     made["converted request"] = r.json().get("task_id") or r.json()["spawned_task_id"]
     r = await c.post(f"/api/containers/{cid}/agents", json={"alias": "New", "role": "dev", "kind": "ai", "prompt": "p",
@@ -178,6 +205,7 @@ async def test_every_path_gives_the_projects_values(team, db, autonomy, make_age
         conn.commit()
     for path, tid in made.items():
         assert took(db, tid, autonomy), path
+        assert autonomy == "off" or db.execute("SELECT 1 FROM task_intents WHERE task_id=%s", (tid,)), path
 
 
 async def test_existing_tasks_and_the_root_keep_their_values(team, db):
@@ -275,7 +303,6 @@ async def test_the_agent_estimates_the_time_and_qa_gets_it_up_to_four_times(team
     assert req["minutes"] == 12 and "Time limit: 12 minutes" in row(db, qa_task)["description"]
     db.execute("INSERT INTO worker_runs (run_id, agent_id, task_id, status, started_at) VALUES (%s,%s,%s,'running',%s)",
                ("00000000-0000-4000-8000-0000000000aa", team["qa"], qa_task, qa_handoff.qs.now()))
-    import datetime as dt
     for minutes, used in ((11, 0), (13, 1), (25, 2), (37, 3), (47, 3)):
         db.execute("UPDATE worker_runs SET started_at=%s WHERE task_id=%s", (qa_handoff.qs.now() - dt.timedelta(minutes=minutes), qa_task))
         hands_free.end_overdue(team["cid"])
@@ -579,3 +606,201 @@ async def test_chat_words_become_the_tasks_first_ask_and_later_steer_it(team, db
     assert r.status_code == 201 and r.json()["added"], r.text
     assert "[From chat] Make it blue" in messages(db, tid)
     assert (await done(team, tid, status=409))["detail"]["code"] == "person_message_open"
+
+
+# ---------------------------------------------------------------- only the hold's own QA run counts
+
+async def test_a_rejection_during_qa_ends_the_run_on_the_old_work(team, db):
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    old = await judge(team, db, tid, finish=False)  # every line passed, the run is not over yet
+    r = await team["client"].post(f"/api/tasks/{tid}/verify", json={"actor_agent_id": team["human"], "approve": False, "feedback": "Also JSON"})
+    assert r.status_code == 200, r.text
+    assert db.execute("SELECT status FROM qa_requests WHERE id=%s", (old["id"],))[0]["status"] == "cancelled"
+    iid = (await team["client"].get(f"/api/tasks/{tid}/hands-free")).json()["intents"][-1]["id"]
+    await act(team, "PUT", f"/api/tasks/{tid}/definition-of-done", team["dev"], intent_id=iid, reason="JSON too",
+              definition_of_done="- export.py writes a CSV\n- The header is right\n- export.py writes JSON")
+    await done(team, tid)
+    new = newest(db, tid)
+    assert new["id"] != old["id"] and "export.py writes JSON" in new["acceptance"] and new["round"] == 2
+    assert row(db, tid)["status"] == "needs_verification"
+    await judge(team, db, tid)
+    assert row(db, tid)["status"] == "completed"
+
+
+@pytest.mark.parametrize("when", ["before", "while held"])
+async def test_another_qa_request_on_the_task_never_completes_it(team, db, when):
+    await both_on(team)
+    tid = await make(team)
+    if when == "while held":
+        await done(team, tid)
+    r = await team["client"].post(f"/api/tasks/{tid}/qa/requests", json={"actor_agent_id": team["dev"], "kind": "explore" if when == "while held" else "check", "acceptance": ["export.py exists"]})
+    assert r.status_code == 201, r.text
+    foreign = r.json()["request"]["id"]
+    if when == "before":
+        await done(team, tid)
+    own = hands_free.hold_of(row(db, tid))["request_id"]
+    assert own and own != foreign
+    qa_task = str(db.execute("SELECT qa_task_id FROM qa_requests WHERE id=%s", (foreign,))[0]["qa_task_id"])
+    await act(team, "POST", f"/api/qa/requests/{foreign}/lines", team["qa"], 201, line=0, verdict="pass", output="yes")
+    await done(team, qa_task, team["qa"], result="Checked")
+    assert row(db, tid)["status"] == "needs_verification" and hands_free.hold_of(row(db, tid))["state"] == "waiting"
+
+
+async def test_lines_are_compared_with_the_definition_of_done_of_now(team, db):
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    db.execute("UPDATE tasks SET definition_of_done=%s WHERE id=%s", ("- Something else", tid))
+    await judge(team, db, tid)
+    assert row(db, tid)["status"] == "needs_verification" and "Something else" in newest(db, tid)["acceptance"]
+
+
+async def test_off_a_qa_request_still_needs_a_session(team, db):
+    tid = await make(team)
+    r = await team["client"].post(f"/api/tasks/{tid}/qa/requests", json={"actor_agent_id": team["dev"], "platform": "web", "acceptance": ["It works"]})
+    rid = r.json()["request"]["id"]
+    assert code(await act(team, "POST", f"/api/qa/requests/{rid}/lines", team["qa"], 409, line=0, verdict="pass", output="typed")) == "session_required"
+    assert db.execute("SELECT status FROM qa_requests WHERE id=%s", (rid,))[0]["status"] == "requested"
+
+
+# ---------------------------------------------------------------- no task without a person's ask
+
+async def test_a_run_on_no_task_names_the_persons_request(team, db):
+    await both_on(team)
+    head = await run_on(team, db, team["dev"])
+    mine = {"headers": head, "created_by_agent_id": team["dev"]}
+    assert code(await make(team, 409, **mine)) == "persons_words_required"
+    assert code(await ask(team, 409, headers=head)) == "persons_words_required"
+    r = await team["client"].post(f"/api/containers/{team['cid']}/requests", json={"requester_agent_id": team["human"], "target_alias": "Dev", "payload": "I want a dark theme"})
+    rid = r.json()["request_id"]
+    direct = await make(team, for_request_id=rid, **mine)
+    asked = await accept(team, await ask(team, headers=head, parent_request_id=rid))
+    for tid in (direct, asked):
+        words = (await team["client"].get(f"/api/tasks/{tid}/hands-free")).json()["intents"]
+        assert took(db, tid) and [(w["body"], w["author_alias"]) for w in words] == [("I want a dark theme", "Hussein")]
+
+
+async def test_requests_cannot_pass_the_helper_limits(team, db):
+    await both_on(team)
+    tid = await make(team)
+    one = await helper(team, tid, team["dev"], assignee_alias="Other")
+    two = await helper(team, one, team["other"], assignee_alias="Dev")
+    deep = await run_on(team, db, team["dev"], two)
+    assert code(await ask(team, 409, headers=deep)) == "helper_level_limit"
+    assert code(await ask(team, 409, headers=deep, originating_task_id=tid)) == "helper_level_limit"
+    top = await run_on(team, db, team["dev"], tid)
+    asked = [await ask(team, headers=top) for _ in range(9)]
+    assert code(await ask(team, 409, headers=top)) == "helper_limit"
+    assert len((await done(team, tid, status=409))["detail"]["helpers"]) == 10
+    got = await accept(team, asked[0])
+    assert row(db, got)["helper_level"] == 1 and row(db, tid)["helper_count"] == 2
+
+
+async def test_a_qa_run_and_a_handed_in_task_create_no_tasks(team, db):
+    await both_on(team)
+    tid = await make(team)
+    mine = await run_on(team, db, team["dev"], tid)
+    await done(team, tid)
+    assert code(await make(team, 409, headers=mine, created_by_agent_id=team["dev"])) == "task_not_in_progress"
+    qa = await run_on(team, db, team["qa"], str(newest(db, tid)["qa_task_id"]))
+    assert code(await make(team, 409, headers=qa, created_by_agent_id=team["qa"])) == "qa_run_creates_no_tasks"
+
+
+async def test_a_request_from_before_the_switch_goes_to_a_person(team, db):
+    rid = await ask(team)
+    await both_on(team)
+    task = row(db, await accept(team, rid))
+    assert (task["autonomy"], task["autonomy_source"]) == ("off", "project") and not hands_free.is_hands_free(task)
+
+
+async def test_an_agents_run_cannot_act_as_a_person(team, db):
+    c, cid = team["client"], team["cid"]
+    off = await make(team, created_by_agent_id=None)
+    assert off
+    await both_on(team)
+    assert code(await make(team, 422, created_by_agent_id=None)) == "creator_required"
+    tid = await make(team)
+    head = await run_on(team, db, team["dev"], tid)
+    assert code(await make(team, 403, headers=head)) == "agent_run_as_person"
+    r = await c.post(f"/api/tasks/{tid}/messages", headers=head, json={"author_agent_id": team["human"], "body": "Less is fine"})
+    assert r.status_code == 403 and code(r.json()) == "agent_run_as_person"
+    r = await c.post(f"/api/tasks/{tid}/verify", headers=head, json={"actor_agent_id": team["human"], "approve": True})
+    assert r.status_code == 403
+    assert len((await c.get(f"/api/tasks/{tid}/hands-free")).json()["intents"]) == 1
+    r = await c.post(f"/api/containers/{cid}/requests", headers=head, json={"type": "task", "requester_agent_id": team["human"], "target_alias": "Other",
+                     "payload": "x", "task": {"title": "T", "definition_of_done": "D"}})
+    assert r.status_code == 403
+
+
+# ---------------------------------------------------------------- waiting, time, notices
+
+async def test_a_stopped_helper_frees_its_parent(team, db):
+    await both_on(team)
+    tid = await make(team)
+    h = await helper(team, tid, team["dev"], assignee_alias="Other")
+    await act(team, "POST", f"/api/tasks/{h}/needs-person", team["other"], reason="No access.")
+    assert "[Helper stopped]" in messages(db, tid)[-1] and "No access." in messages(db, tid)[-1]
+    assert db.execute("SELECT 1 FROM agent_events WHERE event_key=%s AND event_name='task_message'", (team["dev"],))
+    assert (await done(team, tid))["waits_for"] == "qa"
+
+
+async def test_time_without_a_worker_does_not_count(team, db):
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    qa_task, now = str(newest(db, tid)["qa_task_id"]), qa_handoff.qs.now()
+    db.execute("INSERT INTO worker_runs (run_id, agent_id, task_id, status, started_at, ended_at) VALUES (%s,%s,%s,'exited',%s,%s)",
+               (str(uuid.uuid4()), team["qa"], qa_task, now - dt.timedelta(minutes=122), now - dt.timedelta(minutes=120)))
+    hands_free.end_overdue(team["cid"])
+    assert hands_free.time_plan(newest(db, tid))["extensions"] == 0
+    db.execute("INSERT INTO worker_runs (run_id, agent_id, task_id, status, started_at) VALUES (%s,%s,%s,'running',%s)",
+               (str(uuid.uuid4()), team["qa"], qa_task, now - dt.timedelta(minutes=300)))
+    for _ in range(3):
+        hands_free.end_overdue(team["cid"])
+    assert hands_free.time_plan(newest(db, tid))["extensions"] == 1 and newest(db, tid)["status"] == "requested"
+    db.execute("UPDATE qa_requests SET qa_task_id=NULL WHERE source_task_id=%s", (tid,))
+    from portal_backend.database import db_cursor
+    with db_cursor() as (_, cur):
+        assert hands_free.overdue(cur, team["cid"]) == []
+
+
+async def test_every_stop_sends_its_notice_once(team, db, monkeypatch):
+    told = []
+    monkeypatch.setattr(hands_free, "_tell", lambda cid, tid: told.append(tid))
+    await both_on(team)
+    a, b = await make(team), await make(team)
+    for tid in (a, b):
+        await done(team, tid)
+    r = await team["client"].post(f"/api/qa/requests/{newest(db, a)['id']}/cancel", json={"actor_agent_id": team["human"]})
+    assert r.status_code == 200 and told == [a]
+    r = await team["client"].post(f"/api/tasks/{newest(db, b)['qa_task_id']}/cancel", json={"actor_agent_id": team["human"], "reason": "x"})
+    assert r.status_code == 200, r.text
+    hands_free.recover(team["cid"])
+    hands_free.recover(team["cid"])
+    assert told == [a, b]
+
+
+async def test_slack_leaves_out_what_qa_tests_now(team, db):
+    from portal_backend.database import db_cursor
+    from portal_backend.slack_routes import _needs_attention_summary
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    with db_cursor() as (_, cur):
+        assert _needs_attention_summary(cur, team["cid"])["needs_verification"] == []
+    await team["client"].post(f"/api/qa/requests/{newest(db, tid)['id']}/cancel", json={"actor_agent_id": team["human"]})
+    with db_cursor() as (_, cur):
+        assert [t["id"] for t in _needs_attention_summary(cur, team["cid"])["needs_verification"]] == [tid]
+
+
+async def test_a_task_with_autonomy_off_keeps_its_own_rules_in_an_on_project(team, db):
+    from orcha_cli import notifier_persona as np
+    c = team["client"]
+    old = await make(team)
+    await both_on(team)
+    text = np.format_persona({"system_prompt": "You are Dev."}, None, (await c.get(f"/api/agents/{team['dev']}/protocol", params={"task_id": old})).json())
+    assert "Do not ask a person for approval" not in text and np.MULTI_HUMAN_STEERING in text and "New tasks in this project run by themselves" in text
+    alone = np.format_persona({"system_prompt": "You are Dev."}, None, (await c.get(f"/api/agents/{team['dev']}/protocol", params={"task_id": await make(team)})).json())
+    assert "definition-of-done outranks chat steering" not in alone and "messages outrank its definition-of-done" in alone

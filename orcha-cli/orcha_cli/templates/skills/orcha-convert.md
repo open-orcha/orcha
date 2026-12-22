@@ -28,6 +28,7 @@ User arguments: `$ARGUMENTS`
    ```bash
    curl -fsS -X POST "<api_base_url>/api/requests/<request_id>/convert-to-task" \
      -H 'Content-Type: application/json' \
+     -H "X-Orcha-Run-Token: $ORCHA_RUN_TOKEN" \
      -d '{
        "requester_agent_id": "<my agent_id>",
        "title": "<task title>",

@@ -80,10 +80,14 @@ def on_done_value(by: Optional[str]) -> dict:
             "by": by, "at": qs.now().isoformat(), "source": PROJECT}
 
 
-def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None, request: Any = None,
-          parent: Optional[dict] = None, words: Optional[str] = None, inherit_from: Optional[str] = None) -> dict:
+def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None,
+          parent: Optional[dict] = None, words: Optional[str] = None, said: Optional[list[dict]] = None) -> dict:
     """Give a new task the project's values. Call it after every INSERT INTO tasks, in the same
-    transaction. The root task never comes here. Returns the values the task has now."""
+    transaction. The root task never comes here. Returns the values the task has now.
+
+    An agent's task with no person's words behind it does not run by itself: it still goes to QA, and
+    a person approves it. The routes refuse such a task first (hands_free.origin_of); what is left is
+    a request sent before Autonomy was on, and work the portal starts for an agent."""
     conf = read(cur, str(cid))
     if conf["autonomy"] == OFF and conf["send_to_qa"] == OFF:
         return conf
@@ -94,14 +98,18 @@ def apply(cur, cid: Any, tid: str, *, creator_id: Optional[str] = None, request:
     if conf["autonomy"] == ON:
         from portal_backend import task_intents
 
-        task_intents.record_first(cur, str(cid), tid, creator_id=creator_id, request=request,
-                                  parent=parent, words=words, inherit_from=inherit_from)
+        cur.execute("SELECT workflow_id FROM tasks WHERE id=%s", (tid,))
+        step = cur.fetchone()["workflow_id"]
+        if not task_intents.record_first(cur, str(cid), tid, creator_id=creator_id, parent=parent, words=words, said=said) and not step:
+            cur.execute("UPDATE tasks SET autonomy='off' WHERE id=%s", (tid,))
+            return {**conf, "autonomy": OFF}
     return conf
 
 
-def as_qa_task(cur, tid: str) -> None:
+def as_qa_task(cur, cid: str, tid: str) -> None:
     """A QA run's own task: it keeps the project's Autonomy and never goes to QA itself."""
-    cur.execute("UPDATE tasks SET qa_on_done=NULL WHERE id=%s AND autonomy_source=%s", (tid, PROJECT))
+    cur.execute("UPDATE tasks SET qa_on_done=NULL, autonomy=%s WHERE id=%s AND autonomy_source=%s AND workflow_id IS NULL",
+                (read(cur, cid)["autonomy"], tid, PROJECT))
 
 
 def open_tasks_with_autonomy(cur, cid: str) -> int:
