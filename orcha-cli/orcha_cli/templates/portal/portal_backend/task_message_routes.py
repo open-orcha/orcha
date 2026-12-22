@@ -77,7 +77,7 @@ def post_message(tid: str, body: TaskMessage, request: Request):
                     "author agent isn't a member of this task's container — cannot post",
                 )
             author_kind = arow["kind"]
-            task_intents.refuse_as_person(cur, str(t["container_id"]), body.author_agent_id, request, task=t)
+            task_intents.refuse_as_person(cur, body.author_agent_id, request)
         if body.asks_person is not None and author_kind != "ai":
             raise HTTPException(422, "asks_person is for an agent's post")
         if body.system_notice_key and not body.system_notice:

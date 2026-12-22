@@ -87,7 +87,7 @@ def register_agent(cid: str, body: AgentCreate, request: Request):
         # passes through, mirroring the binding rule's NOT-EXISTS guard.
         creator = _trusted_actor(cur, request, cid, None) or body.created_by_agent_id
         if body.initial_task is not None:
-            task_intents.refuse_as_person(cur, cid, creator, request)
+            task_intents.refuse_as_person(cur, creator, request)
         # Access model: registering agents is owner-or-manage_agents (trusted lane;
         # the CLI's headerless `orcha init` registration is untouched).
         _enforce_grant(cur, request, cid, "manage_agents")

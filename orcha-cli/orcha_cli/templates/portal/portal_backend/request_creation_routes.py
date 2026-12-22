@@ -44,7 +44,7 @@ def create_request(cid: str, body: RequestCreate, request: Request):
         _require_container_active(
             cur, cid, body.requester_agent_id
         )  # GH #24 (was _require_container)
-        task_intents.refuse_as_person(cur, cid, body.requester_agent_id, request)
+        task_intents.refuse_as_person(cur, body.requester_agent_id, request)
         req_ag = _require_agent(cur, body.requester_agent_id)
         _reject_if_retired(cur, body.requester_agent_id)  # ISS-51 [P1]
         if str(req_ag["container_id"]) != cid:

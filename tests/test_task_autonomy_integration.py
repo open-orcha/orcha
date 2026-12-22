@@ -110,9 +110,8 @@ async def test_on_self_completes_and_off_human_completion_records_exact_authorit
     automatic = await make_task(
         "Automatic", "Meet the criteria", assignee_alias="Worker"
     )
-    assert (
-        await _set(client, automatic["id"], owner["agent_id"], "on")
-    ).status_code == 200
+    # Switched on by hand before Send to QA came with it: such a task has no source and accepts its own work.
+    db.execute("UPDATE tasks SET autonomy='on', autonomy_revision=2 WHERE id=%s", (automatic["id"],))
     await _claim(client, worker["agent_id"], work_headers)
     completed = await client.post(
         f"/api/tasks/{automatic['id']}/done",

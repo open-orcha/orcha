@@ -240,10 +240,11 @@ private struct HomeHeader: View {
 
     private var tally: String {
         let t = snapshot.tasks
-        let inProgress = t.filter { $0.status == "in_progress" }.count
-        let verify = t.filter(\.waitsForVerification).count
+        let inProgress = t.filter { $0.displayStatus == "in_progress" }.count
+        let verify = t.filter { $0.waitsForVerification && $0.waitsForPerson == nil }.count
         let inQa = t.filter(\.isInQa).count
-        let blocked = t.filter { $0.status == "blocked" }.count
+        // A task that waits for a person counts as blocked, as in the task list.
+        let blocked = t.filter { $0.displayStatus == "blocked" }.count
         // Same set as the Tasks "Done" filter (completed + cancelled + failed).
         let done = t.filter { TaskScope.of($0.status) == .done }.count
         return "\(inProgress) in progress · \(verify) to verify · \(inQa > 0 ? "\(inQa) in QA · " : "")\(blocked) blocked · \(done) done"

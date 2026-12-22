@@ -1303,7 +1303,7 @@ def start_from_github(cid: str, body: GithubStartBody, request: Request):
         # creator (non-member 403, viewer write-banned); trust-off passes the body actor
         # through unchanged (the self-host convention).
         created_by = trusted_actor(cur, request, cid, body.created_by_agent_id)
-        task_intents.refuse_as_person(cur, cid, created_by, request)
+        task_intents.refuse_as_person(cur, created_by, request)
         _start_assignee(cur, cid, body.assignee_agent_id)
         already_tracked = find_open_gh_task(cur, cid, body.number)
 

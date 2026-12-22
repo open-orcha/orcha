@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui.screens
 import io.openorcha.mobile.domain.inQa
 import io.openorcha.mobile.domain.needsVerify
 import io.openorcha.mobile.domain.qaStoppedReason
+import io.openorcha.mobile.domain.shownStatus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +55,6 @@ import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.domain.ActivityCopy
 import io.openorcha.mobile.domain.CommentExpansion
 import io.openorcha.mobile.domain.MobileUx
-import io.openorcha.mobile.domain.OrchaSelectors
 import io.openorcha.mobile.domain.RequestsView
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.WorkspaceTab
@@ -223,9 +223,10 @@ internal fun homeActiveWork(tasks: List<TaskDto>): List<TaskDto> = tasks
 /** "5 in progress · 2 to verify · 0 blocked · 2 done" — the header's one-line tally.
  *  "done" counts the same set as the Tasks tab's Done pill ([TaskScope.Done]). */
 internal fun homeTally(tasks: List<TaskDto>): String {
-    fun n(s: String) = OrchaSelectors.statusCount(tasks, s)
+    // A task that waits for a person counts as blocked, as in the task list.
+    fun n(s: String) = tasks.count { it.shownStatus == s }
     val inQa = tasks.count { it.inQa }
-    return "${n("in_progress")} in progress · ${tasks.count { it.needsVerify }} to verify · " +
+    return "${n("in_progress")} in progress · ${tasks.count { it.needsVerify && it.waitsForPerson == null }} to verify · " +
         (if (inQa > 0) "$inQa in QA · " else "") +
         "${n("blocked")} blocked · ${tasks.count { TaskScope.of(it.status) == TaskScope.Done }} done"
 }

@@ -142,7 +142,7 @@ def bring_chat_words(tid: str, body: ChatWords, request: Request):
         task = require_task(cur, tid)
         if not task_intents.token_row(cur, request, body.agent_id):
             raise HTTPException(403, "an active run token of this agent is required")
-        cur.execute("""SELECT t.id, t.content, t.author_agent_id, c.container_id, c.agent_id FROM conversation_turns t
+        cur.execute("""SELECT t.id, t.conversation_id, t.seq, t.content, t.author_agent_id, c.container_id, c.agent_id FROM conversation_turns t
                          JOIN conversations c ON c.id=t.conversation_id WHERE t.id=%s AND t.role='human'""", (body.turn_id,))
         turn = cur.fetchone()
         if not turn or str(turn["container_id"]) != str(task["container_id"]) or str(turn["agent_id"]) != body.agent_id:

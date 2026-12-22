@@ -67,7 +67,7 @@ def respond_request(rid: str, body: RequestRespond, request: Request):
         body.responder_agent_id = _trusted_actor(
             cur, request, str(r["container_id"]), body.responder_agent_id
         )
-        task_intents.refuse_as_person(cur, str(r["container_id"]), body.responder_agent_id, request)
+        task_intents.refuse_as_person(cur, body.responder_agent_id, request)
         _reject_if_retired(cur, body.responder_agent_id)  # ISS-51 [P1]
         _require_container_active(
             cur, str(r["container_id"]), body.responder_agent_id

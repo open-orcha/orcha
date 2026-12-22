@@ -2,7 +2,7 @@
 
 from fastapi import HTTPException, Request
 
-from portal_backend import project_defaults, qa_handoff, sql
+from portal_backend import hands_free, project_defaults, qa_handoff, sql, task_intents
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -24,7 +24,9 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
     """Turn Autonomy on or off for one task. ON also turns Send to QA on for it, whatever the project
     settings are, and adds a QA agent when the project has none. Refused while the project's QA tools are
     off (409 qa_tools_required). OFF gives the approvals back to a person. A workflow step and a QA run's
-    own task change only their Autonomy."""
+    own task change only their Autonomy. An agent that already works on it is told to go on. Only a person can
+    do this: a call with an agent's run token gets 403."""
+    task_intents.refuse_agents(request)
     if not valid_uuid(tid):
         raise HTTPException(400, "task_id is not a valid UUID")
     with db_cursor() as (_, cur):
@@ -57,6 +59,8 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
         changed = cur.fetchone()
         if body.autonomy == "off":
             project_defaults.switched_off(cur, task)
+        else:
+            hands_free.switched_on(cur, task)
         log_event(
             cur,
             task["container_id"],

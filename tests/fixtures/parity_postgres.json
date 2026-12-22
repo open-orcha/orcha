@@ -777,6 +777,7 @@
             "started_at": "iso-datetime|null",
             "status": "str",
             "title": "str",
+            "waits_for_person": "null",
             "work_revision": "int",
             "workflow_hidden": "null",
             "workflow_id": "null"
@@ -1189,6 +1190,7 @@
             "started_at": "iso-datetime|null",
             "status": "str",
             "title": "str",
+            "waits_for_person": "null",
             "work_revision": "int",
             "workflow_hidden": "null",
             "workflow_id": "null"
@@ -1810,6 +1812,7 @@
             "started_at": "iso-datetime|null",
             "status": "str",
             "title": "str",
+            "waits_for_person": "null",
             "work_revision": "int",
             "workflow_hidden": "null",
             "workflow_id": "null"

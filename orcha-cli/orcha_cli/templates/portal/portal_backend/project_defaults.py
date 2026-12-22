@@ -131,16 +131,14 @@ def _as_helper(cur, conf: dict, cid: str, tid: str, parent: dict, creator_id: Op
 
 
 def tools_problem() -> Optional[str]:
-    """Why work cannot go to QA here: the QA tools are off. None when they are on, and when this portal
-    cannot tell (it runs without the QA package or the project folder)."""
+    """Why work cannot go to QA here: the QA tools are off or incomplete. None when they work, and when this
+    portal cannot tell (it runs without the QA package or the project folder)."""
     from portal_backend import qa_setup_routes
 
     state = qa_setup_routes.tools_state()
-    if state["tools_on"]:
-        return None
-    if state["can_enable"]:
-        return "The QA tools are off for this project. Turn them on in the Quality tab."
-    return None if state["reason"] in (qa_setup_routes.NO_PACKAGE, qa_setup_routes.NO_FOLDER) else state["reason"]
+    if state["reason"]:
+        return None if state["reason"] in (qa_setup_routes.NO_PACKAGE, qa_setup_routes.NO_FOLDER) else state["reason"]
+    return None if state["tools_on"] else "The QA tools are off for this project. Turn them on in the Quality tab."
 
 
 def require_tools() -> None:

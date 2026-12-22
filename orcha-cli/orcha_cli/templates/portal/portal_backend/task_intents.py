@@ -7,6 +7,7 @@ task gets a copy of its parent's words, so nobody works from a summary alone.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable, Optional
 
 from fastapi import HTTPException
@@ -34,32 +35,37 @@ def token_row(cur, request: Any, agent_id: Optional[str]) -> Optional[dict]:
 
 
 def require_agent_token(cur, cid: str, creator_id: Optional[str], request: Any) -> None:
-    """With the project's Autonomy ON, a call that creates a task says who makes it, and an agent's call
-    carries its own run token: it says whose words the task comes from, and which task it helps. A call
-    with a run token is an agent's, so it never acts as a person. Portal-internal calls are not asked."""
+    """A call that creates a task with an agent's run token never does so as a person. With the project's
+    Autonomy ON, the call also says who makes the task, and an agent's call carries its own run token: it
+    says whose words the task comes from, and which task it helps. Portal-internal calls are not asked."""
     from portal_backend import project_defaults
 
-    if not getattr(request, "scope", {}).get("client") or not project_defaults.autonomy_on(cur, cid):
+    if not getattr(request, "scope", {}).get("client"):
+        return
+    refuse_as_person(cur, creator_id, request)
+    if not project_defaults.autonomy_on(cur, cid):
         return
     if not creator_id:
         raise HTTPException(422, {"code": "creator_required",
                                   "message": "This project has Autonomy on: say who creates this task (created_by_agent_id)."})
-    refuse_as_person(cur, cid, creator_id, request)
     if _kind(cur, creator_id) == "ai" and not token_row(cur, request, creator_id):
         raise HTTPException(403, {"code": "run_token_required",
                                   "message": "This project has Autonomy on: send your run token with this call "
                                              "(header X-Orcha-Run-Token: $ORCHA_RUN_TOKEN), so the task keeps the person's own words."})
 
 
-def refuse_as_person(cur, cid: str, person_id: Optional[str], request: Any, *, task: Optional[dict] = None) -> None:
-    """With the project's Autonomy ON, or on a `task` that runs by itself, words count as a person's, so a
-    call that carries an agent's run token cannot send them as one."""
-    from portal_backend import hands_free, project_defaults
-
-    if run_token(request) and _kind(cur, person_id) == "human" and (
-            project_defaults.autonomy_on(cur, cid) or hands_free.is_hands_free(task)):
+def refuse_as_person(cur, person_id: Optional[str], request: Any) -> None:
+    """A call that carries an agent's run token cannot act as a person, in any project. A person can turn
+    Autonomy on for a task at any time, and what people wrote on it then counts as their words."""
+    if run_token(request) and _kind(cur, person_id) == "human":
         raise HTTPException(403, {"code": "agent_run_as_person",
                                   "message": "This call carries an agent's run token, so it cannot act as a person. Use your own agent id."})
+
+
+def refuse_agents(request: Any) -> None:
+    """A call from an agent's own run can never change what people decide."""
+    if run_token(request):
+        raise HTTPException(403, "only a person can change this setting")
 
 
 def by_person(cur, cid: str, creator_id: Optional[str], request: Any) -> bool:
@@ -164,6 +170,25 @@ def with_question(cur, turn: dict) -> str:
     return turn["content"]
 
 
+def with_thread_question(cur, tid: str, message_id: str, body: str) -> str:
+    """A person's thread post, with the question it answers: the agent's newest post marked `asks_person`
+    since a person last wrote, else the agent's post right before it when that has a question."""
+    cur.execute("""SELECT m.body, m.asks_person, a.kind FROM task_messages m JOIN agents a ON a.id=m.author_id
+                    WHERE m.task_id=%s AND m.id<>%s AND m.created_at <= (SELECT created_at FROM task_messages WHERE id=%s)
+                    ORDER BY m.created_at DESC LIMIT 50""", (tid, message_id, message_id))
+    posts = []
+    for post in cur.fetchall():
+        if post["kind"] == "human":
+            break
+        posts.append(post)
+    marked = next((p for p in posts if p["asks_person"] is not None), None)
+    if marked:
+        return answer(marked["body"], body) if marked["asks_person"] else body
+    if posts and re.search(r"\?(?=[\s\"')*_]|$)", posts[0]["body"] or ""):  # not the "?" of a link
+        return answer(posts[0]["body"], body)
+    return body
+
+
 def copy(cur, source_tid: str, tid: str) -> int:
     rows = of_task(cur, source_tid)
     for r in rows:
@@ -210,7 +235,7 @@ def catch_up(cur, task: dict) -> None:
                     WHERE m.task_id=%s AND a.kind='human' ORDER BY m.created_at""", (tid,))
     for m in cur.fetchall():
         if str(m["id"]) not in known:
-            add(cur, tid, "message", m["body"], author_id=str(m["author_id"]), handled=True, message_id=str(m["id"]), at=m["created_at"])
+            add(cur, tid, "message", with_thread_question(cur, tid, str(m["id"]), m["body"]), author_id=str(m["author_id"]), handled=True, message_id=str(m["id"]), at=m["created_at"])
 
 
 def quote(rows: Iterable[dict], limit: int = 6000) -> str:

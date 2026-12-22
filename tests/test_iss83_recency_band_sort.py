@@ -51,7 +51,7 @@ def test_tasks_sort_uses_shared_control_status_bucket_outer():
     # the status bucket stays the OUTER key when grouped by status
     assert "taskComparator(sortSt, query.group === \"status\")" in tasks, \
         "status bucket is no longer the outer key of the grouped list"
-    assert "const bk = taskBucket(a) - taskBucket(b);" in query and "BUCKET[t.status]" in query, \
+    assert "const bk = taskBucket(a) - taskBucket(b);" in query and "BUCKET[groupOf(t)]" in query, \
         "status bucket accessor dropped — status is no longer outer"
     # SUPERSESSION: the recency-band float is NO LONGER a comparator key.
     assert "recencyBand" not in tasks and "recencyBand" not in query, \

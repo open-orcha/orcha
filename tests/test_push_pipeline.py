@@ -226,7 +226,7 @@ async def test_done_enqueues_task_verify(
 async def test_task_autonomy_on_done_enqueues_nothing(
     client, container, make_agent, make_task, work_headers, trust_proxy, db
 ):
-    """Task ON auto-completes — no human gate, so no needs-you push."""
+    """Task ON goes to QA, then completes — no human gate, so no needs-you push."""
     owner = await _bind_owner(client, container, make_agent)
     await _register(client, TOKEN_A, OCTO)
     dev = await make_agent("dev", "eng")
@@ -238,10 +238,10 @@ async def test_task_autonomy_on_done_enqueues_nothing(
     assert r.status_code == 200, r.text
     r = await client.post(
         f"/api/tasks/{t['task_id']}/done",
-        json={"agent_id": dev["agent_id"], "result": "x"},
+        json={"agent_id": dev["agent_id"], "result": "x", "qa_minutes": 5, "qa_minutes_why": "one line"},
         headers=await work_headers(dev["agent_id"]),
     )
-    assert r.status_code == 200 and r.json()["status"] == "completed"
+    assert r.status_code == 200 and r.json()["waits_for"] == "qa"
     assert _outbox(db) == []
 
 

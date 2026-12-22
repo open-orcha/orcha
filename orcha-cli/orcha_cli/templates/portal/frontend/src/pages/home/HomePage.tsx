@@ -60,6 +60,7 @@ import { plainPreview } from "../needs/plainPreview";
 import { requestAnsweredBy } from "../activity/events";
 import { notifierState } from "../../lib/notifier";
 import { projectStatusMeta } from "../../cloud/projects/projectStatus";
+import { groupOf } from "../tasks/taskQuery";
 import "./overview.css";
 
 /** Non-terminal task statuses — the backend's "open" (everything but completed/cancelled). */
@@ -217,13 +218,13 @@ export function groupByDay(evs: ActEvent[], now: Date = new Date()): { day: stri
   return out;
 }
 
-/* ---- task-status breakdown (exact statuses, never merged) ----------------- */
+/* ---- task-status breakdown (the groups of the task list, never merged) ---- */
 const STATUS_ORDER = ["needs_verification", "in_progress", "ready", "pending", "blocked", "failed", "completed", "cancelled"];
 export function statusBreakdown(tasks: Task[]): { status: string; tasks: Task[] }[] {
   const by = new Map<string, Task[]>();
   // the root/objective task is the project itself, not a unit of work — it is
   // excluded here exactly as it is from "Active work" (one number per fact)
-  tasks.forEach((t) => { if (t.is_root) return; const k = t.status || "unknown"; by.set(k, [...(by.get(k) || []), t]); });
+  tasks.forEach((t) => { if (t.is_root) return; const k = groupOf(t) || "unknown"; by.set(k, [...(by.get(k) || []), t]); });
   const keys = [...by.keys()].sort((a, b) => {
     const ia = STATUS_ORDER.indexOf(a), ib = STATUS_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);

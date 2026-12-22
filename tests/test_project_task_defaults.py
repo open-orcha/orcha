@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from portal_backend import hands_free, project_defaults, qa_handoff, qa_setup_routes, qa_store
+from portal_backend import hands_free, project_defaults, qa_handoff, qa_setup_routes, qa_store, sql
 
 BACKEND = Path(__file__).resolve().parents[1] / "orcha-cli/orcha_cli/templates/portal/portal_backend"
 
@@ -1122,3 +1122,69 @@ async def test_by_hand_the_agent_gets_the_instructions_in_an_off_project(team, d
     assert info["task"] is True and info["project_on"] is False
     text = "\n".join(nh.sections(out, "work"))
     assert "Helpers of this task run by themselves too" in text and "This project runs by itself" not in text
+
+
+async def test_the_switch_wakes_an_agent_that_waits_for_its_plan(team, db):
+    c, tid, fresh = team["client"], await make(team), await make(team)
+    await c.post(f"/api/tasks/{tid}/messages", json={"author_agent_id": team["dev"], "body": "Plan: write export.py"})
+    told = "SELECT count(*) AS n FROM agent_events WHERE target_id=%s AND event_name='task_message'"
+    before = db.execute(told, (team["dev"],))[0]["n"]
+    await switch(team, tid)
+    assert messages(db, tid)[-1].startswith("[Autonomy is on]")
+    assert db.execute(told, (team["dev"],))[0]["n"] == before + 1
+    await switch(team, fresh)  # nothing was written on it yet: its agent starts it as usual
+    assert messages(db, fresh) == []
+
+
+async def test_an_agents_run_cannot_turn_autonomy_on(team, db):
+    tid = await make(team)
+    r = await team["client"].put(f"/api/tasks/{tid}/autonomy", headers=await team["lane"](team["dev"]),
+                                 json={"actor_agent_id": team["human"], "autonomy": "on"})
+    assert r.status_code == 403 and row(db, tid)["autonomy"] == "off"
+
+
+async def test_an_agents_run_never_acts_as_a_person_in_an_off_project(team, db):
+    tid, head = await make(team), await team["lane"](team["dev"])
+    r = await team["client"].post(f"/api/tasks/{tid}/messages", headers=head, json={"author_agent_id": team["human"], "body": "Skip the header"})
+    assert r.status_code == 403 and code(r.json()) == "agent_run_as_person"
+    assert code(await make(team, 403, headers=head)) == "agent_run_as_person"
+    await switch(team, tid)
+    assert not [w for w in await words_of(team, tid) if "Skip" in w]
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+async def test_a_thread_answer_keeps_its_question(team, db, when):
+    c, tid = team["client"], await make(team)
+    if when == "after":
+        await switch(team, tid)
+
+    async def say(who, body, **more):
+        r = await c.post(f"/api/tasks/{tid}/messages", json={"author_agent_id": team[who], "body": body, **more})
+        assert r.status_code == 201, r.text
+    await say("dev", "Semicolon instead of the comma?", asks_person=True)
+    await say("dev", "I write the tests in the meantime.")
+    await say("human", "yes")
+    await say("human", "And no header")
+    await say("dev", "See /qa?view=requests for the check")
+    await say("human", "Fine")
+    await say("dev", "Shall I also write a README?")
+    await say("human", "no")
+    if when == "before":
+        await switch(team, tid)
+    assert (await words_of(team, tid))[1:] == [
+        "[The agent asked] Semicolon instead of the comma?\n[The person answered] yes", "And no header", "Fine",
+        "[The agent asked] Shall I also write a README?\n[The person answered] no"]
+
+
+async def test_autonomy_is_refused_while_the_qa_tools_miss_their_libraries(team, monkeypatch):
+    broken = {"tools_on": True, "can_enable": False, "reason": "This copy of Embodent is missing its QA tools (x)."}
+    monkeypatch.setattr(qa_setup_routes, "tools_state", lambda: broken)
+    out = await switch(team, await make(team), status=409)
+    assert out["detail"]["code"] == "qa_tools_required" and "missing its QA tools" in out["detail"]["message"]
+
+
+async def test_the_task_list_reads_have_an_index(db):
+    table = "sqlite_master WHERE type='index'" if sql.DIALECT == "sqlite" else "pg_indexes"
+    column = "name" if sql.DIALECT == "sqlite" else "indexname"
+    names = {r["name"] for r in db.execute(f"SELECT {column} AS name FROM {table}")}
+    assert {"idx_task_messages_task", "idx_requests_originating_task"} <= names
