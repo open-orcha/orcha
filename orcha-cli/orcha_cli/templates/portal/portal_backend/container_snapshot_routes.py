@@ -13,6 +13,7 @@ from portal_backend.request_ownership import (
     REQUEST_ESCALATION_JOIN,
     _annotate_request_ownership,
 )
+from portal_backend import task_waits
 from portal_backend.task_list_query import _task_list_sql
 
 
@@ -324,7 +325,7 @@ def get_container(
         cur.execute(
             _task_list_sql("t.container_id = %s", task_order), (cid, task_limit, 0)
         )
-        tasks = cur.fetchall()
+        tasks = task_waits.add(cur.fetchall())
 
         # ISS-68: priority-ordered (open→answered→closed), capped request rows.
         # request_open_total mirrors task_open_total above: same query, one extra FILTER

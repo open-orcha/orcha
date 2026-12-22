@@ -33,6 +33,9 @@ User arguments: `$ARGUMENTS`
      -H 'Content-Type: application/json' \
      -d '{"author_agent_id": "<agent_id-or-null>", "body": "<body>"}'
    ```
+   When the post asks a person something and your work waits for the answer, add `"asks_person": true`. The task then
+   shows in the red "Blocked" group until a person writes on the thread. Answered somewhere else, or no longer needed:
+   post again with `"asks_person": false`. Leave it out for an update, a plan or a message to another agent.
    Response: `{"message_id": "...", "task_id": "..."}`
 
 5. **Report** briefly: `posted msg <short-id> on task <short-id>`.

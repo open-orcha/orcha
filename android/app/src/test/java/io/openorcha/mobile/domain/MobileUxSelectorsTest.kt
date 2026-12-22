@@ -130,7 +130,7 @@ class MobileUxSelectorsTest {
     @Test
     fun taskGroupOrderFollowsFlow05() {
         val order = listOf(
-            "in_progress", "blocked", "needs_verification", "ready",
+            "blocked", "in_progress", "needs_verification", "ready",
             "pending", "not_ready", "completed", "cancelled",
         )
         assertEquals(order, order.shuffled().sortedBy { MobileUx.taskGroupRank(it) })

@@ -59,4 +59,14 @@ class TaskAttentionTest {
         assertTrue(plan.copy(autonomy = "off").needsPlanDecision)
         assertFalse(plan.copy(autonomy = "on").needsPlanDecision)
     }
+
+    @Test
+    fun aTaskThatWaitsForAPersonIsBlocked() {
+        val asks = TaskDto(id = "q", title = "x", status = "in_progress", waitsForPerson = io.openorcha.mobile.data.TaskWaitDto("question"))
+        assertEquals("blocked", asks.shownStatus)
+        assertEquals("Answer question", asks.waitTag)
+        val free = asks.copy(waitsForPerson = null)
+        assertEquals("in_progress", free.shownStatus)
+        assertNull(free.waitTag)
+    }
 }

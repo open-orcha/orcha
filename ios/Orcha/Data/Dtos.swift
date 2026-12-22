@@ -161,6 +161,8 @@ struct TaskDto: Decodable, Identifiable {
     /// "project" when the task took Autonomy from the project's setting.
     var autonomySource: String?
     var qaHold: QaHoldDto?
+    /// Set while the task is blocked on a person; nil from a server without the value.
+    var waitsForPerson: TaskWaitDto?
     var workflowId: String?
     var helperParentTaskId: String?
     var helperLevel: Int?
@@ -170,6 +172,7 @@ struct TaskDto: Decodable, Identifiable {
         case autonomyRevision = "autonomy_revision"
         case autonomySource = "autonomy_source"
         case qaHold = "qa_hold"
+        case waitsForPerson = "waits_for_person"
         case workflowId = "workflow_id"
         case helperParentTaskId = "helper_parent_task_id"
         case helperLevel = "helper_level"
@@ -232,6 +235,7 @@ struct TaskDto: Decodable, Identifiable {
         autonomyRevision = (try? c.decodeIfPresent(Int.self, forKey: .autonomyRevision)) ?? nil
         autonomySource = (try? c.decodeIfPresent(String.self, forKey: .autonomySource)) ?? nil
         qaHold = (try? c.decodeIfPresent(QaHoldDto.self, forKey: .qaHold)) ?? nil
+        waitsForPerson = (try? c.decodeIfPresent(TaskWaitDto.self, forKey: .waitsForPerson)) ?? nil
         workflowId = (try? c.decodeIfPresent(String.self, forKey: .workflowId)) ?? nil
         helperParentTaskId = (try? c.decodeIfPresent(String.self, forKey: .helperParentTaskId)) ?? nil
         helperLevel = (try? c.decodeIfPresent(Int.self, forKey: .helperLevel)) ?? nil

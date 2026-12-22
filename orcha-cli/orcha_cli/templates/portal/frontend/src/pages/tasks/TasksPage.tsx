@@ -54,6 +54,7 @@ import {
   activeFilterCount,
   filterTasks,
   keepHideRuns,
+  groupOf,
   groupTasks,
   keyFromSort,
   parseTaskQuery,
@@ -470,7 +471,7 @@ function TasksPageContent() {
   const statusCounts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const x of tasks) {
-      const k = GRP.some((g) => g.k === x.status) ? x.status : "other";
+      const k = GRP.some((g) => g.k === groupOf(x)) ? groupOf(x) : "other";
       c[k] = (c[k] || 0) + 1;
     }
     return c;

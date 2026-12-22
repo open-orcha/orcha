@@ -14,6 +14,11 @@ class TaskMessage(BaseModel):
     system_notice_key: Optional[UUID] = Field(default=None, description="Stable task-scoped retry key for an anonymous system notice; never authorizes a plan or action.")
     author_agent_id: Optional[str] = None
     body: str = Field(..., max_length=MAX_PAYLOAD_LEN)
+    asks_person: Optional[bool] = Field(
+        default=None,
+        description="An agent's post only. true: this post asks a person something, so the task shows as Blocked until a "
+                    "person writes on the thread. false: the question is no longer open. Left out: neither.",
+    )
     # #301: optional attachment refs the client staged via POST .../attachments (uploaded
     # FIRST, then referenced here by stored `id`). Each is re-validated against disk on post
     # (see _validate_attachment_refs) — the client cannot poison the JSONB with arbitrary

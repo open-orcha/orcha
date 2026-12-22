@@ -1,6 +1,6 @@
 """Build the shared compact task-list query used by portal snapshots."""
 
-from portal_backend import sql
+from portal_backend import sql, task_waits
 
 
 def plan_author_sql(message: str) -> str:
@@ -170,5 +170,8 @@ def _task_list_sql(where: str, order: str) -> str:
                       -- (worker_run_tasks — every task a run touched), not the single
                       -- worker_runs.task_id pin, so a run from a multi-task session is counted
                       -- under every task it spanned.
-                      {runs_obj} AS runs
+                      {runs_obj} AS runs,
+                      -- task_waits.add turns these two into waits_for_person
+                      {task_waits.question_sql()} AS open_question,
+                      {task_waits.request_sql()} AS open_person_request
                FROM tasks t WHERE {where} {order} LIMIT %s OFFSET %s"""

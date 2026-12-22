@@ -66,6 +66,13 @@ struct QaHoldDto: Decodable, Equatable, Sendable {
     var reason: String?
 }
 
+/// What a person has to do before this task goes on.
+struct TaskWaitDto: Decodable, Equatable, Sendable {
+    /// plan | question | qa_stopped
+    var reason: String
+    var text: String?
+}
+
 /// `PUT /api/tasks/{tid}/autonomy`.
 struct TaskAutonomyResultDto: Decodable, Equatable, Sendable {
     let autonomy: String

@@ -169,3 +169,18 @@ describe("shortAgo (row time column)", () => {
     expect(shortAgo("—")).toBe("");
   });
 });
+
+describe("tasks that wait for a person", () => {
+  const wait = { reason: "question" as const, text: "Comma or semicolon?", since: null, message_id: null };
+  const asks = { ...T("a", "in_progress", 1), waits_for_person: wait };
+  const stopped = { ...T("b", "needs_verification", 1), waits_for_person: { ...wait, reason: "qa_stopped" as const } };
+  const plain = T("c", "in_progress", 1);
+  it("are listed in Blocked, the first group, and in no other", () => {
+    const g = groupTasks([plain, asks, stopped, T("d", "needs_verification", 1)], "status");
+    expect(g.map((x) => [x.k, x.items.map((t) => t.id)])).toEqual([["blocked", ["a", "b"]], ["needs_verification", ["d"]], ["in_progress", ["c"]]]);
+  });
+  it("answer to the Blocked filter", () => {
+    expect(filterTasks([plain, asks, stopped], parseTaskQuery("?status=blocked")).map((t) => t.id)).toEqual(["a", "b"]);
+    expect(filterTasks([plain, asks, stopped], parseTaskQuery("?status=in_progress")).map((t) => t.id)).toEqual(["c"]);
+  });
+});

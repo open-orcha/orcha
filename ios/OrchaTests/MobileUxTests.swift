@@ -121,7 +121,7 @@ private let fixedNow = Date(timeIntervalSince1970: 1_751_400_000)
 
     @Test func taskGroupOrderFollowsFlow05() {
         let order = [
-            "in_progress", "blocked", "needs_verification", "ready",
+            "blocked", "in_progress", "needs_verification", "ready",
             "pending", "not_ready", "completed", "cancelled",
         ]
         #expect(order.shuffled().sorted { MobileUx.taskGroupRank($0) < MobileUx.taskGroupRank($1) } == order)

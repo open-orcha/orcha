@@ -21,12 +21,12 @@ import { sortState, type SortState } from "../../lib/sort";
 import { isRunTaskRow } from "../qa/runTask/model";
 
 export const GROUP_ORDER: { k: string; label: string }[] = [
+  { k: "blocked", label: "Blocked" }, // waits for a person: a plan, a question or a QA stop
   { k: "needs_verification", label: "Needs verification" },
   { k: "in_progress", label: "In progress" },
   { k: "ready", label: "Ready" },
   { k: "pending", label: "Pending" },
   { k: "not_ready", label: "Not ready" }, // holds, drafts and workflow owner decisions
-  { k: "blocked", label: "Blocked" },
   { k: "failed", label: "Failed" },
   { k: "completed", label: "Completed" },
   { k: "cancelled", label: "Cancelled" },
@@ -35,9 +35,11 @@ export const KNOWN_STATUSES = GROUP_ORDER.map((g) => g.k);
 
 // ISS-37 / ISS-331 status bucket (outer sort key when grouped by status)
 const BUCKET: Record<string, number> = {
-  needs_verification: 0, in_progress: 1, ready: 2, blocked: 3, failed: 3, pending: 4, not_ready: 4, completed: 5, cancelled: 6,
+  blocked: -1, needs_verification: 0, in_progress: 1, ready: 2, failed: 3, pending: 4, not_ready: 4, completed: 5, cancelled: 6,
 };
-export const taskBucket = (t: Task) => BUCKET[t.status] ?? 9;
+/** The status group a task is listed in: Blocked while it waits for a person, else its own status. */
+export const groupOf = (t: Task): string => (t.waits_for_person ? "blocked" : t.status);
+export const taskBucket = (t: Task) => BUCKET[groupOf(t)] ?? 9;
 export const taskTime = (t: Task) => Date.parse(t.created_at || "") || 0;
 export const taskPrio = (t: Task) => {
   const n = Number(t.priority ?? 100);
@@ -202,8 +204,8 @@ export function filterTasks(tasks: Task[], q: TaskQuery, runIds?: ReadonlySet<st
   return tasks.filter((t) => {
     if (q.hideRuns && isRunTaskRow(t, runIds)) return false;
     if (q.status.length) {
-      const inKnown = KNOWN_STATUSES.includes(t.status);
-      if (!(q.status.includes(t.status) || (!inKnown && q.status.includes("other")))) return false;
+      const inKnown = KNOWN_STATUSES.includes(groupOf(t));
+      if (!(q.status.includes(groupOf(t)) || (!inKnown && q.status.includes("other")))) return false;
     }
     if (q.assignee) {
       if (q.assignee === "none") {
@@ -237,7 +239,7 @@ export function groupTasks(sorted: Task[], group: GroupKey): TaskGroup[] {
   }
   const grouped = new Set<string>();
   const groups = GROUP_ORDER.map((g) => {
-    const items = sorted.filter((x) => x.status === g.k);
+    const items = sorted.filter((x) => groupOf(x) === g.k);
     items.forEach((x) => grouped.add(x.id));
     return { ...g, items };
   }).filter((g) => g.items.length);

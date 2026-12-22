@@ -64,6 +64,16 @@ extension TaskDto {
         return reason.isEmpty ? "QA stopped. This task needs you." : "QA stopped: \(reason)"
     }
 
-    /// The status to show and group by: "in_qa" for a task held for QA.
-    var displayStatus: String { isInQa ? "in_qa" : status }
+    /// The status to show and group by: "blocked" while a person has to act, "in_qa" for a task held for QA.
+    var displayStatus: String { waitsForPerson != nil ? "blocked" : isInQa ? "in_qa" : status }
+
+    /// What a blocked task waits for, in two words.
+    var waitTag: String? {
+        switch waitsForPerson?.reason {
+        case "plan": "Approve plan"
+        case "question": "Answer question"
+        case "qa_stopped": "QA stopped"
+        default: nil
+        }
+    }
 }

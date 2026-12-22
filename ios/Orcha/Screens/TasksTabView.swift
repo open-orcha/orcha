@@ -298,7 +298,8 @@ struct TaskListRow: View {
                     Text(task.shortId)
                         .ltype(.mono)
                         .foregroundStyle(p.faint)
-                    if isPlanWaiting(task) { LTag("Plan waiting", tint: p.violet) }
+                    if let wait = task.waitTag { LTag(wait, tint: p.danger) }
+                    else if isPlanWaiting(task) { LTag("Plan waiting", tint: p.violet) }
                     if task.waitsForVerification { LTag("Review", tint: p.ok) }
                     if task.isInQa { LTag("In QA", tint: p.violet) }
                     if !task.dependsOn.isEmpty { LTag("Waits on \(task.dependsOn.count)", tint: p.warn) }

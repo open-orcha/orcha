@@ -149,6 +149,8 @@ data class TaskDto(
     @SerialName("qa_hold")
     @Serializable(with = FlexibleQaHoldSerializer::class)
     val qaHold: QaHoldDto? = null,
+    /** Set while the task is blocked on a person; null on a server that does not send it. */
+    @SerialName("waits_for_person") val waitsForPerson: TaskWaitDto? = null,
     @SerialName("workflow_id") val workflowId: String? = null,
     @SerialName("helper_parent_task_id") val helperParentTaskId: String? = null,
     @SerialName("helper_level") val helperLevel: Int? = null,
