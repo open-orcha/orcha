@@ -907,6 +907,24 @@ async def test_an_answer_keeps_its_question(team, db):
     assert await words_of(team, tid) == ["[The agent asked] May I rewrite the export?\n[The person answered] Yes"]
 
 
+async def test_a_chat_reply_keeps_its_question(team, db):
+    c = team["client"]
+    await both_on(team)
+    conv = (await c.post(f"/api/agents/{team['dev']}/conversations", json={"actor_agent_id": team["human"]})).json()
+    cid = conv.get("conversation_id") or conv["conversation"]["id"]
+    run = str(db.execute("INSERT INTO worker_runs(agent_id) VALUES (%s) RETURNING run_id", (team["dev"],))[0]["run_id"])
+    for role, text in (("human", "Fix the export"), ("agent", "Working on it."), ("human", "Thanks"),
+                       ("agent", "Should it be CSV?"), ("human", "Yes")):
+        r = await c.post(f"/api/conversations/{cid}/turns", json={
+            "role": role, "author_agent_id": team["human"] if role == "human" else team["dev"], "content": text,
+            "run_id": None if role == "human" else run})
+        assert r.status_code in (200, 201), r.text
+    token = (await c.post(f"/api/agents/{team['dev']}/embodiment-tokens", json={"lane": "conversation", "kind": "resident"})).json()["run_token"]
+    tid = await make(team, headers={"X-Orcha-Run-Token": token}, created_by_agent_id=team["dev"])
+    assert await words_of(team, tid) == ["Fix the export", "Thanks",
+                                         "[The agent asked] Should it be CSV?\n[The person answered] Yes"]
+
+
 async def test_qa_is_free_after_the_work_goes_back(team, db):
     await both_on(team)
     tid = await make(team)

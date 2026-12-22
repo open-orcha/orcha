@@ -196,8 +196,7 @@ def _from_request(cur, cid: str, agent_id: str, rid: str, depth: int = 0) -> Opt
     if task_intents._kind(cur, asker) == "human":
         return {"parent": None, "said": [{"body": row["payload"], "author_id": asker, "request_id": rid}]}
     if asker == agent_id and task_intents._kind(cur, target) == "human" and (row["response"] or "").strip():
-        return {"parent": None, "said": [{"body": f"[The agent asked] {row['payload']}\n[The person answered] {row['response']}",
-                                          "author_id": target, "request_id": rid}]}
+        return {"parent": None, "said": [{"body": task_intents.answer(row["payload"], row["response"]), "author_id": target, "request_id": rid}]}
     if row["originating_task_id"]:
         task = _task(cur, str(row["originating_task_id"]))
         if is_hands_free(task):
@@ -270,7 +269,7 @@ def origin_of(cur, cid: str, creator_id: Optional[str], request: Any, *, helper_
         if out:
             return out
     if token and token["lane"] == "conversation":
-        said = [{"body": t["content"], "author_id": str(t["author_agent_id"]), "turn_id": str(t["id"]), "at": qs.iso(t["created_at"])}
+        said = [{"body": task_intents.with_question(cur, t), "author_id": str(t["author_agent_id"]), "turn_id": str(t["id"]), "at": qs.iso(t["created_at"])}
                 for t in task_intents._asking_turns(cur, str(creator_id))]
     if not said and refuse:
         raise HTTPException(409, {"code": "persons_words_required",
