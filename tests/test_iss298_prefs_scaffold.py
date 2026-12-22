@@ -61,7 +61,7 @@ def test_template_asset_ships_task_only_autonomy_rules():
     assert text.strip()
     assert "Task autonomy is the only approval authority" in text
     assert "exactly two states" in text
-    assert "new tasks default to `off`" in text
+    assert "which is `off` until a person turns it on in Project settings" in text
     assert "Only the human project owner may change" in text
     assert "human-only\nworkflow Finish action" in text
     assert "task autonomy never grants merge" in text.lower() or \

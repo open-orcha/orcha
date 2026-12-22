@@ -24,6 +24,9 @@ import { ON_FAIL } from "./words";
 import { finishProjectLine } from "../runTask/finishing";
 
 export interface SendToQaTask {
+  /** mig 106: the task took the project's Autonomy / Send to QA */
+  autonomy_source?: string | null;
+  autonomy?: string;
   id: string;
   title: string;
   definition_of_done?: string | null;

@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, Request
 
+from portal_backend import hands_free
 from portal_backend import sql
 from portal_backend.agent_status import bump_agent, log_event
 from portal_backend.application import app
@@ -108,6 +109,8 @@ def post_message(tid: str, body: TaskMessage, request: Request):
             (tid, body.author_agent_id, body.body, json.dumps(attachments)),
         )
         mid = str(cur.fetchone()["id"])
+        if author_kind == "human":
+            hands_free.person_wrote(cur, t, body.author_agent_id, body.body, mid)
         if body.system_notice_key:
             cur.execute('INSERT INTO system_notice_receipts(task_id,notice_key,message_id,body_digest) '
                         'VALUES (%s,%s,%s,%s)', (tid, str(body.system_notice_key), mid, notice_digest))

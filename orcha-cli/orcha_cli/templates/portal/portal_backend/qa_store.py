@@ -103,7 +103,7 @@ _JSON_COLS = {
 }
 #: JSON columns that are NULL until written (sessions).
 _NULLABLE_JSON = ("briefing", "charter", "result", "rect", "model", "examples", "check_fix", "timing", "crawl_queue", "build", "triage",
-                  "conditions")
+                  "conditions", "time_plan")
 
 
 def public(row: Optional[dict], drop: Iterable[str] = ()) -> Optional[dict]:

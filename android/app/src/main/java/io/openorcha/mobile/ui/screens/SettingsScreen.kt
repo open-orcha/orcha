@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.SnackbarHost
@@ -131,6 +132,8 @@ fun SettingsScreen(
     onRepoChanged: (String?) -> Unit = {},
     // After the project icon saves, so the caller can refresh the snapshot (optional).
     onIconChanged: () -> Unit = {},
+    // After the settings for new tasks save, so open tasks and a new QA agent show (optional).
+    onTaskDefaultsChanged: () -> Unit = {},
 ) {
     val p = Orcha.palette
     val context = LocalContext.current
@@ -164,6 +167,9 @@ fun SettingsScreen(
         val sel = selected ?: return@LaunchedEffect
         members = runCatching { InboxApi.members(sel.baseUrl, sel.id) }.getOrNull()
     }
+    // Settings for new tasks: hidden while they load and on a server without them.
+    val taskDefaults = rememberTaskDefaults(selected, onTaskDefaultsChanged)
+    val taskDefaultsState by taskDefaults.state.collectAsState()
     if (selected != null && subPage == "notifications") {
         InboxNotificationPrefsScreen(selected, onBack = { subPage = null })
         return
@@ -231,6 +237,9 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+                if (taskDefaultsState.visible) {
+                    item(key = "new-tasks") { NewTasksSection(taskDefaultsState, taskDefaults) }
                 }
                 if (snapshot != null) {
                     item {
@@ -438,6 +447,7 @@ fun SettingsScreen(
             onSetWakes = { onSetWakes?.invoke(it) },
         )
     }
+    TaskDefaultsQuestions(taskDefaultsState, taskDefaults, snapshot?.agents.orEmpty())
     if (showIconSheet && selected != null) {
         ProjectIconSheet(
             container = selected,

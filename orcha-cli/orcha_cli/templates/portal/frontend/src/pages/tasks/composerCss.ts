@@ -37,6 +37,7 @@ export const composerCss = String.raw`
 
   /* property chips — rounded-full, 1px border (D8) */
   .nt-props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .nt-alone { margin: 0; padding: 6px 0 0; color: var(--v2-text-2); font-size: var(--v2-fs-small, 12px); }
   .nt-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 260px; padding: 0 10px;
     border: 1px solid var(--v2-border); border-radius: var(--v2-radius-full); background: transparent; color: var(--v2-text-2);
     font: inherit; font-size: var(--v2-fs-meta); font-weight: var(--v2-fw-medium); cursor: pointer; white-space: nowrap; }

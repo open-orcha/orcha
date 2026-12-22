@@ -4,6 +4,7 @@ package io.openorcha.mobile.ui.screens
    of the selected workspace, with per-device recent searches; result rows deep-link
    to the existing detail routes. */
 
+import io.openorcha.mobile.domain.shownStatus
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -188,7 +189,7 @@ internal fun SearchTab(
 private fun SearchTaskRow(task: TaskDto, onClick: () -> Unit) {
     LinearListRow(
         title = task.title,
-        subtitle = MobileUx.statusCopy(task.status),
+        subtitle = MobileUx.statusCopy(task.shownStatus),
         onClick = onClick,
         leading = {
             androidx.compose.foundation.layout.Row(
@@ -196,7 +197,7 @@ private fun SearchTaskRow(task: TaskDto, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(LSpace.s),
             ) {
                 LPriorityGlyph(task.priority)
-                LStatusGlyph(task.status)
+                LStatusGlyph(task.shownStatus)
             }
         },
         trailingText = task.shortId,

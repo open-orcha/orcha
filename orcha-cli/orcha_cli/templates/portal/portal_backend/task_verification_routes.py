@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, Request
 
+from portal_backend import hands_free
 from portal_backend import sql
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.application import app
@@ -164,6 +165,7 @@ def verify_task(tid: str, body: TaskVerify, request: Request):
                 human_review_authorized=True,
                 permission_source="human_verification",
             )
+            hands_free.verified(cur, t, body.actor_agent_id, True, body.feedback)
             unblocked = _complete_and_unblock_getter()(cur, t["container_id"], tid)
 
             # #288/ISS-59: an approval may carry a verifier NOTE (e.g. "please do the
@@ -224,6 +226,7 @@ def verify_task(tid: str, body: TaskVerify, request: Request):
                 (tid,),
             )
             restored = [str(r["agent_id"]) for r in cur.fetchall()]
+            hands_free.verified(cur, t, body.actor_agent_id, False, body.feedback)
             for aid in restored:
                 recompute_agent_status(cur, aid)
             if body.feedback:

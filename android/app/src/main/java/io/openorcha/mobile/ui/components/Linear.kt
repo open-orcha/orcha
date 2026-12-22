@@ -652,6 +652,7 @@ fun lStatusStyle(status: String): Pair<LStatusKind, LStatusTone> = when (status.
     "awaiting_request", "paused", "rate_limited", "waiting" -> LStatusKind.Paused to LStatusTone.Warn
     "awaiting_human" -> LStatusKind.Attention to LStatusTone.Warn
     "needs_verification", "review", "in_review", "needs_review", "verifying" -> LStatusKind.Review to LStatusTone.Review
+    "in_qa" -> LStatusKind.Review to LStatusTone.Accent
     "completed", "answered", "verified", "done", "merged", "passed", "resolved" -> LStatusKind.Done to LStatusTone.Done
     "blocked" -> LStatusKind.Blocked to LStatusTone.Danger
     "failed", "error" -> LStatusKind.Failed to LStatusTone.Danger
@@ -681,6 +682,7 @@ fun lStatusLabel(status: String): String = when (status.lowercase()) {
     "awaiting_request" -> "Waiting"
     "awaiting_human" -> "Needs human"
     "needs_verification" -> "Needs verification"
+    "in_qa" -> "In QA"
     "completed" -> "Completed"
     "cancelled" -> "Cancelled"
     "failed" -> "Failed"

@@ -108,7 +108,8 @@ export function TaskQaSection({ taskId, task }: { taskId: string; task?: SendToQ
   const q: TaskQa | null = res.data;
   // The QA task itself lists the request it serves; only the work it tests goes to QA.
   const canSend = !!task && !requests.some((r) => r.qa_task_id === taskId);
-  const toggle = !!cid && !!q && hasApp && canSend && !task!.workflow_id && !task!.is_root && !FINISHED.includes(task!.status ?? "");
+  const fromProject = task?.autonomy_source === "project";
+  const toggle = !!cid && !!q && (hasApp || fromProject) && canSend && !task!.workflow_id && !task!.is_root && !FINISHED.includes(task!.status ?? "");
   const onDoneValue = onDone ? onDone.value : readOnDone(q?.on_done);
   if (taskQaIsEmpty(q) && !toggle) return null;
   const qa = q!;
@@ -125,7 +126,7 @@ export function TaskQaSection({ taskId, task }: { taskId: string; task?: SendToQ
           : <Tooltip label={auth.reason || "Only a person can send work to QA from here"} placement="bottom"><Button size="sm" variant="ghost" icon="phone" disabled>Send to QA</Button></Tooltip>) : null}
       </div>
       {sending && canSend ? <SendToQaDialog task={task!} onClose={() => setSending(false)} /> : null}
-      {toggle ? <OnDoneRow cid={cid!} taskId={taskId} value={onDoneValue} onChange={(value) => setOnDone({ value })} /> : null}
+      {toggle ? <OnDoneRow cid={cid!} taskId={taskId} value={onDoneValue} needed={fromProject && task?.autonomy === "on"} onChange={(value) => setOnDone({ value })} /> : null}
       {finish?.finished ? <FinishedAlone d={finish} /> : null}
       {requests.length ? (
         <ul className="qa-plain qa-taskqa-list" aria-label="QA requests">

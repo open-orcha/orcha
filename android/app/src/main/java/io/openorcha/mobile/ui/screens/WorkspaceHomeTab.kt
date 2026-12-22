@@ -1,5 +1,8 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.domain.inQa
+import io.openorcha.mobile.domain.needsVerify
+import io.openorcha.mobile.domain.qaStoppedReason
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -221,7 +224,9 @@ internal fun homeActiveWork(tasks: List<TaskDto>): List<TaskDto> = tasks
  *  "done" counts the same set as the Tasks tab's Done pill ([TaskScope.Done]). */
 internal fun homeTally(tasks: List<TaskDto>): String {
     fun n(s: String) = OrchaSelectors.statusCount(tasks, s)
-    return "${n("in_progress")} in progress · ${n("needs_verification")} to verify · " +
+    val inQa = tasks.count { it.inQa }
+    return "${n("in_progress")} in progress · ${tasks.count { it.needsVerify }} to verify · " +
+        (if (inQa > 0) "$inQa in QA · " else "") +
         "${n("blocked")} blocked · ${tasks.count { TaskScope.of(it.status) == TaskScope.Done }} done"
 }
 
@@ -357,6 +362,8 @@ private fun TrailingMeta(tag: String, tint: androidx.compose.ui.graphics.Color, 
 private fun NeedsYouTaskRow(task: TaskDto, kind: String, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
     LRow(
         title = task.title,
+        // Why QA stopped, when it did: the person decides now.
+        subtitle = task.qaStoppedReason,
         onClick = onClick,
         leading = { LStatusGlyph(task.status) },
         trailing = { TrailingMeta(kind, tint, task.planMessage?.createdAt ?: task.startedAt ?: task.createdAt) },

@@ -28,6 +28,7 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from portal_backend import sql
+from portal_backend.hands_free import waits_for_qa
 from portal_backend.task_list_query import PLAN_CUTOFF_SQL, PLAN_GATE_OPEN_SQL, PLAN_ROUND_ORDER_SQL, plan_candidate_sql
 
 # The acting-human resolution result for one container.
@@ -91,7 +92,7 @@ def needs_you_by_container(
     # Candidate tasks: needs_verification, or an undecided in-progress task with an
     # agent-authored opening plan (task_list_query plan_message / plan_decision).
     cur.execute(
-        """SELECT t.id, t.container_id, t.status, t.autonomy, t.reviewer_agent_id,
+        """SELECT t.id, t.container_id, t.status, t.autonomy, t.reviewer_agent_id, t.qa_hold,
                   EXISTS (SELECT 1 FROM agents ra WHERE ra.id = t.reviewer_agent_id)
                     AS reviewer_exists,
                   (SELECT ma.alias FROM (SELECT """ + PLAN_CUTOFF_SQL + """ AS c) pc
@@ -131,6 +132,8 @@ def needs_you_by_container(
             if t["autonomy"] != "on":
                 kind = "plan"
         elif t["status"] == "needs_verification":
+            if waits_for_qa(t):
+                continue  # held for QA (mig 106): nobody is asked for anything
             kind = "verify"
         if kind and not _task_for_other(t, acting):
             out[cid][kind] += 1

@@ -2,6 +2,11 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns task detail presentation and its approval and close entry points. */
 
+import io.openorcha.mobile.domain.inQa
+import io.openorcha.mobile.domain.needsVerify
+import io.openorcha.mobile.domain.qaStoppedReason
+import io.openorcha.mobile.domain.shownStatus
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -159,7 +164,7 @@ fun TaskDetailScreen(
     /** W16 "Open task controls" → the workflow task sheet (W06). */
     onOpenTaskControls: (() -> Unit)? = null,
     /** W16 "Task authority" section (autonomy switch, approval history); null hides it. */
-    taskAuthority: (@Composable () -> Unit)? = null,
+    taskAuthority: (@Composable (switches: @Composable () -> Unit) -> Unit)? = null,
 ) {
     val p = Orcha.palette
     val task = state.selectedTask
@@ -203,6 +208,7 @@ fun TaskDetailScreen(
             qaOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { quality.loadTaskQa(qaCid, qaTid) }
         }
     }
+    val taskRun = rememberTaskRun(container, task, qaRes.value?.onDone)
     val dlv by deliverables.state.collectAsState()
     var openDeliverable by remember { mutableStateOf<DeliverableDto?>(null) }
     LaunchedEffect(task?.id, task?.status, container?.baseUrl) {
@@ -372,8 +378,27 @@ fun TaskDetailScreen(
                     }
                 }
             }
-            taskAuthority?.let { section -> item(key = "authority") { section() } }
-            if (task.status == "needs_verification" && !member) {
+            taskAuthority?.let { section -> item(key = "authority") {
+                section {
+                    if (container != null) {
+                        TaskRunSwitches(
+                            task = task,
+                            onDone = qaRes.value?.onDone,
+                            controller = taskRun,
+                            hasHuman = container.humanAgentId != null,
+                            memberRole = actingHuman?.memberRole,
+                            onAutonomySaved = { onTaskChanged?.invoke() ?: onRefresh() },
+                            onQaSaved = { if (quality != null && qaCid != null && qaTid != null) qaScope.launch { quality.loadTaskQa(qaCid, qaTid) } },
+                            // A loaded workflow draws its own Autonomy switch in this section.
+                            showAutonomy = workflow == null,
+                        )
+                    }
+                }
+            } }
+            if (task.inQa && !member) {
+                item(key = "in-qa") { InQaCard(task) }
+            }
+            if (task.needsVerify && !member) {
                 item(key = "verify") {
                     VerificationCard(
                         task = task,
@@ -393,7 +418,7 @@ fun TaskDetailScreen(
                     )
                 }
             }
-            if (task.status != "needs_verification" && TaskInsightsUx.managerReviewLine(task.managerReview) != null) {
+            if (!task.needsVerify && TaskInsightsUx.managerReviewLine(task.managerReview) != null) {
                 item(key = "mgr") { LCard(padding = LSpace.l) { ManagerReviewNote(task, reviewerName(task, agents)) } }
             }
             if (isPlanWaiting(task)) {
@@ -402,7 +427,7 @@ fun TaskDetailScreen(
             task.description?.takeIf { it.isNotBlank() }?.let {
                 item(key = "desc") { MarkdownText(it) }
             }
-            if (task.status != "needs_verification") {
+            if (!task.needsVerify) {
                 item(key = "dod") { DoneWhenBlock(task.definitionOfDone) }
             }
             item(key = "props") {
@@ -464,7 +489,7 @@ fun TaskDetailScreen(
         onDismiss = { closing = false },
         onClose = { closing = false; onCancelTask(closeReason.ifBlank { null }) },
     )
-    if (showVerify && task != null) {
+    if (showVerify && task != null && task.needsVerify) {
         VerifySheet(task, state.actionInFlight, onDismiss = { showVerify = false }, startRejecting = verifyRejecting) { approve, feedback ->
             showVerify = false; onVerify(approve, feedback)
         }
@@ -586,11 +611,11 @@ private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AnimatedContent(
-                        task.status,
+                        task.shownStatus,
                         transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith fadeOut() },
                         label = "status-glyph",
                     ) { LStatusGlyph(it, size = 15.dp) }
-                    Text(MobileUx.statusCopy(task.status).capitalizedFirst(), style = meta, color = p.text2, maxLines = 1)
+                    Text(MobileUx.statusCopy(task.shownStatus).capitalizedFirst(), style = meta, color = p.text2, maxLines = 1)
                 }
                 dot()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -633,6 +658,28 @@ private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
 
 /* ---------- verification + plan cards ---------- */
 
+/** Finished, and QA tests it: what happens now, with nothing for the person to press. */
+@Composable
+internal fun InQaCard(task: TaskDto) {
+    val p = Orcha.palette
+    LCard(padding = LSpace.l) {
+        Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+                LStatusGlyph(task.shownStatus, Modifier.clearAndSetSemantics {}, size = 14.dp)
+                Text("In QA", style = ltype(LType.Headline), color = p.text, modifier = Modifier.semantics { heading() })
+            }
+            Text(
+                if (task.qaHold?.state == "retry") "QA gave no result, so it tests this work again. You have nothing to do now."
+                else "QA tests this work. You have nothing to do now.",
+                style = ltype(LType.Body), color = p.text2,
+            )
+            task.qaHold?.failed?.takeIf { it > 0 }?.let {
+                Text(if (it == 1) "1 failed round so far" else "$it failed rounds so far", style = ltype(LType.Meta), color = p.muted)
+            }
+        }
+    }
+}
+
 @Composable
 private fun VerificationCard(
     task: TaskDto,
@@ -652,6 +699,7 @@ private fun VerificationCard(
                 LStatusGlyph("needs_verification", size = 14.dp)
                 Text("Awaiting your verification", style = ltype(LType.Headline), color = p.text, modifier = Modifier.semantics { heading() })
             }
+            task.qaStoppedReason?.let { Banner(BannerKind.Warn, "QA stopped. $it") }
             (task.result ?: task.messageSummary?.last?.body)?.let(ActivityCopy::humanize)?.takeIf { it.isNotBlank() }?.let { result ->
                 val reveal = rememberCommentReveal()
                 Column(Modifier.commentRevealTarget(reveal), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -757,8 +805,8 @@ private fun TaskPropertiesSection(
     LSection("Properties") {
         LCard(padding = 0.dp) {
             PropertyRow("Status") {
-                LStatusGlyph(task.status, size = 13.dp)
-                Text(MobileUx.statusCopy(task.status), style = ltype(LType.Meta), color = p.text)
+                LStatusGlyph(task.shownStatus, size = 13.dp)
+                Text(MobileUx.statusCopy(task.shownStatus), style = ltype(LType.Meta), color = p.text)
             }
             LDivider()
             PropertyRow("Priority") {
@@ -846,7 +894,7 @@ private fun DependenciesSection(dependsOn: List<String>, tasks: List<TaskDto>, o
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LStatusGlyph(dep?.status ?: "pending", size = 14.dp)
+                    LStatusGlyph(dep?.shownStatus ?: "pending", size = 14.dp)
                     Text(dep?.title ?: depId, style = ltype(LType.Body), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(dep?.shortId ?: "", style = ltype(LType.Mono), color = p.faint)
                 }

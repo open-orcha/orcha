@@ -93,6 +93,10 @@
 .set-agent-limit-n:focus-visible { outline: none; border-color: var(--v2-border-strong); box-shadow: var(--v2-focus-ring); }
 .set-agent-limit-n[aria-invalid="true"] { border-color: var(--v2-danger); }
 .set-agent-limit-n:disabled { opacity: .55; cursor: not-allowed; }
+.set-agent-limit output { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.set-td-pick { display: flex; align-items: center; gap: 8px; }
+.set-td-pick select { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid var(--v2-border); border-radius: var(--v2-radius-control);
+  background: var(--v2-surface); color: var(--v2-text); font: inherit; }
 
 /* General › Objective — inline editor (the value is the control) */
 .set-obj-view { display: block; box-sizing: border-box; margin: -4px -6px; padding: 4px 6px; width: calc(100% + 12px);

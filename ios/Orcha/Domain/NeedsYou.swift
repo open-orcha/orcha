@@ -22,6 +22,7 @@ enum NeedsYouItem: Identifiable {
 }
 
 enum NeedsYou {
+    /// A task held for QA is not in the list until QA stops and asks for a person.
     /// QA rows first (as drawn on the `home` board), then plans, verifications and requests.
     /// Until the server gives one needs-you list (G1), QA adds one row per time limit that
     /// waits for a person and one "Review N draft scenarios" row.
@@ -31,8 +32,8 @@ enum NeedsYou {
             out += qa.waitingRequests.map(NeedsYouItem.qaTimeLimit)
             if qa.draftCount > 0 { out.append(.qaDrafts(count: qa.draftCount, platforms: qa.draftPlatforms)) }
         }
-        out += tasks.filter { $0.status == "in_progress" && $0.planMessage != nil && $0.planDecision == nil }.map(NeedsYouItem.plan)
-        out += tasks.filter { $0.status == "needs_verification" }.map(NeedsYouItem.verify)
+        out += tasks.filter(\.waitsForPlanApproval).map(NeedsYouItem.plan)
+        out += tasks.filter(\.waitsForVerification).map(NeedsYouItem.verify)
         out += requests.filter { $0.status == "open" && ($0.targetId == humanId || $0.targetId == nil) }.map(NeedsYouItem.request)
         return out
     }

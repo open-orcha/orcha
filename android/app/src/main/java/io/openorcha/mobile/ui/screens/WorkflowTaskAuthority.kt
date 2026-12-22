@@ -32,8 +32,8 @@ import kotlinx.coroutines.launch
 /*
  * W16 "Task authority" on the task page: the Autonomy switch with its confirmation card
  * (`PUT /api/tasks/{tid}/autonomy`) and "Read approval history" (`GET /api/tasks/{tid}/approvals`).
- * The current value comes from the workflow read (`WorkflowTask.autonomy`); task reads in
- * /openapi.json carry no autonomy field, so standalone tasks get the history only.
+ * A workflow's task keeps its confirmation card here and reads its value from the workflow
+ * (`WorkflowTask.autonomy`); any other task gets the switches of TaskRunSwitches.kt.
  */
 
 @Composable
@@ -44,6 +44,8 @@ internal fun TaskAuthoritySection(
     workflowTask: WorkflowTaskDto?,
     isRoot: Boolean,
     finished: Boolean,
+    /** The task's own switches (TaskRunSwitches.kt), above the approval history. */
+    switches: @Composable () -> Unit = {},
 ) {
     val p = Orcha.palette
     val scope = rememberCoroutineScope()
@@ -116,6 +118,7 @@ internal fun TaskAuthoritySection(
                     LButton("Check current setting", onClick = { error = null; uncertain = false; controller.refreshList() })
                 }
             }
+            switches()
             if (history == null) {
                 LButton(
                     if (historyLoading) "Reading…" else "Read approval history",

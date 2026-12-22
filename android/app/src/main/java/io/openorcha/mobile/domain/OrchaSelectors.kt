@@ -44,10 +44,8 @@ object OrchaSelectors {
     fun needsYou(snapshot: ContainerSnapshot?): NeedsYou {
         if (snapshot == null) return NeedsYou(emptyList(), emptyList(), emptyList())
         val humanId = humanAgent(snapshot)?.id
-        val plans = snapshot.tasks.filter {
-            it.status == "in_progress" && it.planMessage != null && it.planDecision == null
-        }
-        val verifications = snapshot.tasks.filter { it.status == "needs_verification" }
+        val plans = snapshot.tasks.filter { it.needsPlanDecision }
+        val verifications = snapshot.tasks.filter { it.needsVerify }
         val requests = snapshot.requests.filter {
             it.status == "open" && (humanId == null || it.targetId == humanId)
         }

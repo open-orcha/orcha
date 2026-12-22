@@ -2,7 +2,7 @@
 
 from fastapi import HTTPException, Request
 
-from portal_backend import sql
+from portal_backend import hands_free, project_defaults, qa_store, sql
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -41,6 +41,10 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
                 "autonomy_revision": task["autonomy_revision"],
                 "changed": False,
             }
+        if body.autonomy == "on" and task.get("autonomy_source") == project_defaults.PROJECT:
+            own = qa_store._json(task.get("qa_on_done"), None)
+            if not (isinstance(own, dict) and own.get("enabled")) and not task.get("workflow_id"):
+                project_defaults.check_pair("on", "off")
         cur.execute(
             """UPDATE tasks SET autonomy=%s,autonomy_revision=autonomy_revision+1,
                       autonomy_changed_at=%s,autonomy_changed_by=%s
@@ -49,6 +53,8 @@ def update_task_autonomy(tid: str, body: TaskAutonomyUpdate, request: Request):
             (body.autonomy, sql.utcnow(), owner["id"], tid),
         )
         changed = cur.fetchone()
+        if body.autonomy == "off":
+            hands_free.release(cur, task)
         log_event(
             cur,
             task["container_id"],

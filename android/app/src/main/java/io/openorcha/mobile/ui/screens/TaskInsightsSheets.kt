@@ -70,7 +70,7 @@ import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InsightSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun InsightSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = Orcha.palette
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -89,7 +89,7 @@ private fun InsightSheet(title: String, onDismiss: () -> Unit, content: @Composa
 
 /** One radio row: avatar/glyph, title + subtitle, a check when picked. 48dp+ target. */
 @Composable
-private fun PickRow(title: String, sub: String?, selected: Boolean, onClick: () -> Unit, leading: @Composable () -> Unit) {
+internal fun PickRow(title: String, sub: String?, selected: Boolean, onClick: () -> Unit, leading: @Composable () -> Unit) {
     val p = Orcha.palette
     Row(
         Modifier

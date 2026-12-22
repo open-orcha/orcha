@@ -84,6 +84,8 @@ import { SendToQaDialog } from "../qa/requests/SendToQaDialog";
 import { OnDoneFields, useOnDoneDraft } from "../qa/requests/OnDoneControl";
 import { setTaskOnDone } from "../qa/requests/on-done";
 import { TaskAuthority, useWorkflowPlanApproval } from "./TaskAuthority";
+import { inQa, qaStopReason } from "../../lib/qaHold";
+import { getTaskDefaults, type TaskDefaults } from "../../lib/taskDefaults";
 import { pausedById, useContainerBudgets, type AgentBudgetStatus } from "../agents/budget/budgetModel";
 import { BudgetPausedChip } from "../agents/budget/AgentBudgetSection";
 import { logRowText } from "../agents/runlog";
@@ -851,6 +853,17 @@ export function GateSurface({
   const isPlan = pendingPlan(t) && t.autonomy !== "on";
   const isVerify = t.status === "needs_verification";
   if (!isPlan && !isVerify) return null;
+  if (inQa(t)) {
+    return (
+      <div className="wk-decided td-decided" data-kind="in-qa" role="status">
+        <div className="v2-grow">
+          <span className="wk-dt">In QA</span>
+          <span className="wk-dm"> · {t.assignee || "The agent"} finished the work. It completes by itself when QA passes every line. Write on the thread to change something.</span>
+        </div>
+      </div>
+    );
+  }
+  const stopped = qaStopReason(t);
   const pm = isPlan ? planMessageOf(t) : null;
   const h = actor;
   const disabled = !h || busy;
@@ -969,6 +982,12 @@ export function GateSurface({
         ) : null}
       </div>
       <div className="td-g-rows">
+        {stopped ? (
+          <div className="td-g-row field" data-testid="qa-stop-reason">
+            <span className="td-g-k">Why it stopped</span>
+            <div className="td-g-v">{stopped} Reply on the thread to start it again, or decide here.</div>
+          </div>
+        ) : null}
         {isVerify ? <EvidencePack taskId={t.id} defaultOpen={!noDiff} /> : null}
         <div className="td-g-row field">
           <span className="td-g-k">{isPlan ? "Plan" : "Result"}</span>
@@ -2506,7 +2525,17 @@ export function NewTaskModal({ onClose, onCreated, initialAssignee }: {
   const bucket = pri === "custom" ? priorityBucket(customOk ? customN : DEFAULT_PRIORITY) : PRIORITY_BUCKETS.find((b) => b.k === pri) || PRIORITY_BUCKETS[2];
   const projectName = snap?.container?.name || "";
   const qaDraft = useOnDoneDraft(cid || "", null, qaPick === true);
-  const qaOn = qaPick ?? qaDraft.settings.trigger === "always";
+  // mig 106: the project's own values for new tasks; null on an older server
+  const [defaults, setDefaults] = useState<TaskDefaults | null>(null);
+  useEffect(() => {
+    if (!cid) return;
+    const ac = new AbortController();
+    void getTaskDefaults(cid, ac.signal).then((d) => { if (!ac.signal.aborted) setDefaults(d); });
+    return () => ac.abort();
+  }, [cid]);
+  const projectQa = defaults?.send_to_qa === "on";
+  const alone = defaults?.autonomy === "on";
+  const qaOn = qaPick ?? (projectQa || qaDraft.settings.trigger === "always");
   const dirty = !!(title.trim() || desc.trim() || dod.trim() || deps.length || pChain.trim() || pHandoff.trim() || pAutonomy.trim() || pNotes.trim() || qaPick !== null);
   const protoN = [pChain, pHandoff, pAutonomy, pNotes].filter((x) => x.trim()).length;
 
@@ -2578,9 +2607,10 @@ export function NewTaskModal({ onClose, onCreated, initialAssignee }: {
       return;
     }
     setCreating(false);
-    if (r.ok && r.d.task_id && (qaPick !== null || qaOn)) {
+    // The server already gave the task the project's values: only a choice made here is saved.
+    if (r.ok && r.d.task_id && (qaPick !== null || (qaOn && !projectQa))) {
       // Turned off where the project sends every task: "not this one". Left as the project says: nothing to save.
-      const enabled = qaOn ? true : qaDraft.settings.trigger === "manual" ? null : false;
+      const enabled = qaOn ? true : qaDraft.settings.trigger === "manual" && !projectQa ? null : false;
       if (enabled !== null) {
         try {
           await setTaskOnDone(r.d.task_id, h.id, { ...qaDraft.choice(), enabled });
@@ -2799,6 +2829,7 @@ export function NewTaskModal({ onClose, onCreated, initialAssignee }: {
                 aria-pressed={qaOn}
                 data-qa-on-done-chip="true"
                 title="When its agent finishes this task, Quality tests it on the device you pick, and the result comes back to the task"
+                disabled={alone}
                 onClick={() => setQaPick(!qaOn)}
               >
                 <Icon name="phone" cls="v2-ico" />
@@ -2806,6 +2837,11 @@ export function NewTaskModal({ onClose, onCreated, initialAssignee }: {
               </button>
             ) : null}
           </div>
+          {alone ? (
+            <p className="nt-alone" data-testid="nt-alone">
+              This task runs by itself until QA passes it. Say what you want to see at the end and how to check it.
+            </p>
+          ) : null}
           {/* borderless lines under one hairline, placeholder-as-label (Linear composer);
               each keeps an accessible name */}
           <div className="nt-proto" id="nt_proto" role="group" aria-label="Protocol" hidden={!protoOpen}>

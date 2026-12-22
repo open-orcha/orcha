@@ -61,6 +61,8 @@ from portal_backend import (
     plan_routes,
     plan_usage_routes,  # desktop plan-usage snapshots for mobile (mig 069)
     project_export_library_routes,  # DoD presets + skills library (mig 059)
+    project_defaults_routes,  # Autonomy and Send to QA for new tasks (mig 106)
+    hands_free_routes,  # a task that runs by itself (mig 106)
     project_export_routes,  # portable project templates (mig 059)
     provider_key_routes,
     push_routes,
@@ -180,6 +182,8 @@ ROUTE_MODULES = (
     plan_routes,
     plan_usage_routes,  # desktop plan-usage snapshots for mobile (mig 069)
     project_export_library_routes,  # DoD presets + skills library (mig 059)
+    project_defaults_routes,  # Autonomy and Send to QA for new tasks (mig 106)
+    hands_free_routes,  # a task that runs by itself (mig 106)
     project_export_routes,  # portable project templates (mig 059)
     provider_key_routes,
     push_routes,

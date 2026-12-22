@@ -9,6 +9,7 @@
  * The provider also exposes connection freshness (lastOkAt / connection /
  * stale) so the shell never shows stale data as live (GAP-03).
  */
+import { inQa } from "../lib/qaHold";
 import {
   createContext,
   useCallback,
@@ -815,7 +816,7 @@ export function attnItems(snap: Snapshot | null): AttnItems {
   const tasks = snap?.tasks ?? [];
   const reqs = snap?.requests ?? [];
   const plans = tasks.filter((t) => planAwaitsHuman(snap, t));
-  const verifs = tasks.filter((t) => t.status === "needs_verification");
+  const verifs = tasks.filter((t) => t.status === "needs_verification" && !inQa(t));
   const escs = reqs.filter((r) => r.status === "open" && isToHuman(snap, r));
   return { plans, verifs, escs, count: plans.length + verifs.length + escs.length };
 }

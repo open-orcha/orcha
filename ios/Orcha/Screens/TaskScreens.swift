@@ -151,7 +151,7 @@ struct TaskDetailScreen: View {
             )
             .transition(.opacity.combined(with: .move(edge: .top)))
         }
-        if task.planMessage != nil, task.planDecision == nil, task.status == "in_progress" {
+        if task.waitsForPlanApproval {
             PlanWaitingCard(task: task) { planSheetTask = task }
         }
         if let description = task.description,
@@ -173,6 +173,7 @@ struct TaskDetailScreen: View {
             canAssignReviewer: model.access.canManage(Grant.assignReviewers),
             onPickReviewer: { reviewerPickerTask = task }
         )
+        TaskAutonomySection(task: task)
         if !task.dependsOn.isEmpty {
             DependenciesSection(dependsOn: task.dependsOn, tasks: model.snapshot?.tasks ?? [])
         }
@@ -279,7 +280,7 @@ private struct TaskDetailHeader: View {
     private func metaItems(dots: Bool, showAgo: Bool) -> some View {
         HStack(spacing: 6) {
             ZStack {
-                LStatusGlyph(status: task.status, size: 15)
+                LStatusGlyph(status: task.displayStatus, size: 15)
                     .id(task.status)
                     .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .scale(scale: 0.3).combined(with: .opacity),
@@ -287,7 +288,7 @@ private struct TaskDetailHeader: View {
                     ))
             }
             .animation(reduceMotion ? .lQuick : .lSpring, value: task.status)
-            Text(MobileUx.statusCopy(task.status).prefix(1).uppercased() + MobileUx.statusCopy(task.status).dropFirst())
+            Text(MobileUx.statusCopy(task.displayStatus).prefix(1).uppercased() + MobileUx.statusCopy(task.displayStatus).dropFirst())
                 .contentTransition(.opacity)
                 .foregroundStyle(p.text2)
         }
@@ -349,11 +350,18 @@ private struct VerificationCard: View {
             VStack(alignment: .leading, spacing: LSpace.m) {
                 HStack(spacing: LSpace.s) {
                     LStatusGlyph(status: "needs_verification", size: 14)
-                    Text("Awaiting your verification")
+                    Text(task.isInQa ? "In QA" : "Awaiting your verification")
                         .ltype(.headline)
                         .foregroundStyle(p.text)
                     Spacer()
-                    if let reviewTag { LTag("Review: \(reviewTag)", tint: p.accent) }
+                    if let reviewTag, !task.isInQa { LTag("Review: \(reviewTag)", tint: p.accent) }
+                }
+                if task.isInQa {
+                    Text("QA is testing the finished work. You don't need to do anything now.")
+                        .ltype(.body)
+                        .foregroundStyle(p.text2)
+                } else if let stopped = task.qaStoppedText {
+                    Banner(kind: .warn, text: stopped)
                 }
                 if let result = task.result ?? task.messageSummary?.last.map({ ActivityCopy.humanize($0.body) }) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -372,17 +380,19 @@ private struct VerificationCard: View {
                 TaskProofOfWork(taskId: task.id, reloadKey: task.status)
                 ManagerReviewRow(task: task)
                 DoneWhenBlock(definitionOfDone: task.definitionOfDone, compact: true)
-                Button("See full review", action: onReview)
-                    .buttonStyle(.plain)
-                    .ltype(.meta)
-                    .foregroundStyle(p.accent)
-                    .frame(minHeight: 44, alignment: .leading)
-                HStack(spacing: LSpace.s) {
-                    Spacer()
-                    LButton("Reject…", kind: .secondary, action: onReject)
-                        .disabled(!canWrite || busy)
-                    LButton("Accept", icon: "checkmark", kind: .primary, action: onAccept)
-                        .disabled(!canWrite || busy)
+                if !task.isInQa {
+                    Button("See full review", action: onReview)
+                        .buttonStyle(.plain)
+                        .ltype(.meta)
+                        .foregroundStyle(p.accent)
+                        .frame(minHeight: 44, alignment: .leading)
+                    HStack(spacing: LSpace.s) {
+                        Spacer()
+                        LButton("Reject…", kind: .secondary, action: onReject)
+                            .disabled(!canWrite || busy)
+                        LButton("Accept", icon: "checkmark", kind: .primary, action: onAccept)
+                            .disabled(!canWrite || busy)
+                    }
                 }
             }
         }
@@ -481,8 +491,8 @@ private struct TaskPropertiesSection: View {
             LCard(padding: 0) {
                 VStack(spacing: 0) {
                     PropertyRow(label: "Status") {
-                        LStatusGlyph(status: task.status, size: 13)
-                        Text(MobileUx.statusCopy(task.status)).foregroundStyle(p.text)
+                        LStatusGlyph(status: task.displayStatus, size: 13)
+                        Text(MobileUx.statusCopy(task.displayStatus)).foregroundStyle(p.text)
                     }
                     LDivider()
                     PropertyRow(label: "Priority") {

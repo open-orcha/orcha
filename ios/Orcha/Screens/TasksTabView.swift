@@ -84,14 +84,14 @@ struct TasksTabView: View {
         // Issue 4: cap the flat status/priority-ordered list to `shown`, then group THAT slice
         // (web mechanism, tasks.html:246-250); "Load more" reveals the next page.
         let ordered = filtered.sorted { a, b in
-            let ra = MobileUx.taskGroupRank(a.status), rb = MobileUx.taskGroupRank(b.status)
+            let ra = MobileUx.taskGroupRank(a.displayStatus), rb = MobileUx.taskGroupRank(b.displayStatus)
             if ra != rb { return ra < rb }
             let pa = a.priority ?? 100, pb = b.priority ?? 100
             if pa != pb { return pa < pb }
             return (a.createdAt ?? "") > (b.createdAt ?? "")
         }
         let visible = Array(ordered.prefix(shown))
-        let groups = Dictionary(grouping: visible, by: \.status)
+        let groups = Dictionary(grouping: visible, by: \.displayStatus)
             .sorted { MobileUx.taskGroupRank($0.key) < MobileUx.taskGroupRank($1.key) }
         let options: [(TaskScope, String)] = TaskScope.allCases.map { s in
             let n = s == .all ? lensed.count : (counts[s] ?? 0)
@@ -171,7 +171,7 @@ struct TasksTabView: View {
         .listRowBackground(p.bg)
         .listRowSeparatorTint(p.border)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if task.status == "needs_verification", model.access.canWrite {
+            if task.waitsForVerification, model.access.canWrite {
                 Button("Verify", systemImage: "checkmark.circle") { verifySheetTask = task }
                     .tint(p.ok)
             }
@@ -194,7 +194,7 @@ struct TasksTabView: View {
 }
 
 private func isPlanWaiting(_ task: TaskDto) -> Bool {
-    task.planMessage != nil && task.planDecision == nil && task.status == "in_progress"
+    task.waitsForPlanApproval
 }
 
 /// The four top-level pills, mirroring the web Tasks page.
@@ -287,7 +287,7 @@ struct TaskListRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             LPriorityGlyph(priority: task.priority, size: 14)
-            LStatusGlyph(status: task.status, size: 15)
+            LStatusGlyph(status: task.displayStatus, size: 15)
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
                     .ltype(.body)
@@ -299,7 +299,8 @@ struct TaskListRow: View {
                         .ltype(.mono)
                         .foregroundStyle(p.faint)
                     if isPlanWaiting(task) { LTag("Plan waiting", tint: p.violet) }
-                    if task.status == "needs_verification" { LTag("Review", tint: p.ok) }
+                    if task.waitsForVerification { LTag("Review", tint: p.ok) }
+                    if task.isInQa { LTag("In QA", tint: p.violet) }
                     if !task.dependsOn.isEmpty { LTag("Waits on \(task.dependsOn.count)", tint: p.warn) }
                     if task.isRoot { LTag("Root") }
                 }
@@ -327,7 +328,7 @@ struct TaskListRow: View {
     }
 
     private var accessibilityText: String {
-        var parts = [task.title, MobileUx.statusCopy(task.status)]
+        var parts = [task.title, MobileUx.statusCopy(task.displayStatus)]
         if isPlanWaiting(task) { parts.append("plan waiting") }
         parts.append(assignee.map { "assigned to \($0)" } ?? "unassigned")
         if let ago = MobileUx.agoLabel(task.startedAt ?? task.createdAt) { parts.append("updated \(ago)") }

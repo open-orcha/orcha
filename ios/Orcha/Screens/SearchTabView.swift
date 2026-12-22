@@ -98,10 +98,10 @@ struct SearchTabView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
                         NavigationLink(value: WorkspaceRoute.task(task.id)) {
-                            LRow(title: task.title, subtitle: MobileUx.statusCopy(task.status)) {
+                            LRow(title: task.title, subtitle: MobileUx.statusCopy(task.displayStatus)) {
                                 HStack(spacing: LSpace.s) {
                                     LPriorityGlyph(priority: task.priority)
-                                    LStatusGlyph(status: task.status)
+                                    LStatusGlyph(status: task.displayStatus)
                                 }
                             } trailing: {
                                 Text(task.shortId)

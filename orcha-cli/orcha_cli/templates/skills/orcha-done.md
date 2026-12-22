@@ -47,6 +47,8 @@ User arguments: `$ARGUMENTS`
    ```
    Response: `{"task_id": "...", "status": "needs_verification"}`
 
+   **A task that runs by itself** (your instructions carry the section "This task runs by itself"): also send `"qa_minutes": <n>` and `"qa_minutes_why": "<time to start it + time for each line + time for the evidence>"`. The response then says `"waits_for": "qa"`: QA tests the work next, and no person has to verify it. A **409** names what is still open: `helpers_open` (stop, you are woken when a helper ends), `person_message_open` (handle each message first), `qa_estimate_required`, or `qa_time_extended` (a QA task that got more time: go on with the lines that have no verdict).
+
 6. **Snapshot your memory digest** (Epic C / D3 — the `/orcha-done` cadence trigger). Finishing a task is the natural "captured a unit of work" boundary, so persist your reasoning now so a future re-binding tab rehydrates it. Compose a tight digest from THIS conversation and POST it:
    ```bash
    curl -fsS -X POST "<api_base_url>/api/agents/<agent_id>/digest" \
@@ -66,6 +68,7 @@ User arguments: `$ARGUMENTS`
    ```
    ✓ Task <short-id> marked needs_verification.
    A human must approve via /orcha-verify <task_id>  (or /orcha-verify <task_id> --reject "feedback...")
+   (with "waits_for": "qa" instead: "QA tests it now; it completes by itself when every line passes.")
 
    You're now idle.
    Inbox: <N> incoming open / <M> answered asks waiting.
@@ -86,4 +89,4 @@ If `task_id` or `result` is missing from `$ARGUMENTS`, use **AskUserQuestion** t
 
 ## Why this isn't `status=completed`
 
-Per the design: agents never self-certify completion. `needs_verification` is the gate; only a human (or human-delegated reviewer agent) flips it to `completed`. This is the load-bearing piece of Orcha's "human-authoritative" guarantee.
+Per the design: agents never self-certify completion. `needs_verification` is the gate; only a human (or human-delegated reviewer agent) flips it to `completed`. This is the load-bearing piece of Orcha's "human-authoritative" guarantee. The one exception is a choice a person made for the whole project (Autonomy ON in Project settings): there the task completes after QA passes every line, never on the author's word.

@@ -1,5 +1,6 @@
 """Build one notifier wake candidate from persisted agent and event state."""
 
+from portal_backend.hands_free import is_hands_free
 from portal_backend.drain_classification import (
     _DRAIN_DIRECTIVE,
     _DRAIN_RUN_ACKABLE,
@@ -237,6 +238,7 @@ def build_wake_candidate(
     if launch_task_id:
         cur.execute(
             """SELECT t.workflow_id,t.work_revision,t.autonomy,t.autonomy_revision,
+                              t.autonomy_source,t.qa_on_done,t.is_root,
                               w.revision AS workflow_revision
                        FROM tasks t LEFT JOIN workflows w ON w.id=t.workflow_id WHERE t.id=%s""",
             (launch_task_id,),
@@ -245,8 +247,10 @@ def build_wake_candidate(
         if launch_task:
             task_autonomy = launch_task["autonomy"] or "off"
             task_autonomy_revision = launch_task["autonomy_revision"] or 1
+            if is_hands_free(launch_task):
+                workflow_launch["task_hands_free"] = True
         if launch_task and launch_task["workflow_id"]:
-            workflow_launch = {
+            workflow_launch |= {
                 "workflow_id": str(launch_task["workflow_id"]),
                 "workflow_revision": launch_task["workflow_revision"],
                 "workflow_work_revision": launch_task["work_revision"],

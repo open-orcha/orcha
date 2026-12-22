@@ -241,11 +241,12 @@ private struct HomeHeader: View {
     private var tally: String {
         let t = snapshot.tasks
         let inProgress = t.filter { $0.status == "in_progress" }.count
-        let verify = t.filter { $0.status == "needs_verification" }.count
+        let verify = t.filter(\.waitsForVerification).count
+        let inQa = t.filter(\.isInQa).count
         let blocked = t.filter { $0.status == "blocked" }.count
         // Same set as the Tasks "Done" filter (completed + cancelled + failed).
         let done = t.filter { TaskScope.of($0.status) == .done }.count
-        return "\(inProgress) in progress · \(verify) to verify · \(blocked) blocked · \(done) done"
+        return "\(inProgress) in progress · \(verify) to verify · \(inQa > 0 ? "\(inQa) in QA · " : "")\(blocked) blocked · \(done) done"
     }
 
     /// The objective; owners / manage_autonomy tap it to edit (web ObjectiveRow).
@@ -381,7 +382,7 @@ private struct NeedsYouRow: View {
 
     var body: some View {
         LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }) {
-            LStatusGlyph(status: task.status)
+            LStatusGlyph(status: task.displayStatus)
         } trailing: {
             HStack(spacing: LSpace.s) {
                 LTag(kind, tint: tint)
@@ -432,7 +433,7 @@ private struct ActiveTaskRow: View {
                 Text(task.shortId)
                     .ltype(.mono)
                     .foregroundStyle(p.muted)
-                LStatusGlyph(status: task.status)
+                LStatusGlyph(status: task.displayStatus)
             }
         } trailing: {
             if let assignee = task.assignees.first {

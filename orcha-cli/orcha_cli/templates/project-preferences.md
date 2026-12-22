@@ -9,20 +9,38 @@ copies while preserving project-specific rules. Agents read it at task start and
 ## Task autonomy — read this first
 
 Task autonomy is the only approval authority. Read the assigned task's live `autonomy` value on
-every wake or claim. It has exactly two states and new tasks default to `off`:
+every wake or claim. It has exactly two states. New tasks take the value of the project setting
+Autonomy, which is `off` until a person turns it on in Project settings:
 
 | task value | plan and work gate |
 |------------|--------------------|
 | `off` | Ask for human approval of the plan before starting, and ask for human acceptance of the finished work. |
 | `on` | The assigned agent may approve its own exact plan, start automatically, and accept its own exact finished-work revision against the task's requirements and definition of done. |
 
-Only the human project owner may change a task's value. A change affects future actions only;
+Only the human project owner may change a task's value. Only a person (the owner, or someone with the
+`manage_autonomy` permission) may change the project setting. A change affects future actions only;
 recorded approvals, completed work, dependencies, holds, schedules, stop instructions and history
 stay unchanged. Root tasks remain human-controlled.
 
 Task autonomy never bypasses workflow admission, prerequisites, serial/parallel scheduling,
 review or correction gates, evidence checks, cancellation, worker-stop rules, or the human-only
 workflow Finish action. Agents may send requests to people or other agents in either state.
+
+### When the project setting Autonomy is ON
+
+Autonomy ON always comes with Send to QA ON. A new task then goes from the person's request to
+completion with no person in between: the agent's plan approves itself, QA tests the finished work,
+and the task completes when QA passes every line of the definition of done on the latest work.
+
+- A failed QA round goes back to the agent. After the set number of failed rounds (Project settings,
+  default 3), or when QA cannot run or runs out of time after 3 extensions, the task stops with one
+  notice for a person. It never completes on a failed or missing QA result.
+- The person's own words are kept with the task and outrank its definition of done. An agent may change
+  the definition of done to serve them, and names the message it serves. It never weakens them.
+- A person's message on the thread or in chat is an instruction. The task cannot finish before its
+  agent handled it.
+- Tasks that agents create carry a concrete definition of done with verification steps.
+- With both settings off, none of this applies.
 
 The old project `autonomy_level`, enforcement flag and per-agent override are retired authority.
 They may remain in stored history for compatibility, but agents must not consult them. Their old
@@ -40,7 +58,7 @@ When your change touches what a user sees or does, hand it to QA before you fini
 agent gets a linked task, and the result comes back on your thread. Skip it for changes nobody can see.
 
 A QA result is evidence, not a verification: a pass never completes a task, and a person still
-verifies it. A failure sent back to you carries QA's findings: fix them and finish again, and QA runs
+verifies it. The exception is a task that took Autonomy ON from the project setting (above). A failure sent back to you carries QA's findings: fix them and finish again, and QA runs
 again by itself. A workflow with a QA step does this on its own, so do not hand its steps off as well.
 
 When a task says a person started a QA run, that click is the approval of your plan: go straight on.

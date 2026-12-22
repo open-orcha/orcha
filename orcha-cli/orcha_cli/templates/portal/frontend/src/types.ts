@@ -108,6 +108,12 @@ export interface Task {
   autonomy_revision?: number;
   autonomy_changed_at?: string | null;
   autonomy_changed_by?: string | null;
+  /** mig 106: "project" when the task took the project's Autonomy / Send to QA */
+  autonomy_source?: string | null;
+  /** mig 106: a finished task that waits for QA, or stopped for a person */
+  qa_hold?: { state?: string; failed?: number; reason?: string | null } | null;
+  /** mig 106: the task this one helps (that task waits for it) */
+  helper_parent_task_id?: string | null;
   workflow_id?: string | null;
   work_revision?: number;
   reviewer_agent_id?: string | null; // cloud collab v1: owner-assigned reviewer

@@ -812,15 +812,21 @@ struct QaTaskDto: Decodable, Equatable, Sendable {
     var sessions: [QaSessionDto] = []
     var scenarios: [QaScenarioDto] = []
     var findings: [QaFindingDto] = []
+    /// The task's own "Send to QA when finished"; nil = the project's Quality settings decide.
+    var onDone: QaOnDoneDto?
+    /// False on a server that does not know the choice.
+    var hasOnDone = false
 
     /// No QA on this task → the task page draws no Quality section.
     var isEmpty: Bool { requests.isEmpty && sessions.isEmpty && scenarios.isEmpty }
 }
 
 extension QaTaskDto {
-    private enum K: String, CodingKey { case requests, sessions, scenarios, findings }
+    private enum K: String, CodingKey { case requests, sessions, scenarios, findings, onDone = "on_done" }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
+        hasOnDone = c.contains(.onDone)
+        onDone = c.qaObject(QaOnDoneDto.self, .onDone)
         requests = c.qaList(QaRequestDto.self, .requests)
         sessions = c.qaList(QaSessionDto.self, .sessions)
         scenarios = c.qaList(QaScenarioDto.self, .scenarios)

@@ -44,6 +44,7 @@ import { InterfaceSection } from "./InterfaceSection";
 import { NotificationsSection } from "./notifications/NotificationsSection";
 import { VoiceSection } from "./voice/VoiceSection";
 import { AgentLimitRow } from "./AgentLimitRow";
+import { TaskDefaultsGroup } from "./TaskDefaultsRows";
 import { ObjectiveRow } from "./ObjectiveRow";
 import { ReviewRoutingRow } from "./ReviewRoutingRow";
 import { ReplyStyleRow } from "./ReplyStyleRow";
@@ -1427,6 +1428,8 @@ function ExecutionSection() {
           </SettingRows>
         )}
       </SettingsGroup>
+      {/* mig 106: Autonomy and Send to QA for new tasks (GET/PUT …/task-defaults, owner-or-manage_autonomy) */}
+      <TaskDefaultsGroup cid={cid} />
       <SettingsGroup
         settab="execution" title="Agent workspace" flush
       >

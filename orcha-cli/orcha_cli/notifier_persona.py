@@ -10,6 +10,7 @@ from .notifier_handoff_policy import (
     LOCAL_HANDOFF_GUARDRAIL,
     LOCAL_HANDOFF_TURN_REMINDER,
 )
+from . import notifier_hands_free as hands_free
 from .notifier_protocol import _render_protocol, _render_resume_context, _render_task_body
 from .notifier_deliverables import DELIVERABLES_GUIDANCE
 from .notifier_reply_style import (
@@ -285,7 +286,7 @@ def format_persona(persona: Optional[dict], digest: Optional[dict],
             parts.append(style_section)
         # Multi-human conflict rules ride every agent boot too (owner > member,
         # DoD > chat, explicit overrides, escalate unresolved contradictions).
-        parts.append(MULTI_HUMAN_STEERING)
+        parts.append(hands_free.steering(MULTI_HUMAN_STEERING, protocol))
         # Agent→PR: the branch→PR contract rides only when the workspace actually
         # carries a repo + bot credentials (`workdir` override for tests; default
         # cwd — the daemon runs from the workspace root). Stable per-workspace, so
@@ -304,6 +305,10 @@ def format_persona(persona: Optional[dict], digest: Optional[dict],
     # existing persona untouched.
     if parts and lane == "conversation":
         parts.append(CONVERSATION_LANE_DIRECTIVE)
+    # Autonomy ON at the project level (or a task that runs by itself): how to work with no person in
+    # between. Nothing at all for every other project.
+    if parts:
+        parts.extend(hands_free.sections(protocol, lane))
     # GH #33: the resolved task's FULL body (title + description + DoD) rides ahead of the RULES so
     # the worker reads the complete spec — not the title alone — on every wake that resolves a task.
     body_section = _render_task_body(protocol)

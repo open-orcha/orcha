@@ -5,6 +5,7 @@ from typing import Optional
 
 from fastapi import Header, HTTPException, Request
 
+from portal_backend import hands_free, project_defaults
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -146,6 +147,10 @@ def accept_task_request(
             ),
         )
         tid = str(cur.fetchone()["id"])
+        helped = hands_free.requested_by_task(cur, dict(r))
+        project_defaults.apply(cur, r["container_id"], tid, creator_id=str(r["requester_id"]), parent=helped)
+        if helped:
+            hands_free.link_helper(cur, helped, tid)
         cur.execute(
             "INSERT INTO agent_tasks (agent_id, task_id, assignment_status) VALUES (%s, %s, 'working')",
             (body.responder_agent_id, tid),

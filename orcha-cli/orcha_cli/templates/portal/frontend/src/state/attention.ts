@@ -5,7 +5,8 @@
  * human make:
  *   plan    — task in_progress, no plan_decision, agent plan message present,
  *             and task autonomy is OFF (planAwaitsHuman);
- *   verify  — task needs_verification (including ON outside results);
+ *   verify  — task needs_verification (including ON outside results), but not one
+ *             held for QA (inQa: nobody is asked for anything);
  *   request — request open to a human (target null or a human) OR escalated.
  * One entity counts once. The badge number counts items NOT assigned to someone
  * else (a reviewer / target human who is not the acting human). Notifications,
@@ -18,6 +19,7 @@
  */
 import { useMemo, useSyncExternalStore } from "react";
 import type { Agent, OrchaRequest, Snapshot, Task } from "../types";
+import { inQa } from "../lib/qaHold";
 import { reviewFor } from "../lib/reviewer";
 import { payloadTitle as sharedPayloadTitle } from "../components/primitives/Payload";
 import { registerTestReset } from "../lib/testResets";
@@ -104,7 +106,7 @@ export function selectAttention(snap: Snapshot | null, actingHumanId: string | n
       const pm = planMessageOf(t);
       since = (pm && pm.at) || t.started_at || null;
       agentAlias = (pm && pm.from) || agentAlias;
-    } else if (t.status === "needs_verification") {
+    } else if (t.status === "needs_verification" && !inQa(t)) {
       kind = "verify";
       since = t.completed_at || t.started_at || t.created_at || null;
     }
