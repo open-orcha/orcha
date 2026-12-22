@@ -82,7 +82,7 @@ def append_turn(conv_id: str, body: TurnAppend, request: Request):
             body.author_agent_id = effective
         _validate_turn_actor(cur, conversation, body)
         if body.role == "human":
-            task_intents.refuse_as_person(cur, str(conversation["container_id"]), body.author_agent_id, request)
+            task_intents.refuse_as_person(cur, body.author_agent_id, request)
         llm_key = _container_llm_key(cur, str(conversation["container_id"]))
         attachments = _validate_conv_attachment_refs(
             conv_id, body.attachments, api_key=llm_key

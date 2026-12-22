@@ -68,5 +68,8 @@ class TaskAttentionTest {
         val free = asks.copy(waitsForPerson = null)
         assertEquals("in_progress", free.shownStatus)
         assertNull(free.waitTag)
+        // A QA stop is one entry in the header's tally: blocked, not also "to verify".
+        val stop = finished("s", "stopped").copy(waitsForPerson = io.openorcha.mobile.data.TaskWaitDto("qa_stopped"))
+        assertEquals("1 in progress · 0 to verify · 2 blocked · 0 done", homeTally(listOf(asks, free, stop)))
     }
 }

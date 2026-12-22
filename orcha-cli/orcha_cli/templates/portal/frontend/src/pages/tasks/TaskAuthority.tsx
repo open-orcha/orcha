@@ -54,6 +54,8 @@ function TaskAuthorityState({ task }: { task: Task }) {
     void getTaskDefaults(cid, ac.signal).then((d) => { if (!ac.signal.aborted) setProject(d); });
     return () => ac.abort();
   }, [asksOn, cid]);
+  // Work handed in before Autonomy went on starts no QA run: a person still verifies it.
+  const finished = task.status === "needs_verification" && !task.qa_hold;
   const noTools = asksOn ? project?.autonomy_blocked ?? null : null;
   const mode = saved && saved.autonomy_revision > (task.autonomy_revision ?? 0) ? saved.autonomy : task.autonomy === "on" ? "on" : "off";
   useEffect(() => {
@@ -124,13 +126,14 @@ function TaskAuthorityState({ task }: { task: Task }) {
   return <PropertySection title="Task authority">
     <Property label="Autonomy" layout="stack"><div className="td-task-authority" data-task-autonomy={mode}>
       <strong>{mode.toUpperCase()}</strong>
-      <p>{mode === "on" && task.autonomy_source && withQa ? "This task runs by itself. QA tests the finished work, and the task completes when QA passes. Its helper tasks do the same." : mode === "on" ? "The agent may approve its plan, start work and accept its finished result." : "The plan and finished work each need approval."}</p>
+      <p>{mode === "on" && task.autonomy_source && withQa ? finished ? "This work was finished before Autonomy was on, so a person still verifies it. If it goes back to the agent, QA tests it next." : "This task runs by itself. QA tests the finished work, and the task completes when QA passes. Its helper tasks do the same." : mode === "on" ? "The agent may approve its plan, start work and accept its finished result." : "The plan and finished work each need approval."}</p>
       <p>Changes apply to future actions. Completed work, dependencies, holds and stop instructions stay in effect. A person still finishes the workflow. Direct requests are always allowed.</p>
       {blocked && <p>{blocked}</p>}
       <button type="button" role="switch" aria-label="Task autonomy" aria-checked={mode === "on"} className="wf-switch" disabled={!!blocked || busy || uncertain} title={blocked ?? undefined} onClick={() => setConfirm(mode === "on" ? "off" : "on")}><span aria-hidden="true" />{mode.toUpperCase()}</button>
       {confirm && <div role="group" aria-label="Confirm task autonomy change">
         <p>{confirm === "on" ? "Allow this agent to approve its own future plan and finished work?" : "Require approval for this task’s future plan and finished work?"}</p>
-        {asksOn && <p>Send to QA turns on too: QA tests the finished work, and the task completes when QA passes. Helper tasks do the same.</p>}
+        {asksOn && finished && <p>This work is finished already, so you still verify it. Send to QA turns on for later work on this task.</p>}
+        {asksOn && !finished && <p>Send to QA turns on too: QA tests the finished work, and the task completes when QA passes. Helper tasks do the same.</p>}
         {asksOn && project && !noTools && !project.qa_agent_id && <p>This project has no QA agent, so Orcha adds one.</p>}
         {noTools && <p role="alert">Autonomy needs QA. {noTools}</p>}
         <Button disabled={busy} onClick={() => setConfirm(null)}>Keep current setting</Button>

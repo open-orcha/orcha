@@ -46,12 +46,6 @@ class TaskDefaultsUpdate(BaseModel):
     actor_agent_id: Optional[str] = Field(default=None, description="The person making the change")
 
 
-def refuse_agents(request: Request) -> None:
-    """A call from an agent's own run can never change what people decide."""
-    if task_intents.run_token(request):
-        raise HTTPException(403, "only a person can change this setting")
-
-
 def _out(cur, cid: str, **extra) -> dict:
     conf, qa = project_defaults.read(cur, cid), qa_handoff.settings(cur, cid)
     return {**conf, "updated_by_alias": qa_handoff._alias(cur, conf["updated_by_agent_id"]) or None,
@@ -77,7 +71,7 @@ def put_task_defaults(cid: str, body: TaskDefaultsUpdate, request: Request):
     Autonomy needs the QA tools (409 qa_tools_required). Send to QA needs a QA agent (409 qa_agent_required): name one or ask to create one."""
     if not valid_uuid(cid):
         raise HTTPException(400, "container_id is not a valid UUID")
-    refuse_agents(request)
+    task_intents.refuse_agents(request)
     if body.actor_agent_id is not None and not valid_uuid(body.actor_agent_id):
         raise HTTPException(400, "actor_agent_id is not a valid UUID")
     with db_cursor() as (conn, cur):

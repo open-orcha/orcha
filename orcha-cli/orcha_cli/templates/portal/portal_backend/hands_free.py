@@ -112,6 +112,17 @@ def for_prompt(cur, cid: str, tid: Optional[str]) -> Optional[dict]:
     return out
 
 
+def switched_on(cur, task: dict) -> None:
+    """A person turned Autonomy on while the task was in progress. An agent that already wrote on it may
+    wait for an approval that nobody gives now, so it is told to go on."""
+    if task["status"] != "in_progress":
+        return
+    cur.execute("""SELECT 1 AS hit FROM task_messages m JOIN agents a ON a.id=m.author_id
+                    WHERE m.task_id=%s AND a.kind='ai' LIMIT 1""", (str(task["id"]),))
+    if cur.fetchone():
+        _say(cur, task, "[Autonomy is on] A person turned on Autonomy for this task. Its plan needs no approval now: go on with the work.", wake=True)
+
+
 # ---------------------------------------------------------------- helper tasks
 
 def open_helpers(cur, tid: str) -> list[dict]:
@@ -855,12 +866,13 @@ def after_qa(*, session_id: Optional[str] = None, task_id: Optional[str] = None)
 # ---------------------------------------------------------------- a person steps in
 
 def person_wrote(cur, task: dict, person_id: str, body: str, message_id: str) -> Optional[str]:
-    """A person's thread message on a hands-free task: kept as written and open until handled. On a
-    stopped task it also starts the work again with a new count."""
+    """A person's thread message on a hands-free task: kept as written, with the question it answers, and
+    open until handled. On a stopped task it also starts the work again with a new count."""
     if not is_hands_free(task) or task["status"] in CLOSED:
         return None
     tid = str(task["id"])
-    iid = task_intents.add(cur, tid, "message", body, author_id=person_id, message_id=message_id)
+    words = task_intents.with_thread_question(cur, tid, message_id, body)
+    iid = task_intents.add(cur, tid, "message", words, author_id=person_id, message_id=message_id)
     if hold_of(task).get("state") == STOPPED and task["status"] == "needs_verification":
         reopen(cur, task, "a person replied")
         _set_hold(cur, tid, {"state": FIXING, "failed": 0, "tries": 0, "previous_id": _last_request(hold_of(task))})
@@ -874,7 +886,8 @@ def person_said_in_chat(cur, task: dict, turn: dict) -> Optional[str]:
                 (tid, person, f"[From chat] {turn['content']}"))
     mid = str(cur.fetchone()["id"])
     iid = person_wrote(cur, task, person, turn["content"], mid)
-    cur.execute("UPDATE task_intents SET source_turn_id=%s WHERE id=%s", (str(turn["id"]), iid))
+    cur.execute("UPDATE task_intents SET source_turn_id=%s, body=%s WHERE id=%s",
+                (str(turn["id"]), task_intents.with_question(cur, turn), iid))
     cur.execute("SELECT DISTINCT agent_id FROM agent_tasks WHERE task_id=%s", (tid,))
     for r in cur.fetchall():
         publish_event(cur, cid, str(r["agent_id"]), "task_message",
