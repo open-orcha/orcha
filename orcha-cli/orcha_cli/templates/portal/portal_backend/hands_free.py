@@ -32,7 +32,7 @@ from fastapi import HTTPException
 
 from portal_backend import project_defaults as pd
 from portal_backend import qa_store as qs
-from portal_backend import sql, task_intents
+from portal_backend import sql, task_intents, task_waits
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.database import db_cursor
 from portal_backend.events import publish_event
@@ -114,13 +114,18 @@ def for_prompt(cur, cid: str, tid: Optional[str]) -> Optional[dict]:
 
 def switched_on(cur, task: dict) -> None:
     """A person turned Autonomy on while the task was in progress. An agent that already wrote on it may
-    wait for an approval that nobody gives now, so it is told to go on."""
+    wait for an approval that nobody gives now, so it is told to go on. The switch answers no question:
+    one that is still open is named, so the agent does not take the switch as its answer."""
     if task["status"] != "in_progress":
         return
     cur.execute("""SELECT 1 AS hit FROM task_messages m JOIN agents a ON a.id=m.author_id
                     WHERE m.task_id=%s AND a.kind='ai' LIMIT 1""", (str(task["id"]),))
-    if cur.fetchone():
-        _say(cur, task, "[Autonomy is on] A person turned on Autonomy for this task. Its plan needs no approval now: go on with the work.", wake=True)
+    if not cur.fetchone():
+        return
+    go_on = ("Its plan needs no approval now. The question to a person is still open and this is not its answer: "
+             "go on only with work that does not need the answer." if task_waits.has_question(cur, str(task["id"]))
+             else "Its plan needs no approval now: go on with the work.")
+    _say(cur, task, f"[Autonomy is on] A person turned on Autonomy for this task. {go_on}", wake=True)
 
 
 # ---------------------------------------------------------------- helper tasks

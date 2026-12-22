@@ -69,6 +69,29 @@ async def test_a_question_blocks_until_a_person_writes(team, db, autonomy):
     assert await waits(team, tid) is None
 
 
+@pytest.mark.parametrize("asked", ["post", "request", "answered", "taken_back", None])
+async def test_turning_autonomy_on_does_not_answer_an_open_question(team, db, asked):
+    tid = await make(team)
+    await post(team, tid, "dev", "Plan: write export.py")
+    if asked == "request":
+        db.execute("INSERT INTO requests (container_id, requester_id, target_id, type, payload, status, originating_task_id) "
+                   "VALUES (%s,%s,%s,'info','Comma or semicolon?','open',%s)", (team["cid"], team["dev"], team["human"], tid))
+    elif asked:
+        await post(team, tid, "dev", "Comma or semicolon?", asks_person=True)
+    if asked == "answered":
+        await post(team, tid, "human", "Semicolon")
+    if asked == "taken_back":
+        await post(team, tid, "dev", "Found it: semicolon", asks_person=False)
+    r = await team["client"].put(f"/api/tasks/{tid}/autonomy", json={"actor_agent_id": team["human"], "autonomy": "on"})
+    assert r.status_code == 200, r.text
+    line = db.execute("SELECT body FROM task_messages WHERE task_id=%s AND body LIKE '[Autonomy is on]%%'", (tid,))[0]["body"]
+    still_open = asked in ("post", "request")
+    assert ("question to a person is still open" in line) is still_open
+    assert ("go on with the work." in line) is not still_open
+    out = await waits(team, tid)
+    assert (out and out["reason"]) == ("question" if still_open else None)
+
+
 async def test_only_an_agent_asks_a_person(team):
     tid = await make(team)
     await post(team, tid, "human", "Why?", 422, asks_person=True)

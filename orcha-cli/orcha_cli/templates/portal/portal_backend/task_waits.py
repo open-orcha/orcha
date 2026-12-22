@@ -40,6 +40,13 @@ def request_sql() -> str:
                 ORDER BY r.created_at LIMIT 1)"""
 
 
+def has_question(cur, tid: str) -> bool:
+    """An agent's question on this task still waits for a person's answer."""
+    cur.execute(f"SELECT {question_sql()} AS asked, {request_sql()} AS request FROM tasks t WHERE t.id=%s", (tid,))
+    row = cur.fetchone()
+    return bool(row and ((qs._json(row["asked"], None) or {}).get("asks") or qs._json(row["request"], None)))
+
+
 def _wait(reason: str, row: Optional[dict], text: Any = None, since: Any = None) -> dict:
     row = row or {}
     return {"reason": reason, "text": text or row.get("text"), "since": qs.iso(since or row.get("since")),
