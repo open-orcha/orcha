@@ -127,7 +127,7 @@ def _asking_turns(cur, agent_id: str) -> list[dict]:
     if not row:
         return []
     cid = str(row["id"])
-    cur.execute("""SELECT t.id, t.seq, t.content, t.author_agent_id, t.created_at FROM conversation_turns t
+    cur.execute("""SELECT t.id, t.conversation_id, t.seq, t.content, t.author_agent_id, t.created_at FROM conversation_turns t
                     WHERE t.conversation_id=%s AND t.role='human' ORDER BY t.seq""", (cid,))
     turns = [dict(r) for r in cur.fetchall()]
     if not turns:
@@ -146,6 +146,21 @@ def _asking_turns(cur, agent_id: str) -> list[dict]:
         after = used[-1] if used else -1
         turns = [t for t in turns if t["seq"] > after]
     return turns[-MAX_TURNS:]
+
+
+def answer(question: str, reply: str) -> str:
+    """A person's reply with the question it answers: "yes" alone says nothing to QA."""
+    return f"[The agent asked] {question.strip()[-3000:]}\n[The person answered] {reply}"
+
+
+def with_question(cur, turn: dict) -> str:
+    """A chat turn of a person, with the agent's questions right before it when there were any."""
+    cur.execute("SELECT role, content FROM conversation_turns WHERE conversation_id=%s AND seq<%s ORDER BY seq DESC LIMIT 1",
+                (str(turn["conversation_id"]), turn["seq"]))
+    before = cur.fetchone()
+    if before and before["role"] == "agent" and "?" in (before["content"] or ""):
+        return answer(before["content"], turn["content"])
+    return turn["content"]
 
 
 def copy(cur, source_tid: str, tid: str) -> int:
