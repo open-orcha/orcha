@@ -366,7 +366,7 @@ private fun NeedsYouTaskRow(task: TaskDto, kind: String, tint: androidx.compose.
         // Why QA stopped, when it did: the person decides now.
         subtitle = task.qaStoppedReason,
         onClick = onClick,
-        leading = { LStatusGlyph(task.status) },
+        leading = { LStatusGlyph(task.shownStatus) },
         trailing = { TrailingMeta(kind, tint, task.planMessage?.createdAt ?: task.startedAt ?: task.createdAt) },
     )
 }
@@ -428,7 +428,7 @@ private fun ActiveTaskRow(task: TaskDto, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
                 LPriorityGlyph(task.priority)
                 Text(task.shortId, style = ltype(LType.Mono), color = p.muted)
-                LStatusGlyph(task.status)
+                LStatusGlyph(task.shownStatus)
             }
         },
         trailing = task.assignees.firstOrNull()?.let { a -> { LAvatar(a, isAI = true, size = 20.dp) } },
