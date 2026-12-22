@@ -127,6 +127,7 @@ struct VerifySheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: LSpace.l) {
                         ApprovalHeader(kicker: "Verify task", title: task.title, shortId: task.shortId)
+                        if let stopped = task.qaStoppedText { Banner(kind: .warn, text: stopped) }
                         if let claimed = task.result ?? task.messageSummary?.last.map({ ActivityCopy.humanize($0.body) }) {
                             LSection("Result") {
                                 LCard(padding: LSpace.l) {

@@ -41,10 +41,18 @@ the task in another Orcha instance.
    - If the result truly needs a separate task-thread note, create the task unassigned first, post the note, then assign it; do not create-and-assign before the note exists.
    - For unrelated tasks, or anything larger than a tiny context-only slice, do no work inline and keep the normal fresh handoff path.
 
+   **In a project with Autonomy ON** (`GET <api_base_url>/api/containers/<cid>/task-defaults` → `autonomy: "on"`), no person looks at the task again, so the text has to carry it. Skip this paragraph when it is `off`.
+   - `description`: the person's request in their own words first, then the context.
+   - `definition_of_done`: one line for each result that a tester can see or measure, and for each line the exact step that proves it with the result to expect.
+   - Request not clear enough for that: in a chat, ask the person first, at most 5 questions in one message, and create the task after the answers. Clear enough: ask nothing.
+   - Work that helps your own running task: add `"helper_for_task_id": "<your task id>"`. Your task waits for it.
+   - Always send the run token header below: the server keeps the person's own words with the task by it, and refuses an agent's call without it (403 `run_token_required`).
+
 5. **POST** the task. **Include `protocol` only if at least one of `--review-chain` / `--handoff-to` / `--autonomy` / `--notes` was given** — and put only the fields actually supplied inside it (omit the rest; the server stores only set keys and leaves the protocol NULL when the block is absent). **Capture the HTTP status code separately from the body** (plain `curl -fsS` swallows the response body on any non-2xx — you'd see only a generic `curl: (22) ...` and lose the server's real error detail, which is exactly the "silent failure narrated as success" gap GH #152 closes):
    ```bash
    resp=$(curl -sS -w '\n%{http_code}' -X POST "<api_base_url>/api/containers/<cid>/tasks" \
      -H 'Content-Type: application/json' \
+     -H "X-Orcha-Run-Token: $ORCHA_RUN_TOKEN" \
      -d '{
        "title": "<title>",
        "description": "<description-or-null>",

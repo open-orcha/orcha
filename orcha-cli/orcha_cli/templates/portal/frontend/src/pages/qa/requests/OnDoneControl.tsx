@@ -74,7 +74,7 @@ export function OnDoneFields({ d }: { d: OnDoneDraft }) {
 }
 
 /** The switch on a task. Off: never (or, when the project sends nothing by itself, as the project says). */
-export function OnDoneRow({ cid, taskId, value, onChange }: { cid: string; taskId: string; value: QaOnDone | null; onChange: (v: QaOnDone | null) => void }) {
+export function OnDoneRow({ cid, taskId, value, onChange, needed }: { cid: string; taskId: string; value: QaOnDone | null; onChange: (v: QaOnDone | null) => void; needed?: boolean }) {
   const auth = qaAuthority(useActingAuthority());
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -82,7 +82,7 @@ export function OnDoneRow({ cid, taskId, value, onChange }: { cid: string; taskI
   const [err, setErr] = useState<string | null>(null);
   const d = useOnDoneDraft(cid, value, editing);
   const on = value?.enabled === true;
-  if (!d.loaded || !d.ready.length) return null;
+  if (!d.loaded || (!d.ready.length && !on)) return null;
 
   const save = async (enabled: boolean | null) => {
     setBusy(true);
@@ -99,15 +99,17 @@ export function OnDoneRow({ cid, taskId, value, onChange }: { cid: string; taskI
   };
   // Off where the project sends tasks by itself means "not this one"; else it clears the choice.
   const off = () => void save(d.settings.trigger === "manual" ? null : false);
-  const sw = <Switch checked={on} disabled={!auth.can || busy} aria-label="Send to Quality when finished" onCheckedChange={(next) => (next ? setEditing(true) : off())} />;
+  // Autonomy from the project setting needs QA (the server refuses the pair).
+  const lock = on && needed ? "Autonomy needs Send to QA. Turn off Autonomy first." : null;
+  const sw = <Switch checked={on} disabled={!auth.can || busy || !!lock} aria-label="Send to Quality when finished" onCheckedChange={(next) => (next ? setEditing(true) : off())} />;
   return (
     <div className="qa-taskqa-row qa-on-done" data-on-done={on ? "on" : value?.enabled === false ? "off" : "default"}>
-      <span className="qa-port qa-on-done-sw">{auth.can ? sw : <Tooltip label={auth.reason || "Only a person can choose this"} placement="bottom">{sw}</Tooltip>}</span>
+      <span className="qa-port qa-on-done-sw">{auth.can && !lock ? sw : <Tooltip label={lock || auth.reason || "Only a person can choose this"} placement="bottom">{sw}</Tooltip>}</span>
       <span className="qa-taskqa-t">Send to Quality when finished</span>
       <span className="qa-muted" data-on-done-words>
-        {on ? onDoneWords(value!, d.settings.default_platform) : value?.enabled === false ? "Off for this task" : d.settings.trigger === "always" ? "On for every task in this project" : null}
+        {on ? (d.ready.length ? onDoneWords(value!, d.settings.default_platform) : "QA runs the verification steps") : value?.enabled === false ? "Off for this task" : d.settings.trigger === "always" ? "On for every task in this project" : null}
       </span>
-      {on && auth.can ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Change</Button> : null}
+      {on && auth.can && d.ready.length ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Change</Button> : null}
       {err ? <span className="qa-error" role="alert">{err}</span> : null}
       {editing ? (
         <Dialog title="Send to Quality when finished" size="md" onClose={() => setEditing(false)}

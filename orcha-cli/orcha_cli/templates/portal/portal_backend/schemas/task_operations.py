@@ -24,6 +24,13 @@ class TaskMessage(BaseModel):
 class TaskDone(BaseModel):
     agent_id: str
     result: str = Field(..., max_length=MAX_PAYLOAD_LEN)
+    qa_minutes: Optional[int] = Field(
+        default=None, ge=1, le=240,
+        description="Your estimate of how long QA needs for this work. Required on a task that runs by itself.",
+    )
+    qa_minutes_why: Optional[str] = Field(
+        default=None, max_length=500, description="How you worked the estimate out: what QA has to do, and the time for each part",
+    )
 
 
 class TaskAutonomyUpdate(BaseModel):

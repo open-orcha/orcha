@@ -1,5 +1,7 @@
 package io.openorcha.mobile.ui
 
+import io.openorcha.mobile.domain.needsPlanDecision
+import io.openorcha.mobile.domain.needsVerify
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -94,8 +96,8 @@ fun probeContainers() {
                     // awaiting verification + open requests routed to THIS human (or
                     // unrouted) — not every open request on the box; tasks = the
                     // server's open (non-terminal) total, never the capped row count.
-                    val plans = snap.tasks.count { it.status == "in_progress" && it.planMessage != null && it.planDecision == null }
-                    val verifs = snap.tasks.count { it.status == "needs_verification" }
+                    val plans = snap.tasks.count { it.needsPlanDecision }
+                    val verifs = snap.tasks.count { it.needsVerify }
                     val reqs = snap.requests.count {
                         it.status == "open" && (it.targetId == stored.humanAgentId || it.targetId == null)
                     }

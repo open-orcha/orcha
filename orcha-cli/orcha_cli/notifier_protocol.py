@@ -22,14 +22,19 @@ def _render_protocol(protocol: Optional[dict]) -> Optional[str]:
     # mark it as such to kill the ambiguity (an unvalidated free-text string must never read as a
     # binding gate). Genuine server-side enforcement (e.g. blocking /orcha-done until the chain is
     # satisfied) is out of scope for this pass and deliberately not implied.
+    from .notifier_hands_free import task_is_autonomous
+
+    autonomy_label = ("Autonomy (ADVISORY ONLY — the real gate is your effective autonomy level (container "
+                      "setting, or your per-agent override); never self-certify, stop at needs_verification "
+                      "for a human)")
+    if task_is_autonomous(protocol):
+        autonomy_label = "Autonomy (a note; this task's own autonomy is ON and that is what counts)"
     for label, key in (
             ("Review chain (BINDING — route reviews/sign-off through exactly this chain, in order)",
              "review_chain"),
             ("Hand off to (BINDING — when your part is materially done, hand the work to this agent "
              "via an Orcha request)", "handoff_to"),
-            ("Autonomy (ADVISORY ONLY — the real gate is your effective autonomy level (container "
-             "setting, or your per-agent override); never self-certify, stop at needs_verification "
-             "for a human)", "autonomy"),
+            (autonomy_label, "autonomy"),
             ("Notes (BINDING instructions)", "notes")):
         v = p.get(key)
         if v:

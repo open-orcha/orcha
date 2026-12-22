@@ -5,6 +5,7 @@ from typing import Optional
 
 from fastapi import Header, HTTPException, Request
 
+from portal_backend import hands_free
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -181,6 +182,11 @@ def _mark_done(tid: str, body: TaskDone, request: Request, x_orcha_run_token: Op
                 "auto_completion_pending_worker_stop": t.get("autonomy") == "on",
             }
 
+        # A task that took the project's Autonomy finishes only through QA (hands_free.py).
+        held = hands_free.is_hands_free(t)
+        if held:
+            hands_free.check_done(cur, t, body.qa_minutes, body.qa_minutes_why)
+        hands_free.check_qa_task_done(cur, tid)
         level = t.get("autonomy") or "off"
         cur.execute(
             "UPDATE agent_tasks SET assignment_status='done' WHERE agent_id=%s AND task_id=%s",
@@ -191,6 +197,33 @@ def _mark_done(tid: str, body: TaskDone, request: Request, x_orcha_run_token: Op
         # stop re-waking the now-finished assignee. Same txn as the /done (no loss if it rolls back).
         _ack_events_handled(cur, body.agent_id, "task_assigned", "task_id", tid)
         _ack_events_handled(cur, body.agent_id, "task_verified", "task_id", tid)
+        if held:
+            hands_free.hold_for_qa(cur, t, result_json, body.qa_minutes, body.qa_minutes_why)
+            _backstop_stranded_request_getter()(cur, t["container_id"], tid)
+            bump_agent(cur, body.agent_id)
+            recompute_agent_status(cur, body.agent_id)
+            log_event(
+                cur,
+                t["container_id"],
+                "ai",
+                body.agent_id,
+                "task",
+                tid,
+                "status_changed",
+                {
+                    "to": "needs_verification",
+                    "task_autonomy": "on",
+                    "autonomy_revision": t["autonomy_revision"],
+                    "waits_for": "qa",
+                },
+            )
+            conn.commit()
+            return {
+                "task_id": tid,
+                "status": "needs_verification",
+                "waits_for": "qa",
+                "review": None,
+            }
         if level == "on":
             cur.execute(
                 "UPDATE tasks SET result=%s WHERE id=%s", (result_json, tid)

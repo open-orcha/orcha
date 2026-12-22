@@ -140,6 +140,18 @@ data class TaskDto(
     @SerialName("review_routing") val reviewRouting: ReviewRoutingDto? = null,
     /** mig 057: the AI manager's advisory pre-review (a human still verifies). */
     @SerialName("manager_review") val managerReview: ManagerReviewDto? = null,
+    /** "on" = the task runs by itself; null on a server that does not send it. */
+    val autonomy: String? = null,
+    @SerialName("autonomy_revision") val autonomyRevision: Int? = null,
+    /** "project" = Autonomy came from the project's setting for new tasks. */
+    @SerialName("autonomy_source") val autonomySource: String? = null,
+    /** Where the finished task is in its QA rounds; read it through TaskAttention.kt. */
+    @SerialName("qa_hold")
+    @Serializable(with = FlexibleQaHoldSerializer::class)
+    val qaHold: QaHoldDto? = null,
+    @SerialName("workflow_id") val workflowId: String? = null,
+    @SerialName("helper_parent_task_id") val helperParentTaskId: String? = null,
+    @SerialName("helper_level") val helperLevel: Int? = null,
 )
 
 @Serializable

@@ -315,9 +315,11 @@ enum WorkspaceDigest {
         for task in tasks {
             let assignee = task.assignees.first ?? "unassigned"
             switch task.status {
+            case "needs_verification" where task.isInQa:
+                lines.append("IN QA, NO HUMAN ACTION NEEDED: \(task.title)")
             case "needs_verification":
                 lines.append("AWAITING HUMAN VERIFICATION: \(task.title)")
-            case "in_progress" where task.planMessage != nil && task.planDecision == nil:
+            case "in_progress" where task.waitsForPlanApproval:
                 lines.append("PLAN AWAITING HUMAN APPROVAL: \(task.title)")
             case "in_progress":
                 lines.append("IN PROGRESS: \(task.title) (\(assignee))")

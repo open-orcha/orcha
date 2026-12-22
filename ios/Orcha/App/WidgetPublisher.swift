@@ -12,10 +12,8 @@ enum WidgetPublisher {
         container: StoredContainer,
         headline: String? = nil
     ) {
-        let verify = snap.tasks.filter { $0.status == "needs_verification" }.count
-        let plans = snap.tasks.filter {
-            $0.status == "in_progress" && $0.planMessage != nil && $0.planDecision == nil
-        }.count
+        let verify = snap.tasks.filter(\.waitsForVerification).count
+        let plans = snap.tasks.filter(\.waitsForPlanApproval).count
         let escalations = snap.requests.filter {
             $0.status == "open" && ($0.targetId == container.humanAgentId || $0.targetId == nil)
         }.count

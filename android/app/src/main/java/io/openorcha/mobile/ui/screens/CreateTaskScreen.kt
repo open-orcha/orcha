@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.domain.shownStatus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -211,7 +212,7 @@ fun CreateTaskScreen(
                                         checked = on, onCheckedChange = null,
                                         colors = CheckboxDefaults.colors(checkedColor = p.lPrimaryFill, uncheckedColor = p.border2, checkmarkColor = p.lPrimaryText),
                                     )
-                                    LStatusGlyph(t.status, size = 14.dp)
+                                    LStatusGlyph(t.shownStatus, size = 14.dp)
                                     Text(t.title, style = ltype(LType.Body), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Text(t.shortId, style = ltype(LType.Mono), color = p.faint)
                                 }

@@ -127,8 +127,7 @@ struct AgentDetailScreen: View {
     private func attentionBanners(_ agent: AgentDto) -> some View {
         let gated = (model.snapshot?.tasks ?? []).filter { t in
             (t.assignees.contains(agent.alias) || t.ownerAlias == agent.alias) &&
-            (t.status == "needs_verification" ||
-                (t.status == "in_progress" && t.planMessage != nil && t.planDecision == nil))
+            (t.waitsForVerification || t.waitsForPlanApproval)
         }
         ForEach(gated) { t in
             NavigationLink(value: WorkspaceRoute.task(t.id)) {

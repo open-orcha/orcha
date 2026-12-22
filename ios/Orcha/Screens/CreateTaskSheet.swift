@@ -221,7 +221,7 @@ struct CreateTaskSheet: View {
                             HStack(spacing: 10) {
                                 Image(systemName: dependsOn.contains(task.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(dependsOn.contains(task.id) ? p.accent : p.faint)
-                                LStatusGlyph(status: task.status, size: 13)
+                                LStatusGlyph(status: task.displayStatus, size: 13)
                                 Text(task.title)
                                     .ltype(.body)
                                     .foregroundStyle(p.text)

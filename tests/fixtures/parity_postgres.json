@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "backend": "postgres",
+    "backend": "sqlite",
     "regenerate": "pytest tests/test_dialect_parity.py --regen-parity",
     "spec": "docs/superpowers/plans/2026-09-28-no-docker-no-postgres-implementation-plan.md Part 4 S8"
   },
@@ -708,11 +708,14 @@
             "autonomy_changed_at": "null",
             "autonomy_changed_by": "null",
             "autonomy_revision": "int",
+            "autonomy_source": "null",
             "completed_at": "null",
             "created_at": "iso-datetime",
             "created_by_agent_id": "null|str",
             "definition_of_done": "str",
             "description": "null|str",
+            "helper_level": "int",
+            "helper_parent_task_id": "null",
             "id": "str",
             "is_root": "bool",
             "manager_review": "null",
@@ -744,6 +747,7 @@
             "previous_plan_decision": "null",
             "priority": "int",
             "protocol": "null",
+            "qa_hold": "null",
             "result": {
               "anyOf": [
                 "null",
@@ -1116,11 +1120,14 @@
             "autonomy_changed_at": "null",
             "autonomy_changed_by": "null",
             "autonomy_revision": "int",
+            "autonomy_source": "null",
             "completed_at": "null",
             "created_at": "iso-datetime",
             "created_by_agent_id": "null|str",
             "definition_of_done": "str",
             "description": "null|str",
+            "helper_level": "int",
+            "helper_parent_task_id": "null",
             "id": "str",
             "is_root": "bool",
             "manager_review": "null",
@@ -1152,6 +1159,7 @@
             "previous_plan_decision": "null",
             "priority": "int",
             "protocol": "null",
+            "qa_hold": "null",
             "result": {
               "anyOf": [
                 "null",
@@ -1733,11 +1741,14 @@
             "autonomy_changed_at": "null",
             "autonomy_changed_by": "null",
             "autonomy_revision": "int",
+            "autonomy_source": "null",
             "completed_at": "null",
             "created_at": "iso-datetime",
             "created_by_agent_id": "null|str",
             "definition_of_done": "str",
             "description": "null|str",
+            "helper_level": "int",
+            "helper_parent_task_id": "null",
             "id": "str",
             "is_root": "bool",
             "manager_review": "null",
@@ -1769,6 +1780,7 @@
             "previous_plan_decision": "null",
             "priority": "int",
             "protocol": "null",
+            "qa_hold": "null",
             "result": {
               "anyOf": [
                 "null",

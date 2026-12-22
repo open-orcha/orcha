@@ -10,6 +10,7 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showExecution = false
     @State private var showProjectIcon = false
+    @State private var newTasks = NewTasksModel()
 
     var body: some View {
         NavigationStack {
@@ -20,6 +21,9 @@ struct SettingsScreen: View {
                             groupHeader("Project")
                             identitySection
                             executionSection
+                            if !newTasks.hidden {
+                                NewTasksSection(settings: newTasks) { Task { await loadNewTasks() } }
+                            }
                             groupHeader("Access")
                             membersSection
                         } else {
@@ -49,6 +53,11 @@ struct SettingsScreen: View {
             .task {
                 if model.selectedContainer != nil { await model.loadMembers() }
             }
+            .task(id: model.selectedContainer?.id) {
+                let cid = model.selectedContainer?.id
+                if newTasks.cid != cid { newTasks = NewTasksModel(cid: cid) }
+                await loadNewTasks()
+            }
             .sheet(isPresented: $showExecution) {
                 ContainerControlsSheet()
             }
@@ -56,6 +65,11 @@ struct SettingsScreen: View {
                 ProjectIconSheet()
             }
         }
+    }
+
+    private func loadNewTasks() async {
+        guard let sel = model.selectedContainer else { return }
+        await newTasks.load { try await model.api.taskDefaults(sel.baseUrl, sel.id) }
     }
 
     /// The web's group label (PROJECT / ACCESS / PERSONAL) above its sections.

@@ -1,5 +1,7 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.domain.needsPerson
+import io.openorcha.mobile.domain.needsVerify
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -88,12 +90,12 @@ internal fun LazyListScope.AgentDetailContent(
     // flow 09 §1: gate callout parity for this agent's tasks
     val gated = state.snapshot?.tasks.orEmpty().filter { t ->
         (t.assignees.contains(agent.alias) || t.ownerAlias == agent.alias) &&
-            (t.status == "needs_verification" || (t.status == "in_progress" && t.planMessage != null && t.planDecision == null))
+            t.needsPerson
     }
     items(gated, key = { "gate-${it.id}" }) { t ->
         Banner(
-            if (t.status == "needs_verification") BannerKind.Info else BannerKind.Warn,
-            if (t.status == "needs_verification") "Task awaiting your verification: ${t.title}" else "Plan awaiting your approval: ${t.title}",
+            if (t.needsVerify) BannerKind.Info else BannerKind.Warn,
+            if (t.needsVerify) "Task awaiting your verification: ${t.title}" else "Plan awaiting your approval: ${t.title}",
             action = "Open",
             onAction = { onOpenTask(t.id) },
         )

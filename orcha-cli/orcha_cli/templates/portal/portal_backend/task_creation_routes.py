@@ -4,6 +4,7 @@ import json
 
 from fastapi import HTTPException, Request
 
+from portal_backend import hands_free, project_defaults, task_intents
 from portal_backend import sql
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.application import app
@@ -67,6 +68,14 @@ def create_task(cid: str, body: TaskCreateBody, request: Request):
                 for d in body.depends_on
             )
 
+        task_intents.require_agent_token(cur, cid, body.created_by_agent_id, request)
+        # A task an agent creates from its own hands-free task helps that task: it waits for it.
+        parent = hands_free.parent_for(
+            cur, cid, body.created_by_agent_id, request, body.helper_for_task_id
+        )
+        if parent:
+            hands_free.check_helper(cur, parent, body.depends_on)
+
         assignee_id = None
         if body.assignee_alias:
             assignee_id = _resolve_alias(cur, cid, body.assignee_alias)
@@ -110,12 +119,19 @@ def create_task(cid: str, body: TaskCreateBody, request: Request):
             ),
         )
         tid = str(cur.fetchone()["id"])
+        # The project's Autonomy and Send to QA (both off: nothing changes).
+        project_defaults.apply(
+            cur, cid, tid, creator_id=body.created_by_agent_id, request=request, parent=parent
+        )
 
         for dep in dict.fromkeys(body.depends_on):
             cur.execute(
                 "INSERT INTO task_dependencies (task_id, depends_on_id) VALUES (%s, %s)",
                 (tid, dep),
             )
+
+        if parent:
+            hands_free.link_helper(cur, parent, tid)
 
         if assignee_id:
             cur.execute(

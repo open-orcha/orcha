@@ -482,6 +482,16 @@ final class QaModel {
         await loadKeyed(cid, tid, \.taskQa) { try await api.qaTask(base, tid) }
     }
 
+    /// The task's saved "Send to QA when finished". An answer still on its way is older: it is dropped.
+    func landTaskOnDone(cid: String, tid: String, _ value: QaOnDoneDto?) {
+        update(cid) {
+            guard $0.taskQa[tid]?.value != nil else { return }
+            $0.taskQa[tid]?.generation += 1
+            $0.taskQa[tid]?.loading = false
+            $0.taskQa[tid]?.value?.onDone = value
+        }
+    }
+
     // MARK: screenshots
 
     let frames = QaFrameCache()

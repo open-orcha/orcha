@@ -142,6 +142,9 @@ def unblock_downstream(cur, container_id, tid):
     dependencies are now satisfied (completed or cancelled), publishing the container-wide
     and per-assignee `task_ready` wakes. Called by the completion path and by cancel.
     Returns the newly-unblocked task ids."""
+    from portal_backend.hands_free import helper_ended
+
+    helper_ended(cur, tid)
     cur.execute(
         """SELECT DISTINCT td.task_id
            FROM task_dependencies td

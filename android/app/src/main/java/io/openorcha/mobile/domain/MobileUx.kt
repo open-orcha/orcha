@@ -90,6 +90,7 @@ object MobileUx {
 
     fun statusCopy(status: String): String = when (status) {
         "needs_verification" -> "needs verification"
+        IN_QA -> "in QA"
         "converted_to_task" -> "became a task"
         "awaiting_request" -> "waiting on a request"
         "awaiting_human" -> "waiting on you"
@@ -99,22 +100,20 @@ object MobileUx {
 
     // ---------- flow 05: "Needs me" chip + status group order ----------
 
-    /** needs_verification tasks + in_progress tasks with an undecided plan approval. */
-    fun needsMe(tasks: List<TaskDto>): List<TaskDto> = tasks.filter {
-        it.status == "needs_verification" ||
-            (it.status == "in_progress" && it.planMessage != null && it.planDecision == null)
-    }
+    /** Finished tasks to verify (not those QA still tests) + tasks with an undecided plan approval. */
+    fun needsMe(tasks: List<TaskDto>): List<TaskDto> = tasks.filter { it.needsPerson }
 
     fun taskGroupRank(status: String): Int = when (status) {
         "in_progress" -> 0
         "blocked" -> 1
         "needs_verification" -> 2
-        "ready" -> 3
-        "pending" -> 4
-        "not_ready" -> 5
-        "completed" -> 6
-        "cancelled" -> 7
-        else -> 8
+        IN_QA -> 3
+        "ready" -> 4
+        "pending" -> 5
+        "not_ready" -> 6
+        "completed" -> 7
+        "cancelled" -> 8
+        else -> 9
     }
 
     /** Terminal groups render collapsed by default (flow 05 §list). */

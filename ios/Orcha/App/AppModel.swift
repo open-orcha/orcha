@@ -595,8 +595,8 @@ final class AppModel {
         Task {
             do {
                 let snap = try await api.snapshot(stored.baseUrl, stored.id)
-                let plans = snap.tasks.filter { $0.status == "in_progress" && $0.planMessage != nil && $0.planDecision == nil }
-                let verifs = snap.tasks.filter { $0.status == "needs_verification" }
+                let plans = snap.tasks.filter(\.waitsForPlanApproval)
+                let verifs = snap.tasks.filter(\.waitsForVerification)
                 let reqs = snap.requests.filter { $0.status == "open" && ($0.targetId == stored.humanAgentId || $0.targetId == nil) }
                 containerHealth[stored.id] = ContainerHealth(
                     state: "polling", agents: snap.agents.count, tasks: snap.taskOpenTotal,

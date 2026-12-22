@@ -58,6 +58,10 @@ object OrchaIcons {
         "M5 12h14",
         "M12 5v14",
     ) }
+    val Remove: ImageVector by lazy { lucide(
+        "minus", false,
+        "M5 12h14",
+    ) }
     val Check: ImageVector by lazy { lucide(
         "check", false,
         "M20 6 9 17l-5-5",

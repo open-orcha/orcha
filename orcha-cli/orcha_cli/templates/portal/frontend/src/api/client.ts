@@ -179,6 +179,10 @@ export function mapSnapshot(rawIn: any): Snapshot {
     autonomy_revision: typeof t.autonomy_revision === "number" ? t.autonomy_revision : 1,
     autonomy_changed_at: t.autonomy_changed_at ?? null,
     autonomy_changed_by: t.autonomy_changed_by ?? null,
+    // mig 106 (additive): only carried when the task has them
+    ...(t.autonomy_source ? { autonomy_source: t.autonomy_source } : {}),
+    ...(t.qa_hold ? { qa_hold: typeof t.qa_hold === "string" ? JSON.parse(t.qa_hold) : t.qa_hold } : {}),
+    ...(t.helper_parent_task_id ? { helper_parent_task_id: String(t.helper_parent_task_id) } : {}),
     workflow_id: t.workflow_id ?? null,
     work_revision: typeof t.work_revision === "number" ? t.work_revision : 1,
     priority: t.priority,

@@ -1,0 +1,176 @@
+"""A person's own words on a hands-free task: kept as written, never edited (migration 106).
+
+The first ask is kind `prompt`; what the person says later is kind `message`. A message stays open
+until the assigned agent says how it handled it, and the task cannot finish before that. A helper
+task gets a copy of its parent's words, so nobody works from a summary alone.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterable, Optional
+
+from fastapi import HTTPException
+
+from portal_backend import qa_store as qs
+
+MAX_TURNS = 20
+RUN_TOKEN_HEADER = "X-Orcha-Run-Token"
+
+
+def run_token(request: Any) -> Optional[str]:
+    headers = getattr(request, "headers", None)
+    return headers.get(RUN_TOKEN_HEADER) if headers is not None else None
+
+
+def token_row(cur, request: Any, agent_id: Optional[str]) -> Optional[dict]:
+    """The live run token this call carries, when it belongs to `agent_id`."""
+    token = run_token(request)
+    if not token or not agent_id:
+        return None
+    cur.execute("SELECT * FROM embodiment_tokens WHERE run_token=%s AND agent_id=%s AND revoked_at IS NULL",
+                (token, str(agent_id)))
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+
+def require_agent_token(cur, cid: str, creator_id: Optional[str], request: Any) -> None:
+    """With the project's Autonomy ON, an agent's call that creates a task must carry its run token: it
+    says whose words the task comes from, and which task it helps. Portal-internal calls and people
+    are not asked for one."""
+    from portal_backend import project_defaults
+
+    if _kind(cur, creator_id) != "ai" or not getattr(request, "scope", {}).get("client"):
+        return
+    if project_defaults.autonomy_on(cur, cid) and not token_row(cur, request, creator_id):
+        raise HTTPException(403, {"code": "run_token_required",
+                                  "message": "This project has Autonomy on: send your run token with this call "
+                                             "(header X-Orcha-Run-Token: $ORCHA_RUN_TOKEN), so the task keeps the person's own words."})
+
+
+def add(cur, tid: str, kind: str, body: str, *, author_id: Optional[str], handled: bool = False,
+        message_id: Optional[str] = None, turn_id: Optional[str] = None, request_id: Optional[str] = None,
+        inherited_from: Optional[str] = None, at: Any = None) -> Optional[str]:
+    if not (body or "").strip():
+        return None
+    iid = qs.new_id()
+    now = qs.now()
+    cur.execute(
+        """INSERT INTO task_intents (id, task_id, kind, author_id, body, source_message_id, source_turn_id,
+                                     source_request_id, inherited_from_id, created_at, handled_at)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (iid, tid, kind, author_id, body, message_id, turn_id, request_id, inherited_from, at or now,
+         now if handled else None))
+    return iid
+
+
+def of_task(cur, tid: str) -> list[dict]:
+    cur.execute("""SELECT i.*, a.alias AS author_alias FROM task_intents i LEFT JOIN agents a ON a.id=i.author_id
+                    WHERE i.task_id=%s ORDER BY i.created_at, i.id""", (tid,))
+    return [dict(r) for r in cur.fetchall()]
+
+
+def open_ones(cur, tid: str) -> list[dict]:
+    return [i for i in of_task(cur, tid) if i["handled_at"] is None]
+
+
+def load(cur, tid: str, iid: str) -> dict:
+    qs.require_uuid(iid, "intent_id")
+    cur.execute("SELECT * FROM task_intents WHERE id=%s AND task_id=%s", (iid, tid))
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "That message from a person is not on this task.")
+    return dict(row)
+
+
+def handled(cur, intent: dict, agent_id: str, note: str) -> None:
+    cur.execute("UPDATE task_intents SET handled_at=%s, handled_by_agent_id=%s, handled_note=%s WHERE id=%s AND handled_at IS NULL",
+                (qs.now(), agent_id, note, str(intent["id"])))
+
+
+def _kind(cur, aid: Optional[str]) -> Optional[str]:
+    if not aid:
+        return None
+    cur.execute("SELECT kind FROM agents WHERE id=%s", (str(aid),))
+    row = cur.fetchone()
+    return row["kind"] if row else None
+
+
+def _asking_turns(cur, agent_id: str) -> list[dict]:
+    """What the person said in the agent's open chat since the chat last led to a task. A second
+    task from the same words gets the same words."""
+    cur.execute("""SELECT id FROM conversations WHERE agent_id=%s AND status='active'
+                    ORDER BY COALESCE(last_turn_at, created_at) DESC LIMIT 1""", (agent_id,))
+    row = cur.fetchone()
+    if not row:
+        return []
+    cid = str(row["id"])
+    cur.execute("""SELECT t.id, t.seq, t.content, t.author_agent_id, t.created_at FROM conversation_turns t
+                    WHERE t.conversation_id=%s AND t.role='human' ORDER BY t.seq""", (cid,))
+    turns = [dict(r) for r in cur.fetchall()]
+    if not turns:
+        return []
+    cur.execute("""SELECT DISTINCT t.seq FROM task_intents i JOIN conversation_turns t ON t.id=i.source_turn_id
+                    WHERE t.conversation_id=%s AND i.inherited_from_id IS NULL AND i.kind='prompt'""", (cid,))
+    used = sorted(int(r["seq"]) for r in cur.fetchall())
+    newest = turns[-1]["seq"]
+    if newest in used:
+        cur.execute("""SELECT i.source_turn_id FROM task_intents i WHERE i.task_id=(
+                         SELECT x.task_id FROM task_intents x WHERE x.source_turn_id=%s AND x.inherited_from_id IS NULL
+                           AND x.kind='prompt' ORDER BY x.created_at LIMIT 1)""", (str(turns[-1]["id"]),))
+        same = {str(r["source_turn_id"]) for r in cur.fetchall()}
+        turns = [t for t in turns if str(t["id"]) in same]
+    else:
+        after = used[-1] if used else -1
+        turns = [t for t in turns if t["seq"] > after]
+    return turns[-MAX_TURNS:]
+
+
+def copy(cur, source_tid: str, tid: str) -> int:
+    rows = of_task(cur, source_tid)
+    for r in rows:
+        add(cur, tid, r["kind"], r["body"], author_id=str(r["author_id"]) if r["author_id"] else None, handled=True,
+            message_id=r["source_message_id"], turn_id=r["source_turn_id"], request_id=r["source_request_id"],
+            inherited_from=str(r["id"]), at=r["created_at"])
+    return len(rows)
+
+
+def record_first(cur, cid: str, tid: str, *, creator_id: Optional[str], request: Any,
+                 parent: Optional[dict], words: Optional[str], inherit_from: Optional[str]) -> None:
+    """The first ask of a new hands-free task, from where it came: its parent task, the chat, or
+    the text a person wrote in the task itself."""
+    source = str(parent["id"]) if parent else inherit_from
+    if source and copy(cur, source, tid):
+        return
+    kind = _kind(cur, creator_id)
+    if kind == "ai":
+        token = token_row(cur, request, creator_id)
+        if token and token["lane"] == "conversation":
+            for t in _asking_turns(cur, str(creator_id)):
+                add(cur, tid, "prompt", t["content"], author_id=str(t["author_agent_id"]), handled=True,
+                    turn_id=str(t["id"]), at=t["created_at"])
+        return
+    if words is None:
+        cur.execute("SELECT title, description, definition_of_done FROM tasks WHERE id=%s", (tid,))
+        t = cur.fetchone()
+        words = "\n\n".join(x for x in (t["title"], t["description"], t["definition_of_done"]) if (x or "").strip())
+    add(cur, tid, "prompt", words, author_id=str(creator_id) if creator_id else None, handled=True)
+
+
+def quote(rows: Iterable[dict], limit: int = 6000) -> str:
+    """The words, newest kept whole when they do not all fit."""
+    out, size = [], 0
+    for r in reversed(list(rows)):
+        text = f"[{r['kind']}] {r['body'].strip()}"
+        if out and size + len(text) > limit:
+            out.append("[earlier messages: read them on the task]")
+            break
+        out.append(text[:limit])
+        size += len(text)
+    return "\n".join(reversed(out))
+
+
+def public(row: dict) -> dict:
+    return {"id": str(row["id"]), "kind": row["kind"], "body": row["body"],
+            "author_id": str(row["author_id"]) if row["author_id"] else None, "author_alias": row.get("author_alias"),
+            "created_at": qs.iso(row["created_at"]), "handled_at": qs.iso(row["handled_at"]),
+            "handled_note": row["handled_note"], "inherited": bool(row["inherited_from_id"])}

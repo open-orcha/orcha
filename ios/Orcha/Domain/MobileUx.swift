@@ -269,6 +269,7 @@ enum MobileUx {
     static func statusCopy(_ status: String) -> String {
         switch status {
         case "needs_verification": "needs verification"
+        case "in_qa": "in QA"
         case "converted_to_task": "became a task"
         case "awaiting_request": "waiting on a request"
         case "awaiting_human": "waiting on you"
@@ -280,10 +281,7 @@ enum MobileUx {
     // MARK: flow 05 — "Needs me" + status group order
 
     static func needsMe(_ tasks: [TaskDto]) -> [TaskDto] {
-        tasks.filter {
-            $0.status == "needs_verification" ||
-                ($0.status == "in_progress" && $0.planMessage != nil && $0.planDecision == nil)
-        }
+        tasks.filter { $0.waitsForVerification || $0.waitsForPlanApproval }
     }
 
     static func taskGroupRank(_ status: String) -> Int {
@@ -291,12 +289,13 @@ enum MobileUx {
         case "in_progress": 0
         case "blocked": 1
         case "needs_verification": 2
-        case "ready": 3
-        case "pending": 4
-        case "not_ready": 5
-        case "completed": 6
-        case "cancelled": 7
-        default: 8
+        case "in_qa": 3
+        case "ready": 4
+        case "pending": 5
+        case "not_ready": 6
+        case "completed": 7
+        case "cancelled": 8
+        default: 9
         }
     }
 

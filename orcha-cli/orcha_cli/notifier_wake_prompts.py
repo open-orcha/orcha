@@ -152,7 +152,11 @@ def build_wake_prompt(cand: dict) -> str:
     if cand.get("context_task_id"):
         autonomy = cand.get("task_autonomy") or "off"
         revision = cand.get("task_autonomy_revision") or 1
-        if autonomy == "on":
+        if cand.get("task_hands_free"):
+            from .notifier_hands_free import AUTHORITY
+
+            authority = AUTHORITY.format(revision=revision)
+        elif autonomy == "on":
             authority = (
                 f" TASK AUTONOMY ON (revision {revision}) applies only to this task: you may "
                 "approve your own plan, start work automatically when every gate allows, and "

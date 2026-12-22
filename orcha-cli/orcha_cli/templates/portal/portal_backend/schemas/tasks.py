@@ -46,4 +46,8 @@ class TaskCreateBody(BaseModel):
     assignee_alias: Optional[str] = Field(default=None, max_length=64)
     depends_on: list[str] = Field(default_factory=list)
     protocol: Optional[ProtocolFields] = None
+    helper_for_task_id: Optional[str] = Field(
+        default=None,
+        description="Your own task that runs by itself and waits for this one. Left out: the task your run works on.",
+    )
     not_ready: bool = False

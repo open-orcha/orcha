@@ -134,7 +134,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         let cid = container.id
         let name = container.displayName
         var items: [Item] = []
-        for t in snap.tasks where t.status == "in_progress" && t.planMessage != nil && t.planDecision == nil {
+        for t in snap.tasks where t.waitsForPlanApproval {
             items.append(Item(
                 key: "\(cid)|task|\(t.id)|plan",
                 route: NotifRoute(containerId: cid, kind: "task", id: t.id),
@@ -142,7 +142,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
                 body: t.title
             ))
         }
-        for t in snap.tasks where t.status == "needs_verification" {
+        for t in snap.tasks where t.waitsForVerification {
             items.append(Item(
                 key: "\(cid)|task|\(t.id)|verify",
                 route: NotifRoute(containerId: cid, kind: "task", id: t.id),

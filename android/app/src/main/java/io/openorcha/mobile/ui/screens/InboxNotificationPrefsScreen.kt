@@ -480,6 +480,8 @@ internal fun SwitchRow(
             colors = SwitchDefaults.colors(
                 checkedTrackColor = p.lPrimaryFill, checkedThumbColor = p.lPrimaryText,
                 uncheckedTrackColor = p.surface2, uncheckedBorderColor = p.border2, uncheckedThumbColor = p.faint,
+                // A locked switch that is on still reads as on.
+                disabledCheckedTrackColor = p.lPrimaryFill.copy(alpha = 0.45f), disabledCheckedThumbColor = p.lPrimaryText,
             ),
         )
     }

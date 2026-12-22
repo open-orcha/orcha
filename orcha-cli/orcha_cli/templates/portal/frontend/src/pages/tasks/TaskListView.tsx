@@ -20,6 +20,7 @@ import { WorkflowTaskStatus, useTaskWorkflow } from "../workflows/WorkflowTaskCo
  * only when the backend supports reviewers; no PR / label chips because the
  * task payload carries none.
  */
+import { inQa } from "../../lib/qaHold";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Snapshot, Task } from "../../types";
 import { relTime, shortId } from "../../lib/format";
@@ -148,7 +149,10 @@ function taskChips(snap: Snapshot | null, t: Task, opts: { reviewOn: boolean; le
       </Chip>,
     );
   }
-  if (opts.reviewOn && t.status === "needs_verification") {
+  if (inQa(t)) {
+    out.push(<Chip key="qa" size="sm" title="Finished. QA tests it now, and it completes by itself when every line passes.">In QA</Chip>);
+  }
+  if (opts.reviewOn && !inQa(t) && t.status === "needs_verification") {
     const rr = reviewerRef(t);
     const rev = reviewerName(rr);
     if (rev) {

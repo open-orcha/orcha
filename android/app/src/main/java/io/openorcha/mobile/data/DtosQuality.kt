@@ -467,6 +467,8 @@ data class QaTaskDto(
     @Serializable(with = QaScenarioRows::class) val scenarios: List<QaScenarioDto> = emptyList(),
     @Serializable(with = QaVerdictRows::class) val verdicts: List<QaVerdictDto> = emptyList(),
     @Serializable(with = QaRequestRows::class) val requests: List<QaRequestDto> = emptyList(),
+    /** The task's own "Send to QA when finished". */
+    @SerialName("on_done") val onDone: QaOnDone = QaOnDone(),
 ) {
     /** A task without QA has no Quality section. */
     val hasQa: Boolean get() = sessions.isNotEmpty() || findings.isNotEmpty() || scenarios.isNotEmpty() || requests.isNotEmpty()

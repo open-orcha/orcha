@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException, Request
 
+from portal_backend import project_defaults
 from portal_backend import sql
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
@@ -168,6 +169,7 @@ def register_agent(cid: str, body: AgentCreate, request: Request):
                 ),
             )
             tid = str(cur.fetchone()["id"])
+            project_defaults.apply(cur, cid, tid)
             cur.execute(
                 """INSERT INTO agent_tasks (agent_id, task_id, assignment_status)
                    VALUES (%s, %s, 'working')""",

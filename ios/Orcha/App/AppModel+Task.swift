@@ -89,6 +89,29 @@ extension AppModel {
     }
 }
 
+// MARK: - Autonomy and Send to QA for one task
+
+extension AppModel {
+
+    /// Throws with the server's reason; the section shows it next to the switch.
+    func setTaskAutonomy(_ taskId: String, on: Bool) async throws {
+        guard let sel = selectedContainer, let actor = sel.humanAgentId else { return }
+        let r = try await api.putTaskAutonomy(sel.baseUrl, taskId, actor: actor, on: on)
+        guard selectedContainer?.id == sel.id else { return }
+        if let i = snapshot?.tasks.firstIndex(where: { $0.id == taskId }) {
+            snapshot?.tasks[i].autonomy = r.autonomy
+            snapshot?.tasks[i].autonomyRevision = r.autonomyRevision
+        }
+        await refresh()
+    }
+
+    func setTaskSendToQa(_ taskId: String, on: Bool) async throws {
+        guard let sel = selectedContainer, let actor = sel.humanAgentId else { return }
+        let r = try await api.putTaskQaOnDone(sel.baseUrl, taskId, actor: actor, enabled: on)
+        qa.landTaskOnDone(cid: sel.id, tid: taskId, r.onDone)
+    }
+}
+
 // MARK: - close implications + deliverables (Task2 slice)
 
 /// One file picked on the phone, ready to attach as a deliverable.

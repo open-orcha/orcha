@@ -1,0 +1,62 @@
+package io.openorcha.mobile.domain
+
+import io.openorcha.mobile.data.ContainerDto
+import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.data.QaHoldDto
+import io.openorcha.mobile.data.TaskDto
+import io.openorcha.mobile.data.TaskMessageDto
+import io.openorcha.mobile.ui.screens.homeTally
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The needs-you rule: a finished task that QA still tests asks nobody for anything. */
+class TaskAttentionTest {
+    private fun finished(id: String, hold: String? = null, reason: String? = null) =
+        TaskDto(id = id, title = id, status = "needs_verification", qaHold = hold?.let { QaHoldDto(it, reason = reason) })
+
+    private val plain = finished("plain")
+    private val waiting = finished("waiting", "waiting")
+    private val retry = finished("retry", "retry")
+    private val stopped = finished("stopped", "stopped", "3 rounds failed")
+    private val tasks = listOf(plain, waiting, retry, stopped)
+
+    @Test
+    fun onlyPlainAndStoppedTasksNeedThePerson() {
+        val needs = OrchaSelectors.needsYou(ContainerSnapshot(ContainerDto(id = "c", name = "c"), tasks = tasks))
+        assertEquals(listOf("plain", "stopped"), needs.verifications.map { it.id })
+        assertEquals(2, needs.total)
+        assertEquals(2, NeedsYouRows.build(needs, null).size)
+        assertEquals(listOf("plain", "stopped"), MobileUx.needsMe(tasks).map { it.id })
+        assertEquals("0 in progress · 2 to verify · 2 in QA · 0 blocked · 0 done", homeTally(tasks))
+    }
+
+    @Test
+    fun heldTasksShowInQa() {
+        assertEquals(listOf("needs_verification", IN_QA, IN_QA, "needs_verification"), tasks.map { it.shownStatus })
+        assertEquals("in QA", MobileUx.statusCopy(waiting.shownStatus))
+        assertTrue(MobileUx.taskGroupRank(IN_QA) in (MobileUx.taskGroupRank("needs_verification") + 1) until MobileUx.taskGroupRank("ready"))
+        // The hold counts only on a finished task: after a failed round the work goes on.
+        val fixing = TaskDto(id = "f", title = "f", status = "in_progress", qaHold = QaHoldDto("fixing", 1))
+        assertEquals("in_progress", fixing.shownStatus)
+        assertFalse(finished("x", "waiting").copy(status = "completed").inQa)
+    }
+
+    @Test
+    fun stoppedShowsItsReason() {
+        assertEquals("3 rounds failed", stopped.qaStoppedReason)
+        assertEquals("QA stopped before it passed this work.", finished("s", "stopped").qaStoppedReason)
+        assertNull(waiting.qaStoppedReason)
+        assertNull(plain.qaStoppedReason)
+    }
+
+    @Test
+    fun aTaskThatRunsByItselfNeedsNoPlanApproval() {
+        val plan = TaskDto(id = "p", title = "p", status = "in_progress", planMessage = TaskMessageDto(body = "plan"))
+        assertTrue(plan.needsPlanDecision)
+        assertTrue(plan.copy(autonomy = "off").needsPlanDecision)
+        assertFalse(plan.copy(autonomy = "on").needsPlanDecision)
+    }
+}

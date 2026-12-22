@@ -2,7 +2,7 @@
 
 from fastapi import HTTPException, Query, Request
 
-from portal_backend import sql
+from portal_backend import hands_free, sql
 from portal_backend.application import app
 from portal_backend.budget_routes import apply_budget_gate
 from portal_backend.database import db_cursor
@@ -139,8 +139,15 @@ def wake_scan(
         candidates = apply_wake_backoff(cur, cid, candidates)
         if browser:
             conn.rollback()  # PS-38: a browser read leaves no trace
+            held, timed = [], False
         else:
+            held = hands_free.sweep(cur, cid)
+            timed = hands_free.has_timed_runs(cur, cid)
             conn.commit()
+    if held:  # work held for QA with no QA run on its way (the server stopped in between)
+        hands_free.recover(cid)
+    if timed:
+        hands_free.end_overdue(cid)
     return {
         "container_id": cid,
         "container_status": container["status"],

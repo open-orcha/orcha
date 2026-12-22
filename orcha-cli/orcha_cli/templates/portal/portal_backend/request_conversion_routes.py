@@ -5,6 +5,7 @@ from typing import Optional
 
 from fastapi import HTTPException, Request
 
+from portal_backend import hands_free, project_defaults, task_intents
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -57,6 +58,10 @@ def convert_to_task(rid: str, body: RequestConvert, request: Request):
             assignee_id = _resolve_alias(
                 cur, str(r["container_id"]), body.assignee_alias
             )
+        task_intents.require_agent_token(cur, str(r["container_id"]), body.requester_agent_id, request)
+        parent = hands_free.parent_for(cur, str(r["container_id"]), body.requester_agent_id, request, None)
+        if parent:
+            hands_free.check_helper(cur, parent, [])
         initial_status = "in_progress" if assignee_id else "ready"
         started_clause = "now()" if assignee_id else "NULL"
         cur.execute(
@@ -76,6 +81,9 @@ def convert_to_task(rid: str, body: RequestConvert, request: Request):
             ),
         )
         tid = str(cur.fetchone()["id"])
+        project_defaults.apply(cur, r["container_id"], tid, creator_id=body.requester_agent_id, request=request, parent=parent)
+        if parent:
+            hands_free.link_helper(cur, parent, tid)
         if assignee_id:
             cur.execute(
                 "INSERT INTO agent_tasks (agent_id, task_id, assignment_status) VALUES (%s, %s, 'working')",

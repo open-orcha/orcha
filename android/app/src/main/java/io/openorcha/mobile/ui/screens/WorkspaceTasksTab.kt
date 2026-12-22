@@ -1,5 +1,9 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.domain.needsPlanDecision
+import io.openorcha.mobile.domain.needsVerify
+import io.openorcha.mobile.domain.inQa
+import io.openorcha.mobile.domain.shownStatus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -90,8 +94,7 @@ internal enum class TaskScope(val label: String) {
 /** Short, mono-friendly id like the web list ("a1b2c3"). */
 internal val TaskDto.shortId: String get() = id.removePrefix("task-").take(6)
 
-internal fun isPlanWaiting(task: TaskDto): Boolean =
-    task.planMessage != null && task.planDecision == null && task.status == "in_progress"
+internal fun isPlanWaiting(task: TaskDto): Boolean = task.needsPlanDecision
 
 /** An alias is AI unless the roster says it's a human. */
 internal fun isAiAlias(alias: String, agents: List<AgentDto>): Boolean =
@@ -153,12 +156,12 @@ internal fun TasksTab(
         val filtered = if (scope == TaskScope.All) lensed else lensed.filter { TaskScope.of(it.status) == scope }
         // issue 4: cap the flat status/priority-ordered list, then group that slice (web mechanism)
         val ordered = filtered.sortedWith(
-            compareBy<TaskDto> { MobileUx.taskGroupRank(it.status) }
+            compareBy<TaskDto> { MobileUx.taskGroupRank(it.shownStatus) }
                 .thenBy { it.priority ?: 100 }
                 .thenByDescending { it.createdAt ?: "" },
         )
         val visible = ordered.take(shown)
-        val groups = visible.groupBy { it.status }.toList().sortedBy { MobileUx.taskGroupRank(it.first) }
+        val groups = visible.groupBy { it.shownStatus }.toList().sortedBy { MobileUx.taskGroupRank(it.first) }
         val options = TaskScope.entries.map { s ->
             s to "${s.label} ${if (s == TaskScope.All) lensed.size else counts[s] ?: 0}"
         }
@@ -322,7 +325,7 @@ fun TaskRow(task: TaskDto, onOpenTask: (String) -> Unit, agents: List<AgentDto> 
     val assignee = task.assignees.firstOrNull() ?: task.ownerAlias
     val ago = MobileUx.agoLabel(task.startedAt ?: task.createdAt)
     val a11y = buildList {
-        add(task.title); add(MobileUx.statusCopy(task.status))
+        add(task.title); add(MobileUx.statusCopy(task.shownStatus))
         add("priority ${io.openorcha.mobile.ui.components.priorityLabel(task.priority)}")
         if (isPlanWaiting(task)) add("plan waiting")
         add(assignee?.let { "assigned to $it" } ?: "unassigned")
@@ -340,13 +343,14 @@ fun TaskRow(task: TaskDto, onOpenTask: (String) -> Unit, agents: List<AgentDto> 
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         LPriorityGlyph(task.priority, size = 14.dp)
-        LStatusGlyph(task.status, size = 15.dp)
+        LStatusGlyph(task.shownStatus, size = 15.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(task.title, style = ltype(LType.Body), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(task.shortId, style = ltype(LType.Mono), color = p.faint, maxLines = 1)
                 if (isPlanWaiting(task)) LTag("Plan waiting", tint = p.violet, dot = true)
-                if (task.status == "needs_verification") LTag("Review", tint = p.ok, dot = true)
+                if (task.needsVerify) LTag("Review", tint = p.ok, dot = true)
+                if (task.inQa) LTag("In QA", tint = p.accent, dot = true)
                 if (task.dependsOn.isNotEmpty()) LTag("Waits on ${task.dependsOn.size}", tint = p.warn)
                 if (task.isRoot) LTag("Root")
             }

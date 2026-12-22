@@ -27,6 +27,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from fastapi import HTTPException
 
+from portal_backend import hands_free, project_defaults
 from portal_backend import evidence_parse as ep
 from portal_backend import qa_conditions
 from portal_backend import qa_store as qs
@@ -398,6 +399,8 @@ def _insert(cur, cid: str, *, spec: dict, conf: dict, origin: str, who_id: Optio
          spec.get("on_fail") or conf["on_fail"], status, qs.now(), qs.dumps(spec.get("finding_ids") or []), spec.get("device")),
     )
     qa_conditions.store(cur, "qa_requests", rid, spec.get("conditions"))
+    if spec.get("time_plan"):
+        cur.execute("UPDATE qa_requests SET time_plan=%s WHERE id=%s", (qs.dumps(spec["time_plan"]), rid))
     return load(cur, rid)
 
 
@@ -442,6 +445,7 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
             if not qx.active_assignee(cur, reuse) and not conf["agent_id"]:
                 raise HTTPException(409, "Assign a QA agent before replacing this request.")
         source = None
+        words = ""
         if source_task_id:
             qs.require_task_in(cur, cid, source_task_id)
             cur.execute("SELECT * FROM tasks WHERE id=%s", (source_task_id,))
@@ -459,6 +463,10 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
                 raise HTTPException(400, "Triage needs the findings to diagnose (finding_ids).")
         elif source and not spec["acceptance"]:
             spec["acceptance"] = ep.split_dod(source.get("definition_of_done") or "")
+            if hands_free.is_hands_free(source):
+                words, more = hands_free.brief(cur, source)
+                spec["acceptance"] += _clean_lines(more)
+                spec["kind"] = "check" if not spec["platform"] else spec["kind"]
         if source:
             cur.execute(f"""SELECT id FROM qa_requests WHERE source_task_id=%s AND kind=%s AND status IN ('requested','running')
                              AND {'platform IS NULL' if not spec['platform'] else 'platform=%s'} LIMIT 1""",
@@ -478,6 +486,8 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
                       round_no=int(previous["round"]) + 1 if previous else 1,
                       max_rounds=previous.get("max_rounds") if previous else None, approved_by=approved_by, qa_task_id=reuse)
         title, description, dod = _task_texts(req, source, approver_alias)
+        if source and hands_free.is_hands_free(source):
+            description = hands_free.qa_task_text(req, source, words)[:MAX_DESC_LEN]
         alias = conf["agent_alias"]
         conn.commit()
     rid = str(req["id"])
@@ -500,9 +510,13 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
             cur.execute("UPDATE tasks SET description=%s, definition_of_done=%s WHERE id=%s", (description, dod, tid))
         from portal_backend import qa_run_tasks
 
+        if not reuse:
+            project_defaults.as_qa_task(cur, tid)
         qa_run_tasks.mark(cur, cid, tid, "request", kind=spec["kind"], platform=spec["platform"])
         if approved_by:
-            approve_plan(cur, tid, approved_by, person_run_line(approver_alias or ""))
+            alone = source is not None and hands_free.is_hands_free(source)
+            approve_plan(cur, tid, approved_by, hands_free.QA_PLAN_WORDS.format(who=approver_alias or "A person") if alone
+                         else person_run_line(approver_alias or ""))
         if reuse:
             cur.execute("UPDATE tasks SET status='in_progress' WHERE id=%s AND status='needs_verification'", (tid,))
             qx.resume_task(cur, cid, tid, qx.again_plan(cur, cid, tid), who)
@@ -684,6 +698,7 @@ def _cancel_row(cur, req: dict, actor_id: Optional[str], why: str) -> dict:
                 (qs.now(), qs.dumps(result), str(req["id"])))
     cid = str(req["container_id"])
     log_event(cur, cid, "system" if not actor_id else "human", actor_id, "qa_request", str(req["id"]), "qa_request_cancelled", {"reason": why})
+    hands_free.qa_cancelled(cur, req, why)
     out = load(cur, str(req["id"]))
     _changed(cur, cid, out)
     return out
@@ -884,12 +899,16 @@ def _line_results(cur, req: dict) -> list[dict]:
         return []
     cur.execute("SELECT * FROM qa_acceptance_verdicts WHERE request_id=%s ORDER BY created_at", (str(req["id"]),))
     newest = {r["line_index"]: dict(r) for r in cur.fetchall()}
+    cur.execute("SELECT * FROM qa_output_verdicts WHERE request_id=%s ORDER BY created_at", (str(req["id"]),))
+    for r in map(dict, cur.fetchall()):  # work without a screen: the output is the evidence
+        note = (f"$ {r['command']}\n" if r.get("command") else "") + r["output"]
+        newest[r["line_index"]] = {**r, "note": note[:4000], "frame_ids": None, "session_id": None}
     out = []
     for i, text in enumerate(qs._json(req.get("acceptance"), [])):
         r = newest.get(i)
         out.append({"index": i, "text": text, "verdict": r["verdict"] if r else None, "note": r.get("note") if r else None,
                     "frame_ids": qs._json(r.get("frame_ids"), []) if r else [],
-                    "session_id": str(r["session_id"]) if r else None})
+                    "session_id": str(r["session_id"]) if r and r["session_id"] else None})
     return out
 
 
@@ -1022,7 +1041,7 @@ def _is_step(req: dict) -> bool:
     return bool(req.get("qa_task_id") and req.get("source_workflow_id") and str(req.get("source_task_id")) == str(req["qa_task_id"]))
 
 
-def finish(cur, req: dict) -> Optional[dict]:
+def finish(cur, req: dict, *, timed_out: Optional[str] = None) -> Optional[dict]:
     """Roll an open request up and run the return path, once. In the caller's transaction."""
     req = load(cur, str(req["id"]), lock=True)
     if req["status"] not in OPEN:
@@ -1032,6 +1051,9 @@ def finish(cur, req: dict) -> Optional[dict]:
         status, decision, result = qa_triage.decide(cur, req)
     else:
         status, result = rollup(cur, req)
+        if timed_out and status != "failed":
+            status = "blocked"
+            result.update(stop_reason="time_limit", reason=timed_out)
     cid, rid = str(req["container_id"]), str(req["id"])
     cur.execute("UPDATE qa_requests SET status=%s, decision=%s, result=%s, finished_at=%s WHERE id=%s",
                 (status, decision, qs.dumps(result), qs.now(), rid))
@@ -1189,13 +1211,18 @@ def _return_path(cur, req: dict, result: dict) -> dict:
     from portal_backend import qa_run_tasks
 
     quality = settings(cur, cid)["final_decision"] == "quality"
-    failed = req["status"] == "failed" and source is not None
+    held = hands_free.qa_result(cur, req, source, result) if source is not None and not step else None
+    failed = req["status"] == "failed" and source is not None and held is None
     wants = failed and req["on_fail"] == "reopen"
     if failed and quality and not wants and not source.get("workflow_id"):
         wants = qa_run_tasks.sends_back(cur, req, source, result)
     if wants and source.get("workflow_id"):
         # A workflow step goes back through a person or a QA step's route, never through this.
         result["reopen_refused"] = "A workflow step goes back through its reviewer or its QA step."
+    elif held is not None and held.get("reopen"):
+        reopened = True
+        result["reopened"] = True
+        _reopen(cur, req, source, "; ".join(f["title"] for f in result.get("findings") or []) or (result.get("summary") or ""))
     elif wants and source["status"] in ("needs_verification", "in_progress"):
         if int(req["round"]) < int(top):
             reopened = True
@@ -1208,7 +1235,7 @@ def _return_path(cur, req: dict, result: dict) -> dict:
     author = str(req["source_agent_id"]) if step and req.get("source_agent_id") else _qa_author(cur, req)
     message_id = None
     if source is not None:
-        body = _thread_body(req, result, reopened=reopened, exhausted=exhausted, person=not quality)
+        body = _thread_body(req, result, reopened=reopened, exhausted=exhausted, person=not quality and held is None)
         cur.execute("INSERT INTO task_messages (task_id, author_id, body) VALUES (%s,%s,%s) RETURNING id",
                     (str(source["id"]), author, body))
         message_id = str(cur.fetchone()["id"])
@@ -1229,7 +1256,8 @@ def _return_path(cur, req: dict, result: dict) -> dict:
         asker = cur.fetchone()
         if asker and asker["kind"] != "human":
             publish_event(cur, cid, str(req["requested_by_agent_id"]), "qa_result", payload)
-    for person in _people(cur, req, source):
+    # A held task tells its people once, when it stops or completes (hands_free.py).
+    for person in _people(cur, req, source) if held is None or held.get("completed") else ():
         publish_event(cur, cid, person, "qa_result", payload)
     _changed(cur, cid, req)
     cur.execute("UPDATE qa_requests SET result=%s WHERE id=%s", (qs.dumps(result), rid))
@@ -1258,6 +1286,7 @@ def after_session_end(sid: str) -> None:
     except Exception:  # noqa: BLE001 - the session already ended
         logger.exception("QA return path failed for session %s", sid)
     qa_run_tasks.after_session_end(sid)
+    hands_free.after_qa(session_id=sid)
 
 
 def _finish_session(sid: str) -> None:
@@ -1271,6 +1300,9 @@ def _finish_session(sid: str) -> None:
         req = load(cur, str(s["request_id"]))
         if req["kind"] == "triage":
             return  # its result is the diagnoses: it closes when the agent finishes the task
+        if hands_free.more_time(cur, req, s):
+            conn.commit()
+            return
         done = finish(cur, req)
         conf = settings(cur, str(req["container_id"]))
         conn.commit()
@@ -1297,6 +1329,7 @@ def after_task_done(tid: str, agent_id: str) -> None:
     except Exception:  # noqa: BLE001
         logger.exception("QA hook failed for task %s", tid)
     qa_run_tasks.after_task_done(tid)
+    hands_free.after_qa(task_id=tid)
     if decide is not False:  # the UI trigger, which reads git, decides after it
         _later(qa_run_tasks.consider, tid)
 
@@ -1394,6 +1427,8 @@ def _next_for(cur, task: dict, agent_id: str) -> Any:
     latest = dict(latest) if latest else None
     if latest and latest["status"] in OPEN:
         return None
+    if hands_free.is_hands_free(task):
+        return hands_free.next_qa(cur, task, agent_id, latest) if hands_free.waits_for_qa(task) else None
     if latest and latest["status"] == "failed" and (qs._json(latest.get("result"), None) or {}).get("reopened"):
         who = _who(cur, latest.get("requested_by_agent_id")) or _who(cur, agent_id)
         spec = {k: qs._json(latest.get(k), None) if k in ("scenario_ids", "tags", "acceptance", "build") else latest.get(k)
@@ -1419,7 +1454,9 @@ def _next_for(cur, task: dict, agent_id: str) -> Any:
             return None  # its QA step tests this work
     conf = settings(cur, cid)
     own = on_done_of(task)
-    if own is not None and not task.get("workflow_id"):
+    # A workflow step that took Send to QA from the project is tested too, as a report: the workflow's
+    # own review and its person decide what happens next.
+    if own is not None and (not task.get("workflow_id") or task.get("autonomy_source") == project_defaults.PROJECT):
         # The task's own choice beats the project's trigger, either way.
         return _own_call(cur, cid, tid, agent_id, conf, own) if own.get("enabled") else None
     if conf["trigger"] == "manual":
@@ -1444,6 +1481,9 @@ def set_on_done(cur, task: dict, who: dict, *, enabled: Optional[bool], platform
     transaction. Returns what is stored."""
     if task["is_root"]:
         raise HTTPException(409, "The project's root task can't go to Quality: choose a task with work on it.")
+    if (enabled is not True and task.get("autonomy_source") == project_defaults.PROJECT and task.get("autonomy") == "on"
+            and task["status"] not in ("completed", "cancelled")):
+        project_defaults.check_pair("on", "off")
     if task.get("workflow_id"):
         raise HTTPException(409, "This task is a workflow step: its workflow decides what Quality does.")
     if task["status"] == "cancelled":

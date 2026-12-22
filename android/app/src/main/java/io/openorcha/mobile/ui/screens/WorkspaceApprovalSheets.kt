@@ -1,5 +1,8 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.domain.qaStoppedReason
+import io.openorcha.mobile.ui.components.Banner
+import io.openorcha.mobile.ui.components.BannerKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -133,6 +136,7 @@ fun VerifySheet(
             verticalArrangement = Arrangement.spacedBy(LSpace.m),
         ) {
             SheetHeader("Verify task", task.title) { LStatusGlyph("needs_verification", size = 13.dp) }
+            task.qaStoppedReason?.let { Banner(BannerKind.Warn, "QA stopped. $it") }
             SheetCaption("Done when")
             LCard {
                 val lines = (task.definitionOfDone ?: "").split("\n").map { it.trim().removePrefix("- ") }.filter { it.isNotBlank() }

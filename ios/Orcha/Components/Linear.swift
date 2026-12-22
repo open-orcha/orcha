@@ -772,7 +772,7 @@ struct LStatusGlyph: View {
         case "in_progress", "inprogress", "working", "active", "live", "running", "started": (.progress, .progress)
         case "awaiting_request", "paused", "rate_limited", "waiting": (.paused, .warn)
         case "awaiting_human": (.attention, .warn)
-        case "needs_verification", "review", "in_review", "needs_review", "verifying": (.review, .review)
+        case "needs_verification", "review", "in_review", "needs_review", "verifying", "in_qa": (.review, .review)
         case "completed", "answered", "verified", "done", "merged", "passed", "resolved": (.done, .done)
         case "blocked": (.blocked, .danger)
         case "failed", "error": (.failed, .danger)
@@ -805,6 +805,7 @@ struct LStatusGlyph: View {
         case "awaiting_request": return "Waiting"
         case "awaiting_human": return "Needs human"
         case "needs_verification": return "Needs verification"
+        case "in_qa": return "In QA"
         case "completed": return "Completed"
         case "cancelled": return "Cancelled"
         case "failed": return "Failed"

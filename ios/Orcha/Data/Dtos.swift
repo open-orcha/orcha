@@ -155,9 +155,24 @@ struct TaskDto: Decodable, Identifiable {
     /// `{agent_id, alias, github_login}` chip the server rides on the task list.
     var reviewerAgentId: String?
     var reviewer: TaskReviewerDto?
+    /// "on" | "off"; nil from a server without the value.
+    var autonomy: String?
+    var autonomyRevision: Int?
+    /// "project" when the task took Autonomy from the project's setting.
+    var autonomySource: String?
+    var qaHold: QaHoldDto?
+    var workflowId: String?
+    var helperParentTaskId: String?
+    var helperLevel: Int?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, description, status, priority, result, assignees, reviewer
+        case id, title, description, status, priority, result, assignees, reviewer, autonomy
+        case autonomyRevision = "autonomy_revision"
+        case autonomySource = "autonomy_source"
+        case qaHold = "qa_hold"
+        case workflowId = "workflow_id"
+        case helperParentTaskId = "helper_parent_task_id"
+        case helperLevel = "helper_level"
         case definitionOfDone = "definition_of_done"
         case isRoot = "is_root"
         case createdByAgentId = "created_by_agent_id"
@@ -212,6 +227,14 @@ struct TaskDto: Decodable, Identifiable {
         dependsOn = try c.decodeIfPresent([String].self, forKey: .dependsOn) ?? []
         reviewerAgentId = try c.decodeIfPresent(String.self, forKey: .reviewerAgentId)
         reviewer = try c.decodeIfPresent(TaskReviewerDto.self, forKey: .reviewer)
+        // One odd value here must never cost the whole task list.
+        autonomy = (try? c.decodeIfPresent(String.self, forKey: .autonomy)) ?? nil
+        autonomyRevision = (try? c.decodeIfPresent(Int.self, forKey: .autonomyRevision)) ?? nil
+        autonomySource = (try? c.decodeIfPresent(String.self, forKey: .autonomySource)) ?? nil
+        qaHold = (try? c.decodeIfPresent(QaHoldDto.self, forKey: .qaHold)) ?? nil
+        workflowId = (try? c.decodeIfPresent(String.self, forKey: .workflowId)) ?? nil
+        helperParentTaskId = (try? c.decodeIfPresent(String.self, forKey: .helperParentTaskId)) ?? nil
+        helperLevel = (try? c.decodeIfPresent(Int.self, forKey: .helperLevel)) ?? nil
     }
 
     init(

@@ -124,9 +124,7 @@ struct InboxEmpty: Decodable {}
 enum InboxErrorText {
     static func describe(_ error: Error) -> String {
         if let api = error as? OrchaApiError {
-            if let data = api.body.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let detail = obj["detail"] as? String, !detail.isEmpty,
+            if let detail = Self.detail(api.body)?.message, !detail.isEmpty,
                !detail.hasPrefix("{"), !detail.hasPrefix("[") {
                 return detail.prefix(1).uppercased() + detail.dropFirst()
             }
@@ -134,5 +132,13 @@ enum InboxErrorText {
         }
         if error is OrchaAuthRequiredError { return error.localizedDescription }
         return "Embodent couldn't be reached."
+    }
+
+    /// The server's `detail`: a plain string, or `{code, message}`.
+    static func detail(_ body: String) -> (code: String?, message: String?)? {
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] else { return nil }
+        if let text = obj["detail"] as? String { return (nil, text) }
+        guard let coded = obj["detail"] as? [String: Any] else { return nil }
+        return (coded["code"] as? String, coded["message"] as? String)
     }
 }

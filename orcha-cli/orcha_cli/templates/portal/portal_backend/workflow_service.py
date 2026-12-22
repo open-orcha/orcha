@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 
+from portal_backend import project_defaults
 from portal_backend import sql
 from portal_backend.events import publish_event
 from portal_backend.schemas.workflows import WorkflowDetail
@@ -1904,6 +1905,7 @@ class WorkflowService:
                     p["kind"] == "human",
                 ),
             )
+            project_defaults.apply(self.cur, w["container_id"], tid, creator_id=str(p["id"]))
             if spec.get("qa"):
                 routing.save_qa(self.cur, tid, spec["qa"])
             if spec.get("block"):

@@ -26,6 +26,7 @@
  * The live terminal pairing lives on the Agents page; the thread offers the
  * honest deep link (or a disabled button with a reason).
  */
+import { inQa } from "../../lib/qaHold";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { WorkflowTaskProvider } from "../workflows/WorkflowTaskContext";
@@ -236,7 +237,7 @@ function TasksPageContent() {
   // never picked (it comes from the filtered + sorted rows).
   const defaultTask =
     snap && splitMode && !urlTask && sel == null && !closed
-      ? sorted.find((x) => x.status === "needs_verification") || sorted.find((x) => pendingPlan(x)) || null
+      ? sorted.find((x) => x.status === "needs_verification" && !inQa(x)) || sorted.find((x) => pendingPlan(x)) || null
       : null;
   const selTask = selValid && !closed ? tasks.find((x) => x.id === sel) || null : defaultTask;
   const awaitingNew = !!(justCreated && urlTask === justCreated.id && !selValid && bump - justCreated.bump < JUST_CREATED_BUMPS);

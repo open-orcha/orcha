@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException, Request
 
+from portal_backend import hands_free
 from portal_backend.application import app
 from portal_backend.database import db_cursor
 from portal_backend.goal_ancestry import goal_chain_for_prompt
@@ -196,8 +197,11 @@ def get_agent_protocol(aid: str, request: Request, task_id: str | None = None):
             cur, str(agent["container_id"]),
             task_id=row["id"] if row is not None else None, agent_id=aid,
         )
+        # Only with the project's Autonomy ON, or for a task that runs by itself: absent otherwise.
+        alone = hands_free.for_prompt(cur, str(agent["container_id"]), str(row["id"]) if row is not None else None)
     if not row:
-        return {"task_id": None, "protocol": None, "reply_style": reply_style}
+        return {"task_id": None, "protocol": None, "reply_style": reply_style,
+                **({"hands_free": alone} if alone else {})}
     result = {
         "task_id": str(row["id"]),
         "title": row["title"],
@@ -207,6 +211,8 @@ def get_agent_protocol(aid: str, request: Request, task_id: str | None = None):
         "requested_by": dict(requested_by) if requested_by else None,
         "reply_style": reply_style,
     }
+    if alone:
+        result["hands_free"] = alone
     if resume_context:
         result["resume_context"] = resume_context
     if workflow:

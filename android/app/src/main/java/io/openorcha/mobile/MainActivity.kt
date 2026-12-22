@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
                         onOpenTask = viewModel::openTask,
                         onRepoChanged = { viewModel.refreshSelected() },
                         onIconChanged = { viewModel.refreshSelected(); viewModel.probeContainers() },
+                        onTaskDefaultsChanged = viewModel::refreshSelected,
                     )
 
                     // Keep the workspace's saved UI state (tab filters, request lens, scroll) while a
@@ -281,13 +282,14 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         taskAuthority = state.selectedTask?.let { t ->
-                            {
+                            { switches ->
                                 io.openorcha.mobile.ui.screens.TaskAuthoritySection(
                                     controller = viewModel.workflows,
                                     taskId = t.id,
                                     workflowTask = viewModel.workflows.membershipOf(t.id)?.tasks?.firstOrNull { it.id == t.id },
                                     isRoot = t.isRoot,
                                     finished = t.status in setOf("completed", "cancelled"),
+                                    switches = switches,
                                 )
                             }
                         },

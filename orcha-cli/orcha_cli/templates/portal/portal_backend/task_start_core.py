@@ -43,6 +43,7 @@ import json
 import urllib.error
 import urllib.request
 
+from portal_backend import project_defaults
 from portal_backend import sql
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.database import after_commit
@@ -419,6 +420,7 @@ def _finish_task_insert(cur, container_id, *, title: str, description: str,
         ),
     )
     tid = str(cur.fetchone()["id"])
+    project_defaults.apply(cur, container_id, tid, creator_id=created_by_agent_id)
 
     if assignee_id:
         cur.execute(
