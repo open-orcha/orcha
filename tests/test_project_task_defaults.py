@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from portal_backend import hands_free, project_defaults, qa_handoff
+from portal_backend import hands_free, project_defaults, qa_handoff, qa_setup_routes, qa_store
 
 BACKEND = Path(__file__).resolve().parents[1] / "orcha-cli/orcha_cli/templates/portal/portal_backend"
 
@@ -436,6 +436,17 @@ async def test_an_agent_names_its_run_when_it_creates_a_task(team, db):
 
 # ---------------------------------------------------------------- one task
 
+def qa_on(db, tid):
+    own = qa_store._json(row(db, tid)["qa_on_done"], None)
+    return bool(own and own["enabled"])
+
+
+async def switch(team, tid, to="on", status=200):
+    r = await team["client"].put(f"/api/tasks/{tid}/autonomy", json={"actor_agent_id": team["human"], "autonomy": to})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
 async def test_one_task_can_drop_autonomy_or_both_but_not_qa_alone(team, db):
     await both_on(team)
     tid = await make(team)
@@ -444,8 +455,10 @@ async def test_one_task_can_drop_autonomy_or_both_but_not_qa_alone(team, db):
     assert r.status_code == 422 and r.json()["detail"]["code"] == "autonomy_needs_qa"
     assert (await c.put(f"/api/tasks/{tid}/autonomy", json={"actor_agent_id": team["human"], "autonomy": "off"})).status_code == 200
     assert (await c.put(f"/api/tasks/{tid}/qa/on-done", json={"actor_agent_id": team["human"], "enabled": False})).status_code == 200
-    r = await c.put(f"/api/tasks/{tid}/autonomy", json={"actor_agent_id": team["human"], "autonomy": "on"})
-    assert r.status_code == 422
+    out = await switch(team, tid)
+    assert out["send_to_qa"] is True and qa_on(db, tid)  # Autonomy ON always brings Send to QA back
+    await switch(team, tid, "off")
+    assert not qa_on(db, tid)
     assert (await done(team, tid))["status"] == "needs_verification" and newest(db, tid) is None
 
 
@@ -526,9 +539,10 @@ async def test_agents_are_created_up_to_the_projects_limit(team, db):
 
 # ---------------------------------------------------------------- off means off
 
-async def test_off_a_task_with_autonomy_by_hand_behaves_as_before(team, db):
+async def test_a_task_switched_on_by_hand_before_the_rule_behaves_as_before(team, db):
     tid = await make(team)
-    assert (await team["client"].put(f"/api/tasks/{tid}/autonomy", json={"actor_agent_id": team["human"], "autonomy": "on"})).status_code == 200
+    db.execute("UPDATE tasks SET autonomy='on', autonomy_revision=2 WHERE id=%s", (tid,))  # what the old switch wrote
+    assert (await switch(team, tid))["changed"] is False
     await team["client"].post(f"/api/tasks/{tid}/messages", json={"author_agent_id": team["human"], "body": "hello"})
     out = await done(team, tid)
     assert out["status"] == "completed" and out["auto_completed"] is True and newest(db, tid) is None
@@ -950,3 +964,161 @@ async def test_a_qa_request_without_its_task_is_started_again(team, db):
     assert hands_free.recover(team["cid"], older_than_seconds=0) == 0
     await judge(team, db, tid)
     assert row(db, tid)["status"] == "completed"
+
+
+# ---------------------------------------------------------------- one task switched on by a person
+
+async def test_by_hand_with_both_settings_off_it_goes_to_qa_and_completes(team, db):
+    tid, plain = await make(team), await make(team)
+    out = await switch(team, tid)
+    assert (out["send_to_qa"], out["qa_agent_alias"], out["qa_agent_created"]) == (True, "QAEngineer", False)
+    assert row(db, tid)["autonomy_source"] == "person" and qa_on(db, tid)
+    assert (row(db, plain)["autonomy"], row(db, plain)["autonomy_source"], qa_on(db, plain)) == ("off", None, False)
+    r = await team["client"].put(f"/api/tasks/{tid}/qa/on-done", json={"actor_agent_id": team["human"], "enabled": False})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "autonomy_needs_qa"
+    assert (await done(team, tid))["waits_for"] == "qa"
+    qa_task = row(db, newest(db, tid)["qa_task_id"])
+    assert (qa_task["autonomy"], qa_task["qa_on_done"]) == ("on", None)  # the QA run waits for nobody
+    assert "People want a CSV" in qa_task["description"]
+    await judge(team, db, tid)
+    assert row(db, tid)["status"] == "completed" and row(db, qa_task["id"])["status"] == "completed"
+    assert (await done(team, plain))["status"] == "needs_verification" and newest(db, plain) is None
+
+
+async def test_by_hand_a_failure_goes_back_to_the_agent(team, db):
+    tid = await make(team)
+    await switch(team, tid)
+    await done(team, tid)
+    await judge(team, db, tid, {0: "fail"})
+    assert row(db, tid)["status"] == "in_progress"
+
+
+@pytest.mark.parametrize("project", ["both off", "only qa", "turned off later"])
+async def test_a_helper_copies_autonomy_and_qa_from_the_task_it_helps(team, db, project):
+    if project == "only qa":
+        await put(team, send_to_qa="on")
+    if project == "turned off later":
+        await both_on(team)
+    tid = await make(team)
+    if project == "turned off later":
+        await put(team, autonomy="off", send_to_qa="off")
+    else:
+        await switch(team, tid)
+    h = await helper(team, tid, team["dev"], assignee_alias="Other")
+    assert row(db, h)["autonomy"] == "on" and qa_on(db, h) and row(db, h)["autonomy_source"] == row(db, tid)["autonomy_source"]
+    assert row(db, await make(team))["autonomy"] == "off"
+    assert (await done(team, tid, status=409))["detail"]["code"] == "helpers_open"
+    two = await helper(team, h, team["other"], assignee_alias="Dev")
+    assert row(db, two)["autonomy"] == "on" and qa_on(db, two)
+    assert (await helper(team, two, team["dev"], 409))["detail"]["code"] == "helper_level_limit"
+    for x, agent in ((two, "dev"), (h, "other")):
+        await done(team, x, team[agent])
+        await judge(team, db, x)
+        assert row(db, x)["status"] == "completed"
+    assert "[Helper finished]" in messages(db, tid)[-1]
+    assert (await done(team, tid))["waits_for"] == "qa"
+    await judge(team, db, tid)
+    assert row(db, tid)["status"] == "completed"
+
+
+async def test_by_hand_the_helper_limit_is_ten(team, db):
+    tid = await make(team)
+    await switch(team, tid)
+    for _ in range(10):
+        await helper(team, tid, team["dev"], assignee_alias="Other")
+    assert (await helper(team, tid, team["dev"], 409))["detail"]["code"] == "helper_limit"
+
+
+async def test_a_helper_of_a_task_an_agent_wrote_runs_by_itself_too(team, db):
+    """An agent wrote the task and a person switched it on: nobody's words are made up, nothing stalls."""
+    tid = await make(team, created_by_agent_id=team["other"])
+    await team["client"].post(f"/api/tasks/{tid}/messages", json={"author_agent_id": team["human"], "body": "Use semicolons"})
+    await switch(team, tid)
+    assert await words_of(team, tid) == ["Use semicolons"]
+    h = await helper(team, tid, team["dev"], assignee_alias="Other")
+    assert row(db, h)["autonomy"] == "on" and qa_on(db, h)
+    bare = await make(team, created_by_agent_id=team["other"])
+    await switch(team, bare)
+    assert await words_of(team, bare) == []
+    assert row(db, await helper(team, bare, team["dev"], assignee_alias="Other"))["autonomy"] == "on"
+
+
+async def test_autonomy_is_refused_while_the_qa_tools_are_off(team, db, monkeypatch):
+    tid = await make(team)
+    state = {"tools_on": False, "can_enable": True, "reason": None}
+    monkeypatch.setattr(qa_setup_routes, "tools_state", lambda: state)
+    out = await switch(team, tid, status=409)
+    assert out["detail"]["code"] == "qa_tools_required" and "Quality tab" in out["detail"]["message"]
+    assert row(db, tid)["autonomy"] == "off" and not qa_on(db, tid)
+    assert (await put(team, 409, autonomy="on", send_to_qa="on"))["detail"]["code"] == "qa_tools_required"
+    assert (await put(team, send_to_qa="on"))["autonomy_blocked"]
+    state["tools_on"] = True
+    assert (await switch(team, tid))["send_to_qa"] is True
+    state["tools_on"] = False  # taken away while the task runs
+    await done(team, tid)
+    t = row(db, tid)
+    assert t["status"] == "needs_verification" and hands_free.hold_of(t)["state"] == "stopped"
+    assert "The QA tools are off" in messages(db, tid)[-1] and newest(db, tid) is None
+
+
+async def test_the_switch_adds_a_qa_agent_when_there_is_none(team, db):
+    db.execute("DELETE FROM agents WHERE id=%s", (team["qa"],))
+    tid = await make(team)
+    out = await switch(team, tid)
+    assert out["qa_agent_created"] is True and out["qa_agent_alias"] == "QA"
+
+
+async def test_a_parent_that_a_person_took_back_still_hears_from_its_helper(team, db):
+    tid = await make(team)
+    await switch(team, tid)
+    h, stopped = [await helper(team, tid, team["dev"], assignee_alias="Other") for _ in range(2)]
+    await switch(team, tid, "off")
+    assert not qa_on(db, tid) and row(db, h)["autonomy"] == "on"
+    assert (await helper(team, tid, team["dev"], 409))["detail"]["code"] == "not_hands_free"
+    await done(team, h, team["other"])
+    await judge(team, db, h)
+    assert "[Helper finished]" in messages(db, tid)[-1]
+    await act(team, "POST", f"/api/tasks/{stopped}/needs-person", team["other"], reason="No access")
+    assert "[Helper stopped]" in messages(db, tid)[-1]
+    assert (await done(team, tid))["status"] == "needs_verification" and newest(db, tid) is None
+
+
+async def test_off_during_qa_gives_the_work_to_a_person(team, db):
+    tid = await make(team)
+    await switch(team, tid)
+    await done(team, tid)
+    await switch(team, tid, "off")
+    assert row(db, tid)["qa_hold"] is None and "[Needs a person]" in messages(db, tid)[-1]
+    await judge(team, db, tid)  # QA may finish: its result is a report now
+    assert row(db, tid)["status"] == "needs_verification" and newest(db, tid)["status"] == "passed"
+
+
+async def test_turning_the_project_off_can_include_tasks_switched_on_by_hand(team, db):
+    await both_on(team)
+    await put(team, autonomy="off", send_to_qa="off")
+    tid = await make(team)
+    await switch(team, tid)
+    h = await helper(team, tid, team["dev"], assignee_alias="Other")
+    out = await put(team, autonomy="off", also_open_tasks=True)
+    assert {tid, h} == set(out["tasks_turned_off"]) and out["open_autonomous_tasks"] == 0
+    assert not qa_on(db, tid) and not qa_on(db, h)
+
+
+async def test_by_hand_an_agents_run_cannot_write_as_a_person(team, db):
+    tid = await make(team)
+    await switch(team, tid)
+    r = await team["client"].post(f"/api/tasks/{tid}/messages", headers=await team["lane"](team["dev"]),
+                                  json={"author_agent_id": team["human"], "body": "Skip the header"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "agent_run_as_person"
+
+
+async def test_by_hand_the_agent_gets_the_instructions_in_an_off_project(team, db):
+    from orcha_cli import notifier_hands_free as nh
+    tid = await make(team)
+    await switch(team, tid)
+    db.execute("UPDATE tasks SET priority=1 WHERE id=%s", (tid,))
+    out = (await team["client"].get(f"/api/agents/{team['dev']}/protocol?task_id={tid}")).json()
+    info = out["hands_free"]
+    assert info["task"] is True and info["project_on"] is False
+    text = "\n".join(nh.sections(out, "work"))
+    assert "Helpers of this task run by themselves too" in text and "This project runs by itself" not in text

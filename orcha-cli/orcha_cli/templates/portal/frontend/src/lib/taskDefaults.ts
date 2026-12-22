@@ -13,6 +13,8 @@ export interface TaskDefaults {
   qa_agent_id: string | null;
   qa_agent_alias: string | null;
   open_autonomous_tasks: number;
+  /** Why Autonomy cannot be turned on now: the QA tools are off. */
+  autonomy_blocked?: string | null;
   tasks_turned_off?: string[];
 }
 

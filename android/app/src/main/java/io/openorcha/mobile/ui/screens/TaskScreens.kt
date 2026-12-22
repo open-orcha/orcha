@@ -387,7 +387,11 @@ fun TaskDetailScreen(
                             controller = taskRun,
                             hasHuman = container.humanAgentId != null,
                             memberRole = actingHuman?.memberRole,
-                            onAutonomySaved = { onTaskChanged?.invoke() ?: onRefresh() },
+                            onAutonomySaved = {
+                                onTaskChanged?.invoke() ?: onRefresh()
+                                // Autonomy changes Send to QA on the server: read it again.
+                                if (quality != null && qaCid != null && qaTid != null) qaScope.launch { quality.loadTaskQa(qaCid, qaTid) }
+                            },
                             onQaSaved = { if (quality != null && qaCid != null && qaTid != null) qaScope.launch { quality.loadTaskQa(qaCid, qaTid) } },
                             // A loaded workflow draws its own Autonomy switch in this section.
                             showAutonomy = workflow == null,

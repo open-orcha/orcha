@@ -49,6 +49,9 @@ class TaskAutonomyResult(BaseModel):
     autonomy_revision: int = Field(ge=1)
     changed: bool
     changed_at: Optional[datetime] = None
+    send_to_qa: bool = Field(default=False, description="This change also turned Send to QA on for the task.")
+    qa_agent_alias: Optional[str] = Field(default=None, description="The agent that tests it.")
+    qa_agent_created: bool = Field(default=False, description="The project had no QA agent, so this change added one.")
 
 
 class TaskApprovalRecord(BaseModel):

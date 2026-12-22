@@ -88,3 +88,31 @@ it("clears prior approval reads and confirmations immediately when the identity 
   identity = "another-reader"; delayed = true; view.rerender(<TaskAuthority task={task} />);
   expect(screen.queryByLabelText("Recorded task approvals")).toBeNull(); expect(screen.queryByRole("button", { name: "Save ON" })).toBeNull();
 });
+const defaults = { container_id: "project", autonomy: "off", send_to_qa: "off", max_failed_qa_rounds: 3, qa_agent_id: null, qa_agent_alias: null, open_autonomous_tasks: 0, autonomy_blocked: null };
+const withDefaults = (d: object, put: object) => vi.fn(async (url: string, init?: RequestInit) =>
+  jsonResponse(url === "/openapi.json" ? spec : init?.method === "PUT" ? put : url.includes("/task-defaults") ? { ...defaults, ...d } : {}));
+it("says before saving that Send to QA turns on too and that a QA agent is added, then says what changed", async () => {
+  vi.stubGlobal("fetch", withDefaults({}, { task_id: "build", autonomy: "on", autonomy_revision: 2, changed: true, send_to_qa: true, qa_agent_alias: "QA", qa_agent_created: true }));
+  render(<TaskAuthority task={task} />);
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Task autonomy" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch", { name: "Task autonomy" }));
+  expect(screen.getByText(/Send to QA turns on too/)).toBeVisible();
+  await screen.findByText("This project has no QA agent, so Orcha adds one.");
+  fireEvent.click(screen.getByRole("button", { name: "Save ON" }));
+  await screen.findByText("Task autonomy ON saved. It applies to future actions. Send to QA is on too. Orcha added a QA agent: QA.");
+});
+it("does not save ON while the QA tools are off, and says why", async () => {
+  const fetch = withDefaults({ autonomy_blocked: "The QA tools are off for this project. Turn them on in the Quality tab." }, {}); vi.stubGlobal("fetch", fetch);
+  render(<TaskAuthority task={task} />);
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Task autonomy" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch", { name: "Task autonomy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Autonomy needs QA. The QA tools are off for this project.");
+  expect(screen.getByRole("button", { name: "Save ON" })).toBeDisabled();
+});
+it("keeps the old words for a workflow step", async () => {
+  const fetch = withDefaults({}, {}); vi.stubGlobal("fetch", fetch);
+  render(<TaskAuthority task={{ ...task, workflow_id: "w1" } as Task} />);
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Task autonomy" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch", { name: "Task autonomy" }));
+  expect(screen.queryByText(/Send to QA turns on too/)).toBeNull(); expect(fetch).toHaveBeenCalledOnce();
+});

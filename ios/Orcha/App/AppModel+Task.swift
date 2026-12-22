@@ -103,6 +103,8 @@ extension AppModel {
             snapshot?.tasks[i].autonomyRevision = r.autonomyRevision
         }
         await refresh()
+        // Autonomy changes Send to QA on the server: read it again.
+        await qa.loadTaskQa(base: sel.baseUrl, cid: sel.id, tid: taskId)
     }
 
     func setTaskSendToQa(_ taskId: String, on: Bool) async throws {

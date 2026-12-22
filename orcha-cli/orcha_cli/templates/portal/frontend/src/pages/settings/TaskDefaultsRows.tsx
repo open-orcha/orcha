@@ -78,6 +78,7 @@ export function TaskDefaultsGroup({ cid }: { cid: string | null }) {
     if (next) withQa({ send_to_qa: "on" }, "New tasks now go to QA when finished.");
     else void save({ send_to_qa: "off" }, "New tasks no longer go to QA by themselves.");
   };
+  const noTools = !on && conf.autonomy_blocked ? `Autonomy needs QA. ${conf.autonomy_blocked}` : null;
   const why = !auth.can && auth.reason && !auth.pending ? auth.reason : null;
   const tip = (text: string | null, el: JSX.Element) => (
     <span className="qa-port">{text ? <Tooltip label={text} placement="left">{el}</Tooltip> : el}</span>
@@ -95,8 +96,9 @@ export function TaskDefaultsGroup({ cid }: { cid: string | null }) {
         <SettingRow label="Autonomy" id="setTdAutonomyL" desc={<>
           New tasks run by themselves, from your request to completion: no plan approval and no verification. QA tests the work. You can still steer a task at any time.
           {why ? <> · <span data-testid="task-defaults-reason">{why}</span></> : null}
+          {noTools ? <> · <span data-testid="task-defaults-no-tools">{noTools}</span></> : null}
         </>}>
-          {tip(why, <Switch checked={on} disabled={locked} aria-label="Autonomy for new tasks" onCheckedChange={turnAutonomy} />)}
+          {tip(why || noTools, <Switch checked={on} disabled={locked || !!noTools} aria-label="Autonomy for new tasks" onCheckedChange={turnAutonomy} />)}
         </SettingRow>
         <SettingRow label="Send to QA" id="setTdQaL" desc={<>
           Every new task goes to QA when its agent finishes it.

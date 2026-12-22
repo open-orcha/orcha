@@ -1482,7 +1482,7 @@ def set_on_done(cur, task: dict, who: dict, *, enabled: Optional[bool], platform
     transaction. Returns what is stored."""
     if task["is_root"]:
         raise HTTPException(409, "The project's root task can't go to Quality: choose a task with work on it.")
-    if (enabled is not True and task.get("autonomy_source") == project_defaults.PROJECT and task.get("autonomy") == "on"
+    if (enabled is not True and task.get("autonomy_source") in project_defaults.SOURCES and task.get("autonomy") == "on"
             and task["status"] not in ("completed", "cancelled")):
         project_defaults.check_pair("on", "off")
     if task.get("workflow_id"):

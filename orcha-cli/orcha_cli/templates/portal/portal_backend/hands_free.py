@@ -1,7 +1,8 @@
 """Hands-free tasks: work that goes from the person's ask to completion with no person in between.
 
-A task is hands-free when it took the project's Autonomy (`autonomy_source='project'`), its
-autonomy is still ON and it goes to QA when finished. Nothing here touches any other task.
+A task is hands-free when it took the project's Autonomy (`autonomy_source='project'`) or a person
+turned it on for this task (`'person'`), its autonomy is still ON and it goes to QA when finished. A
+helper takes both from the task it helps. Nothing here touches any other task.
 
 The way through:
 
@@ -44,8 +45,8 @@ MAX_EXTENSIONS = 3
 MAX_HELPERS = 10
 MAX_HELPER_LEVEL = 2
 CLOSED = ("completed", "cancelled")
-#: The approval note on a QA task that the project setting started.
-QA_PLAN_WORDS = ("{who} turned on Autonomy for this project, which approves the plan of this QA run: go straight on. "
+#: The approval note on the QA task of a task that runs by itself.
+QA_PLAN_WORDS = ("{who} turned on Autonomy, which approves the plan of this QA run: go straight on. "
                  "The result goes back to the task, and no person has to look at it in between.")
 WORDS_LINE = ("The finished work and the definition of done both do what the person asked for, in the person's own "
               "words quoted in this task's description. If they disagree, the person's words win and this line fails.")
@@ -55,7 +56,7 @@ def is_hands_free(task: Optional[dict]) -> bool:
     if not task or task.get("is_root") or task.get("workflow_id"):
         return False
     own = qs._json(task.get("qa_on_done"), None)
-    return bool(task.get("autonomy_source") == pd.PROJECT and task.get("autonomy") == "on"
+    return bool(task.get("autonomy_source") in pd.SOURCES and task.get("autonomy") == "on"
                 and isinstance(own, dict) and own.get("enabled"))
 
 
@@ -103,7 +104,7 @@ def for_prompt(cur, cid: str, tid: Optional[str]) -> Optional[dict]:
     if not project_on and not alone:
         return None
     out: dict[str, Any] = {"project_on": project_on, "task": alone, "has_task": task is not None,
-                           "task_autonomy_on": bool(task and task.get("autonomy") == "on" and task.get("autonomy_source") == pd.PROJECT)}
+                           "task_autonomy_on": bool(task and task.get("autonomy") == "on" and task.get("autonomy_source") in pd.SOURCES)}
     if task and alone:
         words = task_intents.of_task(cur, str(task["id"]))
         out.update(task_id=str(task["id"]), helper_level=int(task["helper_level"] or 0), helpers_created=int(task["helper_count"] or 0),
@@ -152,6 +153,15 @@ def _tested_by(cur, tid: str) -> Optional[dict]:
     row = cur.fetchone()
     source = _task(cur, str(row["source_task_id"])) if row and str(row["source_task_id"]) != tid else None
     return source if is_hands_free(source) else None
+
+
+def tested_task(cur, tid: str) -> Optional[dict]:
+    """The held task whose own QA run this task is."""
+    source = _tested_by(cur, tid)
+    if source is None or not hold_of(source).get("request_id"):
+        return None
+    cur.execute("SELECT 1 AS hit FROM qa_requests WHERE id=%s AND qa_task_id=%s", (hold_of(source)["request_id"], tid))
+    return source if cur.fetchone() else None
 
 
 def _task_words(cur, task: dict) -> list[dict]:
@@ -338,8 +348,8 @@ def helper_ended(cur, tid: str) -> None:
     if not helper or not helper.get("helper_parent_task_id"):
         return
     parent = _task(cur, str(helper["helper_parent_task_id"]))
-    if not parent or parent["status"] in CLOSED or not is_hands_free(parent):
-        return
+    if not parent or parent["status"] != "in_progress":
+        return  # Autonomy may be off by now: its agent still waits for this helper
     left = open_helpers(cur, str(parent["id"]))
     if helper["status"] == "completed":
         words = (f"[Helper finished] {helper['title']} (task {tid}). Read its result and change your own work if it needs it.")
@@ -448,6 +458,9 @@ def next_qa(cur, task: dict, agent_id: Optional[str]) -> Any:
     conf = qa_handoff.settings(cur, cid)
     cur.execute("SELECT agent_id FROM agent_tasks WHERE task_id=%s", (tid,))
     authors = {str(r["agent_id"]) for r in cur.fetchall()}
+    problem = pd.tools_problem()
+    if problem:
+        return lambda: stop_now(tid, f"QA cannot run. {problem}")
     if not conf["agent_id"]:
         return lambda: stop_now(tid, "QA cannot run: this project has no QA agent. Choose one in Project settings.")
     if conf["agent_id"] in authors:
@@ -722,6 +735,10 @@ def _submitter(cur, task: dict) -> Optional[str]:
     return str(by) if by and str(by) in ids else (ids[0] if ids else None)
 
 
+def _permission(task: dict) -> str:
+    return "project_autonomy_after_qa" if task.get("autonomy_source") == pd.PROJECT else "task_autonomy_after_qa"
+
+
 def _complete(cur, task: dict, req: dict) -> None:
     """QA passed every line: the assigned agent's own acceptance stands and the task completes."""
     from portal_backend.task_approval_policy import ApprovalPhase
@@ -731,11 +748,11 @@ def _complete(cur, task: dict, req: dict) -> None:
     tid, cid = str(task["id"]), str(task["container_id"])
     agent = _submitter(cur, task)
     record_approval(cur, task, agent, ApprovalPhase.COMPLETION, completion_submission(task),
-                    permission_source="project_autonomy_after_qa")
+                    permission_source=_permission(task))
     _set_hold(cur, tid, None)
     unblocked = _complete_and_unblock(cur, cid, tid)
     log_event(cur, cid, "system", None, "task", tid, "status_changed",
-              {"to": "completed", "auto_completed": True, "permission": "project_autonomy_after_qa",
+              {"to": "completed", "auto_completed": True, "permission": _permission(task),
                "qa_request_id": str(req["id"]), "autonomy_revision": task["autonomy_revision"], "unblocked": unblocked})
     _say(cur, task, "[Completed] QA passed every line, so this task finished by itself.")
     recompute_agent_status(cur, agent)
@@ -763,7 +780,7 @@ def stop(cur, task: dict, reason: str, *, failed: int = 0) -> None:
 def _helper_stopped(cur, helper: dict, reason: str) -> None:
     """A helper stopped: its parent goes on without it."""
     parent = _task(cur, str(helper["helper_parent_task_id"])) if helper.get("helper_parent_task_id") else None
-    if not parent or parent["status"] in CLOSED or not is_hands_free(parent):
+    if not parent or parent["status"] != "in_progress":
         return
     left = open_helpers(cur, str(parent["id"]))
     _say(cur, parent, f"[Helper stopped] {helper['title']} (task {helper['id']}) stopped: {reason} Replace it or do that part yourself: "
@@ -921,7 +938,7 @@ def sweep(cur, cid: Optional[str] = None) -> list[str]:
     """Held tasks with no QA request of their own on the way (the server stopped between two steps), and
     stopped tasks whose people did not get their notice yet."""
     q = """SELECT t.* FROM tasks t WHERE t.qa_hold IS NOT NULL AND t.status='needs_verification'
-             AND t.autonomy='on' AND t.autonomy_source='project'"""
+             AND t.autonomy='on' AND t.autonomy_source IN ('project','person')"""
     args: tuple = ()
     if cid:
         q, args = q + " AND t.container_id=%s", (cid,)

@@ -466,6 +466,7 @@
     "/api/tasks/{tid}/autonomy": {
       "put": {
         "summary": "Update Task Autonomy",
+        "description": "Turn Autonomy on or off for one task. ON also turns Send to QA on for it, whatever the project\nsettings are, and adds a QA agent when the project has none. Refused while the project's QA tools are\noff (409 qa_tools_required). OFF gives the approvals back to a person. A workflow step and a QA run's\nown task change only their Autonomy.",
         "operationId": "update_task_autonomy_api_tasks__tid__autonomy_put",
         "parameters": [
           {
@@ -6058,6 +6059,30 @@
               }
             ],
             "title": "Changed At"
+          },
+          "send_to_qa": {
+            "type": "boolean",
+            "title": "Send To Qa",
+            "description": "This change also turned Send to QA on for the task.",
+            "default": false
+          },
+          "qa_agent_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Agent Alias",
+            "description": "The agent that tests it."
+          },
+          "qa_agent_created": {
+            "type": "boolean",
+            "title": "Qa Agent Created",
+            "description": "The project had no QA agent, so this change added one.",
+            "default": false
           }
         },
         "type": "object",

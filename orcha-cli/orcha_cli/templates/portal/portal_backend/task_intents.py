@@ -51,12 +51,13 @@ def require_agent_token(cur, cid: str, creator_id: Optional[str], request: Any) 
                                              "(header X-Orcha-Run-Token: $ORCHA_RUN_TOKEN), so the task keeps the person's own words."})
 
 
-def refuse_as_person(cur, cid: str, person_id: Optional[str], request: Any) -> None:
-    """With the project's Autonomy ON, words count as a person's, so a call that carries an agent's run
-    token cannot send them as one."""
-    from portal_backend import project_defaults
+def refuse_as_person(cur, cid: str, person_id: Optional[str], request: Any, *, task: Optional[dict] = None) -> None:
+    """With the project's Autonomy ON, or on a `task` that runs by itself, words count as a person's, so a
+    call that carries an agent's run token cannot send them as one."""
+    from portal_backend import hands_free, project_defaults
 
-    if run_token(request) and _kind(cur, person_id) == "human" and project_defaults.autonomy_on(cur, cid):
+    if run_token(request) and _kind(cur, person_id) == "human" and (
+            project_defaults.autonomy_on(cur, cid) or hands_free.is_hands_free(task)):
         raise HTTPException(403, {"code": "agent_run_as_person",
                                   "message": "This call carries an agent's run token, so it cannot act as a person. Use your own agent id."})
 
@@ -191,6 +192,25 @@ def record_first(cur, cid: str, tid: str, *, creator_id: Optional[str],
         words = "\n\n".join(x for x in (t["title"], t["description"], t["definition_of_done"]) if (x or "").strip())
     add(cur, tid, "prompt", words, author_id=str(creator_id) if creator_id else None, handled=True)
     return True
+
+
+def catch_up(cur, task: dict) -> None:
+    """A person turned Autonomy on for a task that exists: keep what people said on it so far. The task's
+    own text counts only when a person wrote it. An agent's text is never a person's words."""
+    tid = str(task["id"])
+    rows = of_task(cur, tid)
+    cur.execute("SELECT title, description, definition_of_done, created_at, created_by_agent_id FROM tasks WHERE id=%s", (tid,))
+    t = cur.fetchone()
+    author = str(t["created_by_agent_id"]) if t["created_by_agent_id"] else None
+    if not rows and _kind(cur, author) == "human":
+        add(cur, tid, "prompt", "\n\n".join(x for x in (t["title"], t["description"], t["definition_of_done"]) if (x or "").strip()),
+            author_id=author, handled=True, at=t["created_at"])
+    known = {str(r["source_message_id"]) for r in rows if r["source_message_id"]}
+    cur.execute("""SELECT m.id, m.body, m.author_id, m.created_at FROM task_messages m JOIN agents a ON a.id=m.author_id
+                    WHERE m.task_id=%s AND a.kind='human' ORDER BY m.created_at""", (tid,))
+    for m in cur.fetchall():
+        if str(m["id"]) not in known:
+            add(cur, tid, "message", m["body"], author_id=str(m["author_id"]), handled=True, message_id=str(m["id"]), at=m["created_at"])
 
 
 def quote(rows: Iterable[dict], limit: int = 6000) -> str:

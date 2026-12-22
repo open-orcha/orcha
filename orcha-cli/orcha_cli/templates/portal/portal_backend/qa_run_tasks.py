@@ -41,7 +41,9 @@ def mark(cur, cid: str, tid: str, origin: str, *, kind: Optional[str] = None, pl
     cur.execute("""INSERT INTO qa_runs (task_id, container_id, origin, kind, platform, created_at)
                    VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (task_id) DO NOTHING""", (tid, cid, origin, kind, platform, qs.now()))
     if origin != "workflow":
-        project_defaults.as_qa_task(cur, cid, tid)
+        from portal_backend import hands_free
+
+        project_defaults.as_qa_task(cur, cid, tid, hands_free.tested_task(cur, tid))
 
 
 def origin_for(kind: Optional[str]) -> str:

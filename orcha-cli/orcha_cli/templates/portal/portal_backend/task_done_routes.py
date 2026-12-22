@@ -182,7 +182,7 @@ def _mark_done(tid: str, body: TaskDone, request: Request, x_orcha_run_token: Op
                 "auto_completion_pending_worker_stop": t.get("autonomy") == "on",
             }
 
-        # A task that took the project's Autonomy finishes only through QA (hands_free.py).
+        # A task that runs by itself finishes only through QA (hands_free.py).
         held = hands_free.is_hands_free(t)
         if held:
             hands_free.check_done(cur, t, body.qa_minutes, body.qa_minutes_why)

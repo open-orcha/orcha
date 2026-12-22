@@ -45,6 +45,7 @@ class TaskDefaultsUxTest {
     fun taskQaIsLockedWhenItsAutonomyCameFromTheProject() {
         assertTrue(TaskRunRules.qaLocked(task, qaOn = true))
         assertFalse(TaskRunRules.qaLocked(task, qaOn = false)) // turning it on is always fine
+        assertTrue(TaskRunRules.qaLocked(task.copy(autonomySource = "person"), qaOn = true))
         assertFalse(TaskRunRules.qaLocked(task.copy(autonomySource = null), qaOn = true))
         assertFalse(TaskRunRules.qaLocked(task.copy(autonomy = "off"), qaOn = true))
     }

@@ -1,5 +1,5 @@
 // Generated from FastAPI OpenAPI slices. DO NOT EDIT.
-// Workflow source SHA-256: 02d17966580c3272334f26275de41974b17aa5ce1454439180cffda066b90711
+// Workflow source SHA-256: f549640fa6148df6fbd31ceaff49950aa952e3beb905e63ad30081fb4fd05cb4
 // Evidence GET source SHA-256: f2a794298f992bd3ff3955fa5d6aefc30a97e373794a3c1e9d03c8f46796853e
 // Regenerate with tools/generate-workflow-contract.mjs and both source files.
 
@@ -536,6 +536,9 @@ export type TaskAutonomyResult = {
   "autonomy_revision": number;
   "changed": boolean;
   "changed_at"?: string | null;
+  "send_to_qa"?: boolean;
+  "qa_agent_alias"?: string | null;
+  "qa_agent_created"?: boolean;
 };
 
 export type TaskAutonomyUpdate = {
@@ -3675,6 +3678,22 @@ export const workflowSchemas = {
             "type": "null"
           }
         ]
+      },
+      "send_to_qa": {
+        "type": "boolean"
+      },
+      "qa_agent_alias": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "qa_agent_created": {
+        "type": "boolean"
       }
     },
     "type": "object",
