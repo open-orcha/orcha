@@ -28,7 +28,7 @@ class BudgetLimitInputTest {
 
     @Test
     fun malformedUsdIsInvalidAndNeverClearsLimit() {
-        for (bad in listOf("1.2.3", ".", "-5", "abc", "NaN", "Infinity", "$")) {
+        for (bad in listOf("1.2.3", ".", "-5", "abc", "NaN", "Infinity", "$", "12f", "12d", "12F", "12D")) {
             assertEquals(
                 ParsedBudgetLimit.Invalid,
                 BudgetLimitInput.parseUsd(bad),

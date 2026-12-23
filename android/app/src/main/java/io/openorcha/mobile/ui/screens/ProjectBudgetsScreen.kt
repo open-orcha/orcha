@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.AgentWorktreesResponse
 import io.openorcha.mobile.data.BudgetStatusDto
 import io.openorcha.mobile.data.ProjectApi
@@ -192,7 +193,8 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                                         supporting = "Leave blank for no limit. Agents stop starting new runs once a limit is reached.",
                                     )
                                     budgetInvalid?.let { msg ->
-                                        Text(msg, style = ltype(LType.Meta), color = p.danger)
+                                        // 16dp: the same left edge as the helper line in the field above.
+                                        Text(msg, Modifier.padding(start = 16.dp), style = ltype(LType.Meta), color = p.danger)
                                     }
                                     LButton("Save budget", {
                                         if (parsedUsd !is ParsedBudgetLimit.Invalid && parsedTokens !is ParsedBudgetLimit.Invalid) {

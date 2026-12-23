@@ -43,7 +43,7 @@ internal interface ContainerNavigationActions : OrchaViewModelAccess, ContainerF
 fun showContainers() {
     pollingJob?.cancel()
     cancelRunStream()
-    _uiState.update { it.copy(route = AppRoute.Containers, error = null, selectedTask = null, selectedRequest = null, selectedAgent = null, qaStack = emptyList(), qaReturnTaskId = null) }
+    _uiState.update { it.copy(route = AppRoute.Containers, loading = false, error = null, selectedTask = null, selectedRequest = null, selectedAgent = null, qaStack = emptyList(), qaReturnTaskId = null) }
     probeContainers()
 }
 
