@@ -264,6 +264,10 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .ios .nb b{padding:0 118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gp{height:360px;border:1px solid var(--bd);border-radius:10px;background:var(--sf);overflow:hidden;color:var(--tx)}
 .gp svg{display:block;width:100%;height:100%}.gp .nt{font:600 12px Inter,-apple-system,sans-serif;fill:currentColor}.gp .ns2{font:400 11px Inter,-apple-system,sans-serif;fill:currentColor;color:var(--tx2)}
+.fr.cf{margin:10px 0 4px}.fr.cf .bt{flex:1 1 100%}
+.shb .lnk.rg{font-weight:400;min-width:58px}.shb .lnk.off{color:var(--mu)}
+.ln.da{color:var(--da);font-size:.87em}
+.sh ~ .scrim{z-index:7}.al{box-shadow:0 0 0 1px var(--bd),0 14px 44px rgba(0,0,0,.4)}
 /*PAGE-CSS-MORE*/
 </style></head>
 <body>
@@ -465,6 +469,32 @@ const EV1 = evSet(true, "Saved", "ok", "Work revision 3 · result 2", ["pull req
 const EV0 = evSet(false, "Superseded", "", "Work revision 2 · result 1", ["file · v1 · 0a9d5e11 · worker final · Ethan · incomplete"]);
 const evSheet = (inner) => ({ nav: nav("Workflows", "Ship comments on tasks"), body: "", tabs: "Workflows", overlay: bigSheet(`<div class="hd2">${sg("run")}<div class="h2">Build the comments API</div></div><div class="st2 ev">Saved evidence</div>${inner}${st2("Discussion")}<div class="card stub" style="margin:0">Discussion (board task-discussion)</div>`, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>` }) });
 const evRefresh = '<span class="lnk sm2">Refresh evidence</span>';
+
+/* ---------- shared: the check-then-confirm sheet of every action (row 355) and the save notice (row 356) ---------- */
+const UNCLEAR = "We did not get a reply. Check saved result, or retry the same request.";
+const NO_RESULT = "Orcha has no saved result for this change yet. Retry the same request, or refresh.";
+const opNotice = (kind, label, msg) => kind === "sending" ? banner("in", `Saving… keep this screen open. (${label})`) : kind === "unclear" ? banner("wa", msg || UNCLEAR) + `<div class="fr">${btn("Check saved result")}${btn("Retry same request")}</div>` : kind === "refused" ? banner("da", msg || "Orcha refused this change.", "Dismiss") : "";
+/* actSheet(title, o): o.desc text under the bar; o.content fields, pickers, impact card (html); o.check undefined (the action has no check) | "idle" | "checking" | "passed" | "error" (+ o.checkErr); o.checkLabel; o.checkedNote;
+   o.op "sending" | "unclear" | "refused" (+ o.opMsg); o.confirm label; o.danger; o.off + o.hint (a required field is missing); o.stale; o.alert (the second question of a danger action is open); o.scroll */
+const actSheet = (title, o = {}) => {
+  const busy = o.op === "sending" || o.op === "unclear", ck = o.check;
+  const off = o.off || busy || o.stale || (ck && ck !== "passed");
+  const hint = o.stale ? "Refresh the workflow before making changes." : ck && ck !== "passed" ? "Run the check first." : o.off ? (o.hint || "Fill in the fields above, then check again.") : "";
+  let h = (o.desc ? ln(o.desc, "t2") : "") + (o.content || "");
+  if (ck) h += `<div class="fr cf"><span class="bt w${ck === "checking" || busy ? " off" : ""}"${ck === "checking" || busy ? ' aria-disabled="true"' : ""}>${ck === "checking" ? "Checking…" : o.checkLabel || "Check"}</span></div>`;
+  if (ck === "error") h += banner("da", o.checkErr || "The check failed. Refresh and try again.");
+  if (ck === "passed") h += ln(o.checkedNote || "Checked against revision 12.", "q");
+  h += opNotice(o.op, title, o.opMsg);
+  h += `<div class="fr cf"><span class="bt w ${off ? "off" : o.danger ? "dg" : "pr"}"${off ? ' aria-disabled="true"' : ""}>${o.confirm || title}</span></div>` + (hint ? ln(hint, "q") : "");
+  return bigSheet(h, { title, left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll })
+    + (o.alert ? alertBox(title, "This cannot be undone from the phone. " + (o.desc || ""), [["Keep"], [o.confirm || title, "de"]]) : "");
+};
+/* the impact card of an action (rows 357, 359, 363): counts line, kept results, workers to stop, then one block for each task [title, resulting status, tone, [message lines]] */
+const impact = (o = {}) => `<div class="imp"><div class="it">What this action will do</div>${o.counts ? ln(o.counts, "m") : ""}${o.kept ? ln(`${o.kept} accepted results are kept.`, "m") : ""}${o.stop ? ln("Workers to stop: " + o.stop, "wa") : ""}${(o.tasks || []).map(([t, st, tone, msgs]) => `<div class="rt2" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${t}</span>${tag(st, tone)}</div>${(msgs || []).map(([m, c]) => ln(m, c || "m")).join("")}`).join("")}</div>`;
+/* the reason field of an action sheet */
+const reason = (label, value, o = {}) => fld(label, value, { ta: true, ...o });
+/* a frame with an action sheet over the workflow page (the page behind is covered: it is not drawn again) */
+const overPage = (overlay, o = {}) => ({ nav: pageNav(), body: "", tabs: "Workflows", overlay, scroll: o.scroll });
 
 /*KIT-MORE*/
 
