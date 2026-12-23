@@ -49,7 +49,9 @@ class NeedsYouAlertsTest {
         ContainerSnapshot(ContainerDto(cid, cid), requests = ids.map { RequestDto(id = it, targetId = "me", payload = "Question $it") })
 
     private fun check() = runBlocking { alerts.check() }
-    private fun shown() = manager.activeNotifications.map { it.tag }.toSet()
+    private fun posted() = manager.activeNotifications.filter { it.tag != null }
+    private fun shown() = posted().map { it.tag }.toSet()
+    private fun group() = manager.activeNotifications.firstOrNull { it.tag == null }?.notification
 
     @Before fun setUp() {
         store.save(listOf(a, b))
@@ -73,13 +75,27 @@ class NeedsYouAlertsTest {
 
     @Test fun eachAlertOpensItsOwnItem() {
         check()
-        val targets = manager.activeNotifications
+        val targets = posted()
             .map { NeedsYouAlerts.targetOf(shadowOf(it.notification.contentIntent).savedIntent) }.toSet()
         assertEquals(
             setOf(AlertTarget("a", AlertTarget.Kind.Request, "1"), AlertTarget("b", AlertTarget.Kind.Request, "2")),
             targets.toSet<AlertTarget?>(),
         )
         assertNull(NeedsYouAlerts.targetOf(Intent(Intent.ACTION_MAIN)))
+    }
+
+    /** A tap on the closed group opens the app; only the app itself takes alerts away. */
+    @Test fun theGroupKeepsItsAlertsOnATapAndGoesWithTheLastOne() {
+        check()
+        val group = group()!!
+        assertEquals(setOf(group.group), posted().map { it.notification.group }.toSet())
+        assertEquals(0, group.flags and Notification.FLAG_AUTO_CANCEL)
+        assertNull(NeedsYouAlerts.targetOf(shadowOf(group.contentIntent).savedIntent))
+
+        alerts.markSeen(snap("a", listOf("1")), a)
+        assertTrue(group() != null)
+        alerts.markSeen(snap("b", listOf("2")), b)
+        assertNull(group())
     }
 
     @Test fun aHandledItemLosesItsAlertButASleepingProjectKeepsIts() {
