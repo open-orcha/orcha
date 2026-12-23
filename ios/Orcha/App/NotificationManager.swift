@@ -71,13 +71,13 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
     func sweepAndNotify() async {
         guard ContainerStore().loadNotificationsEnabled() else { return }
         let api = OrchaApiClient()
-        var items: [Item] = []
+        var answers: [Answer] = []
         var first = true
         for stored in ContainerStore().load() {
             guard !Task.isCancelled else { return }
             let snap = await Self.fetchSnapshot(api, stored)
+            answers.append(Answer(containerId: stored.id, items: snap.map { Self.needsYou($0, container: stored) }))
             guard let snap else { continue }
-            items.append(contentsOf: Self.needsYou(snap, container: stored))
             // Keep the widget fresh from the same sweep. The on-device headline
             // is generated for the primary (most recent) workspace only — the
             // background window is ~30s and inference isn't free.
@@ -88,11 +88,10 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
             first = false
             WidgetPublisher.publish(snap, container: stored, headline: headline)
         }
-        let seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
-        let fresh = items.filter { !seen.contains($0.key) }
+        let result = Self.compare(answers, seen: UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
 
         let center = UNUserNotificationCenter.current()
-        for item in fresh {
+        for item in result.fresh {
             let content = UNMutableNotificationContent()
             content.title = item.title
             content.body = item.body
@@ -102,11 +101,28 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
             ]
             try? await center.add(UNNotificationRequest(identifier: item.key, content: content, trigger: nil))
         }
-        // Seen = everything currently pending (bounded by live items, so it can't
-        // grow without limit; resolved items fall out and may re-notify if they
-        // ever come back — which is the correct behavior for a re-opened gate).
-        UserDefaults.standard.set(items.map(\.key), forKey: Self.seenKey)
-        try? await center.setBadgeCount(items.count)
+        UserDefaults.standard.set(result.seen, forKey: Self.seenKey)
+        try? await center.setBadgeCount(answers.reduce(0) { $0 + ($1.items?.count ?? 0) })
+    }
+
+    /// What one project said in a sweep: its needs-you items, or nil when it did not answer.
+    struct Answer {
+        let containerId: String
+        let items: [Item]?
+    }
+
+    /// The items to alert about now, and the new seen list.
+    ///
+    /// Seen = everything currently pending (bounded by live items, so it can't grow without limit;
+    /// resolved items fall out and may re-notify if they ever come back, which is the correct
+    /// behavior for a re-opened gate). A project that did not answer (its laptop sleeps) says
+    /// nothing about its items, so what was seen of it stays seen.
+    nonisolated static func compare(_ answers: [Answer], seen: [String]) -> (fresh: [Item], seen: [String]) {
+        let known = Set(seen)
+        let items = answers.flatMap { $0.items ?? [] }
+        let silent = answers.filter { $0.items == nil }.map { $0.containerId + "|" }
+        let kept = seen.filter { key in silent.contains { key.hasPrefix($0) } }
+        return (items.filter { !known.contains($0.key) }, items.map(\.key) + kept)
     }
 
     /// Foreground catch-up: anything visible in the open app counts as seen and
