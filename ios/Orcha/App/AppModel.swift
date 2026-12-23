@@ -28,7 +28,7 @@ struct AgentExtras {
 }
 
 enum WorkspaceTab: Hashable {
-    case home, tasks, requests, agents, search
+    case home, workflows, requests, agents, search
 }
 
 /// Collab v1 — the Settings members-roster load state. `restricted` mirrors the
@@ -53,6 +53,8 @@ final class AppModel {
     let planUsage = PlanUsageModel()
     /// Quality (QA) read state: loads only while a Quality view is on screen (README R4).
     @ObservationIgnored private(set) lazy var qa = QaModel(api: api)
+    /// The Workflows tab: the list of the open project and its filters.
+    @ObservationIgnored private(set) lazy var workflows = WorkflowsModel(api: api, store: store)
     private let webAuth = WebAuthSession()
     /// Test seam: the browser round-trip of a GitHub sign-in. Nil in production.
     @ObservationIgnored var webAuthOverride: ((URL) async throws -> URL)?

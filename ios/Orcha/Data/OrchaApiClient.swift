@@ -392,6 +392,19 @@ struct OrchaApiClient {
         return (data, http)
     }
 
+    /// One GET with extra headers and its own time limit, for routes that map their own errors
+    /// (workflows): the status and the whole body come back. Only a sign-in wall throws here.
+    func exchange(_ base: String, _ path: String, headers: [String: String],
+                  timeout: TimeInterval) async throws -> (Data, Int) {
+        var request = try makeRequest(base, path)
+        request.timeoutInterval = timeout
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        try Self.checkPerimeter(http, data)
+        return (data, http.statusCode)
+    }
+
     /// GH #423: an authenticated file download (comment attachments). Unlike `raw`, the body is
     /// never sniffed: a .txt that holds HTML source is a valid file, not a sign-in page. Auth
     /// failures still surface: a 401, or a page served as text/html (the attachment routes never

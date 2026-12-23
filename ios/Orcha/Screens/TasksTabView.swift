@@ -22,7 +22,10 @@ struct TasksTabView: View {
     var body: some View {
         Group {
             if model.snapshot == nil {
-                if model.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
+                VStack(spacing: 0) {
+                    WorkflowsPartPills().padding(.horizontal, LSpace.l)
+                    if model.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
+                }
             } else {
                 content
             }
@@ -101,6 +104,7 @@ struct TasksTabView: View {
         return List {
             Group {
                 ConnectionBanners()
+                WorkflowsPartPills()
                 LSegmented(options, selection: $scope)
                     .padding(.bottom, LSpace.xs)
                 if filter != "All" {

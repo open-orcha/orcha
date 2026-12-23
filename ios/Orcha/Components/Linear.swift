@@ -378,6 +378,8 @@ struct LEmptyState: View {
                 Text(title)
                     .ltype(.headline)
                     .foregroundStyle(p.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(message)
                     .ltype(.meta)
                     .foregroundStyle(p.muted)
@@ -444,17 +446,23 @@ struct LButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var kind: LButtonStyleKind = .secondary
     var size: LSize = .regular
+    /// Draws "off" as a muted label with a dashed border (Workflows design, difference 31): the
+    /// text keeps 4.5:1. The default dims the whole button.
+    var outlineWhenOff = false
+
+    private var outlined: Bool { outlineWhenOff && !isEnabled }
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         let shape = RoundedRectangle(cornerRadius: p.radiusButton, style: .continuous)
         configuration.label
-            .foregroundStyle(foreground)
+            .foregroundStyle(outlined ? p.muted : foreground)
             .padding(.horizontal, size == .small ? 10 : 12)
             .frame(minHeight: size == .small ? 28 : 34)
-            .background(background(pressed: pressed), in: shape)
-            .overlay(shape.strokeBorder(borderColor, lineWidth: 1))
-            .opacity(isEnabled ? 1 : 0.45)
+            .background(outlined ? p.surface2 : background(pressed: pressed), in: shape)
+            .overlay(shape.strokeBorder(outlined ? p.border2 : borderColor,
+                                        style: StrokeStyle(lineWidth: 1, dash: outlined ? [4, 3] : [])))
+            .opacity(isEnabled || outlined ? 1 : 0.45)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
@@ -506,10 +514,9 @@ struct LChip: View {
 
     var body: some View {
         if let action {
-            Button(action: action) { label }
+            // The 44 pt frame is part of the label: a frame around the button takes no taps.
+            Button(action: action) { label.frame(minHeight: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
             label
@@ -1087,24 +1094,31 @@ struct LTag: View {
     var tint: Color?
     /// A model id / runtime: shows its provider mark (Claude / OpenAI / Gemini) before the text.
     var markModel: String?
+    /// Long text goes to more lines instead of "…".
+    var wraps = false
+    /// Half the height of a capital letter: the dot sits in the middle of the first line.
+    @ScaledMetric(relativeTo: .caption2) private var capMiddle = 4.0
 
-    init(_ text: String, tint: Color? = nil, markModel: String? = nil) {
+    init(_ text: String, tint: Color? = nil, markModel: String? = nil, wraps: Bool = false) {
         self.text = text
         self.tint = tint
         self.markModel = markModel
+        self.wraps = wraps
     }
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(alignment: wraps ? .firstTextBaseline : .center, spacing: 5) {
             if let tint {
                 Circle().fill(tint).frame(width: 6, height: 6).accessibilityHidden(true)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
             }
             ModelProviderMark(model: markModel, size: 11)
             Text(text)
                 .ltype(.micro)
                 .fontWeight(.medium)
                 .foregroundStyle(p.text2)
-                .lineLimit(1)
+                .lineLimit(wraps ? nil : 1)
+                .fixedSize(horizontal: false, vertical: wraps)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)

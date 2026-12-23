@@ -140,6 +140,15 @@ struct ContainerStore {
         defaults.set(Date.now, forKey: "orcha_seen_at_\(id)")
     }
 
+    /// The part of the Workflows tab the person used last in this project. The first time: Workflows.
+    func workflowsPart(for id: String) -> WorkflowsPart {
+        defaults.string(forKey: "orcha_workflows_part_\(id)").flatMap(WorkflowsPart.init) ?? .workflows
+    }
+
+    func saveWorkflowsPart(_ part: WorkflowsPart, for id: String) {
+        defaults.set(part.rawValue, forKey: "orcha_workflows_part_\(id)")
+    }
+
     func saveNotificationsEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "orcha_notifications_enabled")
     }

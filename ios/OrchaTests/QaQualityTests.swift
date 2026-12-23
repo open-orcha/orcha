@@ -777,7 +777,7 @@ import UIKit
                                    humanAgentId: nil, humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
         model.containers = [open]
         model.selectedContainer = open
-        model.selectedTab = .tasks
+        model.selectedTab = .workflows
         let link = try #require(QaLink.parse(appURL: URL(string: "orcha://qa/unknown-project?view=scenarios&scenario=sc1")!))
         model.openQa(cid: link.cid, link: link.link)
         #expect(model.selectedContainer?.id == "project-a")
@@ -800,7 +800,7 @@ import UIKit
 
     @Test func homeCardReloadsOnlyWithHomeOnScreen() {
         #expect(QualityHomeCard.isOnScreen(tab: .home, homePathIsEmpty: true))
-        #expect(!QualityHomeCard.isOnScreen(tab: .tasks, homePathIsEmpty: true))
+        #expect(!QualityHomeCard.isOnScreen(tab: .workflows, homePathIsEmpty: true))
         #expect(!QualityHomeCard.isOnScreen(tab: .home, homePathIsEmpty: false))
     }
 
