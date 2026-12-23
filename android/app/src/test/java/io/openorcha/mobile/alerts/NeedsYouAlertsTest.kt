@@ -1,0 +1,162 @@
+package io.openorcha.mobile.alerts
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import io.openorcha.mobile.data.AgentDto
+import io.openorcha.mobile.data.ContainerDto
+import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.data.ContainerStore
+import io.openorcha.mobile.data.RequestDto
+import io.openorcha.mobile.data.StoredContainer
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.IOException
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The background check end to end on the phone's side: what is posted, kept and taken away. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NeedsYouAlertsTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val manager = app.getSystemService(NotificationManager::class.java)
+    private val store = ContainerStore(app)
+
+    /** The open requests of each address; no entry = the address does not answer. */
+    private val servers = mutableMapOf<String, List<String>>()
+    private val asked = mutableListOf<String>()
+    private var whileAsking: () -> Unit = {}
+    private val alerts = NeedsYouAlerts(app, store) { url, box ->
+        asked += url
+        whileAsking()
+        snap(box.id, servers[url] ?: throw IOException("asleep"))
+    }
+
+    private val a = StoredContainer("a", "Alpha", "http://a", humanAgentId = "me", remoteBaseUrl = "http://a-remote")
+    private val b = StoredContainer("b", "Beta", "http://b", humanAgentId = "me")
+
+    private fun snap(cid: String, ids: List<String>) =
+        ContainerSnapshot(ContainerDto(cid, cid), requests = ids.map { RequestDto(id = it, targetId = "me", payload = "Question $it") })
+
+    private fun check() = runBlocking { alerts.check() }
+    private fun shown() = manager.activeNotifications.map { it.tag }.toSet()
+
+    @Before fun setUp() {
+        store.save(listOf(a, b))
+        store.saveAlertsEnabled(true)
+        servers += mapOf("http://a" to listOf("1"), "http://b" to listOf("2"))
+    }
+
+    @After fun tearDown() { NeedsYouAlerts.appOpen.value = false }
+
+    @Test fun oneAlertForEachItemAndNoRepeat() {
+        check()
+        assertEquals(setOf("a|request|1", "b|request|2"), shown())
+        val n = manager.activeNotifications.first { it.tag == "a|request|1" }.notification
+        assertEquals("Request for you — Alpha", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Question 1", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+
+        manager.cancelAll() // the person swiped them away
+        check()
+        assertEquals(emptySet(), shown())
+    }
+
+    @Test fun eachAlertOpensItsOwnItem() {
+        check()
+        val targets = manager.activeNotifications
+            .map { NeedsYouAlerts.targetOf(shadowOf(it.notification.contentIntent).savedIntent) }.toSet()
+        assertEquals(
+            setOf(AlertTarget("a", AlertTarget.Kind.Request, "1"), AlertTarget("b", AlertTarget.Kind.Request, "2")),
+            targets.toSet<AlertTarget?>(),
+        )
+        assertNull(NeedsYouAlerts.targetOf(Intent(Intent.ACTION_MAIN)))
+    }
+
+    @Test fun aHandledItemLosesItsAlertButASleepingProjectKeepsIts() {
+        check()
+        servers["http://a"] = emptyList()
+        servers -= "http://b"
+        check()
+        assertEquals(setOf("b|request|2"), shown())
+        servers["http://b"] = listOf("2")
+        manager.cancelAll()
+        check()
+        assertEquals(emptySet(), shown())
+    }
+
+    @Test fun aProjectThatWasNeverOpenedUsesThePersonOfItsServer() {
+        val people = listOf(AgentDto(id = "x", alias = "Alex", kind = "human"), AgentDto(id = "k", alias = "Kedar", kind = "human"))
+        store.save(listOf(a.copy(humanAlias = "Kedar"), StoredContainer("c", "Gamma", a.baseUrl)))
+        val both = NeedsYouAlerts(app, store) { _, box ->
+            snap(box.id, emptyList()).copy(agents = people, requests = listOf(RequestDto(id = "k1", targetId = "k"), RequestDto(id = "x1", targetId = "x")))
+        }
+        runBlocking { both.check() }
+        assertEquals(setOf("c|request|k1"), shown())
+    }
+
+    @Test fun theRemoteAddressAnswersWhenTheFirstDoesNot() {
+        servers["http://a-remote"] = servers.remove("http://a")!!
+        check()
+        assertEquals(listOf("http://a", "http://a-remote", "http://b"), asked)
+        assertTrue("a|request|1" in shown())
+        assertEquals("http://a", store.load().first { it.id == "a" }.baseUrl)
+    }
+
+    @Test fun nothingAlertsWhileTheAppIsOpenAndTheItemStaysNew() {
+        NeedsYouAlerts.appOpen.value = true
+        check()
+        assertEquals(emptyList(), asked)
+        NeedsYouAlerts.appOpen.value = false
+        whileAsking = { NeedsYouAlerts.appOpen.value = true }
+        check()
+        assertEquals(emptySet(), shown())
+        NeedsYouAlerts.appOpen.value = false
+        whileAsking = {}
+        check()
+        assertEquals(2, shown().size)
+    }
+
+    @Test fun offOrBlockedChecksNothing() {
+        shadowOf(manager).setNotificationsEnabled(false)
+        check()
+        shadowOf(manager).setNotificationsEnabled(true)
+        store.saveAlertsEnabled(false)
+        check()
+        assertEquals(emptyList(), asked)
+        assertEquals(emptySet(), store.loadSeenAlerts())
+    }
+
+    @Test fun whatTheOpenAppShowsIsClearedAndDoesNotAlert() {
+        check()
+        alerts.markSeen(snap("a", listOf("1", "3")), a)
+        assertEquals(setOf("b|request|2"), shown())
+        servers["http://a"] = listOf("1", "3")
+        check()
+        assertEquals(setOf("b|request|2"), shown())
+    }
+
+    @Test fun anAnswerOlderThanTheOpenAppsDataIsNotUsed() {
+        // The check asks, the person opens the app, handles item 1 and leaves, then the answer comes.
+        store.saveSeenAlerts(setOf("a|request|1"))
+        whileAsking = { alerts.markSeen(snap("a", emptyList()), a) }
+        check()
+        assertEquals(emptySet(), shown())
+    }
+
+    @Test fun aDisconnectedProjectLosesItsAlerts() {
+        check()
+        alerts.forgetAllExcept(listOf(a))
+        assertEquals(setOf("a|request|1"), shown())
+        assertEquals(setOf("a|request|1"), store.loadSeenAlerts())
+    }
+}

@@ -134,6 +134,8 @@ fun SettingsScreen(
     onIconChanged: () -> Unit = {},
     // After the settings for new tasks save, so open tasks and a new QA agent show (optional).
     onTaskDefaultsChanged: () -> Unit = {},
+    // The "Needs-you alerts" switch; called with true only when Android lets the app alert.
+    onAlerts: (Boolean) -> Unit = {},
 ) {
     val p = Orcha.palette
     val context = LocalContext.current
@@ -392,6 +394,8 @@ fun SettingsScreen(
             item {
                 LSection("Notifications") {
                     RowsCard {
+                        NeedsYouAlertsRow(state.alertsEnabled, onAlerts)
+                        LDivider()
                         if (selected != null) {
                             LRow(
                                 title = "Notification settings",

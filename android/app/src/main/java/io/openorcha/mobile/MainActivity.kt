@@ -33,6 +33,7 @@ import io.openorcha.mobile.ui.theme.Orcha
 import io.openorcha.mobile.domain.GitHubHubKind
 import io.openorcha.mobile.domain.GitHubIssueDetailPhase
 import io.openorcha.mobile.domain.GitHubPullDetailPhase
+import io.openorcha.mobile.alerts.NeedsYouAlerts
 import io.openorcha.mobile.ui.AppRoute
 import io.openorcha.mobile.ui.OrchaViewModel
 import io.openorcha.mobile.ui.screens.AgentDetailScreen
@@ -60,7 +61,11 @@ class MainActivity : ComponentActivity() {
         routeAuthCallback(intent)
         // A Quality link that started the app applies one time: not again when the system
         // re-creates the activity (rotation, theme change) with the same intent.
-        if (savedInstanceState == null) routeQualityLink(intent)
+        if (savedInstanceState == null) {
+            routeQualityLink(intent)
+            // Reopened from the recents list, Android sends the first intent again: not a new tap.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) routeAlert(intent)
+        }
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -162,6 +167,7 @@ class MainActivity : ComponentActivity() {
                         onRepoChanged = { viewModel.refreshSelected() },
                         onIconChanged = { viewModel.refreshSelected(); viewModel.probeContainers() },
                         onTaskDefaultsChanged = viewModel::refreshSelected,
+                        onAlerts = viewModel::setAlertsEnabled,
                     )
 
                     // Keep the workspace's saved UI state (tab filters, request lens, scroll) while a
@@ -445,13 +451,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        NeedsYouAlerts.appOpen.value = true
+    }
+
     /**
      * The app goes to the background: resolves still inside their undo window go out now, so
      * closing the app cannot lose them. A rotation or theme change is not a background move.
      */
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) io.openorcha.mobile.ui.screens.ResolveUndoStore.flushAll()
+        if (!isChangingConfigurations) {
+            NeedsYouAlerts.appOpen.value = false
+            io.openorcha.mobile.ui.screens.ResolveUndoStore.flushAll()
+        }
     }
 
     /**
@@ -463,6 +477,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         routeAuthCallback(intent)
         routeQualityLink(intent)
+        routeAlert(intent)
+    }
+
+    /** A tap on a needs-you alert opens its task or request. */
+    private fun routeAlert(intent: Intent?) {
+        NeedsYouAlerts.targetOf(intent)?.let(viewModel::openFromAlert)
     }
 
     /**

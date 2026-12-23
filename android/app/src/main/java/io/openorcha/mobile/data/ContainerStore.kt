@@ -118,10 +118,26 @@ class ContainerStore(context: Context) {
         prefs.edit().putString(SKIN_KEY, skin).apply()
     }
 
+    /** "Needs-you alerts" (Settings, Notifications): off until the person turns it on. */
+    fun loadAlertsEnabled(): Boolean = prefs.getBoolean(ALERTS_KEY, false)
+
+    fun saveAlertsEnabled(on: Boolean) {
+        prefs.edit().putBoolean(ALERTS_KEY, on).apply()
+    }
+
+    /** Keys of the needs-you items that were already alerted about or shown in the open app. */
+    fun loadSeenAlerts(): Set<String> = prefs.getStringSet(SEEN_ALERTS_KEY, null).orEmpty().toSet()
+
+    fun saveSeenAlerts(keys: Set<String>) {
+        prefs.edit().putStringSet(SEEN_ALERTS_KEY, keys).apply()
+    }
+
     companion object {
         private const val KEY = "containers"
         private const val THEME_KEY = "theme_mode"
         private const val SKIN_KEY = "skin_mode"
+        private const val ALERTS_KEY = "needs_you_alerts"
+        private const val SEEN_ALERTS_KEY = "seen_alerts"
 
         /** Pure removal rule for [removeConnection]: drops every project sharing [id]'s base URL. */
         internal fun removeConnectionFrom(all: List<StoredContainer>, id: String): List<StoredContainer> {

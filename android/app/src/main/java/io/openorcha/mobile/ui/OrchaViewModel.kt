@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.openorcha.mobile.alerts.NeedsYouAlerts
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
@@ -27,6 +28,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -45,6 +50,7 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
     GitHubHubActions,
     QualityNavActions,
     DeviceAuthActions,
+    AlertActions,
     OrchaViewModelSupport {
     override val store = ContainerStore(application)
     override val api = OrchaApiClient()
@@ -71,9 +77,18 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
                 )
             }.getOrDefault(io.openorcha.mobile.ui.theme.ThemeMode.Auto),
             skinMode = io.openorcha.mobile.ui.theme.SkinMode.fromStorageValue(store.loadSkinMode()),
+            alertsEnabled = store.loadAlertsEnabled(),
         ),
     )
     val uiState: StateFlow<OrchaUiState> = _uiState
+
+    private val alerts = NeedsYouAlerts(application, store)
+
+    /** The Settings switch. The caller has the permission when [on] is true. */
+    fun setAlertsEnabled(on: Boolean) {
+        alerts.setEnabled(on)
+        _uiState.update { it.copy(alertsEnabled = on) }
+    }
 
     init {
         // Device-token auth: re-seed the in-memory bearer registry every stored
@@ -82,6 +97,26 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
         io.openorcha.mobile.data.BearerTokens.seed(_uiState.value.containers)
         val first = _uiState.value.containers.firstOrNull()
         if (first != null) openContainer(first.id) else probeContainers()
+        followAlerts()
+    }
+
+    /**
+     * Project data counts as seen only while the app is on screen: the 30-second refresh can also
+     * run for a while after the person left the app, and those items must still alert.
+     */
+    private fun followAlerts() {
+        scope.launch {
+            combine(_uiState.map { it.snapshot }.distinctUntilChanged { a, b -> a === b }, NeedsYouAlerts.appOpen, ::Pair)
+                .collect { (snapshot, open) ->
+                    val selected = _uiState.value.selectedContainer
+                    if (open && snapshot != null && snapshot.container.id == selected?.id) alerts.markSeen(snapshot, selected)
+                    settleAlert()
+                }
+        }
+        scope.launch {
+            _uiState.map { it.containers.map { c -> c.id } }.distinctUntilChanged().drop(1)
+                .collect { alerts.forgetAllExcept(_uiState.value.containers) }
+        }
     }
 
     override val scope get() = viewModelScope
