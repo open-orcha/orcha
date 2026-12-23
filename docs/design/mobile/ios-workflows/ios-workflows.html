@@ -259,7 +259,9 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .rc .rt2{display:flex;gap:8px;align-items:flex-start}.rc .rt2 .gl{margin-top:.2em}
 .arow{display:flex;gap:10px;align-items:flex-start;padding:8px 0}.arow .bd{flex:1;min-width:0;overflow-wrap:anywhere}.arow .ag{flex:none;font-size:.87em;color:var(--mu)}
 .av.ai{position:relative}.av.ai::after{content:"✦";position:absolute;top:-.5em;right:-.45em;font-size:.7em;color:var(--vi)}
-.ax .arow{flex-wrap:wrap}
+.ax .arow{flex-wrap:wrap}.ax .arow .ag{flex-basis:100%;margin-left:calc(1.55em + 10px)}
+.rc .rt2{flex-wrap:wrap;align-items:center}.rc .tag{white-space:normal}.rc .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.ios .nb b{padding:0 104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /*PAGE-CSS-MORE*/
 </style></head>
 <body>
@@ -415,7 +417,7 @@ const hidTab = (inner, o = {}) => ({ nav: nav("Workflows", "Hidden workflows"), 
 
 /* ---------- board 2: the workflow page ---------- */
 const moreBtn = (off) => `<span class="ib" role="button" aria-label="More workflow actions" data-tap>${I.more}</span>`;
-const pageNav = (title = "Ship comments on…") => nav("Workflows", title, title === "Workflow" ? "" : moreBtn());
+const pageNav = (title = "Ship comments on tasks") => nav("Workflows", title, title === "Workflow" ? "" : moreBtn());
 const GOAL = "People can comment on a task from the phone and the web. A comment shows on the task thread, alerts the people of the task and can hold one picture.";
 const pageHead = (o = {}) => `<div class="h2">Ship comments on tasks</div>
   <div class="facts">${sg("run")}<span>Active</span>${av("Kedar")}<span>Kedar</span>${tag("Serial")}<span>3/7 tasks · 1/2 objectives</span><span class="tp"${o.frozen ? "" : " data-tap"}>${tag("Goal needs acceptance", "wa")}</span><span>Agent turns 12 of 40</span></div>
