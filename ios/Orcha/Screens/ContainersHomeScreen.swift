@@ -149,27 +149,19 @@ private struct ProjectRow: View {
     let container: StoredContainer
     let health: ContainerHealth?
 
-    private var meta: String {
-        switch health?.state {
-        case nil, "probing": "Checking…"
-        case "unreachable": "Unreachable — is this project up?"
-        default:
-            "\(health?.agents ?? 0) \((health?.agents ?? 0) == 1 ? "agent" : "agents") · \(health?.tasks ?? 0) open \((health?.tasks ?? 0) == 1 ? "task" : "tasks")"
-                + (health?.githubRepo.map { " · \($0)" } ?? "")
-        }
-    }
+    private var meta: String { ProjectHealthUx.meta(health) }
 
-    private var dot: (Color, String) {
+    private var dotColor: Color {
         switch health?.state {
-        case "live", "polling", "active": (p.ok, "Running")
-        case "paused": (p.warn, "Paused")
-        case "unreachable": (p.danger, "Unreachable")
-        default: (p.idle, "Checking")
+        case "live", "polling", "active": p.ok
+        case "paused", "signin": p.warn
+        case "unreachable": p.danger
+        default: p.idle
         }
     }
 
     var body: some View {
-        LRow(title: container.displayName, subtitle: meta) {
+        LRow(title: container.displayName, subtitle: meta, subtitleWarns: health?.state == "signin") {
             ProjectIconView(icon: health?.icon, size: 32)
                 .accessibilityHidden(true)
         } trailing: {
@@ -178,13 +170,13 @@ private struct ProjectRow: View {
                     LBadgeCount(needs)
                 }
                 Circle()
-                    .fill(dot.0)
+                    .fill(dotColor)
                     .frame(width: 7, height: 7)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(container.displayName)
-        .accessibilityValue([dot.1, meta, (health?.needsYou ?? 0) > 0 ? "\(health?.needsYou ?? 0) need you" : nil]
+        .accessibilityValue([ProjectHealthUx.label(health), meta, (health?.needsYou ?? 0) > 0 ? "\(health?.needsYou ?? 0) need you" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
     }

@@ -11,6 +11,10 @@ struct SettingsScreen: View {
     @State private var showExecution = false
     @State private var showProjectIcon = false
     @State private var newTasks = NewTasksModel()
+    /// The result of a change under Devices and pairing, shown below the servers. It is kept
+    /// here, not in `model.error`: the 30-second refresh clears that one.
+    @State private var serverMessage: SettingsMessage?
+    @State private var notificationsError: String?
 
     var body: some View {
         NavigationStack {
@@ -388,6 +392,10 @@ struct SettingsScreen: View {
                 }
                 .tint(p.accent)
                 .padding(LSpace.m)
+                if let notificationsError {
+                    Banner(kind: .danger, text: notificationsError)
+                        .padding([.horizontal, .bottom], LSpace.m)
+                }
                 if model.notificationsEnabled {
                     LDivider()
                     HStack(spacing: LSpace.s) {
@@ -422,12 +430,15 @@ struct SettingsScreen: View {
         Binding(
             get: { model.notificationsEnabled },
             set: { on in
+                notificationsError = nil
                 if on {
                     Task {
                         let granted = await NotificationCoordinator.shared.requestPermission()
                         model.setNotificationsEnabled(granted)
                         if !granted {
-                            model.error = "Notifications are blocked for Embodent — enable them in iOS Settings, then flip this back on."
+                            let text = "Notifications are blocked for Embodent — enable them in iOS Settings, then flip this back on."
+                            notificationsError = text
+                            AccessibilityNotification.Announcement(text).post()
                         }
                     }
                 } else {
@@ -460,6 +471,9 @@ struct SettingsScreen: View {
                 ForEach(groups) { group in
                     serverCard(group)
                 }
+                if let serverMessage {
+                    Banner(kind: serverMessage.kind, text: serverMessage.text)
+                }
                 Text("Cloud deployments authenticate every request with the team access token — update it here when your admin rotates it; it applies to every project on that server. The remote address is for self-hosted boxes only: add the computer's Tailscale address and the app fails over to whichever answers.")
                     .ltype(.micro)
                     .foregroundStyle(p.muted)
@@ -469,13 +483,14 @@ struct SettingsScreen: View {
         .alert("Access token", isPresented: tokenAlertShown) {
             SecureField("Paste the team access token", text: $tokenDraft)
             Button("Save") { saveToken() }
+            Button("Sign in again") { signInAgain() }
             Button("Remove", role: .destructive) {
                 if let c = tokenEditing { model.setAccessToken(c.id, to: nil) }
                 tokenEditing = nil
             }
             Button("Cancel", role: .cancel) { tokenEditing = nil }
         } message: {
-            Text("Sent as the bearer credential on every request to this Embodent, and applied to all its projects. Needed for cloud deployments; leave unset for an unprotected local server.")
+            Text("Sent with every request to \(tokenEditing?.displayName ?? "this Embodent") and all projects on its server. “Sign in again” gets a fresh one through GitHub — paste one here only if your admin gave you a token.")
         }
         .alert("Remote address (Tailscale)", isPresented: remoteAlertShown) {
             TextField("e.g. my-mac.tailnet.ts.net:8001", text: $remoteDraft)
@@ -508,6 +523,7 @@ struct SettingsScreen: View {
             LDivider()
             Button {
                 tokenDraft = ""
+                serverMessage = nil
                 tokenEditing = container
             } label: {
                 LRow(title: "Access token") {
@@ -524,7 +540,7 @@ struct SettingsScreen: View {
             LDivider()
             Button {
                 remoteDraft = remote ?? ""
-                remoteError = nil
+                serverMessage = nil
                 remoteEditing = container
             } label: {
                 LRow(title: "Remote address") {
@@ -552,7 +568,6 @@ struct SettingsScreen: View {
 
     @State private var remoteEditing: StoredContainer?
     @State private var remoteDraft = ""
-    @State private var remoteError: String?
     @State private var tokenEditing: StoredContainer?
     @State private var tokenDraft = ""
 
@@ -579,6 +594,28 @@ struct SettingsScreen: View {
         model.toast = "Access token saved"
     }
 
+    private func signInAgain() {
+        guard let container = tokenEditing else { return }
+        tokenEditing = nil
+        Task {
+            switch await model.signInAgain(container.id) {
+            case .signedIn:
+                show(.init(kind: .info, text: "Signed in"))
+                if model.selectedContainer != nil {
+                    await model.loadMembers()
+                    await loadNewTasks()
+                }
+            case .cancelled: break
+            case let .failed(message): show(.init(kind: .danger, text: message))
+            }
+        }
+    }
+
+    private func show(_ message: SettingsMessage) {
+        serverMessage = message
+        AccessibilityNotification.Announcement(message.text).post()
+    }
+
     private func saveRemote() {
         guard let container = remoteEditing else { return }
         defer { remoteEditing = nil }
@@ -591,7 +628,7 @@ struct SettingsScreen: View {
             setRemote(for: container, to: normalized)
             model.toast = "Remote address saved"
         } else {
-            model.error = "That doesn't look like an address — try host:port, e.g. my-mac.tailnet.ts.net:8001."
+            show(.init(kind: .danger, text: "That doesn't look like an address — try host:port, e.g. my-mac.tailnet.ts.net:8001."))
         }
     }
 
@@ -624,6 +661,11 @@ struct SettingsScreen: View {
         .padding(.top, LSpace.l)
         .accessibilityElement(children: .combine)
     }
+}
+
+private struct SettingsMessage: Equatable {
+    let kind: BannerKind
+    let text: String
 }
 
 /// One paired server and the projects stored from it.
