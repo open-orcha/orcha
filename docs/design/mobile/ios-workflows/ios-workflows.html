@@ -262,6 +262,8 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .ax .arow{flex-wrap:wrap}.ax .arow .ag{flex-basis:100%;margin-left:calc(1.55em + 10px)}
 .rc .rt2{flex-wrap:wrap;align-items:center}.rc .tag{white-space:normal}.rc .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .ios .nb b{padding:0 118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp{height:360px;border:1px solid var(--bd);border-radius:10px;background:var(--sf);overflow:hidden;color:var(--tx)}
+.gp svg{display:block;width:100%;height:100%}.gp .nt{font:600 12px Inter,-apple-system,sans-serif;fill:currentColor}.gp .ns2{font:400 11px Inter,-apple-system,sans-serif;fill:currentColor;color:var(--tx2)}
 /*PAGE-CSS-MORE*/
 </style></head>
 <body>
@@ -447,6 +449,16 @@ const reviewHead = (o = {}) => `<div style="font-weight:650;margin-bottom:8px">R
 const arow = (who, ai, line1, line2, age) => `<div class="arow"><span class="av${ai ? " ai" : ""}" aria-hidden="true">${who[0]}</span><div class="bd"><div>${line1}</div>${line2 ? ln(line2, "m") : ""}</div><span class="ag">${age}</span></div>`;
 const actRows = () => arow("Code Reviewer", true, "Code Reviewer · Review round recorded · Review the API", "Needs a second look", "12m") + arow("Kedar", false, "Kedar · Task released · Build the comments API", "", "3h") + arow("Ethan", true, "Ethan · Task started · Build the comments API", "", "3h") + arow("Kedar", false, "Kedar · Workflow started", "", "1d");
 
+/* ---------- board 2: the route graph (read-only) ---------- */
+const GN = [["Write the API", "plan", "Accepted"], ["Build the comments", "API", "Running"], ["Review the API", "", "Waiting for Build the co…"], ["Write the release", "notes", "Waiting for Review the API"]];
+function graph(o = {}) {
+  const z = o.z || 1, sel = o.sel, X = (c) => 16 + c * 210;
+  const near = (i) => sel === undefined || Math.abs(i - sel) <= 1;
+  const edges = [0, 1, 2].map((c) => `<line x1="${X(c) + 150}" y1="42" x2="${X(c + 1)}" y2="42" stroke="var(--tx2)" stroke-width="1.5"/>`).join("") + `<line x1="${X(2) + 75}" y1="68" x2="${X(1) + 75}" y2="68" stroke="var(--ac)" stroke-width="1.5" stroke-dasharray="6 6"/>`;
+  const nodes = GN.map(([a, b, st], i) => `<g opacity="${near(i) ? 1 : 0.35}" data-tap><rect x="${X(i)}" y="16" width="150" height="52" rx="8" fill="var(--sf2)" stroke="${i === sel ? "var(--ac)" : "var(--bd)"}" stroke-width="${i === sel ? 2.5 : 1}"/><text class="nt" x="${X(i) + 6}" y="31">${a}</text>${b ? `<text class="nt" x="${X(i) + 6}" y="45">${b}</text>` : ""}<text class="ns2" x="${X(i) + 6}" y="61">${st}</text></g>`).join("");
+  return `<div class="gp" role="img" aria-label="Read-only workflow graph with 4 tasks">${o.empty ? "" : `<svg viewBox="0 0 361 360" preserveAspectRatio="xMinYMin slice"><g transform="translate(${o.tx || 0},${o.ty || 0}) scale(${z})">${edges}${nodes}</g></svg>`}</div>`;
+}
+
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
@@ -560,6 +572,18 @@ const BOARDS = [
     "error: nothing loaded": [(p) => page(PILLS("Activity") + banner("wa", "Could not reach Orcha. Check your connection and try again.", "Retry")), "The first load failed: a warn banner with the error text and Retry. No rows and no empty message under it."],
     "offline: rows kept": [(p) => page(PILLS("Activity") + banner("wa", "Showing previously loaded activity.", "Retry") + actRows()), "A later load failed: the rows from before stay under the banner. Retry reads the workflow again and then the first page of the activity."],
     "read-only": [(p) => page(banner("in", READONLY) + PILLS("Activity") + actRows()), "Nothing in this part needs a permission: it looks the same for every person. The page's read-only banner stays above it."],
+  } },
+{ id: "graph", title: "Workflow page: Route part as a read-only graph", rows: "344. Route segment as a read-only graph",
+  src: "<code>ui/screens/WorkflowGraph.kt:41-154</code>.",
+  api: "<code>GET /api/workflows/{wid}</code>: <code>tasks[].depends_on</code>, <code>tasks[].routes</code>, <code>tasks[].display_state.label</code>. No call of its own.",
+  a11y: "The graph is one picture for the screen reader: \"Read-only workflow graph with 4 tasks\". The List view gives the same facts as text and buttons, so the graph is never the only way. The text in a node does not follow the text size setting: pinch to make it larger (up to 3 times). Node title 12 pt, status 11 pt. A node is 150 by 52 pt, so each node is a tap target of 44 pt or more at zoom 1.",
+  notes: "Graph replaces the cards; the note and the two buttons stay above it. The panel is 360 pt tall. One box for each task: the title (two lines at most) and the server's status words. Columns run left to right by how many steps a task is from the start. A solid line joins a task to the task that needs it. A dashed line in the accent colour is a return to an earlier step (a new round). No legend and no zoom buttons, as on Android. Pinch to zoom between 0.4 and 3; drag to move. A tap on a node selects it and opens its task sheet. Zoom, place and selection are not kept after the person leaves the graph.",
+  states: {
+    content: [(p) => page(PILLS("Route") + routeTop("Graph") + graph()), "Zoom 1, as it opens: the first tasks show; drag to see the rest."],
+    "zoomed out": [(p) => page(PILLS("Route") + routeTop("Graph") + graph({ z: 0.4, ty: 20 })), "After a pinch to the smallest zoom (0.4): all four tasks. The dashed line goes from Review back to Build."],
+    "node selected": [(p) => page(PILLS("Route") + routeTop("Graph") + graph({ z: 0.75, ty: 20, sel: 1 })), "After a tap on Build (the task sheet opened and was closed): Build has the accent outline. The tasks it depends on and the tasks that need it stay clear; the other tasks are at 35%. Lines are not dimmed."],
+    "empty: no tasks": [(p) => page(seg(["Tasks 0", "Route", "Review 0/5", "Activity"], "Route") + routeTop("Graph") + graph({ empty: true })), "A workflow with no tasks: an empty panel, as on Android."],
+    "offline and stale": [(p) => page(banner("wa", STALE, "Retry") + PILLS("Route") + routeTop("Graph") + graph()), "Stale data: the graph draws from the last read. A tap still opens the task sheet, where every action is off. Loading and load error are the states of the page (board page)."],
   } },
 /*B2*/
 /* ===== board 3, part 1: the workflow task sheet (row 347) ===== */
