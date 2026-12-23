@@ -253,6 +253,7 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 28 | Review and decision sheets with a long title | Title in the sheet, Close at the foot | Close in the bar; the title is the heading in the sheet | The title does not fit the bar |
 | 29 | Cards and strip rows | Surface fill, no border | The 1 px border of the iPhone card | iPhone card that exists |
 | 30 | Notice after Accept objective and Accept goal (row 375) | Snackbar | A line at the top of the Finish checklist sheet | The sheet covers the page, so a pill over the tab bar is not visible |
+| 31 | A button, link or tag that is off | The label is drawn at 45% (`ui/components/Linear.kt:353-360`) | Button: muted label on a second-level fill with a dashed border. Link: the same link in grey. Goal state tag: the neutral tag, without its warn colour. The text stays at 4.5:1 or more | A label at 45% is under 4.5:1 |
 
 ## 7. Faults that both apps have today
 
