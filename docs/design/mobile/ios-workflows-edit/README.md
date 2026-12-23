@@ -162,8 +162,6 @@ Change a task of a workflow (rows 382 to 384):
 19. Submit outside result takes Result, Evidence and an optional "Produced by". Saving does not accept the
     result. Replace missing evidence takes Evidence only.
 
-<!-- RULES-EDIT: rules for rows 376 to 384 and 387 from work/E2-notes.md, E3-notes.md, E4-notes.md -->
-
 ## 4. Words
 
 Each word on a board is the Android string. The table gives the source of each group.
@@ -191,7 +189,6 @@ Each word on a board is the Android string. The table gives the source of each g
 | Withdraw and outside result (rows 383, 384) | "Reason", "Done when: {text}", "Result", "Evidence", "Produced by (optional)"; the question "This cannot be undone from the phone. {description}" with "Keep" | `ui/screens/WorkflowTaskActionSheet.kt:177-198`; `ui/screens/WorkflowSheets.kt:190-193` |
 | Off reasons of the task entries | "There is no pending outside result to withdraw.", "Only missing evidence can be replaced here.", "Review or withdraw the pending outside result first.", "The current worker or review turn must end first.", "This task has already started.", "This task has ended.", "This task was withdrawn from scope.", "This task cannot be withdrawn in its current state.", "An outside result cannot be submitted in this task’s current state.", "Resolve this task’s remaining dependents first." | `domain/WorkflowLogic.kt:146-174` |
 | Server sentences and labels on the task boards | "Only the current missing evidence can be replaced.", "Outside result waiting - {blocker or its turn}", "Outside result withdrawn · owner decides", "Withdrawn by {name}: {reason}", "Waiting for {title}" | `portal_backend/workflow_service.py:4152-4164`; `portal_backend/workflow_scheduling.py:350-408` |
-<!-- WORDS-EDIT: one row per sheet from the fork notes -->
 
 ## 5. States on every board
 
@@ -252,7 +249,6 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 26 | Close of the membership sheet | A "Close" button at the end of the sheet (`ui/screens/WorkflowSmallSheets.kt:144`) | "Close" in the bar of the sheet | iPhone sheet with a navigation bar |
 | 27 | Task menu that holds "Workflow membership…" | "More actions": Refresh, Reassign…, Make recurring…, Workflow membership…, Close task… (`ui/screens/TaskScreens.kt:238-274`) | "Task actions" of today (`ios/Orcha/Screens/TaskScreens.swift:79-94`): "Open full thread" is first and there is no Refresh (pull to refresh). "Workflow membership…" goes between "Make recurring…" and "Close task…" | The iPhone menu that exists |
 | 28 | Membership rows | Text rows "Add to {title}" with no divider (`ui/screens/WorkflowSmallSheets.kt:135-143`) | A grouped list with the same words; an off row keeps its reason under it | iPhone list |
-<!-- DIFF-EDIT: add rows from the fork notes, numbered on -->
 
 ## 7. Faults that both apps have today
 
@@ -313,7 +309,6 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 51 | Add existing tasks (row 380) | After a refused save the passed check stays, and the confirm button is on again with the old digest |
 | 52 | Workflow membership (row 387) | The sheet lists only the workflows that the Workflows tab has loaded under its filter (`ui/screens/WorkflowSmallSheets.kt:126`). Paused workflows are listed and the server refuses them (`portal_backend/workflow_service.py:952`) |
 | 53 | Workflow membership (row 387) | A stored "not in a workflow" answer is not checked again (`ui/WorkflowsController.kt:313`). After the save the person stays on the workflow page, with no way back to the task (`ui/screens/WorkflowSheets.kt:58`, `:74`) |
-<!-- FAULTS-EDIT: add rows from the fork notes, numbered on -->
 
 ## 8. New API asks
 
@@ -338,7 +333,18 @@ drawn as a control today: Android has only the agent step.
    both apps.
 4. Review page: draw the red banner for a refused review. Build the list "Fix these before saving" as Android
    has it, but no frame shows it (fault 8).
-<!-- NOTES-EDIT: notes for the edit sheets from the fork notes -->
+5. Each edit sheet is the shared action sheet: fill in, Check, read "Checked against revision n.", then
+   confirm. The five task actions (Edit prerequisites, Withdraw from scope, Submit outside result, Withdraw
+   outside result, Replace missing evidence) have no check route on the server: Check reads the workflow
+   again (`GET /api/workflows/{workflow_id}`).
+6. Edit objective is not a row of the Workflow actions list. It opens from the link "Edit objective: {title}"
+   at the end of Workflow settings and closes back to Workflow settings.
+7. Task sheet buttons keep the order of the server's `available_actions`. A closed More hides its actions; an
+   open More shows them in place, not at the end (board `task-entry`).
+8. The prerequisite list of the task sheet has its own words ("This would create a cycle.", "At most 3
+   prerequisites."); the New workflow screen has other words for the same two limits. Keep both as Android.
+9. Workflow membership: the task menu row shows only when the app knows the task is in no workflow. The rows
+   are the open workflows that the app has loaded; a paused workflow is an off row.
 
 ## 10. Accessibility
 
@@ -349,6 +355,11 @@ drawn as a control today: Android has only the agent step.
   are a radio group. A row that is off reads its reason.
 - The answer of a review and each notice are announced.
 - At the largest text the bottom bar has two lines and the page scrolls under it.
+- The iPhone alert and the tab bar are drawn by iOS with the system's colours and sizes. The red of a danger
+  button in an alert is the iOS red (3.55:1 on white at the normal text size, 3 frames: boards `create-draft`,
+  `withdraw`, `membership`); the app cannot change it. The setting Increase Contrast of iOS makes it darker.
+  The tab bar labels are 10.5 pt, as in the app today.
+- The title in a navigation bar is cut with "…" when it is long (iOS does this).
 
 ## 11. Self-check before hand-off
 
