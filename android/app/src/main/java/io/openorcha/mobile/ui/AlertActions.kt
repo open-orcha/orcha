@@ -1,9 +1,9 @@
 package io.openorcha.mobile.ui
 
+import android.os.SystemClock
 import io.openorcha.mobile.alerts.AlertTarget
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
-import io.openorcha.mobile.alerts.ScreenVisit
 import io.openorcha.mobile.data.ContainerSnapshot
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
@@ -13,8 +13,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** A tapped alert whose item is not on the phone yet. [tappedOn] = the project data at the tap, [visit] = the stay of the tap. */
-data class PendingAlert(val target: AlertTarget, val tappedOn: ContainerSnapshot?, val visit: ScreenVisit?)
+/** A tapped alert whose item is not on the phone yet. [tappedOn] = the project data at the tap, [tappedAt] = the time of the tap. */
+data class PendingAlert(
+    val target: AlertTarget,
+    val tappedOn: ContainerSnapshot?,
+    val tappedAt: Long = SystemClock.elapsedRealtime(),
+)
+
+/** How long a tapped alert waits for its item, in milliseconds. */
+internal const val ALERT_WAIT_MS = 60_000L
 
 /** Opens the task or request of a tapped needs-you alert (iPhone: `openFromNotification`). */
 internal interface AlertActions : ContainerNavigationActions, TaskAndAgentDetailActions {
@@ -27,7 +34,7 @@ fun openFromAlert(target: AlertTarget) {
     if (_uiState.value.containers.none { it.id == target.containerId }) return
     openContainer(target.containerId)
     showWorkspace()
-    _uiState.update { it.copy(pendingAlert = PendingAlert(target, it.snapshot, AppScreen.visit.value)) }
+    _uiState.update { it.copy(pendingAlert = PendingAlert(target, it.snapshot)) }
     settleAlert()
 }
 
@@ -36,10 +43,12 @@ fun settleAlert() {
     val state = _uiState.value
     val pending = state.pendingAlert ?: return
     val target = pending.target
-    val stillHome = AppScreen.visit.value === pending.visit && state.selectedContainer?.id == target.containerId &&
+    // By age, not by leaving the screen: an unlock with a PIN can stop and start the app once after the tap.
+    val expired = SystemClock.elapsedRealtime() - pending.tappedAt > ALERT_WAIT_MS
+    val stillHome = state.selectedContainer?.id == target.containerId &&
         state.route == AppRoute.Workspace && state.selectedTab == WorkspaceTab.Home
-    if (!stillHome) {
-        // The person went somewhere else, or left the app, while the project loaded: do not pull them back.
+    if (expired || !stillHome) {
+        // The person went somewhere else, or came back much later: do not pull them back.
         _uiState.update { it.copy(pendingAlert = null) }
         return
     }

@@ -14,7 +14,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
-import kotlin.test.Test
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -57,6 +60,8 @@ internal class FakeAlertActions(initial: OrchaUiState) : AlertActions {
 }
 
 /** A tapped needs-you alert opens its own project and its own item. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AlertActionsTest {
     private val a = StoredContainer("a", "Alpha", "http://a", humanAgentId = "me")
     private val b = StoredContainer("b", "Beta", "http://b", humanAgentId = "me")
