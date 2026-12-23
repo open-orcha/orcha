@@ -529,13 +529,14 @@ const actSheet = (title, o = {}) => {
   const busy = o.op === "sending" || o.op === "unclear", ck = o.check;
   const off = o.off || busy || o.stale || (ck && ck !== "passed");
   const hint = o.stale ? "Refresh the workflow before making changes." : ck && ck !== "passed" ? "Run the check first." : o.off ? (o.hint || "Fill in the fields above, then check again.") : "";
-  let h = (o.desc ? ln(o.desc, "t2") : "") + (o.content || "");
+  const long = title.length > 24; /* a title too long for the bar is the heading in the sheet */
+  let h = (long ? `<div class="h2" style="margin:0 0 6px">${title}</div>` : "") + (o.desc ? ln(o.desc, "t2") : "") + (o.content || "");
   if (ck) h += `<div class="fr cf"><span class="bt w${ck === "checking" || busy ? " off" : ""}"${ck === "checking" || busy ? ' aria-disabled="true"' : ""}>${ck === "checking" ? "Checking…" : o.checkLabel || "Check"}</span></div>`;
   if (ck === "error") h += banner("da", o.checkErr || "The check failed. Refresh and try again.");
   if (ck === "passed") h += ln(o.checkedNote || "Checked against revision 12.", "q");
   h += opNotice(o.op, title, o.opMsg);
   h += `<div class="fr cf"><span class="bt w ${off ? "off" : o.danger ? "dg" : "pr"}"${off ? ' aria-disabled="true"' : ""}>${o.confirm || title}</span></div>` + (hint ? ln(hint, "q") : "");
-  return bigSheet(h, { title, left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll })
+  return bigSheet(h, { title: long ? "" : title, left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll })
     + (o.alert ? alertBox(title, "This cannot be undone from the phone. " + (o.desc || ""), [["Keep"], [o.confirm || title, "de"]]) : "");
 };
 /* the impact card of an action (rows 357, 359, 363): counts line, kept results, workers to stop, then one block for each task [title, resulting status, tone, [message lines]] */
