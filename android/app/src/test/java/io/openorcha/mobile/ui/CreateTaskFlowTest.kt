@@ -76,7 +76,7 @@ private class CreateFlow(override val scope: CoroutineScope) :
 /** After Create the form closes as soon as the server has the task, whatever the refresh does. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateTaskFlowTest {
-    @Test fun aSlowRefreshClosesTheFormAtOnceAndOpensTheTaskWhenItComes() = runTest {
+    @Test fun theFormClosesAtOnceAndAQuickRefreshOpensTheTask() = runTest {
         val flow = CreateFlow(this)
         flow.create(); runCurrent()
         assertEquals(AppRoute.CreateTask, flow.state.route)
@@ -86,10 +86,34 @@ class CreateTaskFlowTest {
         assertEquals("Task created", flow.state.toast)
         assertEquals(false, flow.state.actionInFlight)
 
-        advanceTimeBy(8_000)
+        advanceTimeBy(NEW_TASK_WAIT_MS - 1)
         flow.refreshes.single().complete(loaded("old", "new")); runCurrent()
         assertEquals(AppRoute.TaskDetail, flow.state.route)
         assertEquals("new", flow.state.selectedTask?.id)
+    }
+
+    /** After the short wait the person can have a sheet open with typed text, so nothing moves them. */
+    @Test fun aSlowRefreshLeavesThePersonOnTheProject() = runTest {
+        val flow = CreateFlow(this)
+        flow.create(); runCurrent()
+        flow.creates.single().complete("new"); runCurrent()
+        assertEquals(AppRoute.Workspace, flow.state.route)
+
+        advanceTimeBy(NEW_TASK_WAIT_MS + 1)
+        flow.refreshes.single().complete(loaded("old", "new")); advanceUntilIdle()
+        assertEquals(AppRoute.Workspace, flow.state.route)
+        assertNull(flow.state.selectedTask)
+        assertEquals("Task created", flow.state.toast)
+    }
+
+    @Test fun aPersonWhoLeftTheProjectIsNotMoved() = runTest {
+        val flow = CreateFlow(this)
+        flow.create(); runCurrent()
+        flow.creates.single().complete("new"); runCurrent()
+        flow._uiState.update { it.copy(route = AppRoute.Containers, selectedContainer = null) }; runCurrent()
+        flow.refreshes.single().complete(loaded("old", "new")); advanceUntilIdle()
+        assertEquals(AppRoute.Containers, flow.state.route)
+        assertNull(flow.state.selectedTask)
     }
 
     @Test fun aFailedRefreshStillClosesTheFormAndReportsTheCreate() = runTest {
