@@ -459,6 +459,13 @@ function graph(o = {}) {
   return `<div class="gp" role="img" aria-label="Read-only workflow graph with 4 tasks">${o.empty ? "" : `<svg viewBox="0 0 361 360" preserveAspectRatio="xMinYMin slice"><g transform="translate(${o.tx || 0},${o.ty || 0}) scale(${z})">${edges}${nodes}</g></svg>`}</div>`;
 }
 
+/* ---------- board 3: saved evidence in the task sheet ---------- */
+const evSet = (cur, st, tone, rev, items, missing) => `<div class="rec" style="margin-bottom:8px"><div class="tags">${tag(cur ? "Current" : "Earlier")}${tag(st, tone)}<span class="t2">${rev}</span></div>${missing ? `<span style="color:var(--wa)">${missing}</span>` : ""}${items.map((i) => `<span class="mono t2">${i}</span>`).join("")}</div>`;
+const EV1 = evSet(true, "Saved", "ok", "Work revision 3 · result 2", ["pull request · v2 · 9f3a1c0b · worker final · Ethan", "file · v2 · 77b0c1d4 · worker final · Ethan"]);
+const EV0 = evSet(false, "Superseded", "", "Work revision 2 · result 1", ["file · v1 · 0a9d5e11 · worker final · Ethan · incomplete"]);
+const evSheet = (inner) => ({ nav: nav("Workflows", "Ship comments on tasks"), body: "", tabs: "Workflows", overlay: bigSheet(`<div class="hd2">${sg("run")}<div class="h2">Build the comments API</div></div><div class="st2 ev">Saved evidence</div>${inner}${st2("Discussion")}<div class="card stub" style="margin:0">Discussion (board task-discussion)</div>`, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>` }) });
+const evRefresh = '<span class="lnk sm2">Refresh evidence</span>';
+
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
@@ -605,6 +612,19 @@ const BOARDS = [
     "offline and stale: buttons off": [(p) => tsheet(p, { ...TS_RUN, frozen: true }), "The workflow data is stale (laptop not reachable), a change is being sent, or a save is unclear: Decide…, Review result… and every action button are off. More stays on. The reason is on the workflow page behind the sheet (its Retry banner), not in the sheet: same as Android."],
     "read-only: hidden workflow": [(p) => tsheet(p, { ...TS_RUN, hidden: true, scroll: ".st2.ac" }), "A hidden workflow: the server refuses every action with one reason. All actions are lines under \"Not available now\"."],
     "error: task removed": [(p) => ({ nav: nav("Workflows", "Workflow"), body: '<div class="card stub">Workflow page (board page)</div>', tabs: "Workflows" }), "The task is no longer in the workflow (it was removed while the sheet was open): the sheet closes itself and the workflow page shows. No message, as on Android. A round that cannot be read gives no error: the round lines are not drawn."],
+  } },
+{ id: "task-evidence", title: "Workflow task sheet: saved evidence", rows: "348. Workflow task sheet: saved evidence",
+  src: "<code>ui/screens/WorkflowTaskSheet.kt:197-221</code>, card <code>:262-279</code>.",
+  api: "<code>GET /api/workflows/{wid}/tasks/{tid}/evidence</code>; earlier sets with <code>?before_revision={n}</code>.",
+  a11y: "Refresh evidence is a button, 44 pt. Each set is one element: current or earlier, the state word, the revisions, then each file line. The state is a word; the dot only repeats it. Load earlier evidence is 44 pt. Largest text: tags wrap; file lines wrap inside the card.",
+  notes: "The section of the task sheet under Acceptance record (the frames show the sheet scrolled to it). It lists the saved sets of files for this task, the current one first as the server sends them. It is the same for every person: nothing here needs a permission. The evidence is read again when the task gets new work.",
+  states: {
+    content: [(p) => evSheet(evRefresh + EV1 + EV0), "Two sets. The current set is saved; the earlier one was replaced. A file that was not saved whole ends with \"incomplete\"."],
+    loading: [(p) => evSheet(evRefresh), "Until the first read is back: the title and Refresh evidence only. No spinner and no words, as on Android."],
+    empty: [(p) => evSheet(evRefresh + ln("No saved evidence yet.", "q")), "The read is done and the task has no set."],
+    "missing set": [(p) => evSheet(evRefresh + evSet(true, "Missing", "da", "Work revision 3 · result 2", ["file · v2 · 77b0c1d4 · worker final · Ethan · incomplete"], "The saved file is no longer on the laptop.") + EV0), "A set that the server cannot find shows the server's reason in the warn colour. A set that is still being saved has the tag Pending."],
+    "more sets": [(p) => evSheet(evRefresh + EV1 + EV0 + `<div class="fr">${btn("Load earlier evidence", "gh")}</div>`), "When the server has earlier sets, a button loads them and adds them under the ones shown. A load that fails changes nothing and shows nothing, as on Android."],
+    "error and offline": [(p) => evSheet(banner("wa", "Could not reach Orcha. Check your connection and try again.", "Refresh") + EV1 + EV0), "The read failed: a warn banner with the error text and Refresh (it reads the workflow and the evidence again). Sets read before stay under it. Refresh evidence does not show while the banner shows."],
   } },
 /*B3*/
 /*B4*/
