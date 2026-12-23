@@ -26,7 +26,15 @@ How to read a frame:
 - A frame may be scrolled to its subject, so the top of the screen can be out of the picture. The note of the
   state names the subject.
 - In a long sheet the two normal-size frames show the start of the sheet. The two largest-text frames show its
-  end, with the Check row and the main button.
+  end, with the Check row and the main button. A state about the answer of a check, or about a notice, is
+  scrolled to that part in all four frames.
+- Task sheet: a frame never draws an action as on when the server turns it off. Each reason under "Not available
+  now" is one the server sends for that action in that state. The lines under "Not available now" are a sample,
+  not the full list, and they keep the server's order. The other task actions are on the merged page (boards
+  `task-sheet`, `task-controls`).
+- Old workflow data: the rows of the Workflow actions list are off (merged page, board `action-menu`). A sheet
+  that is open shows the hint "Refresh the workflow before making changes." and its main button is off (merged
+  page, board `action-sheet`; on this page the four task boards draw it).
 - A notice pill floats over the content. On the New workflow screen it sits over the bottom bar.
 - Each label, line, blocker and error text is the Android string or the server's sentence. A sample error is one
   that the server sends in a state the phone can reach.
@@ -132,8 +140,10 @@ Change a workflow (rows 376 to 378, 381):
 
 8. Each sheet is the shared action sheet of the merged page: fill in, Check, then the main button. The check
    line reads "Checked against revision {n}." The main button is off until the check passes.
-9. Workflow settings changes the title, the goal, how tasks run, the task limit, the round limit and, for a
-   workflow with a repeat group, the agent-turn allowance. The link "Edit objective: {title}" opens the Edit
+9. Workflow settings changes the title, the goal, how tasks run, the task limit, the round limit and the
+   agent-turn allowance. An older workflow, made with no outcomes, next-step rules or repeat groups (the
+   server's version 1), has no agent-turn allowance field (`domain/WorkflowLogic.kt:219`,
+   `ui/screens/WorkflowMenuSheet.kt:288`). The link "Edit objective: {title}" opens the Edit
    objective sheet; that sheet closes back to Workflow settings.
 10. Saving an objective clears the acceptance of that objective and of the goal.
 11. Transfer ownership lists the other people of the project. A reason is optional. No second question is asked.
@@ -177,17 +187,17 @@ Each word on a board is the Android string. The table gives the source of each g
 | Save notice | "Saving… keep this screen open. (Save workflow)", "We did not get a reply. Check saved result, or retry the same request.", "Check saved result", "Retry same request", "Orcha has no saved result for this change yet. Retry the same request, or refresh.", "Saved", "Dismiss" | `data/WorkflowsRepository.kt:82`; `ui/WorkflowsController.kt:445-456`; `ui/screens/WorkflowDetailScreen.kt:289-293` |
 | Server sentences on the create boards | "A repeat group's review step needs an outcome that sends work back.", "The task limit would be exceeded.", "The workflow draft or imported work changed. Review it again.", "Resume the project first.", "A current non-viewer project membership is required.", "Choose a current human member of this project. Hosted proxy deployments use the verified signed-in member." | `portal_backend/workflow_graph.py:280-286`; `workflow_service.py:1674-1687`, `:1869-1871`; `workflow_routes.py:63-81` |
 | Workflow sheets, shared | "Check", "Checking…", "Checked against revision {n}.", "Run the check first.", "Fill in the fields above, then check again.", "Close", "{title} saved" | `ui/screens/WorkflowSheets.kt:98`, `:141`, `:161`, `:170`, `:181`; `ui/screens/WorkflowMenuSheet.kt:205`, `:209` |
-| Workflow settings (row 376) | "Workflow settings…", "Title", "Goal", "Run tasks", "One task at a time", "Independent tasks together", "Task limit", "Round limit", "Agent-turn allowance", "Reason", "Objectives", "No objectives were added to this workflow.", "Edit objective: {title}", "Give the workflow a name, goal and reason for the change.", "Enter positive whole-number limits.", "The agent-turn allowance can be at most 1000.", "Pause new starts and wait for current turns before changing how work runs." | `domain/WorkflowLogic.kt:214`, `:221-224`, `:239`; `ui/screens/WorkflowMenuSheet.kt:51`, `:277-294`, `:389` |
-| Edit objective (row 377) | "Edit objective", "Save objective", "Objective title", "Objective done when", "Reason for changing objective", "Current: …", "Proposed: …" | `ui/screens/WorkflowMenuSheet.kt:514-536` |
-| Transfer ownership (row 378) | "Transfer ownership…", "Reason (optional)", "No other human in this project can own it." | `domain/WorkflowLogic.kt:240`; `ui/screens/WorkflowMenuSheet.kt:52`, `:300`, `:389` |
-| Move or remove tasks (row 381) | "Move or remove tasks…", "Tasks to move", "Move to", "No workflow (standalone tasks)" | `domain/WorkflowLogic.kt:237`; `ui/screens/WorkflowMenuSheet.kt:55`, `:360-369` |
+| Workflow settings (row 376) | "Workflow settings…", "Title", "Goal", "Run tasks", "One task at a time", "Independent tasks together", "Task limit", "Round limit", "Agent-turn allowance", "Reason", "Objectives", "No objectives were added to this workflow.", "Edit objective: {title}", "Changes apply to future starts. Running work is not changed.", "Give the workflow a name, goal and reason for the change.", "Enter positive whole-number limits.", "The agent-turn allowance can be at most 1000.", "Pause new starts and wait for current turns before changing how work runs." | `domain/WorkflowLogic.kt:214`, `:221-224`, `:239`; `ui/screens/WorkflowMenuSheet.kt:51`, `:277-294`, `:389` |
+| Edit objective (row 377) | "Edit objective", "Save objective", "Objective title", "Objective done when", "Reason for changing objective", "Current: …", "Proposed: …", "Changing this objective requires its acceptance and the goal acceptance to be reviewed again. Existing evidence stays in the history.", "Give the objective a title, completion criteria and reason for changing it." | `ui/screens/WorkflowMenuSheet.kt:514-536` |
+| Transfer ownership (row 378) | "Transfer ownership…", "The new owner makes the owner decisions from now on. You keep read access.", "Reason (optional)", "No other human in this project can own it." | `domain/WorkflowLogic.kt:240`; `ui/screens/WorkflowMenuSheet.kt:52`, `:300`, `:389` |
+| Move or remove tasks (row 381) | "Move or remove tasks…", "Moved tasks leave this workflow. Tasks moved nowhere become standalone tasks; their history stays.", "Tasks to move", "Move to", "No workflow (standalone tasks)" | `domain/WorkflowLogic.kt:237`; `ui/screens/WorkflowMenuSheet.kt:55`, `:360-369` |
 | Menu row reasons | "Only this workflow’s owner can make this change.", "The workflow must be active before this action is available.", "This workflow has ended. Only permitted recovery actions remain available.", "Restore this hidden workflow before making changes." | `domain/WorkflowLogic.kt:134-141`, `:197` |
 | Add new tasks, Add existing tasks, Workflow membership (rows 379, 380, 387) | Each label of the three boards is the Android string; the board's source line gives the file and lines (`ui/screens/WorkflowAddTasksSheet.kt:34-133`, `ui/screens/WorkflowMenuSheet.kt:310-489`, `ui/screens/WorkflowSmallSheets.kt:100-146`). App texts: "Could not reach Orcha. Check your connection and try again.", "Check the highlighted fields and review again. Nothing was saved.", "The workflow’s task limit has been reached.", "Choose a current human member of this project to make this change." | `data/ApiWorkflow.kt:65`, `:84`, `:107`; `domain/WorkflowLogic.kt:134-187` |
 | Server sentences on the add-task boards | "The workflow changed. Refresh before continuing.", "The selected group changed. Review a fresh import preview.", "Confirm the complete connected group before importing.", "{title} cannot be imported in its current state.", "{title} has no saved result to review, so it cannot be imported.", "On hold before it joined this workflow" | `portal_backend/workflow_service.py:173-176`, `:223-228`, `:1492-1533`, `:1938-1942` |
 | Task sheet entries (rows 382 to 384) | "Edit prerequisites", "Withdraw from scope", "Submit outside result", "Withdraw outside result", "Replace missing evidence"; a button is the label and "…"; an off line is "{label}: {reason}" | `domain/WorkflowLogic.kt:294-298`; `ui/screens/WorkflowTaskSheet.kt:162`, `:174` |
 | Edit prerequisites (row 382) | "{n} of 3 prerequisites", "{task} will wait for {title} to be accepted.", "This would create a cycle.", "At most 3 prerequisites.", "Withdrawn tasks cannot be prerequisites." | `ui/screens/WorkflowTaskActionSheet.kt:232`, `:244`; `domain/WorkflowLogic.kt:407-409` |
 | Withdraw and outside result (rows 383, 384) | "Reason", "Done when: {text}", "Result", "Evidence", "Produced by (optional)"; the question "This cannot be undone from the phone. {description}" with "Keep" | `ui/screens/WorkflowTaskActionSheet.kt:177-198`; `ui/screens/WorkflowSheets.kt:190-193` |
-| Off reasons of the task entries | "There is no pending outside result to withdraw.", "Only missing evidence can be replaced here.", "Review or withdraw the pending outside result first.", "The current worker or review turn must end first.", "This task has already started.", "This task has ended.", "This task was withdrawn from scope.", "This task cannot be withdrawn in its current state.", "An outside result cannot be submitted in this task’s current state.", "Resolve this task’s remaining dependents first." | `domain/WorkflowLogic.kt:146-174` |
+| Off reasons of the task entries | "There is no pending outside result to withdraw.", "Only missing evidence can be replaced here.", "Review or withdraw the pending outside result first.", "The current worker or review turn must end first.", "This task has already started.", "This task has ended.", "This task is not waiting. Stop its worker or wait for the current attempt.", "This task was withdrawn from scope.", "This task cannot be withdrawn in its current state.", "An outside result cannot be submitted in this task’s current state.", "Resolve this task’s remaining dependents first." | `domain/WorkflowLogic.kt:146-174` |
 | Server sentences and labels on the task boards | "Only the current missing evidence can be replaced.", "Outside result waiting - {blocker or its turn}", "Outside result withdrawn · owner decides", "Withdrawn by {name}: {reason}", "Waiting for {title}" | `portal_backend/workflow_service.py:4152-4164`; `portal_backend/workflow_scheduling.py:350-408` |
 
 ## 5. States on every board
@@ -202,7 +212,7 @@ Each word on a board is the Android string. The table gives the source of each g
 | `create-repeat` | see board notes | see board notes | see board notes | see board notes | see board notes | no group yet; one step: off; new group; content: group set; rounds, owner, early stop; review step has no outcome |
 | `create-review` | loading: reviewing | see board notes | error: the server refuses the draft; error: save refused, task limit; error: save refused, review is old; error: save refused, project is paused | offline: cannot reach | read-only: a viewer; read-only: no person chosen; read-only: person removed after the review | not reviewed; ready to save; save is sent; no reply; no reply: nothing saved yet; no reply: found saved; saved |
 | `create-draft` | see board notes | see board notes | see board notes | see board notes | see board notes | left with back: the list; opened again; discard question; back while a save is sent |
-| `settings` | loading: checking | empty: no objectives; confirm off: a limit is empty or 0 | error: the check refuses the run change; error: refused, limit under the task count; error: refused, turns still run | offline: cannot reach | read-only: not the owner; read-only: project owner, not the workflow owner | the sheet opens; content: limits, reason, objectives; content: no repeat group; check passed; confirm off: title, goal or reason is blank; confirm off: allowance over 1000; after a change: check again; save is sent; no reply; saved |
+| `settings` | loading: checking | empty: no objectives; confirm off: a limit is empty or 0 | error: the check refuses the run change; error: refused, limit under the task count; error: refused, turns still run | offline: cannot reach | read-only: not the owner; read-only: project owner, not the workflow owner | the sheet opens; content: limits, reason, objectives; content: no agent-turn allowance; check passed; confirm off: title, goal or reason is blank; confirm off: allowance over 1000; after a change: check again; save is sent; no reply; saved |
 | `objective` | loading: checking | see board notes | error: refused by the server | offline: cannot reach | read-only: not the workflow owner | the sheet opens; content: current and proposed; check passed; confirm off: a field is blank; save is sent; no reply; saved: back on Workflow settings |
 | `transfer` | loading: checking | empty: no other person | error: the check refuses; error: refused by the server | offline: cannot reach | read-only: not the owner | the sheet opens; a person is picked; check passed; confirm off: nobody is picked; save is sent; no reply; saved |
 | `move` | loading: checking | empty: no other workflow; empty: no task | error: the check refuses; error: refused, a started task; error: refused, part of a linked group; error: refused, a paused workflow was chosen | offline: cannot reach | read-only: not the owner | the sheet opens; content: where the tasks go; a task is ticked, a workflow is chosen; check passed; confirm off: no task or no reason; save is sent; no reply; saved |
@@ -285,7 +295,7 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 27 | Move or remove tasks (row 381) | Each task is listed with no off row and no reason, though the server sends a `move` entry for each task (`ui/screens/WorkflowMenuSheet.kt:361-365`; `portal_backend/workflow_service.py:834-842`). The check does not look at the ticked tasks or at the destination (`ui/screens/WorkflowMenuSheet.kt:152`) |
 | 28 | Move or remove tasks (row 381) | Paused destinations are offered and refused (`ui/screens/WorkflowMenuSheet.kt:108`; `portal_backend/workflow_service.py:4075`). No help comes with "Move the complete connected group together." (`:4085-4088`) |
 | 29 | Move or remove tasks (row 381) | The revision of the destination comes from the list copy and is not refreshed (`ui/screens/WorkflowMenuSheet.kt:232`): a second move to the same workflow is refused with "The workflow changed. Refresh before continuing." |
-| 30 | Move or remove tasks (row 381) | The first line says that the history stays, but only a task that never started can move |
+| 30 | Move or remove tasks (row 381) | The first line says that the history stays (`ui/screens/WorkflowMenuSheet.kt:55`), but only a task that never started and has no result can move. The server refuses a started task, and a finished task or one with an outside result gets "Tasks with result history stay in their workflow." (`portal_backend/workflow_service.py:4091-4099`); no frame draws this second text |
 | 31 | Settings, objective, transfer, move (rows 376 to 378, 381) | After a refused save the passed check stays passed, and the old revision is sent again until Check runs. The hint "Fill in the fields above, then check again." does not name what is missing (`ui/screens/WorkflowMenuSheet.kt:209`) |
 | 32 | Outside result (row 384) | A submitted outside result may never reach review: no caller takes the owner's review turn (`portal_backend/workflow_service.py:2442-2447`, `:2493-2504`). Read from the code, not run |
 | 33 | Replace missing evidence (row 384) | The save may fail on the server: the person row is passed where the hook reads an id (`portal_backend/workflow_service.py:4144`, `:4180-4182`; `portal_backend/workflow_integration.py:114-122`). The phone then shows "no reply". Read from the code, not run |
@@ -333,8 +343,8 @@ drawn as a control today: Android has only the agent step.
    both apps.
 4. Review page: draw the red banner for a refused review. Build the list "Fix these before saving" as Android
    has it, but no frame shows it (fault 8).
-5. Each edit sheet is the shared action sheet: fill in, Check, read "Checked against revision n.", then
-   confirm. The five task actions (Edit prerequisites, Withdraw from scope, Submit outside result, Withdraw
+5. Each edit sheet but Workflow membership is the shared action sheet: fill in, Check, read "Checked against
+   revision n.", then confirm. The five task actions (Edit prerequisites, Withdraw from scope, Submit outside result, Withdraw
    outside result, Replace missing evidence) have no check route on the server: Check reads the workflow
    again (`GET /api/workflows/{workflow_id}`).
 6. Edit objective is not a row of the Workflow actions list. It opens from the link "Edit objective: {title}"
@@ -344,7 +354,8 @@ drawn as a control today: Android has only the agent step.
 8. The prerequisite list of the task sheet has its own words ("This would create a cycle.", "At most 3
    prerequisites."); the New workflow screen has other words for the same two limits. Keep both as Android.
 9. Workflow membership: the task menu row shows only when the app knows the task is in no workflow. The rows
-   are the open workflows that the app has loaded; a paused workflow is an off row.
+   are the open workflows that the app has loaded; a paused workflow is an off row. The sheet saves nothing: a
+   row opens Add existing tasks with this task chosen (`ui/screens/WorkflowSmallSheets.kt:118-143`).
 
 ## 10. Accessibility
 
@@ -356,11 +367,44 @@ drawn as a control today: Android has only the agent step.
 - The answer of a review and each notice are announced.
 - At the largest text the bottom bar has two lines and the page scrolls under it.
 - The iPhone alert and the tab bar are drawn by iOS with the system's colours and sizes. The red of a danger
-  button in an alert is the iOS red (3.55:1 on white at the normal text size, 3 frames: boards `create-draft`,
+  button in an alert or a menu is the iOS red (3.55:1 on white at the normal text size, 3 frames: boards `create-draft`,
   `withdraw`, `membership`); the app cannot change it. The setting Increase Contrast of iOS makes it darker.
   The tab bar labels are 10.5 pt, as in the app today.
 - The title in a navigation bar is cut with "…" when it is long (iOS does this).
 
 ## 11. Self-check before hand-off
 
-<!-- SELF-CHECK: counts and the list of faults found, written after the full look -->
+The page has 219 state rows on 16 boards. Each one was looked at picture by picture, in all four columns, and
+compared with its note: the 44 rows of the five New workflow boards by Dana, the rows of the 11 edit boards by
+Dana and three helper passes (one pass for each group of sheets). Each state changed by a fix was looked at again.
+
+Fault kinds looked for: cut text, overlap, wrong layout, a note that differs from the picture, a wrong off or on
+form, dark-mode faults, stub text, a label or a server text with no source. No stub text and no dark-mode fault
+was found.
+
+Checks on the facts: each Android string of the six source files was searched for in the page (the ones not
+drawn are in section 7 or belong to other sheets); the source lines named in sections 3, 4, 6 and 7 were read
+again in the Android and server code.
+
+The faults found were fixed:
+
+- Sample draft: a route that the server always refuses ("Back to the step under review") was in the "ready to
+  save" story. The ready draft now has no repeat group; the group story ends in the server's refusal (fault 2).
+- Bottom bar of New workflow: three buttons wrapped on the Review page. The main button now takes the free width.
+- "limit: 8 outcomes" drew 2 route rows; it draws 8.
+- Link buttons in the sheets were 21 pt high; they are 44 pt.
+- Task sheet: the buttons, the open More and the lines under "Not available now" keep the server's order in
+  every frame (boards `task-entry`, `prerequisites`, `withdraw`, `outside-result`).
+- Task sheet after a withdrawn outside result: Prepare task… and Put on hold… were missing (board
+  `outside-result`). Task sheet of a withdrawn task: the off lines of Prepare task and Put on hold were missing
+  (board `withdraw`).
+- Add new tasks and Add existing tasks: the answer of a check and the save notice were out of the two normal
+  frames; all four frames now show them.
+- Workflow settings: the field "Agent-turn allowance" does not depend on a repeat group; the state and rule 9
+  now say what Android does.
+- Notes made equal to the pictures.
+
+Audit tool result at the final commit (`audit.py`, every frame of the 16 boards, no page error): 319 notes, all of
+kinds that section 10 accepts. fold 164: lists and sheets that scroll. tiny 140: the tab bar labels at 10.5 px
+(system tab bar). ellipsis 12: bar titles cut with "…". contrast 3: the red danger button of the system alert
+and menu in light mode (3.55:1, system colour).
