@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui
 import io.openorcha.mobile.alerts.AlertTarget
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
+import io.openorcha.mobile.alerts.ScreenVisit
 import io.openorcha.mobile.data.ContainerSnapshot
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
@@ -12,8 +13,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** A tapped alert whose item is not on the phone yet. [tappedOn] = the project data at the tap. */
-data class PendingAlert(val target: AlertTarget, val tappedOn: ContainerSnapshot?)
+/** A tapped alert whose item is not on the phone yet. [tappedOn] = the project data at the tap, [visit] = the stay of the tap. */
+data class PendingAlert(val target: AlertTarget, val tappedOn: ContainerSnapshot?, val visit: ScreenVisit?)
 
 /** Opens the task or request of a tapped needs-you alert (iPhone: `openFromNotification`). */
 internal interface AlertActions : ContainerNavigationActions, TaskAndAgentDetailActions {
@@ -26,7 +27,7 @@ fun openFromAlert(target: AlertTarget) {
     if (_uiState.value.containers.none { it.id == target.containerId }) return
     openContainer(target.containerId)
     showWorkspace()
-    _uiState.update { it.copy(pendingAlert = PendingAlert(target, it.snapshot)) }
+    _uiState.update { it.copy(pendingAlert = PendingAlert(target, it.snapshot, AppScreen.visit.value)) }
     settleAlert()
 }
 
@@ -35,10 +36,10 @@ fun settleAlert() {
     val state = _uiState.value
     val pending = state.pendingAlert ?: return
     val target = pending.target
-    val stillHome = state.selectedContainer?.id == target.containerId &&
+    val stillHome = AppScreen.visit.value === pending.visit && state.selectedContainer?.id == target.containerId &&
         state.route == AppRoute.Workspace && state.selectedTab == WorkspaceTab.Home
     if (!stillHome) {
-        // The person went somewhere else while the project loaded: do not pull them back.
+        // The person went somewhere else, or left the app, while the project loaded: do not pull them back.
         _uiState.update { it.copy(pendingAlert = null) }
         return
     }

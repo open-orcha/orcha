@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /** One stay of the app on the screen. [answer] = the newest project data that was asked for in this stay. */
-internal class ScreenVisit {
-    @Volatile var answer: ContainerSnapshot? = null
+class ScreenVisit {
+    @Volatile internal var answer: ContainerSnapshot? = null
 }
 
 /** Is the app on the screen, and is the data that it shows from now or from before. Set by the one activity. */

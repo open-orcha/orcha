@@ -9,12 +9,20 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Rule
 import org.junit.Test
@@ -67,8 +75,10 @@ class NeedsYouAlertsRowTest {
             }
         }
         rule.onNodeWithContentDescription("Needs-you alerts").assertIsOff()
-        rule.onNodeWithText(ALERTS_BLOCKED).assertExists()
-        rule.onNodeWithText("Settings").performClick()
+        // A screen reader reads the message when it appears.
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite) and (hasText(ALERTS_BLOCKED) or hasAnyDescendant(hasText(ALERTS_BLOCKED))))
+            .assertExists()
+        rule.onNodeWithText("Settings").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
         val opened = shadowOf(rule.activity.application).nextStartedActivity
         assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, opened.action)
         assertEquals(rule.activity.packageName, opened.getStringExtra(Settings.EXTRA_APP_PACKAGE))
