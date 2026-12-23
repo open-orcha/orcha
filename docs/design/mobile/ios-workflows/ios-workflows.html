@@ -379,11 +379,11 @@ const filterRow = (on = "Open", hidden = true) => chips([...FILTERS, ...(hidden 
 const searchRow = (q, ownerOn) => `<div class="sr">${search(q, "Search loaded workflows")}<span class="fb${ownerOn ? " on" : ""}" role="button" aria-label="Owner filter" data-tap>${I.filter}</span></div>`;
 const count = (t) => `<div class="cnt">${t}</div>`;
 const WF = {
-  ship: { g: "run", st: "Active", title: "Ship comments on tasks", goal: "People can comment on a task from the phone and the web.", who: "Kedar", age: "3h", tags: [["Serial"], ["Round 2 of 5", "in"]], acc: 3, total: 7 },
+  ship: { g: "run", st: "Active", title: "Ship comments on tasks", goal: "People can comment on a task from the phone and the web.", who: "Kedar", age: "3h", tags: [["Serial"], ["Every required task must have its current work accepted.", "wa"], ["Round 2 of 5", "in"]], acc: 3, total: 7 },
   bill: { g: "review", st: "Ready to finish", title: "Billing export", goal: "Finance can download a month of invoices as one file.", who: "Maya", age: "2d", tags: [["Parallel"]], acc: 5, total: 5 },
   onb: { g: "wait", st: "Preparing", title: "Onboarding email series", goal: "Three emails for the first week of a new team.", who: "Kedar", age: "12m", tags: [["Serial"], ["Start the workflow before finishing.", "wa"]], acc: 0, total: 0 },
   qa: { g: "ready", st: "Paused", title: "QA sweep for release 2.7", goal: "Each screen of the phone apps is checked before the release.", who: "Kedar", age: "5d", tags: [["Serial"], ["Resume the workflow and project before finishing.", "wa"], ["Limit reached", "wa"]], acc: 2, total: 6 },
-  srch: { g: "run", st: "Active", title: "Search in archived tasks", goal: "Closed tasks show in Search with a filter.", who: "Maya", age: "1d", tags: [["Parallel"]], acc: 1, total: 4 },
+  srch: { g: "run", st: "Active", title: "Search in archived tasks", goal: "Closed tasks show in Search with a filter.", who: "Maya", age: "1d", tags: [["Parallel"], ["Every required task must have its current work accepted.", "wa"]], acc: 1, total: 4 },
   done: { g: "done", st: "Completed", title: "Pairing over slow Wi-Fi", goal: "Pairing waits 30 seconds and offers a retry.", who: "Kedar", age: "9d", tags: [["Serial"]], acc: 4, total: 4 },
 };
 const wfCard = (w, dim) => `<div class="wf${dim ? " dim" : ""}" data-tap><div class="sl">${sg(w.g)}<span>${w.st}</span><span class="ag">${av(w.who)}<span>${w.age}</span></span></div><div class="tt">${w.title}</div><div class="go">${w.goal}</div><div class="tags">${w.tags.map(([t, c]) => tag(t, c)).join("")}</div>${w.total ? `<div class="pr2"><div class="pb"><i style="width:${Math.round(100 * w.acc / w.total)}%"></i></div><span>${w.acc}/${w.total}</span></div>` : '<div class="pr2 mu">No tasks yet</div>'}</div>`;
