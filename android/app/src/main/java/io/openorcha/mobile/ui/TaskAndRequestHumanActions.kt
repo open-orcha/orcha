@@ -113,13 +113,14 @@ fun closeSelectedRequest(reason: String?, onResult: (String?) -> Unit = {}) = ru
  * `open` ask, the requester on an `answered` one (spec §5).
  */
 fun nudgeSelectedRequest(note: String?, onResult: (String?) -> Unit = {}) {
-    val selected = _uiState.value.selectedContainer ?: return
+    if (_uiState.value.actionInFlight) return
+    val selected = _uiState.value.selectedContainer ?: return onResult(NO_PROJECT)
     val actor = selected.humanAgentId ?: run {
         val reason = "Pairing is missing the human identity. Reconnect this Embodent first."
         _uiState.update { it.copy(error = reason) }
         return onResult(reason)
     }
-    val request = _uiState.value.selectedRequest ?: return
+    val request = _uiState.value.selectedRequest ?: return onResult(NO_REQUEST)
     val agents = _uiState.value.snapshot?.agents.orEmpty()
     _uiState.update { it.copy(actionInFlight = true, error = null) }
     scope.launch {
