@@ -316,8 +316,9 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .rec > span{overflow-wrap:anywhere;min-width:0}
 /* ----- E1: create a workflow ----- */
 .e1-pg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 2px}.e1-pg span{color:var(--mu);font-size:.87em}.e1-pg span.on{color:var(--tx);font-weight:650;font-size:1em}
-.e1-bar{align-items:center}.e1-bar .bt{flex:0 1 auto}.e1-bar .sp{flex:1}
-.ax .e1-bar .sp{display:none}.ax .e1-bar .bt{flex:1 1 40%}.ax .e1-bar .bt.pr,.ax .e1-bar .bt.mn{order:-1;flex:1 1 100%}
+.e1-bar{align-items:center}.e1-bar .bt{flex:0 0 auto}.e1-bar .bt.mn{flex:1 1 auto}.e1-bar .bt.dc{padding:0 6px}
+.e1-bar .bt.dc.off{color:var(--mu);background:none;border:1px dashed var(--bd)}
+.ax .e1-bar .bt{flex:1 1 40%}.ax .e1-bar .bt.mn{order:-1;flex:1 1 100%}
 .e1-c{padding:10px 12px}.e1-c .lbl:first-child{margin-top:0}.e1-c .fr{margin-bottom:0}.e1-c .fld.ta{min-height:64px}
 .e1-mi{font-size:max(11px,.75em);color:var(--mu);font-weight:600;margin-bottom:6px}
 .e1-h{font-weight:650;margin:12px 0 4px}
@@ -833,7 +834,7 @@ const e1_AGENTS = ["Andrew", "Code Reviewer", "Ethan", "Informer"];
 const e1_KEPT = "Draft kept while this app stays open. Nothing starts until you review Start.";
 const e1_GOAL = "People can read a task page in dark mode on the phone and on the web.";
 const e1_pages = (on) => `<div class="e1-pg" role="group" aria-label="Step ${on} of 3">${["Goal", "Steps", "Review"].map((t, i) => `<span class="${i + 1 === on ? "on" : ""}">${i + 1}. ${t}</span>`).join("")}</div>` + ln(e1_KEPT, "q");
-const e1_bar = (o = {}) => `<div class="bar e1-bar">${btn("Discard draft…", "gh", o.busy)}<span class="sp"></span>${o.back ? btn("Back", "", o.busy) : ""}<span class="bt ${o.off ? "off mn" : "pr"}"${o.off ? ' aria-disabled="true"' : ""}>${o.main || "Next"}</span></div>`;
+const e1_bar = (o = {}) => `<div class="bar e1-bar"><span class="bt gh dc${o.busy ? " off" : ""}"${o.busy ? ' aria-disabled="true"' : " data-tap"}>Discard draft…</span>${o.back ? btn("Back", "", o.busy) : ""}<span class="bt mn ${o.off ? "off" : "pr"}"${o.off ? ' aria-disabled="true"' : " data-tap"}>${o.main || "Next"}</span></div>`;
 /* e1_page(n, inner, o): page n of the New workflow screen; o.main button label, o.off, o.busy (a save is sent), o.notice html over the page, o.overlay, o.scroll */
 const e1_page = (n, inner, o = {}) => ({ nav: o.busy ? nav("Workflows", "New workflow").replace('class="bk"', 'class="bk" style="color:var(--mu)" aria-disabled="true"') : nav("Workflows", "New workflow"), body: e1_pages(n) + (o.notice || "") + `<div class="e1-b">${inner}</div>`, tabs: false, bar: e1_bar({ back: n > 1, main: o.main, off: o.off, busy: o.busy }), overlay: o.overlay || "", scroll: o.scroll });
 const e1_obj = (t, d, i) => `<div class="card e1-c e1-o${i}">${fld("Title", t)}${fld("Done when", d)}<div class="fr">${btn("Remove", "gh")}</div></div>`;
@@ -950,7 +951,7 @@ const BOARDS = [
     "loading: reviewing": [(p) => e1_page(3, e1_SUM, { main: "Reviewing…", off: true }), "The check is sent. The button reads \"Reviewing…\" and is off. The page does not change."],
     "offline: cannot reach": [(p) => e1_page(3, banner("da", b4_NET) + e1_SUM, { main: "Review draft" }), "The server was not reached. The red banner has the error text; a tap on Review draft tries again. The draft is kept."],
     "ready to save": [(p) => e1_page(3, e1_READY(), { main: "Save workflow" }), "The review was clean. The card names the workflow and its steps and says that saving does not start work. The main button is now Save workflow."],
-    "save is sent": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true, busy: true, notice: opNotice("sending", "Save workflow") }), "The save is sent. A notice says to keep the screen open. Save workflow, Discard draft… and Back are off, and the back button of the bar is dimmed."],
+    "save is sent": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true, busy: true, notice: opNotice("sending", "Save workflow"), scroll: p.ax ? ".bn" : "" }), "The save is sent. A notice says to keep the screen open. Save workflow, Discard draft… and Back are off, and the back button of the bar is dimmed."],
     "no reply": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true, busy: true, notice: opNotice("unclear"), scroll: p.ax ? ".bn + .fr" : "" }), "No reply came. The notice offers Check saved result and Retry same request; both use the same request key, so a second workflow is not made. The other buttons stay off until the answer is known."],
     "saved": [(p) => b4_saved("Workflow saved", "Dark mode for the task page"), "The screen closed and the page of the new workflow opened. The notice reads \"Workflow saved\". The draft is cleared."],
     "read-only: no person chosen": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true }), "The phone has no chosen person for this project: Save workflow is off. No line gives the reason, as on Android."],
