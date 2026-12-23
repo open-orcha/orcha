@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +86,8 @@ import androidx.compose.ui.semantics.semantics
 internal fun ConvertSheet(
     busy: Boolean,
     agents: List<String>,
+    /** Why the last send failed; the sheet stays open with the typed text. */
+    error: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (String, String, String?) -> Unit,
 ) {
@@ -94,7 +95,7 @@ internal fun ConvertSheet(
     var title by remember { mutableStateOf("") }
     var dod by remember { mutableStateOf("") }
     var assignee by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberSubmitSheetState(busy), containerColor = p.surface) {
         // A1: same scroll guard as TextSheet — field + button stay reachable with keyboard open
         Column(
             Modifier
@@ -123,6 +124,7 @@ internal fun ConvertSheet(
                 kind = LButtonKind.Primary,
                 enabled = title.isNotBlank() && dod.isNotBlank() && !busy,
             )
+            SheetError(error)
         }
     }
 }

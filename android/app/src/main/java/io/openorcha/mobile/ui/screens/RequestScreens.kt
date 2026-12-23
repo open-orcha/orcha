@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -48,12 +47,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import io.openorcha.mobile.ui.components.LocalPortalLinkHandler
 import io.openorcha.mobile.ui.components.PortalLinkHandler
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -99,13 +100,15 @@ internal enum class RequestSheet { None, Respond, Reject, Convert, Nudge, CloseW
 fun RequestDetailScreen(
     state: OrchaUiState,
     onBack: () -> Unit,
-    onRespond: (String) -> Unit,
-    onClose: (String?) -> Unit,
-    onNudge: (String?) -> Unit,
+    // Sheet actions report how they ended: null = accepted (the sheet closes), or the reason
+    // (the sheet stays open with the typed text).
+    onRespond: (String, (String?) -> Unit) -> Unit,
+    onClose: (String?, (String?) -> Unit) -> Unit,
+    onNudge: (String?, (String?) -> Unit) -> Unit,
     onEscalate: (String?) -> Unit,
     onAcceptTask: (String?) -> Unit,
-    onRejectTask: (String) -> Unit,
-    onConvert: (String, String, String?, Int) -> Unit,
+    onRejectTask: (String, (String?) -> Unit) -> Unit,
+    onConvert: (String, String, String?, Int, (String?) -> Unit) -> Unit,
     onOpenTask: (String) -> Unit,
     // Portal link chips + post-resolve refresh (optional; MainActivity may wire them).
     onOpenRequest: ((String) -> Unit)? = null,
@@ -133,7 +136,8 @@ fun RequestDetailScreen(
                     snackbar.showSnackbar("Kept open", duration = SnackbarDuration.Short)
                 }
             }
-            delay(RESOLVE_UNDO_MS)
+            // Ends early when the resolve is sent early (the app went to the background) or undone.
+            withTimeoutOrNull(RESOLVE_UNDO_MS) { snapshotFlow { ResolveUndoStore.isPending(r.id) }.first { !it } }
             if (snackbar.currentSnackbarData?.visuals?.message == "Resolved") snackbar.currentSnackbarData?.dismiss()
             shown.join()
         }
@@ -144,6 +148,9 @@ fun RequestDetailScreen(
     val fromAlias = RequestsView.aliasFor(agents, req?.requesterId) ?: req?.requesterAlias
     val toAlias = RequestsView.aliasFor(agents, req?.targetId) ?: req?.targetAlias
     var sheet by remember { mutableStateOf(RequestSheet.None) }
+    var sheetError by remember { mutableStateOf<String?>(null) }
+    val closeSheet = { sheet = RequestSheet.None; sheetError = null }
+    val sheetResult: (String?) -> Unit = { reason -> if (reason == null) closeSheet() else sheetError = reason }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmOwnerClose by remember { mutableStateOf(false) }
 
@@ -197,7 +204,7 @@ fun RequestDetailScreen(
                 palette = p,
                 fromAlias = fromAlias, toAlias = toAlias,
                 isRequester = isRequester, isTarget = isTarget,
-                onSheet = { sheet = it },
+                onSheet = { sheetError = null; sheet = it },
                 onConfirmOwnerClose = { confirmOwnerClose = true },
                 onResolve = resolve,
                 onUndoResolve = { ResolveUndoStore.undo(req.id); snackbar.currentSnackbarData?.dismiss() },
@@ -209,13 +216,13 @@ fun RequestDetailScreen(
             RequestSheet.Respond -> TextSheet(
                 kicker = "RESPOND", title = req.payload, label = "Your answer", required = true,
                 confirm = "Respond", busy = state.actionInFlight,
-                onDismiss = { sheet = RequestSheet.None },
-            ) { sheet = RequestSheet.None; onRespond(it) }
+                error = sheetError, onDismiss = closeSheet,
+            ) { sheetError = null; onRespond(it, sheetResult) }
             RequestSheet.Reject -> TextSheet(
                 kicker = "REJECT TASK REQUEST", title = req.payload, label = "Why not? (required)", required = true,
                 confirm = "Reject", busy = state.actionInFlight, destructive = true,
-                onDismiss = { sheet = RequestSheet.None },
-            ) { sheet = RequestSheet.None; onRejectTask(it) }
+                error = sheetError, onDismiss = closeSheet,
+            ) { sheetError = null; onRejectTask(it, sheetResult) }
             RequestSheet.Nudge -> {
                 val who = (if (req.status == "open") toAlias else fromAlias) ?: "the other agent"
                 val routed = if (req.status == "open") {
@@ -226,20 +233,20 @@ fun RequestDetailScreen(
                 TextSheet(
                     kicker = "NUDGE", title = routed, label = "Note (optional)", required = false,
                     confirm = "Nudge", busy = state.actionInFlight,
-                    onDismiss = { sheet = RequestSheet.None },
-                ) { sheet = RequestSheet.None; onNudge(it.ifBlank { null }) }
+                    error = sheetError, onDismiss = closeSheet,
+                ) { sheetError = null; onNudge(it.ifBlank { null }, sheetResult) }
             }
             RequestSheet.CloseWithReason -> TextSheet(
                 kicker = "CLOSE REQUEST", title = "Closing someone else's request needs a reason.",
                 label = "Reason — sent to ${fromAlias ?: "the owner"}", required = true,
                 confirm = "Close", busy = state.actionInFlight, destructive = true,
-                onDismiss = { sheet = RequestSheet.None },
-            ) { sheet = RequestSheet.None; onClose(it) }
+                error = sheetError, onDismiss = closeSheet,
+            ) { sheetError = null; onClose(it, sheetResult) }
             RequestSheet.Convert -> ConvertSheet(
                 busy = state.actionInFlight,
                 agents = state.snapshot?.agents.orEmpty().filter { it.kind == "ai" && it.terminatedAt == null }.map { it.alias },
-                onDismiss = { sheet = RequestSheet.None },
-            ) { title, dod, assignee -> sheet = RequestSheet.None; onConvert(title, dod, assignee, 100) }
+                error = sheetError, onDismiss = closeSheet,
+            ) { title, dod, assignee -> sheetError = null; onConvert(title, dod, assignee, 100, sheetResult) }
             RequestSheet.None -> Unit
         }
 
@@ -250,7 +257,7 @@ fun RequestDetailScreen(
                 title = { Text(if (req.status == "answered") "Resolve this request?" else "Close this request?") },
                 text = { Text("${toAlias ?: "The other party"} sees it closed on the next sync.") },
                 confirmButton = {
-                    TextButton(onClick = { confirmOwnerClose = false; onClose(null) }) {
+                    TextButton(onClick = { confirmOwnerClose = false; onClose(null) {} }) {
                         Text(if (req.status == "answered") "Resolve" else "Close", color = p.accent)
                     }
                 },

@@ -142,8 +142,9 @@ fun TaskDetailScreen(
     onOpenTask: (String) -> Unit,
     onPrepareClose: () -> Unit,
     onCancelTask: (String?) -> Unit,
-    onVerify: (Boolean, String?) -> Unit,
-    onDecidePlan: (Boolean, String?) -> Unit,
+    /** Both report how they ended: null = accepted (the sheet closes), or the reason (the sheet stays with its text). */
+    onVerify: (Boolean, String?, (String?) -> Unit) -> Unit,
+    onDecidePlan: (Boolean, String?, (String?) -> Unit) -> Unit,
     onOpenRun: (RunDto) -> Unit,
     /** Posts to the task thread from the bottom composer. When null, the composer opens the thread. */
     onSendMessage: ((String) -> Unit)? = null,
@@ -176,6 +177,7 @@ fun TaskDetailScreen(
     var showVerify by remember { mutableStateOf(false) }
     var verifyRejecting by remember { mutableStateOf(false) }
     var showPlan by remember { mutableStateOf(false) }
+    var approvalError by remember { mutableStateOf<String?>(null) }
     var paneName by rememberSaveable { mutableStateOf(DetailPane.Activity.name) }
     val pane = DetailPane.valueOf(paneName)
     // W16: workflow members use the workflow's controls; legacy Close, Verify and Reassign are hidden
@@ -411,7 +413,7 @@ fun TaskDetailScreen(
                         busy = state.actionInFlight,
                         onReview = { verifyRejecting = false; showVerify = true },
                         onReject = { verifyRejecting = true; showVerify = true },
-                        onAccept = { onVerify(true, null) },
+                        onAccept = { onVerify(true, null) {} },
                         review = { ManagerReviewNote(task, reviewerName(task, agents)) },
                         proof = {
                             EvidenceProofBlock(
@@ -494,8 +496,14 @@ fun TaskDetailScreen(
         onClose = { closing = false; onCancelTask(closeReason.ifBlank { null }) },
     )
     if (showVerify && task != null && task.needsVerify) {
-        VerifySheet(task, state.actionInFlight, onDismiss = { showVerify = false }, startRejecting = verifyRejecting) { approve, feedback ->
-            showVerify = false; onVerify(approve, feedback)
+        VerifySheet(
+            task, state.actionInFlight,
+            onDismiss = { showVerify = false; approvalError = null },
+            startRejecting = verifyRejecting,
+            error = approvalError,
+        ) { approve, feedback ->
+            approvalError = null
+            onVerify(approve, feedback) { reason -> if (reason == null) showVerify = false else approvalError = reason }
         }
     }
     if (task != null && container != null) {
@@ -529,8 +537,13 @@ fun TaskDetailScreen(
     }
     if (membershipMenu) workflowMembershipSheet?.invoke { membershipMenu = false }
     if (showPlan && task != null) {
-        PlanApprovalSheet(task, state.actionInFlight, onDismiss = { showPlan = false }) { approve, reason ->
-            showPlan = false; onDecidePlan(approve, reason)
+        PlanApprovalSheet(
+            task, state.actionInFlight,
+            onDismiss = { showPlan = false; approvalError = null },
+            error = approvalError,
+        ) { approve, reason ->
+            approvalError = null
+            onDecidePlan(approve, reason) { failure -> if (failure == null) showPlan = false else approvalError = failure }
         }
     }
 }

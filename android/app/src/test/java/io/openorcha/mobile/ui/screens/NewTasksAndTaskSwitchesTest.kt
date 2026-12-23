@@ -138,7 +138,7 @@ class NewTasksAndTaskSwitchesTest {
             TaskDetailScreen(
                 state = OrchaUiState(selectedTask = task, selectedContainer = StoredContainer("c", "Project", "http://127.0.0.1:9", humanAgentId = "h")),
                 onBack = {}, onRefresh = {}, onOpenThread = {}, onOpenTask = {}, onPrepareClose = {}, onCancelTask = {},
-                onVerify = { _, _ -> }, onDecidePlan = { _, _ -> }, onOpenRun = {},
+                onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {},
             )
         }
     }

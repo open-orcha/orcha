@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,14 +67,16 @@ fun PlanApprovalSheet(
     task: TaskDto,
     busy: Boolean,
     onDismiss: () -> Unit,
+    /** Why the last send failed; the sheet stays open with the typed text. */
+    error: String? = null,
     onDecide: (Boolean, String?) -> Unit,
 ) {
     val p = Orcha.palette
     var rejecting by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = { if (!busy) onDismiss() },
+        sheetState = rememberSubmitSheetState(busy),
         containerColor = p.surface,
     ) {
         Column(
@@ -110,6 +111,7 @@ fun PlanApprovalSheet(
                     LButton("Approve plan", { onDecide(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = !busy)
                 }
             }
+            SheetError(error)
         }
     }
 }
@@ -121,14 +123,16 @@ fun VerifySheet(
     busy: Boolean,
     onDismiss: () -> Unit,
     startRejecting: Boolean = false,
+    /** Why the last send failed; the sheet stays open with the typed text. */
+    error: String? = null,
     onVerify: (Boolean, String?) -> Unit,
 ) {
     val p = Orcha.palette
     var rejecting by remember { mutableStateOf(startRejecting) }
     var feedback by remember { mutableStateOf("") }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = { if (!busy) onDismiss() },
+        sheetState = rememberSubmitSheetState(busy),
         containerColor = p.surface,
     ) {
         Column(
@@ -166,6 +170,7 @@ fun VerifySheet(
                     LButton("Accept", { onVerify(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = !busy)
                 }
             }
+            SheetError(error)
         }
     }
 }

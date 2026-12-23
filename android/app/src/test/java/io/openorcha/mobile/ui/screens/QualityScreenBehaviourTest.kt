@@ -203,7 +203,7 @@ class QualityScreenBehaviourTest {
         rule.setContent {
             OrchaTheme {
                 WorkspaceScreen(state(), {}, { home.refreshed++ }, {}, {}, { change(state().copy(selectedTab = it)) },
-                    {}, {}, {}, {}, { _, _, _ -> }, { _, _, _ -> }, {}, quality = home.controller)
+                    {}, {}, {}, {}, { _, _, _, _ -> }, { _, _, _, _ -> }, {}, quality = home.controller)
             }
         }
         rule.waitForIdle()

@@ -22,7 +22,14 @@ const val RESOLVE_UNDO_MS = 5_000L
 
 object ResolveUndoStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val pending = mutableStateMapOf<String, Job>()
+    private val pending = mutableStateMapOf<String, Pending>()
+
+    /** A resolve inside its undo window: the running timer and the close it sends. */
+    private class Pending(val timer: Job, val send: suspend () -> Unit)
+
+    /** Sends the close; a test replaces it. */
+    internal var close: suspend (baseUrl: String, requestId: String, requesterId: String) -> Unit = InboxApi::closeRequest
+
     /** Sent closes not yet reflected by a refreshed snapshot — shown as resolved meanwhile. */
     private val resolved = mutableStateMapOf<String, Boolean>()
 
@@ -40,25 +47,42 @@ object ResolveUndoStore {
         if (req.status == "answered" && isResolving(req.id)) "closed" else req.status
 
     fun schedule(baseUrl: String, requestId: String, requesterId: String, onDone: () -> Unit = {}) {
-        pending.remove(requestId)?.cancel()
+        pending.remove(requestId)?.timer?.cancel()
         if (failure?.first == requestId) failure = null
-        pending[requestId] = scope.launch {
-            delay(RESOLVE_UNDO_MS)
-            pending.remove(requestId)
+        val send: suspend () -> Unit = {
             resolved[requestId] = true
-            runCatching { InboxApi.closeRequest(baseUrl, requestId, requesterId) }
+            runCatching { close(baseUrl, requestId, requesterId) }
                 .onSuccess { onDone() }
                 .onFailure {
                     resolved.remove(requestId)
                     failure = requestId to "Couldn't resolve this request — Embodent couldn't be reached. It's still open."
                 }
         }
+        val timer = scope.launch {
+            delay(RESOLVE_UNDO_MS)
+            pending.remove(requestId)
+            send()
+        }
+        pending[requestId] = Pending(timer, send)
+    }
+
+    /**
+     * Sends every waiting resolve now (iOS `ResolveUndoQueue.flushAll`). Called when the app goes
+     * to the background: the system can end the process there, and the resolve would be lost.
+     */
+    fun flushAll() {
+        val due = pending.values.toList()
+        pending.clear()
+        due.forEach {
+            it.timer.cancel()
+            scope.launch { it.send() }
+        }
     }
 
     /** Cancel a scheduled resolve. True when there was one to cancel. */
     fun undo(requestId: String): Boolean {
-        val job = pending.remove(requestId) ?: return false
-        job.cancel()
+        val waiting = pending.remove(requestId) ?: return false
+        waiting.timer.cancel()
         return true
     }
 
