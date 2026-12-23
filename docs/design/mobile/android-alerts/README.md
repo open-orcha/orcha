@@ -78,8 +78,8 @@ App open on a project ─► every waiting item of that project counts as seen
    seen items is kept: after off and on, an item that alerted before does not alert again.
 10. **Blocked.** Android drops an alert without an error when notifications are off for the app or for the
     "Needs you" channel. The app checks both before each test alert and at each turn-on of the switch. If either
-    is off, the test shows the blocked message, and the switch stays off, with the refused message
-    (differences 1 and 16).
+    is off: a test shows the blocked message (the switch stays on), and at a turn-on the switch stays off, with
+    the refused message (differences 1 and 16).
 11. **Project removed.** When a project is removed from the phone, its alerts and its seen items go with it
     (difference 18).
 
@@ -143,10 +143,10 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 
 | # | Topic | iPhone | Android (this design) | Why |
 |---|---|---|---|---|
-| 1 | Permission question | iOS asks at the first turn-on. The switch stays off while iOS asks and turns on only when iOS says "allowed" (`SettingsScreen.swift:424-428`). Each time iOS says "not allowed" it stays off, with the refused message (`:429-431`) | Android 13 and later asks at the first turn-on. After two refusals Android does not ask again. While Android asks, the switch stays off and the test row does not show, as on the iPhone. A dismissed question (Back, or a tap outside) is not a refusal for Android, but the app gets the same answer, so the result is the same as "Don't allow": switch off + message; Android asks again at the next turn-on. Android 12 and earlier has no question. On every version the app runs the check of rule 10 at turn-on: the switch turns on only when an alert can show (app notifications on, channel on) | Android rule. Without the check the switch would stay on and no alert would come |
+| 1 | Permission question | iOS asks at the first turn-on. The switch stays off while iOS asks and turns on only when iOS says "allowed" (`SettingsScreen.swift:424-428`). Each time iOS says "not allowed" it stays off, with the refused message (`:429-431`) | Android 13 and later asks at the first turn-on. After two refusals Android does not ask again. While Android asks, the switch stays off and the test row does not show, as on the iPhone. A dismissed question (Back, or a tap outside) is not a refusal for Android, but the app gets the same answer, so the result is the same as "Don't allow": switch off + message; Android asks again at the next turn-on. Android 12 and earlier has no question. On every version the app runs the check of rule 10 at turn-on: the switch turns on only when an alert can show (app notifications on, channel on) | Android rule. Without the check the switch would turn on and no alert would come |
 | 2 | Refused message | Error banner, no button. The Settings screen does not draw it: it shows on the next screen that draws the app's error line, such as Home (`HomeTabView.swift:165`) | Snackbar on the Settings screen, with a **Settings** action that opens the app's notification page, and a close button. No timer: it goes with either action, when the switch is turned on again, or when the person leaves the screen | The person cannot be asked again, so the message must lead to the fix. A screen reader user cannot swipe, so it needs a close button |
 | 3 | Channel | None | One channel, "Needs you", made with high importance (sound and heads-up). The person can change its sound, or turn it off, in Android settings. The app cannot raise the importance after the channel exists | Android needs a channel for every notification. A heads-up needs high importance |
-| 4 | Row layout | The switch row has no icon. The test status is beside the button (`SettingsScreen.swift:379-402`) | The switch row has a bell icon at the start. The test status is under the button | The existing Android Settings row has an icon at the start and its support text under the title (`ui/screens/SettingsScreen.kt:396-402`) |
+| 4 | Row layout and icons | The switch row has no icon. The test button has the icon `bell.badge` (`SettingsScreen.swift:394`). The test status is beside the button (`SettingsScreen.swift:379-402`) | The switch row has a bell icon at the start. The test button has the same plain bell, not a bell with a badge. The test status is under the button | The existing Android Settings row has an icon at the start and its support text under the title (`ui/screens/SettingsScreen.kt:396-402`). The bell is a new icon for the Android app (`ui/icons/OrchaIcons.kt` has none today); one plain bell serves both rows |
 | 5 | Test alert while the app is open | Banner | Heads-up notification (needs the high importance of row 3). A real alert also shows as a heads-up when the phone is in use and the app is not open, as the iPhone banner does | Same thing, Android name |
 | 6 | Several alerts | iOS stacks them by app | The app makes one group for all its alerts, from all projects. From two alerts on, the list shows the group; it opens to single alerts. The app removes the group summary with the last alert | Android pattern for several alerts of one app |
 | 7 | Lock screen | Follows "Show Previews" | Follows "Sensitive notifications"; hidden text reads "Sensitive content hidden" | System settings, not ours |
@@ -196,6 +196,8 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 - Run the same check at each turn-on of the switch, after the permission answer (on Android 12 and earlier there
   is no question). The switch turns on only when both are on; if not, it stays off, with the refused
   message. A dismissed question (Back, or a tap outside) gives the same result as "Don't allow".
+- Bell icon: `ui/icons/OrchaIcons.kt` has no bell today. Add one plain bell and use it on the switch row and in
+  the test button (difference 4).
 - While Android asks, keep the switch off and do not show the test row. Store the setting as on only after the
   answer and the check, as the iPhone does (`SettingsScreen.swift:424-428`).
 - Test button: from the tap until the result line is set, show the spinner in the button and take no second tap
