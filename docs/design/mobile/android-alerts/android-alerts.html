@@ -223,6 +223,9 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .shade .sl{padding:12px 20px 0;font-size:.87em;font-weight:600;color:var(--sy2)}
 .shade .sf{display:flex;justify-content:space-between;padding:10px 14px}
 .shade .sf span{min-height:48px;min-width:72px;padding:0 16px;border-radius:24px;background:var(--sys);color:var(--syt);display:flex;align-items:center;justify-content:center;font-size:.87em;font-weight:600}
+.shade .nl{flex:1;min-height:0;overflow:hidden}
+.nt .gr .nx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}
+.ax.shade .sl{padding-top:4px}
 .shade .none{text-align:center;color:var(--sy2);padding:56px 20px}
 /* launcher (home screen of the phone) */
 .launch{background:linear-gradient(165deg,#49508f,#262848 55%,#15161f)}
@@ -276,7 +279,7 @@ const W = {
   sentItem: "Arriving in 3 seconds — tap it to jump straight to that item. It shows even while the app is open.",
   sentNone: "Arriving in 3 seconds — it shows even while the app is open.",
   blocked: "Android has notifications blocked for Embodent — allow them in Settings → Apps → Embodent → Notifications, then retry.",
-  failed: "Couldn't schedule the alert: The notification channel is turned off.",
+  failed: "Couldn't schedule the alert: The background work could not start.",
   testTitle: "Embodent — test",
   testBody: "Notifications are working. Nothing needs you right now.",
   plan: "Plan approval — openorcha",
@@ -322,18 +325,18 @@ const hidden = (when = "now") => `<div class="nt" data-tap>${nhead(when)}<b>Embo
 const group = (items, when = "2m") => `<div class="nt" data-tap>${nhead(when, items.length)}${items.map(([t, x]) => `<div class="gr"><b style="margin-top:0">${t}</b><div class="nx">${x}</div></div>`).join("")}</div>`;
 const N_PLAN = [W.plan, W.taskA], N_VERIFY = [W.verify, W.taskB], N_REQ = [W.req, W.reqText.slice(0, 140)], N_REQ2 = [W.reqOther, W.reqText2];
 const lock = (notes, line) => ({ lock: true, notes: `${notes}${line ? `<div class="lk2">${line}</div>` : ""}` });
-const shade = (inner, foot = true) => ({ shade: true, notes: `<div class="qs"><i class="on"></i><i></i></div><div class="sl">Notifications</div>${inner}${foot ? '<div class="sf"><span>Manage</span><span>Clear all</span></div>' : ""}` });
+const shade = (inner, foot = true, scroll = "") => ({ shade: true, notes: `<div class="qs"><i class="on"></i><i></i></div><div class="sl">Notifications</div><div class="nl"${scroll ? ` data-scroll="${scroll}"` : ""}>${inner}${foot ? '<div class="sf"><span>Manage</span><span>Clear all</span></div>' : ""}</div>` });
 
 /* ---------- task and request screens (existing screens, drawn only as far as the alert needs) ---------- */
 const taskHead = (title, st, tone, who) => `<div class="tags" style="margin-bottom:6px">${tag(st, tone)}${tag(who)}</div><div class="h2">${title}</div>`;
 const planCard = (off) => `<div class="card" style="margin-top:10px;border-color:color-mix(in srgb,var(--wa) 45%,var(--sf))"><div class="ch">${gl("wait")}Plan waiting for approval</div><div class="t2 sm" style="margin:6px 0 10px">1. Add a cursor to the three QA list routes. 2. Load the next page at the end of each list. 3. Keep the filters between pages.</div>${off ? '<span class="bt off">Review plan</span><div class="hint" style="margin-top:6px">This project is paused or stopped on the server — controls are read-only until it resumes.</div>' : '<span class="bt pr">Review plan</span>'}</div>`;
 const verifyCard = `<div class="card" style="margin-top:10px;border-color:color-mix(in srgb,var(--in) 45%,var(--sf))"><div class="ch">${gl("wait")}Awaiting your verification</div><div class="t2 sm" style="margin:6px 0 10px">The pairing screen now waits 30 seconds and shows a retry button. PR and test output are on the thread.</div><div class="card stub" style="margin:0">Verify and reject buttons (existing)</div></div>`;
 const rest = '<div class="card stub" style="margin-top:10px">Description, deliverables and activity (existing)</div>';
-const reqBody = (state) => `<div class="tags" style="margin-bottom:6px">${state === "closed" ? tag("Closed", "mu") : tag("Open", "wa")}${tag("From Informer")}</div><div class="h2">Request for you</div><div class="card" style="margin-top:10px">${W.reqText}</div>${state === "closed" ? '<div class="t2 sm">Kedar answered this request 5 min ago.</div>' : ""}`;
+const reqBody = (state) => `<div class="tags" style="margin-bottom:6px">${state === "closed" ? tag("Answered", "ok") : tag("Open", "wa")}${tag("From Informer")}</div><div class="h2">Request for you</div><div class="card" style="margin-top:10px">${W.reqText}</div>${state === "closed" ? '<div class="card stub" style="margin-top:10px">The answer and the thread (existing)</div>' : ""}`;
 const reqBar = '<div class="bar"><span class="bt pr">Respond</span></div>';
 const homeHead = (st = "Connected", tone = "ok") => `<div class="hh"><b>openorcha</b><span class="tag t-${tone}" style="margin-left:auto"><span class="tl">${st}</span></span></div>`;
-const needsRows = `<div class="list">${row(W.taskA, `${tag("Plan", "wa")} Ethan · 2m`)}${row(W.taskB, `${tag("Verify", "ok")} Andrew · 9m`)}${row("Which test account should I use for sign-in?", `${tag("Request", "in")} Informer · 14m`)}</div>`;
-const home = (p, o = {}) => ({ head: homeHead(o.st, o.tone), body: `${o.top || ""}${o.loading ? '<div class="sec">Needs you</div>' + sk(3) : `<div class="sec">Needs you <span class="n">3</span></div>${needsRows}`}`, tabs: "Home", badge: o.loading ? 0 : 3 });
+const needsRows = `<div class="list">${row(W.taskA, `${tag("Plan", "wa")} Ethan · 2m`)}${row(W.taskB, `${tag("Verify", "ok")} Andrew · 9m`)}</div>`;
+const home = (p, o = {}) => ({ head: homeHead(o.st, o.tone), body: `${o.top || ""}${o.loading ? '<div class="sec">Needs you</div>' + sk(2) : `<div class="sec">Needs you <span class="n">2</span></div>${needsRows}`}`, tabs: "Home", badge: o.loading ? 0 : 2 });
 
 /* ---------- launcher ---------- */
 const APPS = ["Phone", "Messages", "Camera", "Photos", "Maps", "Clock"];
@@ -347,39 +350,39 @@ const BOARDS = [
 { id: "settings", title: "Settings: the Needs-you alerts switch and the permission question", row: "3. Turn needs-you alerts on or off, with permission request",
   src: "<code>ios/Orcha/Screens/SettingsScreen.swift:376-438</code>. Android place: <code>ui/screens/SettingsScreen.kt:393</code> (section Notifications).",
   a11y: "The whole switch row is one switch control (name: the title, value: on or off, the help text is its description), 48 dp tall or more. System dialog buttons are 56 dp. Text on surface 16.9:1 light, 15.7:1 dark; help text 7.8:1 / 9.0:1 (Linear skin; every shipped skin is 7.8:1 or more). Largest text: the switch stays on the title line; the help text wraps under it.",
-  notes: "The switch is off after install. Turning it on asks Android for the permission only then (Android 13 and later; Android 12 and earlier has no question and the switch turns on at once). The setting is kept on this phone, not in the project, so it works with no project, with the laptop off and in a paused project.",
+  notes: "The switch is off after install. Turning it on asks Android for the permission only then (Android 13 and later; Android 12 and earlier has no question and the switch turns on at once). The setting is kept on this phone, not in the project, so it works with no project, with the laptop off and in a paused project. Turning the switch off stops the checks and removes the app's alerts from the notification list, so the icon badge goes too.",
   states: {
-    content: [(p) => settings(p, { on: false }), "Off (the default). No test button. The two existing rows stay under the new rows."],
+    content: [(p) => settings(p, { on: false }), "Off (the default, and after the person turns it off). No test button. Alerts that were in the notification list are removed. The two existing rows stay under the new rows."],
     "permission question": [(p) => settings(p, { on: true, busy: true, overlay: permDialog }), "Loading: the person turned the switch on. Android asks. The switch waits, dimmed, until the person answers."],
     on: [(p) => settings(p, { on: true }), "Allowed. The switch stays on. The test button and its status line show."],
-    "error: refused": [(p) => settings(p, { on: false, overlay: snack(W.refused, "Settings") }), "The person tapped Don't allow, or Android no longer asks (after two refusals). The switch goes back to off. The message stays until dismissed; Settings opens the app's notification page."],
+    "error: refused": [(p) => settings(p, { on: false, overlay: snack(W.refused, "Settings") }), "The person tapped Don't allow, or Android no longer asks (after two refusals). The switch goes back to off. The message stays until the person swipes it away, taps Settings or leaves this screen. Settings opens the app's notification page."],
     "empty: no project": [(p) => settings(p, { on: true, noProject: true }), "No project is open. The switch and the test button still work. The Notification settings row shows only with a project open (same as iPhone)."],
     "offline and read-only": [(p) => settings(p, { on: true }), "Laptop not reachable, or the project is paused: nothing changes here. The switch and the test are on-phone actions and stay on."],
   } },
 { id: "test", title: "Settings: Send test alert and each result", row: "4. Send test alert",
   src: "<code>ios/Orcha/Screens/SettingsScreen.swift:394</code>, <code>ios/Orcha/App/NotificationManager.swift:198-228</code>.",
-  a11y: "Button 48 dp. The status line is a live region: the screen reader reads each new result. Every result uses the secondary text colour (7.8:1 or more in all six skins, light and dark). An error result adds a danger mark before the words; danger-coloured text is not used, because it is under 4.5:1 in two light skins. Largest text: the status line wraps under the button.",
+  a11y: "Button 48 dp. The status line is a live region: the screen reader reads each new result. Every result uses the secondary text colour (7.8:1 or more in all four skins, light and dark). An error result adds a danger mark before the words; danger-coloured text is not used, because it is under 4.5:1 in two light skins. Largest text: the status line wraps under the button.",
   notes: "The test alert uses the same channel and the same tap path as a real alert, so it proves both. It shows 3 seconds after the tap, also while the app is open (real alerts do not show while the app is open).",
   states: {
     content: [(p) => settings(p, { on: true, tight: true }), "Before the first tap: \"Arrives in about 3 seconds\"."],
     loading: [(p) => settings(p, { on: true, tight: true, testBusy: true }), "Between the tap and the answer of Android (short). The button shows a spinner and takes no second tap."],
     "sent: an item waits": [(p) => settings(p, { on: true, tight: true, status: W.sentItem, overlay: note(N_PLAN[0], N_PLAN[1], "now", "hu") }), "The test alert is the first waiting item of the open project, with its real title and text. A tap opens that item."],
     "empty: nothing waits": [(p) => settings(p, { on: true, tight: true, status: W.sentNone, overlay: note(W.testTitle, W.testBody, "now", "hu") }), "Nothing waits (or no project is open): a plain test alert. A tap only opens the app."],
-    "error: blocked": [(p) => settings(p, { on: true, tight: true, status: W.blocked, tone: "da" }), "Notifications were turned off in Android settings after the switch was turned on. The System notification settings row below opens that page."],
-    "error: failed": [(p) => settings(p, { on: true, tight: true, status: W.failed, tone: "da" }), "Android refused to post. The line shows the system's own reason after the colon."],
+    "error: blocked": [(p) => settings(p, { on: true, tight: true, status: W.blocked, tone: "da" }), "Notifications for the app, or the \"Needs you\" channel, were turned off in Android settings after the switch was turned on. Android drops such an alert without an error, so the app checks both before it says \"Arriving\". The System notification settings row below opens that page."],
+    "error: failed": [(p) => settings(p, { on: true, tight: true, status: W.failed, tone: "da" }), "Only for a real exception when the app schedules the alert (rare). The line shows the system's own reason after the colon. A turned-off channel or a missing permission is the blocked state above, not this one."],
     "offline and read-only": [(p) => settings(p, { on: true, tight: true, status: W.sentItem, overlay: note(N_PLAN[0], N_PLAN[1], "now", "hu") }), "Laptop not reachable or project paused: the test still works. It uses the last loaded waiting item."],
   } },
 { id: "alert", title: "The alert: lock screen and notification list", row: "1. Needs-you alerts posted on the phone",
   src: "<code>ios/Orcha/App/NotificationManager.swift:71</code> (check), <code>:133-162</code> (what counts and the words).",
   a11y: "The phone draws notifications; they follow the phone theme, font scale and screen reader. Each alert is one element: app name, title, text, time. Largest text: title and text wrap, nothing is cut.",
-  notes: "One alert for each NEW waiting item, with the default sound. Three kinds: \"Plan approval — &lt;project&gt;\" + task title; \"Verify task — &lt;project&gt;\" + task title; \"Request for you — &lt;project&gt;\" + the first 140 characters of the request. One channel: \"Needs you\". The check runs for every paired project, home address first, then the remote address. No visible loading: the check runs in the background.",
+  notes: "One alert for each NEW waiting item, with the default sound. Three kinds: \"Plan approval — &lt;project&gt;\" + task title; \"Verify task — &lt;project&gt;\" + task title; \"Request for you — &lt;project&gt;\" + the first 140 characters of the request. Only these three alert: the other Home rows (QA time limits, QA drafts, workflow decisions) do not. One channel: \"Needs you\". The check runs for every paired project, home address first, then the remote address. No visible loading: the check runs in the background.",
   states: {
     content: [(p) => lock(note(N_PLAN[0], N_PLAN[1])), "Lock screen, one new item. Sound and screen wake follow the phone and the channel settings."],
-    "three kinds": [(p) => shade(note(N_PLAN[0], N_PLAN[1], "now") + note(N_VERIFY[0], N_VERIFY[1], "9m") + (p.ax ? "" : note(N_REQ[0], N_REQ[1], "14m")), !p.ax), "Notification list. Plan approval, verify task and request. A request shows at most 140 characters."],
-    grouped: [(p) => shade(group(p.ax ? [N_PLAN, N_VERIFY] : [N_PLAN, N_VERIFY, N_REQ2], "2m"), !p.ax), "Android puts the app's alerts in one group when there are several. The group opens to single alerts; each alert still opens its own item."],
+    "three kinds": [(p) => shade(note(N_PLAN[0], N_PLAN[1], "now") + note(N_VERIFY[0], N_VERIFY[1], "9m") + note(N_REQ[0], N_REQ[1], "14m", "rq"), !p.ax, p.ax ? ".rq" : ""), "Notification list. Plan approval, verify task and request. A request shows at most 140 characters (the one drawn is cut at 140). At the largest text the list scrolls: it is drawn scrolled to the request, the plan alert is above it."],
+    grouped: [(p) => shade(group([N_PLAN, N_VERIFY, N_REQ2], "2m"), !p.ax), "Android puts the app's alerts in one group when there are several (3 here, from two projects). A closed group shows one line of each text. The group opens to single alerts with the full text; each alert still opens its own item."],
     "hidden on lock screen": [(p) => lock(hidden(), "Unlock to see"), "The phone setting \"Sensitive notifications\" is off: Android hides the title and text on the lock screen. The app does not change this."],
     "empty: nothing waits": [(p) => lock("", "No notifications"), "Nothing new waits: no alert, no sound. Also the view while a check runs (loading) and for a read-only or paused project with nothing waiting."],
-    "error and offline": [(p) => lock("", "No notifications"), "A project that does not answer is skipped without an alert or an error. Its items alert at a later check. Other projects still alert."],
+    "error and offline": [(p) => lock("", "No notifications"), "A project that does not answer is skipped without an alert or an error. It keeps its seen items and its alerts: an alert already in the list stays, and nothing alerts a second time when the laptop is back. Its new items alert at a later check. Other projects still alert."],
   } },
 { id: "open", title: "Tap an alert: the exact task or request opens", row: "2. Tap an alert to open the exact task or request",
   src: "<code>ios/Orcha/App/AppModel.swift:281</code> (<code>openFromNotification</code>). Android model: the QA link route in <code>MainActivity.kt</code>.",
@@ -389,9 +392,9 @@ const BOARDS = [
     content: [(p) => ({ nav: nav("Task"), body: `${taskHead(W.taskA, "Awaiting plan approval", "wa", "Ethan")}${planCard()}${rest}` }), "Plan approval alert: the task opens with its plan card."],
     "verify task": [(p) => ({ nav: nav("Task"), body: `${taskHead(W.taskB, "Needs verification", "in", "Andrew")}${verifyCard}${rest}` }), "Verify task alert: the task opens with its verification card."],
     request: [(p) => ({ nav: nav("Request"), body: reqBody(), bar: reqBar }), "Request alert: the request opens, ready to answer."],
-    loading: [(p) => ({ nav: nav("Task"), body: `<div class="mu sm" style="margin-bottom:8px"><span class="spin"></span> Opening openorcha</div><div class="sk b"></div>${sk(p.ax ? 2 : 3)}` }), "While the project and the item load. Also shown while the app switches to another project."],
-    "empty: item removed": [(p) => ({ nav: nav("Task"), body: empty("This item is no longer available", "It was removed from this project.", ["Open Home", "pr"]) }), "The task or request no longer exists."],
-    "already decided": [(p) => ({ nav: nav("Request"), body: reqBody("closed") }), "Someone answered first. The item opens with its new status and no buttons."],
+    loading: [(p) => ({ nav: nav("Task"), body: `<div class="mu sm" style="margin-bottom:8px"><span class="spin"></span> Opening</div><div class="sk b"></div>${sk(p.ax ? 2 : 3)}` }), "While the project and the item load. Also shown while the app switches to another project. The word is the existing \"Opening\" of the Quality link landing."],
+    "empty: item removed": [(p) => ({ nav: nav("Task"), body: empty("This item is no longer available", "It was removed from this project.", ["Open Home", "pr"]) }), "The task or request no longer exists. Same words as the Quality link landing; the button is new: Open Home."],
+    "already decided": [(p) => ({ nav: nav("Request"), body: reqBody("closed") }), "Someone answered first. The item opens as the existing request screen shows an answered request: new status, no Respond button."],
     "error: sign in": [(p) => ({ nav: nav("Task"), body: empty("Sign in again to open this", "Your sign-in for openorcha ended.", ["Sign in", "pr"]) }), "Remote address and the sign-in ended."],
     offline: [(p) => ({ nav: nav("Task"), body: empty("Can't reach this Embodent", `${W.taskA} opens when your laptop is back.`, ["Try again", "pr"]) }), "Laptop asleep or off the network."],
     "read-only": [(p) => ({ nav: nav("Task"), body: `${taskHead(W.taskA, "Awaiting plan approval", "wa", "Ethan")}${planCard(true)}${p.ax ? "" : rest}` }), "Project paused or stopped: the item opens, the action is off and says why."],
@@ -399,25 +402,25 @@ const BOARDS = [
 { id: "badge", title: "App icon badge", row: "5. App icon badge with the needs-you count",
   src: "<code>ios/Orcha/App/NotificationManager.swift:109</code> (<code>setBadgeCount</code>).",
   a11y: "The home screen draws the badge. The screen reader reads \"Embodent, 3 notifications\" on the icon. The dot is never the only signal: the alerts are in the notification list.",
-  notes: "Android has no app-set badge. The home screen draws it from the app's alerts in the notification list: Pixel shows a dot, Samsung shows a number. The app sets the number on the alerts so Samsung shows how many items wait. The badge goes when the alerts go.",
+  notes: "Android has no app-set badge. The home screen draws it from the app's alerts in the notification list: Pixel shows a dot, Samsung shows a number. The number is the count of the app's alerts in the list: each alert counts as 1 and the group summary is not counted. The badge goes when the alerts go.",
   states: {
     content: [(p) => launcher(p, "dot"), "Pixel: a dot while one or more alerts are in the list."],
-    "samsung number": [(p) => launcher(p, 3, { oneui: true }), "Samsung: the number of items that wait (3 here)."],
+    "samsung number": [(p) => launcher(p, 3, { oneui: true }), "Samsung: the number of alerts in the list (3 here)."],
     "touch and hold": [(p) => launcher(p, "dot", { pop: popup(N_PLAN) }), "Touch and hold on the icon shows the newest alert. A tap on it opens the item."],
-    "empty: nothing waits": [(p) => launcher(p, null), "No alerts in the list: no dot, no number. Also when the switch is off or the permission is refused."],
-    "offline and read-only": [(p) => launcher(p, "dot"), "Laptop not reachable or project paused: the badge stays as it was at the last check. Loading has no own picture; the badge changes only when a check ends."],
+    "empty: nothing waits": [(p) => launcher(p, null), "No alerts in the list: no dot, no number. Also when the permission is refused, and after the switch is turned off (turning it off removes the alerts)."],
+    "offline and read-only": [(p) => launcher(p, "dot"), "Laptop not reachable or project paused: the badge stays as it was, because a project that does not answer keeps its alerts. Loading has no own picture; the badge changes only when a check ends."],
   } },
 { id: "seen", title: "Alerts already seen in the app are cleared and not repeated", row: "6. Alerts already seen in the app are cleared and not repeated",
   src: "<code>ios/Orcha/App/NotificationManager.swift:114</code> (<code>markSeen</code>), called from <code>ios/Orcha/App/AppModel.swift:643</code>.",
   a11y: "No new controls. Removing an alert makes no sound and moves no focus.",
   notes: "Each time the open project loads in the app, every waiting item of that project counts as seen: its alert leaves the notification list and never comes again for the same wait. Alerts of other projects stay. An item that is resolved and later waits again (a new plan, a reopened request) alerts again.",
   states: {
-    content: [(p) => shade(note(N_PLAN[0], N_PLAN[1], "2m") + note(N_VERIFY[0], N_VERIFY[1], "9m") + (p.ax ? "" : note(N_REQ2[0], N_REQ2[1], "14m")), !p.ax), "Before: three alerts. Two are for openorcha, one is for skipper."],
-    "seen in the app": [(p) => home(p), "The person opens the app on openorcha. Home shows the same items under Needs you."],
+    content: [(p) => shade(note(N_PLAN[0], N_PLAN[1], "2m") + note(N_VERIFY[0], N_VERIFY[1], "9m") + note(N_REQ2[0], N_REQ2[1], "14m"), !p.ax), "Before: three alerts. Two are for openorcha, one is for skipper. At the largest text the list scrolls: the skipper alert is under the two openorcha alerts."],
+    "seen in the app": [(p) => home(p), "The person opens the app on openorcha. Home shows the same two items under Needs you."],
     "after": [(p) => shade(note(N_REQ2[0], N_REQ2[1], "14m")), "The two openorcha alerts are gone. The skipper alert stays until skipper is opened."],
     "empty: all seen": [(p) => shade('<div class="none">No notifications</div>', false), "Every project was opened: the list is empty and the icon badge is gone."],
     loading: [(p) => home(p, { loading: true }), "While the project still loads, its alerts stay. They go when the load ends."],
-    "error and offline": [(p) => home(p, { st: "Can't reach", tone: "wa", top: banner("wa", "Can't reach this Embodent. Showing what was last loaded.", "Try again") }), "The load failed or the laptop is not reachable: nothing new counts as seen and the alerts stay."],
+    "error and offline": [(p) => home(p, { st: "Can't reach", tone: "wa", top: banner("wa", "Can't reach this Embodent. Showing what was last loaded.", "Try again") }), "The load failed or the laptop is not reachable: nothing new counts as seen and the alerts stay. The same holds in the background: a project that does not answer keeps its seen items and its alerts."],
     "read-only": [(p) => home(p, { st: "Paused", tone: "mu", top: banner("in", "This project is paused or stopped on the server — controls are read-only until it resumes.") }), "Paused project: items shown still count as seen and their alerts go."],
   } },
 ];
@@ -445,9 +448,9 @@ const only = new URLSearchParams(location.search).get("board");
 document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
 if (only) document.querySelector(".intro").remove();
 /* largest text: a screen that is taller than the phone is shown scrolled to the part the row is about */
-for (const ct of document.querySelectorAll(".ct[data-scroll]")) {
+for (const ct of document.querySelectorAll("[data-scroll]")) {
   const t = ct.querySelector(ct.dataset.scroll);
-  if (t) ct.scrollTop = Math.max(0, t.getBoundingClientRect().top - ct.getBoundingClientRect().top - 200);
+  if (t) ct.scrollTop = Math.max(0, t.getBoundingClientRect().top - ct.getBoundingClientRect().top - (ct.classList.contains("nl") ? 96 : 200));
 }
 </script>
 </body></html>
