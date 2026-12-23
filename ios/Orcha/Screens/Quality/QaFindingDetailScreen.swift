@@ -49,7 +49,7 @@ struct QaFindingDetailScreen: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task(id: sid) { await load() }
+        .qaLoad(id: sid) { await load() }
         .fullScreenCover(item: $viewer) { item in
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
                 QaScreenshotViewer(frames: item.frames, start: item.start, base: base)

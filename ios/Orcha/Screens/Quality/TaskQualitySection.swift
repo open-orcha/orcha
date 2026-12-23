@@ -50,7 +50,7 @@ struct TaskQualitySection: View {
                 }
             }
         }
-        .task(id: taskId) { await model.qa.loadTaskQa(base: base, cid: cid, tid: taskId) }
+        .qaLoad(id: taskId) { await model.qa.loadTaskQa(base: base, cid: cid, tid: taskId) }
     }
 
     private func reload() { Task { await model.qa.loadTaskQa(base: base, cid: cid, tid: taskId) } }

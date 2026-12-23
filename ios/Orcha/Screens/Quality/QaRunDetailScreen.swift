@@ -68,7 +68,7 @@ struct QaRunDetailScreen: View {
         .navigationTitle("Run")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task(id: sid) { await load() }
+        .qaLoad(id: sid) { await load() }
         .qaPoll(active: scenePhase == .active && session?.status == "running", id: sid) { await load() }
     }
 

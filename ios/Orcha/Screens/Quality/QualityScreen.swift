@@ -58,8 +58,8 @@ struct QualityScreen: View {
             applied = true
             if let entry { qa.setFilters(cid) { entry.apply(to: &$0) } }
         }
-        .task(id: LoadKey(cid: cid, section: filters.section, query: filters.serverQuery(filters.section))) {
-            if state.platforms.isEmpty { await qa.loadPlatforms(base: base, cid: cid) }
+        .qaLoad(id: cid) { await qa.loadPlatforms(base: base, cid: cid) }
+        .qaLoad(id: LoadKey(cid: cid, section: filters.section, query: filters.serverQuery(filters.section))) {
             await qa.loadSection(filters.section, base: base, cid: cid)
         }
         .qaPoll(active: pollActive, id: cid) {
@@ -106,7 +106,7 @@ struct QualityScreen: View {
 
     /// A change of project, section or the section's server filters (from a chip or a link)
     /// reloads the section; QaModel.setFilters already reset its paging.
-    private struct LoadKey: Equatable { let cid: String; let section: QaSection; let query: [String?] }
+    private struct LoadKey: Hashable { let cid: String; let section: QaSection; let query: [String?] }
 
     /// Runs polls every 8 s only while the Runs section is on screen with a Running row in
     /// its (filtered) list, and only while the app is in front.

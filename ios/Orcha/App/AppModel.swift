@@ -134,6 +134,9 @@ final class AppModel {
     /// Issue 3 — a neutral note shown above the feed when the live stream drops mid-run
     /// (reconnecting), never a synthetic feed row. Cleared on the next accepted update.
     var runStreamNote: String?
+    /// The run that ended while its page was open, with its final status. The page itself holds
+    /// the row it was opened with, which still says "running".
+    private(set) var endedRun: RunDto?
     var models: [ModelDto] = []
     var conversation: ConversationDto?
     var turns: [TurnDto] = []
@@ -844,6 +847,18 @@ final class AppModel {
         }
     }
 
+    /// The run as a run page shows it: the row it was opened with, until that run ends.
+    func currentRun(_ run: RunDto) -> RunDto {
+        guard run.status == "running", let endedRun, endedRun.runId == run.runId else { return run }
+        return endedRun
+    }
+
+    private func noteEnded(_ run: RunDto, status: String) {
+        var ended = run
+        ended.status = status
+        endedRun = ended
+    }
+
     /// Cancel the live collector (leaving RunDetailScreen, or before a one-shot refresh).
     func stopRunLogStream() {
         runStreamTask?.cancel()
@@ -870,6 +885,7 @@ final class AppModel {
                                 break streaming          // server 30-min cap — reopen, run still live
                             }
                             appendFeed([RunFeedRow(type: "done", label: "run-complete", text: status)])
+                            noteEnded(run, status: status)
                             runStreamNote = nil
                             runLogStreaming = false
                             await refresh()              // sync the run row elsewhere in the UI
@@ -911,7 +927,9 @@ final class AppModel {
     private func pollRunLogFallback(_ run: RunDto) async {
         while !Task.isCancelled {
             await loadRunLog(run)
-            guard await isStillRunning(run), !Task.isCancelled else { break }
+            let status = await latestStatus(of: run)
+            if let status, status != "running" { noteEnded(run, status: status) }
+            guard status == "running", !Task.isCancelled else { break }
             try? await Task.sleep(for: .seconds(3))
         }
         runLogStreaming = false
@@ -921,17 +939,17 @@ final class AppModel {
     /// A fresh look at one run's own status, straight off the list endpoint that owns
     /// it (task-scoped or agent-scoped) — not the cached `taskRuns`/`agentRuns`, which
     /// only update when their own detail screen loads.
-    private func isStillRunning(_ run: RunDto) async -> Bool {
-        guard let sel = selectedContainer else { return false }
+    private func latestStatus(of run: RunDto) async -> String? {
+        guard let sel = selectedContainer else { return nil }
         if let taskId = run.taskId,
            let refreshed = try? await api.taskRuns(sel.baseUrl, taskId).runs.first(where: { $0.runId == run.runId }) {
-            return refreshed.status == "running"
+            return refreshed.status
         }
         if let aid = run.agentId,
            let refreshed = try? await api.agentRuns(sel.baseUrl, aid).runs.first(where: { $0.runId == run.runId }) {
-            return refreshed.status == "running"
+            return refreshed.status
         }
-        return false
+        return nil
     }
 
     /// Append a streamed line: web's monotonic-`seq` dedup → classify into typed rows →
@@ -1309,8 +1327,9 @@ final class AppModel {
     func stopRun(_ run: RunDto) async -> Bool {
         await humanAction("Stop requested") { base, actor in
             try await api.stopRun(base, run.runId, actor: actor)
-            stopRunLogStream()               // the run is closing — end the live collector
-            await loadRunLog(run)            // one-shot now returns the full final log
+            // The server only records the stop; the worker ends some seconds later. The live
+            // collector stays: it brings the last lines and then the final status.
+            if !runLogStreaming { startRunLog(currentRun(run)) }
         }
     }
 
