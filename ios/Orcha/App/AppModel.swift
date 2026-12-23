@@ -79,7 +79,8 @@ final class AppModel {
     var homePath: [WorkspaceRoute] = []
     /// The pages on the Workflows tab. A card, a task page and a link in a message push here.
     var workflowsPath: [WorkspaceRoute] = []
-    @ObservationIgnored var workflowVisits = 0
+    /// Goes up each time a link or a button opens the Workflows tab.
+    var workflowVisits = 0
     /// "Catch me up": the digest from the human's LAST look + how long ago,
     /// captured once per workspace session when the gap is meaningful. The
     /// Home card narrates the delta against the live snapshot, on-device.

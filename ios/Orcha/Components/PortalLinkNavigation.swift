@@ -35,17 +35,32 @@ extension EnvironmentValues {
     @Entry var workflowLinks: WorkflowLinks?
 }
 
+extension View {
+    /// For a sheet that can show a task page: it closes when something in it opens the Workflows tab,
+    /// which is under the sheet.
+    func closesForWorkflows() -> some View { modifier(ClosesForWorkflows()) }
+}
+
+private struct ClosesForWorkflows: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.workflowVisits) { dismiss() }
+    }
+}
+
 extension AppModel {
     /// Shows the Workflows tab with the page of `place`, or with its list. The tab where the link or
     /// the button was keeps its pages.
     func openWorkflows(at place: WorkflowPlace?) {
         workflows.choose(.workflows)
         selectedTab = .workflows
+        workflowVisits += 1
         guard var place else {
             workflowsPath = []
             return
         }
-        workflowVisits += 1
         place.visit = workflowVisits
         workflowsPath = [.workflow(place)]
     }

@@ -129,7 +129,21 @@ final class WorkflowsModel {
     func replace(_ fresh: WorkflowDto) {
         staleIds.remove(fresh.id)
         if let i = loaded.firstIndex(where: { $0.id == fresh.id }) { loaded[i] = fresh }
-        for (task, known) in memberships where known.workflow?.id == fresh.id { memberships[task] = .member(fresh) }
+        renewMemberships(from: [fresh])
+    }
+
+    /// The known tasks of these workflows get the newer copy. For a task that is not in its workflow
+    /// any more, the server is asked where it is now.
+    private func renewMemberships(from rows: [WorkflowDto]) {
+        for (task, known) in memberships {
+            guard let fresh = rows.first(where: { $0.id == known.workflow?.id }) else { continue }
+            if fresh.tasks.contains(where: { $0.id == task }) {
+                memberships[task] = .member(fresh)
+            } else if let sel = container {
+                memberships[task] = nil
+                Task { await readMembership(of: task, sel) }
+            }
+        }
     }
 
     /// The workflow page could not read its workflow again.
@@ -174,8 +188,8 @@ final class WorkflowsModel {
             if let known = listed(task) {
                 let fresh = try await api.workflow(sel.baseUrl, known.id, actor: sel.humanAgentId)
                 guard isNewest() else { return }
-                replace(fresh)
-                if listed(task) != nil { return }
+                keep(fresh, for: task)
+                if fresh.tasks.contains(where: { $0.id == task }) { return }
             }
             let id = try await workflowId(of: task, sel)
             guard isNewest() else { return }
@@ -185,16 +199,24 @@ final class WorkflowsModel {
             }
             let fresh = try await api.workflow(sel.baseUrl, id, actor: sel.humanAgentId)
             guard isNewest() else { return }
-            replace(fresh)
-            memberships[task] = .member(fresh)
+            keep(fresh, for: task)
         } catch {
             guard isNewest() else { return }
             switch membership(of: task) {
-            case let .member(known): staleIds.insert(known.id)
+            case let .member(known):
+                staleIds.insert(known.id)
+                memberships[task] = .member(known)
             case .none: break
             case .checking, .failed: memberships[task] = .failed(WorkflowPageModel.message(error))
             }
         }
+    }
+
+    /// The answer stays when the list loads other rows, for example for another chip.
+    private func keep(_ fresh: WorkflowDto, for task: String) {
+        memberships[task] = nil
+        replace(fresh)
+        memberships[task] = .member(fresh)
     }
 
     /// nil also on an older server, which does not have the route.
@@ -220,6 +242,7 @@ final class WorkflowsModel {
             guard mine == generation else { return }
             let known = Set(loaded.map(\.id))
             loaded += page.workflows.filter { !known.contains($0.id) }
+            renewMemberships(from: page.workflows)
             nextCursor = page.nextCursor
             capability = page.capability
             stale = false
@@ -241,6 +264,7 @@ final class WorkflowsModel {
                                                status: filter.serverStatus, cursor: nil)
             guard mine == generation else { return }
             loaded = page.workflows
+            renewMemberships(from: loaded)
             nextCursor = page.nextCursor
             capability = page.capability
             stale = false

@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import Orcha
 
@@ -106,6 +106,7 @@ import Testing
         #expect(link("/workflows/\(Self.id)#workflow-task-t-9, then")?.target == .workflows(WorkflowPlace(id: Self.id, task: "t-9")))
         #expect(link("Open /workflows")?.target == .workflows(nil))
         #expect(link("Open \(base)/workflows?cid=c1")?.target == .workflows(nil))
+        #expect(link("**\(base)/workflows/\(Self.id)**")?.target == .workflows(WorkflowPlace(id: Self.id)))
         // Only the laptop makes a new workflow; a longer path is not a workflow.
         #expect(link("/workflows/new") == nil && link("/workflows/a/b") == nil && link("/workflowsx") == nil)
         #expect(link("http://example.com/workflows/\(Self.id)") == nil)
@@ -247,6 +248,63 @@ import Testing
         #expect(flows.membership(of: "build") == .none)
     }
 
+    /// Another chip loads other rows: an open task page does not lose its workflow.
+    @Test func aCheckedTaskKeepsItsWorkflowWhenTheListShowsOtherRows() async throws {
+        let broken = TaskFlag(false)
+        let server = try await laptop { request in
+            if request.path.contains("status=completed") { return .init(json: WorkflowListRulesTests.page([])) }
+            return broken.isOn && request.path == "/api/workflows/w1" ? .init(status: 503) : nil
+        }
+        for fails in [false, true] {
+            let (_, flows) = parts()
+            await flows.bind(project(server.base))
+            broken.isOn = fails
+            await flows.check("build", in: project(server.base))
+            broken.isOn = false
+            await flows.select(.completed)
+            #expect(flows.loaded.isEmpty)
+            let known = try #require(flows.membership(of: "build").workflow)
+            #expect(known.id == "w1" && flows.isStale(known) == fails)
+        }
+    }
+
+    /// The page or the list reads the workflow again and the task is not in it: the server is asked.
+    @Test func aTaskThatIsNotInTheNewerWorkflowIsCheckedAgain() async throws {
+        let left = TaskFlag(false)
+        let server = try await laptop(listed: false) { request in
+            left.isOn && request.path.contains("/workflow-task-search")
+                ? .init(json: #"{"results":[],"selected":[{"id":"build","workflow_id":null}]}"#) : nil
+        }
+        let (_, flows) = parts()
+        await flows.bind(project(server.base))
+        await flows.check("build", in: project(server.base))
+        #expect(flows.membership(of: "build").workflow != nil)
+        left.isOn = true
+        flows.replace(try JSONDecoder().decode(WorkflowDto.self, from: Data(#"{"id":"w1","title":"Ship comments","tasks":[]}"#.utf8)))
+        #expect(flows.membership(of: "build") == .checking)
+        for _ in 0..<100 where flows.membership(of: "build") == .checking { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(flows.membership(of: "build") == .none)
+    }
+
+    /// The first check waits for the old address while a newer one is done on the new address.
+    @Test func aLateAnswerAboutATaskIsDropped() async throws {
+        let slow = try await laptop(listed: false) { request in
+            if request.path.contains("/workflow-task-search") { Thread.sleep(forTimeInterval: 0.4) }
+            return nil
+        }
+        let fast = try await laptop(listed: false) { request in
+            request.path.contains("/workflow-task-search") ? .init(json: #"{"results":[],"selected":[{"id":"build","workflow_id":null}]}"#) : nil
+        }
+        let (_, flows) = parts()
+        await flows.bind(project(slow.base))
+        async let first: Void = flows.check("build", in: project(slow.base))
+        try await Task.sleep(for: .milliseconds(100))
+        await flows.check("build", in: project(fast.base))
+        #expect(flows.membership(of: "build") == .none)
+        await first
+        #expect(flows.membership(of: "build") == .none)
+    }
+
     @Test func anOlderServerHasNoMembersAndNoWorkflowLinks() async throws {
         let server = try await StubServer { _ in .init(status: 404, json: #"{"detail":"Not Found"}"#) }
         let (_, flows) = parts()
@@ -318,6 +376,59 @@ import Testing
         #expect(alone.round == nil && !server.requests.dropFirst(count).contains { $0.path.contains("round-context") })
     }
 
+    /// The sheet reads again on the project's other address while the old one still answers.
+    @Test func lateEvidenceAndALateThreadAreDropped() async throws {
+        let slow = try await laptop { request in
+            guard request.path.contains("/evidence") || request.path.contains("/messages") else { return nil }
+            Thread.sleep(forTimeInterval: 0.4)
+            return .init(json: request.path.contains("/evidence") ? Self.evidence(["old"], next: nil)
+                : #"{"messages":[{"message_id":"m0","author_alias":"Ethan","body":"Old."}],"has_more":false}"#)
+        }
+        let fast = try await laptop()
+        let page = await page(slow.base)
+        let sheet = page.task("build")
+        async let evidence: Void = sheet.readEvidence()
+        async let thread: Void = sheet.readThread()
+        try await Task.sleep(for: .milliseconds(100))
+        await page.open(in: project(fast.base))
+        await sheet.readEvidence()
+        await sheet.readThread()
+        await evidence
+        await thread
+        #expect(sheet.evidence?.sets.map(\.id) == ["e3", "e2"] && sheet.evidenceError == nil)
+        #expect(sheet.messages?.map(\.body) == ["Done."])
+    }
+
+    /// A new set comes in while the earlier page loads: the earlier page starts at the wrong set.
+    @Test func anEarlierPageOfAnOlderFirstPageIsDropped() async throws {
+        let more = TaskFlag(false)
+        let server = try await laptop { request in
+            guard more.isOn, request.path.hasSuffix("/evidence") else { return nil }
+            Thread.sleep(forTimeInterval: 0.3)
+            return .init(json: Self.evidence(["e5", "e4"], next: 4))
+        }
+        let sheet = await page(server.base).task("build")
+        await sheet.readEvidence()
+        more.isOn = true
+        async let refresh: Void = sheet.readEvidence()
+        try await Task.sleep(for: .milliseconds(100))
+        await sheet.loadEarlierEvidence()
+        await refresh
+        #expect(server.requests.contains { $0.path.contains("before_revision=3") })
+        #expect(sheet.evidence?.sets.map(\.id) == ["e5", "e4"] && sheet.evidence?.nextBeforeRevision == 4)
+    }
+
+    @Test func aThreadThatCouldNotBeReadIsReadWithRefresh() async throws {
+        let broken = TaskFlag(true)
+        let server = try await laptop { broken.isOn && $0.path.contains("/messages") ? .init(status: 503) : nil }
+        let sheet = await page(server.base).task("build")
+        await sheet.readThread()
+        #expect(sheet.messages == nil)
+        broken.isOn = false
+        await sheet.refresh()
+        #expect(sheet.messages?.map(\.body) == ["Done."])
+    }
+
     @Test func aMessageIsSentAsThePersonAndAFailedOneStaysInTheField() async throws {
         let broken = TaskFlag(true)
         let server = try await laptop { request in
@@ -349,6 +460,61 @@ import Testing
     }
 
     // MARK: open
+
+    private func show(_ view: some View, _ model: AppModel) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view.environment(model))
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    private func wait(until done: () -> Bool) async throws {
+        for _ in 0..<250 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    /// A notification can open the task page before the app knows who the person is in the project.
+    @Test func theTaskPageAsksAgainWhenThePersonBecomesKnown() async throws {
+        let server = try await laptop(listed: false)
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "workflow-task-\(UUID().uuidString)")!))
+        model.selectedContainer = project(server.base, human: nil)
+        let window = try show(NavigationStack { TaskDetailScreen(taskId: "lone") }, model)
+        defer { window.isHidden = true }
+        func people() -> [String] {
+            server.requests.filter { $0.path.contains("workflow-task-search") }.map { $0.header("X-Orcha-Local-Actor") ?? "nobody" }
+        }
+        try await wait { model.workflows.membership(of: "lone") == .none }
+        #expect(people() == ["nobody"])
+        model.selectedContainer = project(server.base)
+        try await wait { people().count == 2 && model.workflows.membership(of: "lone") == .none }
+        #expect(people() == ["nobody", "h1"] && model.workflows.membership(of: "lone") == .none)
+    }
+
+    /// The Verify and Plan sheets can show a task page; a workflow opens under them.
+    @Test(arguments: [true, false]) func aReviewSheetClosesWhenAWorkflowOpens(verify: Bool) async throws {
+        struct Host: View {
+            let task: TaskDto
+            let verify: Bool
+            @State private var shown = true
+
+            var body: some View {
+                Color.clear.sheet(isPresented: $shown) {
+                    if verify { VerifySheet(task: task) } else { PlanApprovalSheet(task: task) }
+                }
+            }
+        }
+        let task = try JSONDecoder().decode(TaskDto.self, from: Data(#"{"id":"lone","title":"Lone","status":"needs_verification"}"#.utf8))
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "workflow-task-\(UUID().uuidString)")!))
+        let old = model.selectedTab
+        defer { model.selectedTab = old }
+        let window = try show(Host(task: task, verify: verify), model)
+        defer { window.isHidden = true }
+        try await wait { window.rootViewController?.presentedViewController != nil }
+        try #require(window.rootViewController?.presentedViewController != nil)
+        model.openWorkflows(at: nil)
+        try await wait { window.rootViewController?.presentedViewController == nil }
+        #expect(window.rootViewController?.presentedViewController == nil)
+    }
 
     @Test func openTaskControlsShowsTheWorkflowsTabEachTime() {
         let model = AppModel()

@@ -85,8 +85,8 @@ private struct WorkflowTaskBody: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .task(id: Work(revision: sheet.task?.workRevision, evidence: sheet.task?.currentEvidenceSetId,
-                       address: model.selectedContainer?.baseUrl, human: model.humanId)) { await sheet.readEvidence() }
-        .task { await sheet.readThread() }
+                       address: sheet.page.project?.baseUrl, human: sheet.page.project?.humanAgentId)) { await sheet.readEvidence() }
+        .task(id: sheet.page.project?.baseUrl) { await sheet.readThread() }
     }
 
     private func name(_ id: String?) -> String? { model.snapshot?.agents.first { $0.id == id }?.alias }
@@ -125,13 +125,15 @@ private struct WorkflowTaskLine: View {
 
 private struct WorkflowTaskHeader: View {
     @Environment(\.palette) private var p
+    @ScaledMetric(relativeTo: .title3) private var glyph: CGFloat = 14
+    @ScaledMetric(relativeTo: .footnote) private var avatar: CGFloat = 20
     let task: WorkflowTaskDto
     let nameOf: (String?) -> String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: LSpace.s) {
-                LStatusGlyph(status: task.status)
+                LStatusGlyph(status: task.status, size: glyph)
                 WorkflowTaskLine(text: task.title, type: .title, color: p.text).accessibilityAddTraits(.isHeader)
             }
             WrapLayout(spacing: 6) {
@@ -140,7 +142,7 @@ private struct WorkflowTaskHeader: View {
                 }
                 ForEach(task.assigneeIds, id: \.self) { id in
                     HStack(spacing: 6) {
-                        LAvatar(name: nameOf(id) ?? "?", size: 20).accessibilityHidden(true)
+                        LAvatar(name: nameOf(id) ?? "?", size: avatar).accessibilityHidden(true)
                         WorkflowTaskLine(text: nameOf(id) ?? "Unknown", color: p.text2)
                     }
                 }

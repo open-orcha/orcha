@@ -128,7 +128,7 @@ enum PortalLinks {
             for m in urlRegex.matches(in: text, range: whole) {
                 var raw = ns.substring(with: m.range)
                 var length = m.range.length
-                while let last = raw.last, ")].,;:!?".contains(last) {
+                while let last = raw.last, ")].,;:!?*".contains(last) {
                     raw.removeLast()
                     length -= 1
                 }
