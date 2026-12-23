@@ -209,6 +209,34 @@ class SafeSavesContainerActionsTest {
     }
 
     @Test
+    fun aLateAnswerAfterLeavingToTheListIsDroppedAndOpeningAgainLoadsFresh() = runTest {
+        val alpha = stored("alpha", "http://alpha.local")
+        val vm = FakeNavActions(
+            this,
+            OrchaUiState(route = AppRoute.Workspace, containers = listOf(alpha), selectedContainer = alpha, snapshot = snap("alpha", "Alpha")),
+        )
+        vm.refreshSelected()
+        runCurrent()
+        assertTrue(vm._uiState.value.loading)
+
+        vm.showContainers()
+        runCurrent()
+        assertFalse(vm._uiState.value.loading, "the list does not wait for the project the person left")
+        vm.snapshotGates.first().second.complete(snap("alpha", "Alpha stale"))
+        runCurrent()
+        assertEquals(AppRoute.Containers, vm._uiState.value.route)
+        assertEquals("Alpha", vm._uiState.value.snapshot?.container?.name)
+
+        vm.openContainer("alpha")
+        runCurrent()
+        assertTrue(vm._uiState.value.loading)
+        vm.snapshotGates.forEach { it.second.complete(snap("alpha", "Alpha fresh")) }
+        advanceUntilIdle()
+        assertEquals("Alpha fresh", vm._uiState.value.snapshot?.container?.name)
+        assertFalse(vm._uiState.value.loading)
+    }
+
+    @Test
     fun lateFailoverFromOldProjectDoesNotSwitchSelectionBackOrOverwriteSnapshot() = runTest {
         val alpha = stored("alpha", "http://alpha-lan.local", remote = "http://alpha-ts.local")
         val beta = stored("beta", "http://beta.local")
