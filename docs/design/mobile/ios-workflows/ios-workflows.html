@@ -243,6 +243,17 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .ph.light{--tac:#C6C9FB}.ph.dark{--tac:#3F47B0}
 .toast.ios{white-space:normal;text-align:center;left:12px;right:12px;transform:none;border-radius:14px;padding:12px 16px}.toast.ios.act{text-align:left;padding:6px 6px 6px 16px}.ax .toast.ios{font-size:24px}
 .ax .toast.act{flex-wrap:wrap}
+.facts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0;font-size:.87em;color:var(--tx2)}
+.facts .tp{display:inline-flex;align-items:center;min-height:44px}
+.goal{color:var(--tx2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.goal.open{display:block}
+.lnk.sm2{display:flex;align-items:center;min-height:44px;font-size:.87em}
+.trow{display:flex;gap:10px;align-items:center;padding:10px 0;min-height:52px;border-top:1px solid var(--bd)}.trow:first-child{border-top:0}
+.trow .bd{flex:1;min-width:0}.trow .ti{overflow-wrap:anywhere}.trow .ti.ns{text-decoration:line-through}.trow .me{font-size:.87em;color:var(--tx2);margin:2px 0 4px;overflow-wrap:anywhere}
+.trow .chev{color:var(--mu)}.trow.wd .bd,.trow.wd .gl{opacity:1}
+.av.none{border-style:dashed;background:none}
+.dots{display:flex;gap:4px;margin:4px 0 2px}.dots i{width:8px;height:8px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd)}.dots i.d{background:var(--ac);border-color:var(--ac)}.dots i.c{background:color-mix(in srgb,var(--ac) 25%,var(--sf));border:2px solid var(--ac)}
+.brk{border-left-color:var(--ac)}
+.ax .trow{flex-wrap:wrap}
 /*PAGE-CSS-MORE*/
 </style></head>
 <body>
@@ -396,6 +407,26 @@ const PAUSED = "This project is paused or stopped on the laptop — resume it th
 const hidCard = (title, was, by, o = {}) => `<div class="card"><div style="font-weight:650">${title}</div><div class="ln m">Was ${was}</div><div class="ln q">${by}</div><div class="fr">${btn("Restore", "", o.off)}</div>${o.reason ? ln(o.reason, "q") : ""}</div>`;
 const hidTab = (inner, o = {}) => ({ nav: nav("Workflows", "Hidden workflows"), body: inner, tabs: "Workflows", overlay: o.overlay || "" });
 
+/* ---------- board 2: the workflow page ---------- */
+const moreBtn = (off) => `<span class="ib" role="button" aria-label="More workflow actions" data-tap>${I.more}</span>`;
+const pageNav = (title = "Ship comments on…") => nav("Workflows", title, title === "Workflow" ? "" : moreBtn());
+const GOAL = "People can comment on a task from the phone and the web. A comment shows on the task thread, alerts the people of the task and can hold one picture.";
+const pageHead = (o = {}) => `<div class="h2">Ship comments on tasks</div>
+  <div class="facts">${sg("run")}<span>Active</span>${av("Kedar")}<span>Kedar</span>${tag("Serial")}<span>3/7 tasks · 1/2 objectives</span><span class="tp"${o.frozen ? "" : " data-tap"}>${tag("Goal needs acceptance", "wa")}</span><span>Agent turns 12 of 40</span></div>
+  <div class="goal${o.open ? " open" : ""}">${GOAL}</div><span class="lnk sm2">${o.open ? "Show less" : "Show more"}</span>
+  <div class="fr" style="margin-bottom:10px">${`<span class="bt w ${o.frozen || o.reason ? "off" : "pr"}"${o.frozen || o.reason ? ' aria-disabled="true"' : ""}>${o.primary || "Finish checklist"}</span>`}</div>${o.reason ? ln(o.reason, "q") : ""}`;
+const PILLS = (on = "Tasks") => seg(["Tasks 4", "Route", "Review 2/5", "Activity"], on);
+const trow = (g, title, sub, tags, who, o = {}) => `<div class="trow" data-tap>${sg(g)}<div class="bd"><div class="ti${o.ns ? " ns" : ""}">${title}</div><div class="me">${sub}</div><div class="tags">${tags.map(([t, c]) => tag(t, c)).join("")}</div></div>${who ? av(who) : '<span class="av none" aria-label="Unassigned"></span>'}<span class="chev">›</span></div>`;
+const T_PLAN = trow("done", "Write the API plan", "Accepted", [["Autonomy OFF"]], "Informer");
+const T_BUILD = trow("run", "Build the comments API", "Running · Round 2", [["Autonomy OFF"]], "Ethan");
+const T_REVIEW = trow("wait", "Review the API", "Waiting for Build the comments API · Round 2 · Waiting for Build the comments API.", [["Autonomy OFF"]], "Code Reviewer");
+const T_NOTES = trow("wait", "Write the release notes", "Waiting for Review the API · Waiting for Review the API.", [["Autonomy ON"]], null);
+const bracket = (name, sentence, done, max, rows) => `<div class="brk"><div style="font-weight:650">${name}</div><div class="bl">${sentence}</div><div class="dots" aria-hidden="true">${Array.from({ length: max }, (_, i) => `<i class="${i < done ? "d" : i === done ? "c" : ""}"></i>`).join("")}</div>${rows}</div>`;
+const LOOP = bracket("Build and review", "Round 2 of 5 · exits when Review the API reports Passed · then asks Kedar", 1, 5, T_BUILD + T_REVIEW);
+const taskList = () => T_PLAN + LOOP + T_NOTES;
+const page = (inner, o = {}) => ({ nav: pageNav(o.title), body: inner, tabs: "Workflows", overlay: o.overlay || "", scroll: o.scroll });
+const READONLY = "Only this workflow’s owner can make these changes.";
+
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
@@ -447,6 +478,33 @@ const BOARDS = [
     "offline": [(p) => hidTab(hidCard("Old pricing page", "Completed", "Hidden by Kedar · 2d") + hidCard("Spike: voice notes", "Paused", "Hidden by someone · 3h")), "Laptop not reachable: the rows from the last read stay, with no banner. A tap on Restore that cannot read the workflow does nothing, as on Android."],
   } },
 /*B1*/
+/* ===== board 2: the workflow page ===== */
+{ id: "page", title: "Workflow page: header, loading, load error, stale, read-only", rows: "340. Workflow detail header · 341. Detail loading, load error, stale and read-only reason",
+  src: "<code>ui/screens/WorkflowDetailScreen.kt:109-141</code> (states), <code>:203-278</code> (top row and header), <code>:168-179</code> (the four parts); labels in <code>domain/WorkflowLogic.kt:66-126</code>.",
+  api: "<code>GET /api/workflows/{wid}</code>: every field of the header, <code>available_actions</code> with a reason for each action that is off, and <code>capability</code> for the read-only reason.",
+  a11y: "The title is the screen heading. Facts are read in order: status, owner, mode, counts, goal state, agent turns. \"Goal needs acceptance\" is a button, 44 pt tall. Show more is a button, 44 pt, with the expanded or collapsed state. The main button is 44 pt and full width. Largest text: facts wrap, the bar title stays one line, the main button stays full width.",
+  notes: "A tap on a card pushes this page; Back goes to the list. The bar shows the workflow title and the More button (board actions). Pull down to refresh. Under the header, in this order when present: the stale banner, the read-only reason, the save notice (board unclear-save), the owner bar and the \"need your input\" strip (board input), then four parts: Tasks, Route, Review, Activity. The page opens on Tasks. The main button is the one action the server marks as next: Review start, Resume workflow, or Finish checklist.",
+  states: {
+    content: [(p) => page(pageHead() + PILLS() + taskList()), "An active workflow. Header: title, status, owner, Serial or Parallel, accepted tasks and objectives, the goal state, agent turns used, two lines of the goal with Show more, and the main button."],
+    "goal open": [(p) => page(pageHead({ open: true }) + PILLS() + T_PLAN), "After Show more: the full goal and Show less. The control shows only when the goal is longer than two lines."],
+    loading: [(p) => page(sk(3), { title: "Workflow" }), "Opened from a link or from Home with nothing loaded: the bar title is \"Workflow\", no More button, three grey blocks. Opened from the list, the page draws at once from the list's copy and this state does not show."],
+    "error: cannot load": [(p) => page(empty("Can't load this workflow", "Could not reach Orcha. Check your connection and try again.", ["Retry"]), { title: "Workflow" }), "The first read failed (also the offline state with nothing loaded). The sentence is the error text: no answer in 15 seconds or no network gives this one; an ended sign-in gives \"Sign in again to reach this project.\"; a server fault gives the server's sentence."],
+    "offline and stale": [(p) => page(pageHead({ frozen: true }) + banner("wa", STALE, "Retry") + PILLS() + taskList(), { scroll: p.ax ? ".bn" : "" }), "A refresh failed after the page was shown. The page stays, under a Retry banner. The main button, the goal state button and every action are off until a refresh works; the More list shows each action with \"Wait for the current save to finish.\" Rows still open. Android also draws the task rows at 55%; the iPhone does not (README, differences)."],
+    "read-only: not the owner": [(p) => page(pageHead({ reason: "Only this workflow’s owner can make this change.", primary: "Resume workflow" }) + banner("in", READONLY) + PILLS() + taskList(), { scroll: p.ax ? ".fr" : "" }), "The server says this person cannot change the workflow: an info banner gives the reason. Each control that is off has the server's reason next to it: under the main button, and in each row of the More list."],
+    "read-only: no paired person": [(p) => page(pageHead({ reason: "Choose a current human member of this project to make this change." }) + banner("in", "Choose a current human member of this project to change workflows.") + PILLS() + T_PLAN, { scroll: p.ax ? ".fr" : "" }), "The phone has no acting person for this project. Reading works; every change is off with this reason."],
+  } },
+{ id: "page-tasks", title: "Workflow page: Tasks part with the repeat group", rows: "342. Tasks segment with repeat-group bracket",
+  src: "<code>ui/screens/WorkflowDetailScreen.kt:299-409</code>; bracket rule in <code>domain/WorkflowLogic.kt:341-365</code>; status words from the server (<code>workflow_scheduling.py</code>, <code>task_display</code>).",
+  api: "<code>GET /api/workflows/{wid}</code>: <code>tasks</code> (with <code>display_state</code>, <code>blockers</code>, <code>round</code>, <code>autonomy</code>) and <code>repeat_groups</code>.",
+  a11y: "A task row is one button, 52 pt or more: name = title, status words, tags, assignees. A task that was not selected has the tag \"Not selected\" as well as the line through its title. The repeat group is a group with the name of the loop; the round dots are decoration, the sentence gives the same numbers. Largest text: the picture and the arrow move under the text.",
+  notes: "Rows are in the server's order. A row shows the status glyph, the title (two lines at most), a line of status words joined with \" · \" (the server's label, the round, the first blocker, the lost-worker time, who withdrew it), the tags (Autonomy, the warning, Not selected) and up to two assignee pictures. Rows of one repeat group that follow each other share a bracket: a line in the accent colour at the left, the name of the group, one sentence and one dot for each round. A tap on a row opens the task sheet (board task-sheet).",
+  states: {
+    content: [(p) => page(PILLS() + taskList()), "Four tasks. Build and Review are one repeat group in round 2 of 5: one dot filled for the finished round, one ringed for the current round."],
+    "before the first round": [(p) => page(PILLS() + T_PLAN.replace("Accepted", "Running").replace(SG.done, SG.run) + bracket("Build and review", "Up to 5 rounds · exits when Review the API reports Passed · then asks Kedar", -1, 5, trow("wait", "Build the comments API", "Waiting for Write the API plan · Waiting for Write the API plan.", [["Autonomy OFF"]], "Ethan") + trow("wait", "Review the API", "Waiting for Build the comments API · Waiting for Build the comments API.", [["Autonomy OFF"]], "Code Reviewer"))), "The loop has not started: the sentence starts with \"Up to 5 rounds\" and no dot is filled."],
+    "warning, withdrawn, not selected": [(p) => page(PILLS() + trow("run", "Build the comments API", "Running · Round 2", [["Autonomy OFF"], ["Released without stop confirmation: the worker may still be running outside Orcha.", "wa"]], "Ethan") + trow("cancel", "Draft the launch post", "Withdrawn by Kedar: Not needed for this release · Withdrawn by Kedar", [["Autonomy ON"]], "Informer") + trow("ready", "Translate the release notes", "Not selected", [["Autonomy OFF"], ["Not selected"]], null, { ns: true })), "A task whose worker was released without a confirmed stop has the warning tag. A withdrawn task says who withdrew it. A task that the route did not select has a line through its title and the tag Not selected; it is drawn outside the bracket."],
+    empty: [(p) => page(seg(["Tasks 0", "Route", "Review 0/5", "Activity"], "Tasks") + empty("No tasks yet", "Add new or existing tasks from the ⋯ menu.")), "A workflow with no tasks."],
+    "offline and stale": [(p) => page(banner("wa", STALE, "Retry") + PILLS() + taskList()), "Stale data: the rows stay and still open the task sheet; in the sheet every action is off."],
+  } },
 /*B2*/
 /* ===== board 3, part 1: the workflow task sheet (row 347) ===== */
 { id: "task-sheet", title: "Workflow task sheet: state, round, actions, prerequisites, acceptance, authority", rows: "347. Workflow task sheet: state, round, prerequisites, acceptance, authority",
