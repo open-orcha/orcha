@@ -318,12 +318,24 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
 
 fun openContainer(id: String) {
     val selected = _uiState.value.containers.firstOrNull { it.id == id } ?: return
+    val switching = _uiState.value.selectedContainer?.id != id
     val touched = selected.copy(lastOpenedAt = System.currentTimeMillis())
-    val containers = store.upsert(touched)
+    val containers = persistContainer(touched)
+    if (switching) cancelRunStream()
     _uiState.update {
         it.copy(
             containers = containers,
             selectedContainer = touched,
+            snapshot = if (switching) null else it.snapshot,
+            selectedTask = if (switching) null else it.selectedTask,
+            selectedRequest = if (switching) null else it.selectedRequest,
+            selectedAgent = if (switching) null else it.selectedAgent,
+            selectedRun = if (switching) null else it.selectedRun,
+            taskMessages = if (switching) emptyList() else it.taskMessages,
+            taskRuns = if (switching) emptyList() else it.taskRuns,
+            agentRuns = if (switching) emptyList() else it.agentRuns,
+            conversation = if (switching) null else it.conversation,
+            turns = if (switching) emptyList() else it.turns,
             route = AppRoute.Workspace,
             selectedTab = WorkspaceTab.Home,
             error = null,
@@ -336,23 +348,27 @@ fun openContainer(id: String) {
 
 override fun refreshSelected() {
     val selected = _uiState.value.selectedContainer ?: return
+    fun isStillSelected(st: OrchaUiState = _uiState.value): Boolean =
+        st.selectedContainer?.id == selected.id && st.route != AppRoute.Containers
+
     scope.launch {
-        _uiState.update { it.copy(loading = true, error = null) }
+        _uiState.update { st -> if (isStillSelected(st)) st.copy(loading = true, error = null) else st }
         runCatching {
-            api.getSnapshot(selected.baseUrl, selected.id)
+            fetchContainerSnapshot(selected.baseUrl, selected.id)
         }.onSuccess { snapshot ->
+            if (!isStillSelected()) return@onSuccess
             val human = snapshot.agents.firstOrNull { it.kind == "human" }
             val upgraded = if (selected.humanAgentId == null && human != null) {
                 selected.copy(humanAgentId = human.id, humanAlias = human.alias)
             } else {
                 selected
             }
-            if (upgraded != selected) {
-                val containers = store.upsert(upgraded)
-                _uiState.update { it.copy(containers = containers, selectedContainer = upgraded) }
-            }
+            val updatedContainers = if (upgraded != selected) persistContainer(upgraded) else null
             _uiState.update { state ->
+                if (!isStillSelected(state)) return@update state
                 state.copy(
+                    containers = updatedContainers ?: state.containers,
+                    selectedContainer = if (upgraded != selected) upgraded else state.selectedContainer,
                     snapshot = snapshot,
                     selectedTask = state.selectedTask?.let { task -> snapshot.tasks.firstOrNull { it.id == task.id } ?: task },
                     selectedRequest = state.selectedRequest?.let { request -> snapshot.requests.firstOrNull { it.id == request.id } ?: request },
@@ -361,6 +377,7 @@ override fun refreshSelected() {
                 )
             }
         }.onFailure { err ->
+            if (!isStillSelected()) return@onFailure
             attemptRemoteFailover(selected, err)
         }
     }

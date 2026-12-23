@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui
 
+import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.StoredContainer
 import kotlinx.coroutines.flow.update
 
@@ -11,6 +12,13 @@ import kotlinx.coroutines.flow.update
  * the reachable one again.
  */
 internal interface ContainerFailoverActions : OrchaViewModelAccess {
+
+/** Seam for fetching a container snapshot so stale-response race tests can gate arrival order. */
+suspend fun fetchContainerSnapshot(baseUrl: String, containerId: String): ContainerSnapshot =
+    api.getSnapshot(baseUrl, containerId)
+
+/** Seam for persisting a container update so unit tests do not require SharedPreferences. */
+fun persistContainer(container: StoredContainer): List<StoredContainer> = store.upsert(container)
 
 /** Settings "Add remote…" (iOS §6 parity): set (or clear, null) a container's failover address. */
 fun setRemoteUrl(id: String, url: String?) {
@@ -30,19 +38,32 @@ fun setRemoteUrl(id: String, url: String?) {
  * second address is configured, try it and SWAP it to primary on success. Symmetric:
  * this also swaps back to LAN once the remote path is the one that's dead, since the
  * failing address always ends up in `remoteBaseUrl` after a swap.
+ *
+ * Stale-response guard (row 32): if the user switched projects or left to the projects
+ * list while the request was in flight, drop the late answer so it never overwrites the
+ * new project's data or switches `selectedContainer` back to the old project.
  */
 suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throwable) {
+    fun isStillSelected(st: OrchaUiState = _uiState.value): Boolean =
+        st.selectedContainer?.id == selected.id && st.route != AppRoute.Containers
+
+    if (!isStillSelected()) return
     val remote = selected.remoteBaseUrl
     if (remote.isNullOrBlank()) {
-        _uiState.update { it.copy(loading = false, error = friendlyConnectionError(primaryError)) }
+        _uiState.update { st ->
+            if (!isStillSelected(st)) st
+            else st.copy(loading = false, error = friendlyConnectionError(primaryError))
+        }
         return
     }
-    runCatching { api.getSnapshot(remote, selected.id) }
+    runCatching { fetchContainerSnapshot(remote, selected.id) }
         .onSuccess { snapshot ->
+            if (!isStillSelected()) return@onSuccess
             val swapped = selected.copy(baseUrl = remote, remoteBaseUrl = selected.baseUrl)
-            val containers = store.upsert(swapped)
-            _uiState.update {
-                it.copy(
+            val containers = persistContainer(swapped)
+            _uiState.update { st ->
+                if (!isStillSelected(st)) st
+                else st.copy(
                     containers = containers,
                     selectedContainer = swapped,
                     snapshot = snapshot,
@@ -53,7 +74,10 @@ suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throw
             }
         }
         .onFailure {
-            _uiState.update { it.copy(loading = false, error = friendlyConnectionError(primaryError)) }
+            _uiState.update { st ->
+                if (!isStillSelected(st)) st
+                else st.copy(loading = false, error = friendlyConnectionError(primaryError))
+            }
         }
 }
 

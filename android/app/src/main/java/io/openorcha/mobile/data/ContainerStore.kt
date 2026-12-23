@@ -61,6 +61,16 @@ class ContainerStore(context: Context) {
         return next
     }
 
+    /**
+     * Cloud multi-project: disconnecting a project removes its whole server connection —
+     * every project sharing the same base URL (matching iOS `ContainerStore.removeConnection(of:)`).
+     */
+    fun removeConnection(id: String): List<StoredContainer> {
+        val next = removeConnectionFrom(load(), id)
+        save(next)
+        return next
+    }
+
     /** Rename is LOCAL ONLY (flow 04): edits the phone's display name, never the server. */
     fun rename(id: String, displayName: String): List<StoredContainer> {
         val next = load().map { if (it.id == id) it.copy(displayName = displayName) else it }
@@ -108,9 +118,15 @@ class ContainerStore(context: Context) {
         prefs.edit().putString(SKIN_KEY, skin).apply()
     }
 
-    private companion object {
-        const val KEY = "containers"
-        const val THEME_KEY = "theme_mode"
-        const val SKIN_KEY = "skin_mode"
+    companion object {
+        private const val KEY = "containers"
+        private const val THEME_KEY = "theme_mode"
+        private const val SKIN_KEY = "skin_mode"
+
+        /** Pure removal rule for [removeConnection]: drops every project sharing [id]'s base URL. */
+        internal fun removeConnectionFrom(all: List<StoredContainer>, id: String): List<StoredContainer> {
+            val base = all.firstOrNull { it.id == id }?.baseUrl ?: return all
+            return all.filterNot { it.baseUrl == base }
+        }
     }
 }

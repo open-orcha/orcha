@@ -341,7 +341,7 @@ fun SettingsScreen(
                         DeviceCard(
                             group = g,
                             onOpen = { onOpen(g.primary.id) },
-                            onForget = { g.ids.forEach(onForget) },
+                            onForget = { onForget(g.primary.id) },
                             onToken = { tokenDialogFor = g },
                             onRemote = { remoteDialogFor = g },
                         )
