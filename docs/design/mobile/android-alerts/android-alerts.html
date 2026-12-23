@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Android alerts and alert settings: screen mockups</title>
+<meta name="viewport" content="width=device-width">
+<!--
+  Mockups for docs/design/mobile/android-alerts/README.md. Open in a browser; every board is drawn by the script below.
+  One board = one row of the Android and iPhone parity table. Rows = states.
+  Columns = Android light, Android dark, Android light at the largest text, Android dark at the largest text.
+  The base styles are the ones of docs/design/mobile/quality/quality.html (the apps' Linear skin tokens).
+  Add ?board=<id> to the address to show one board (the render script uses this).
+-->
+<style>
+/* base: copied from docs/design/mobile/quality/quality.html (phone frame + Linear tokens + components) */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif}
+.intro{padding:28px 32px 6px;max-width:1300px}.intro h1{font-size:22px;color:#f2f3f5;font-weight:750}
+.intro p{font-size:13px;color:#a2a6ae;margin-top:6px;line-height:1.55}
+.board{padding:26px 32px 40px;border-top:1px solid #23252a}
+.bh{max-width:1720px;margin-bottom:16px}.bh h2{font-size:19px;color:#f2f3f5;font-weight:750}
+.bh .id{display:inline-block;font:600 12px/20px Inter,sans-serif;background:#5E6AD2;color:#fff;border-radius:5px;padding:0 7px;margin-right:8px;vertical-align:2px}
+.bh dl{display:grid;grid-template-columns:118px 1fr;gap:3px 12px;margin-top:10px;font-size:12.5px;line-height:1.5}
+.bh dt{color:#8A8F98;font-weight:600}.bh dd{color:#c9ccd2}.bh code{font:12px "SF Mono",Menlo,monospace;color:#b9bdf9}
+.grid{display:grid;grid-template-columns:150px 393px 393px 412px 412px;gap:18px 18px;align-items:start}
+.colh{font-size:12px;font-weight:700;color:#8A8F98;text-transform:uppercase;letter-spacing:.6px}
+.rowh{font-size:13px;font-weight:700;color:#f2f3f5;padding-top:8px}.rowh small{display:block;font-weight:400;font-size:11.5px;color:#a2a6ae;line-height:1.45;margin-top:5px}
+
+/* ---------- phone frame + Linear tokens ---------- */
+.ph{position:relative;overflow:hidden;height:640px;background:var(--bg);color:var(--tx);font-size:15px;line-height:1.38;
+ box-shadow:0 14px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;font-family:Inter,-apple-system,system-ui,sans-serif}
+.ph.ios{width:393px;border-radius:38px;border:1px solid #33353b}
+.ph.android{width:412px;border-radius:24px;border:1px solid #33353b}
+.ph.light{--bg:#F4F4F5;--sf:#FFFFFF;--sf2:#F7F7F8;--bd:#E6E6E9;--tx:#1C1D1F;--tx2:#4E525A;--mu:#62666E;--fa:#6D7077;--ac:#505AC9;--aci:#FFFFFF;--pf:#5E6AD2;
+ --ok:#187A4C;--in:#1A68BA;--wa:#955500;--da:#C23434;--vi:#6E56CF;--sysred:#FF3B30;--bdi:#FFFFFF;--inv:#1C1D1F;--invt:#EEEFF1;--tint:10%}
+.ph.dark{--bg:#0E0F10;--sf:#151618;--sf2:#1C1D21;--bd:#25262A;--tx:#EEEFF1;--tx2:#B4B7BE;--mu:#8A8F98;--fa:#82868D;--ac:#8D93F7;--aci:#0E0F10;--pf:#5E6AD2;
+ --ok:#4CB782;--in:#4EA7FC;--wa:#E2A336;--da:#EE7070;--vi:#A78BFA;--sysred:#FF453A;--bdi:#0E0F10;--inv:#EEEFF1;--invt:#1C1D1F;--tint:14%}
+.ph.ios.ax{font-size:41px}.ph.android.ax{font-size:30px}
+.sb{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;height:50px;font-size:15px;font-weight:600}
+.android .sb{height:30px;padding:0 18px;font-size:13px;font-weight:500}
+.sb .isl{width:110px;height:30px;border-radius:16px;background:#000}
+.nb{flex:none;display:flex;align-items:center;height:44px;padding:0 8px;font-size:17px;position:relative;border-bottom:1px solid var(--bd);background:var(--bg)}
+.ios .nb .bk{color:var(--ac);min-width:92px;min-height:44px;display:flex;align-items:center;padding-left:6px}
+.ios .nb b{position:absolute;left:0;right:0;text-align:center;font-weight:650;pointer-events:none}
+.ios .nb .tr{margin-left:auto;color:var(--ac);min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;z-index:1}
+.android .nb{height:64px;padding:0 4px;font-size:21px}
+.android .nb .bk{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px}
+.android .nb b{font-weight:500;margin-left:6px}
+.android .nb .tr{margin-left:auto;min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;color:var(--tx2);padding:0 10px;font-size:15px}
+.hh{flex:none;padding:6px 16px 8px;display:flex;align-items:center;gap:8px}.hh b{font-size:1.75em;font-weight:750;letter-spacing:-.3px}
+.ct{flex:1;overflow:hidden;padding:10px 16px 16px;position:relative}
+.ct.flush{padding:0}
+.tb{flex:none;display:flex;justify-content:space-around;border-top:1px solid var(--bd);background:var(--sf);padding:6px 4px 22px;font-size:10.5px;color:var(--mu)}
+.android .tb{padding:10px 4px 16px;font-size:12px}
+.tb span{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px;min-height:44px}.android .tb span{min-height:48px}
+.tb i{width:22px;height:22px;border-radius:6px;border:2px solid currentColor;display:block;opacity:.9}
+.android .tb span.on i{background:color-mix(in srgb,var(--ac) 22%,transparent);border-color:var(--ac);width:56px;border-radius:12px}
+.tb span.on{color:var(--ac);font-weight:650}
+.tbb{position:absolute;top:-4px;left:calc(50% + 4px);min-width:18px;height:18px;border-radius:9px;background:var(--da);color:var(--bdi);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+/* text */
+.h2{font-size:1.35em;font-weight:720;line-height:1.22;letter-spacing:-.2px}
+.t2{color:var(--tx2)}.mu{color:var(--mu)}.fa{color:var(--fa)}.sm{font-size:.87em}.xs{font-size:.8em}
+.sec{display:flex;align-items:center;gap:8px;font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:14px 0 6px}
+.sec .n{background:var(--sf2);border:1px solid var(--bd);border-radius:999px;padding:0 7px;letter-spacing:0;color:var(--tx2)}
+.sec .lk{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--ac);font-weight:600}
+.lnk{color:var(--ac);font-weight:600}
+/* cards, rows */
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.card.stub{border-style:dashed;color:var(--mu);font-size:.85em;padding:10px 14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:650}.ch.hd{min-height:44px}.android .ch.hd{min-height:48px}.ch .chev{margin-left:auto;color:var(--mu);font-size:1.1em}
+.kv{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:44px;border-top:1px solid var(--bd);padding:6px 0}
+.android .kv{min-height:48px}
+.kv:first-of-type{border-top:0}.kv .k{flex:1 1 9em}.kv .v{font-weight:700;font-variant-numeric:tabular-nums}.kv .chev{color:var(--mu)}
+.list{background:var(--sf);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--bd);min-height:52px}
+.android .row{min-height:56px}
+.row:first-child{border-top:0}.row .gl{margin-top:.18em}
+.row .bd{flex:1;min-width:0}.row .ti{font-weight:600;overflow-wrap:break-word}.row .me{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row .rt{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}.row .chev{color:var(--mu);align-self:center}
+.ax .row{flex-wrap:wrap}.ax .row .chev{order:2}.ax .row .rt:empty{display:none}
+.ax .row .rt{order:3;flex-basis:100%;flex-direction:row;justify-content:flex-start;align-items:center;padding-left:calc(1.05em + 10px)}.ax .row:not(:has(> .gl)) .rt{padding-left:0}
+.ax .hh{flex-wrap:wrap}.ax .opt{grid-template-columns:repeat(2,1fr)}
+.ax .sh{top:54px;max-height:none;border-radius:14px 14px 0 0}.ax .acts{flex-direction:column}.ax .acts .bt{flex:none;width:100%}
+.ax .shh{flex-direction:column;align-items:flex-start;gap:4px}.ax .shh b{text-align:left}.ax.ios .shh .lnk{font-size:17px;min-height:44px;display:flex;align-items:center}
+.ax .sh .acts{position:absolute;left:0;right:0;bottom:0;margin:0;padding:10px 16px 26px;background:var(--sf);border-top:1px solid var(--bd)}
+.ax .ast,.ax .asm{font-size:24px}.ax .asb{font-size:30px;min-height:76px}
+.gl{display:inline-flex;flex:none;width:1.05em;height:1.05em;vertical-align:-.15em}.gl svg{width:100%;height:100%;display:block}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:.78em;font-weight:600;border-radius:5px;padding:1px 6px;white-space:nowrap;max-width:100%;min-width:0;vertical-align:middle;
+ color:var(--tx2);background:var(--sf2);border:1px solid var(--bd)}
+.tag::before{content:"";flex:none;width:.5em;height:.5em;border-radius:50%;background:var(--c)}.tag.t-mu::before{display:none}
+.tag .tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.me .tag,.sm .tag{font-size:.92em}
+.t-ok{--c:var(--ok)}.t-da{--c:var(--da)}.t-wa{--c:var(--wa)}.t-in{--c:var(--in)}.t-vi{--c:var(--vi)}.t-mu{--c:var(--mu)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* segmented pill row (LSegmented) + chips (LChip) */
+.seg{display:flex;gap:5px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}.ax .seg{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.seg span{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 11px;border-radius:999px;border:1px solid var(--bd);background:var(--sf);color:var(--tx2);font-weight:600;font-size:.93em}
+.android .seg span{min-height:48px;min-width:48px}
+.seg span.on{background:var(--ac);border-color:var(--ac);color:var(--aci)}
+.chips{display:flex;gap:6px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}
+.chips span{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx2);font-size:.87em;font-weight:550}
+.android .chips span{min-height:48px;min-width:48px}
+.chips span.on{border-color:var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+/* buttons */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:8px;font-weight:650;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);text-align:center}
+.android .bt{min-height:48px}
+.bt.pr{background:var(--pf);border-color:var(--pf);color:#fff}
+.bt.dg{color:var(--da);background:var(--sf2)}
+.bt.off{color:var(--mu);background:var(--sf2);border-style:dashed}
+.bt.w{display:flex;width:100%}
+.bar{flex:none;display:flex;gap:8px;padding:10px 16px 26px;border-top:1px solid var(--bd);background:var(--sf);flex-wrap:wrap}
+.android .bar{padding-bottom:18px}
+.bar .bt{flex:1 1 8em}
+.hint{font-size:.8em;color:var(--mu);flex-basis:100%;margin-top:-2px}
+/* states */
+.sk{background:var(--sf2);border-radius:6px;height:12px;margin:8px 0}
+.sk.b{height:18px;width:60%}.sk.c{height:70px;border-radius:10px}
+.empty{text-align:center;padding:60px 20px 20px}.empty .ei{width:44px;height:44px;margin:0 auto 12px;border-radius:12px;background:var(--sf2);border:1px solid var(--bd)}
+.empty b{display:block;font-size:1.08em;margin-bottom:6px}.empty p{color:var(--tx2);font-size:.92em}.empty .bt{margin-top:16px}
+.bn{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.9em;
+ background:color-mix(in srgb,var(--c) var(--tint),var(--sf));border:1px solid color-mix(in srgb,var(--c) 35%,var(--sf))}
+.bn .bx{flex:1 1 12em;color:var(--tx)}.bn .bt{min-height:44px;font-size:.95em}.android .bn .bt{min-height:48px}
+.bn.wa{--c:var(--wa)}.bn.da{--c:var(--da)}.bn.in{--c:var(--in)}
+.bn .ic{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--c)}
+.stale{font-size:.8em;color:var(--mu);margin:2px 0 8px}
+.spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent}
+/* overlays */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.38);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--sf);border-radius:14px 14px 0 0;padding:8px 16px 26px;max-height:88%;overflow:hidden}
+.android .sh{border-radius:28px 28px 0 0;background:var(--sf)}
+.sh .grab{width:36px;height:5px;border-radius:3px;background:var(--bd);margin:0 auto 8px}
+.android .sh .grab{width:32px;height:4px;background:var(--mu);opacity:.5}
+.shh{display:flex;align-items:center;min-height:44px;margin-bottom:6px}.shh b{flex:1;text-align:center;font-size:1.05em}.shh .lnk{min-width:64px;min-height:44px;display:flex;align-items:center;font-weight:500}
+.android .shh b{text-align:left;font-size:1.3em;font-weight:500}
+.fld{border:1px solid var(--bd);background:var(--sf2);border-radius:8px;padding:10px 12px;min-height:44px;margin:4px 0 4px}
+.android .fld{min-height:56px;border-radius:6px;background:transparent;border-color:var(--mu)}
+.fld.ta{min-height:96px}.fld.err{border-color:var(--da)}.fld .ph2{color:var(--mu)}
+.lbl{font-size:.82em;font-weight:650;color:var(--tx2);margin-top:10px}
+.err{color:var(--da);font-size:.85em}
+.opt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.opt span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);font-weight:600;font-size:.9em}
+.android .opt span{min-height:48px}.opt span.on{border:2px solid var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+.acts{display:flex;gap:8px;margin-top:12px}.acts .bt{flex:1}
+.android .acts{justify-content:flex-end}.android .acts .bt{flex:none}
+.as{position:absolute;left:10px;right:10px;bottom:28px;z-index:6;display:flex;flex-direction:column;gap:8px}
+.asg{background:var(--sf);border-radius:14px;overflow:hidden;text-align:center}
+.ast{font-size:13px;font-weight:600;color:var(--mu);padding:14px 16px 2px}.asm{font-size:13px;color:var(--mu);padding:0 16px 12px}
+.asb{font-size:20px;min-height:57px;display:flex;align-items:center;justify-content:center;border-top:1px solid var(--bd);color:#007AFF}
+.dark .asb{color:#0A84FF}.asb.de{color:var(--sysred)}.asb.b{font-weight:600}
+.dlg{position:absolute;left:28px;right:28px;top:30%;z-index:6;background:var(--sf2);border-radius:28px;padding:24px}
+.dlg b{display:block;font-size:1.45em;font-weight:500;margin-bottom:12px}.dlg p{color:var(--tx2);font-size:.95em}
+.toast{position:absolute;z-index:7;left:50%;transform:translateX(-50%);background:var(--inv);color:var(--invt);font-size:.9em;font-weight:600;white-space:nowrap}
+.toast.ios{bottom:118px;border-radius:999px;padding:10px 18px}
+.toast.android{bottom:88px;left:16px;right:16px;transform:none;border-radius:6px;padding:14px 16px;font-weight:500;white-space:normal;display:flex;justify-content:space-between}
+/* screenshots */
+.thumbs{display:flex;gap:8px;overflow:hidden}
+.shot{flex:none;width:88px;height:168px;border-radius:10px;border:1px solid var(--bd);background:#FAFAFB;position:relative;overflow:hidden}
+.shot i{position:absolute;left:8px;right:8px;height:6px;border-radius:3px;background:#D9DADF}
+.shot .b{position:absolute;left:10px;right:10px;bottom:16px;height:16px;border-radius:5px;background:#C4C6CC}
+.shot .q{position:absolute;left:22px;top:44px;width:44px;height:44px;border:4px dashed #6b6f78}
+.shot.x{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--sf2);color:var(--tx2);font-size:.78em;text-align:center;padding:8px}
+.vw{background:#000;color:#fff}
+.vw .vt{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:52px;font-size:17px}
+.vw .vt span{min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center}
+.vw .stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.vw .big{width:250px;height:470px;border-radius:14px;background:#FAFAFB;position:relative;overflow:hidden}
+.vw .big i{position:absolute;left:18px;right:18px;height:12px;border-radius:6px;background:#D9DADF}
+.vw .big .b{position:absolute;left:22px;right:22px;bottom:40px;height:40px;border-radius:10px;background:#C4C6CC}
+.vw .big .q{position:absolute;left:65px;top:120px;width:120px;height:120px;border:8px dashed #6b6f78}
+.vw .cap{flex:none;text-align:center;font-size:14px;color:#E6E6E9;padding:8px 16px 4px}
+.vw .dots{flex:none;display:flex;gap:7px;justify-content:center;align-items:center;min-height:48px;padding:0 0 18px}.vw .dots i{width:7px;height:7px;border-radius:50%;background:#6b6f78}.vw .dots i.on{background:#fff}
+/* lock screen */
+.lock{background:linear-gradient(160deg,#3b3f7a,#1c1d2f 60%,#0e0f10)}
+.lock .clock{text-align:center;color:#fff;font-size:76px;font-weight:300;margin-top:20px}.lock .date{text-align:center;color:#e8e8ee;font-size:18px}
+.nt{margin:12px 10px 0;border-radius:20px;padding:12px 14px;background:rgba(245,245,247,.86);color:#1C1D1F;font-size:15px}
+.android .nt{border-radius:24px;background:#F2F2F7}
+.nt .nh{display:flex;align-items:center;gap:6px;font-size:13px;color:#4E525A}.nt .ap{width:20px;height:20px;border-radius:5px;background:#5E6AD2}
+.android .nt .ap{border-radius:50%;width:18px;height:18px;background:#4E525A}
+.nt b{display:block;margin-top:4px}.nt .stack{height:8px;margin:0 14px;border-radius:0 0 14px 14px;background:rgba(245,245,247,.6)}
+/* ---------- this page: Android only, four columns ---------- */
+.board{padding:26px 16px 40px 24px}
+.grid{grid-template-columns:110px 412px 412px 412px 412px;gap:18px 14px}
+.bh dl{grid-template-columns:132px 1fr}
+/* settings rows */
+.ri{flex:none;width:1.35em;height:1.35em;color:var(--tx2);margin-top:.1em}.ri svg{width:100%;height:100%;display:block}
+.st{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sw{flex:none;position:relative;width:52px;height:32px;border-radius:16px;border:2px solid var(--mu);background:var(--sf2)}
+.sw i{position:absolute;top:6px;left:6px;width:16px;height:16px;border-radius:50%;background:var(--mu)}
+.sw.on{background:var(--pf);border-color:var(--pf)}.sw.on i{top:2px;left:22px;width:24px;height:24px;background:#fff}
+.sw.dis{opacity:.45}
+.row .me{line-height:1.4}
+.trow .bt{margin-bottom:6px}
+.oi{flex:none;width:1.1em;height:1.1em;color:var(--fa);align-self:center}.oi svg{width:100%;height:100%;display:block}
+/* snackbar (Material) */
+.snack{position:absolute;z-index:7;left:12px;right:12px;bottom:16px;border-radius:6px;background:var(--inv);color:var(--invt);font-size:.9em;padding:12px 8px 6px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;box-shadow:0 6px 16px rgba(0,0,0,.3)}
+.snack .sx{flex:1 1 12em;padding-bottom:6px}
+.snack .sa{margin-left:auto;min-height:48px;min-width:64px;padding:0 10px;display:flex;align-items:center;justify-content:center;font-weight:650;color:var(--sna)}
+.ph.light{--sna:#C6C9FB;--sys:#F3F3F7;--syt:#1C1D1F;--sy2:#4E525A;--syb:#DCDFF6;--shade:#E7E7EC}
+.ph.dark{--sna:#3F47B0;--sys:#2A2B30;--syt:#EEEFF1;--sy2:#B4B7BE;--syb:#3B3E5C;--shade:#050506}
+/* Android system permission dialog */
+.sysdlg{position:absolute;z-index:6;left:24px;right:24px;top:50%;transform:translateY(-50%);background:var(--sys);color:var(--syt);border-radius:28px;padding:24px 20px 20px;text-align:center}
+.sysdlg .si{width:1.9em;height:1.9em;margin:0 auto 12px;color:var(--syt)}.sysdlg .si svg{width:100%;height:100%;display:block}
+.sysdlg b{display:block;font-size:1.25em;font-weight:500;line-height:1.3;margin-bottom:18px}
+.sbtn{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:28px;background:var(--syb);color:var(--syt);font-weight:600;margin-top:6px;padding:6px 12px}
+.sbtn.top{border-radius:28px 28px 6px 6px}.sbtn.bot{border-radius:6px 6px 28px 28px}
+.ax .sysdlg{left:12px;right:12px;padding:18px 14px 14px}
+/* notifications (system UI: follows the phone theme and the font scale) */
+.nt{margin:10px 10px 0;border-radius:24px;padding:12px 16px 14px;background:var(--sys);color:var(--syt);font-size:1em;min-height:48px}
+.android .nt{border-radius:24px;background:var(--sys)}
+.nt .nh{display:flex;align-items:center;gap:6px;font-size:.82em;color:var(--sy2)}
+.android .nt .ap,.nt .ap{flex:none;width:1.5em;height:1.5em;border-radius:50%;background:#5E6AD2;display:flex;align-items:center;justify-content:center}
+.nt .ap svg{width:62%;height:62%;display:block}
+.nt .ex{margin-left:auto;width:1.7em;height:1.7em;border-radius:50%;background:var(--syb);display:flex;align-items:center;justify-content:center;font-size:.9em;color:var(--syt)}
+.nt b{display:block;margin-top:6px;font-weight:650;overflow-wrap:anywhere}.nt .nx{color:var(--sy2);overflow-wrap:anywhere}
+.nt .gr{border-top:1px solid color-mix(in srgb,var(--sy2) 28%,transparent);margin-top:8px;padding-top:8px}
+.nt .gr:first-of-type{border-top:0;padding-top:0}
+.nt.hu{position:absolute;z-index:8;left:0;right:0;top:34px;margin:0 8px;box-shadow:0 10px 26px rgba(0,0,0,.4)}
+.lock .lk2{text-align:center;color:#e8e8ee;font-size:.87em;margin-top:14px}
+.lock .clock{font-size:76px}.lock .date{font-size:18px}
+.ax.lock .clock{font-size:64px;margin-top:6px}
+.shade{background:var(--shade)}
+.shade .qs{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 10px 4px}
+.shade .qs i{display:block;height:44px;border-radius:22px;background:var(--sys)}.shade .qs i.on{background:#5E6AD2}
+.ax.shade .qs{display:none}
+.shade .sl{padding:12px 20px 0;font-size:.87em;font-weight:600;color:var(--sy2)}
+.shade .sf{display:flex;justify-content:space-between;padding:10px 14px}
+.shade .sf span{min-height:48px;min-width:72px;padding:0 16px;border-radius:24px;background:var(--sys);color:var(--syt);display:flex;align-items:center;justify-content:center;font-size:.87em;font-weight:600}
+.shade .none{text-align:center;color:var(--sy2);padding:56px 20px}
+/* launcher (home screen of the phone) */
+.launch{background:linear-gradient(165deg,#49508f,#262848 55%,#15161f)}
+.launch .lg{display:grid;grid-template-columns:repeat(4,1fr);gap:22px 4px;padding:26px 10px 0}
+.ax.launch .lg{grid-template-columns:repeat(2,1fr)}
+.launch .app{display:flex;flex-direction:column;align-items:center;gap:6px;color:#fff;font-size:.82em;text-align:center;min-height:48px;min-width:48px;position:relative;overflow-wrap:anywhere}
+.launch .ic2{position:relative;width:58px;height:58px;border-radius:50%;background:#3a3d5c}
+.launch.oneui .ic2{border-radius:18px}
+.launch .ic2.em{background:#5E6AD2;display:flex;align-items:center;justify-content:center}.launch .ic2.em svg{width:56%;height:56%}
+.launch .bdot{position:absolute;top:-1px;right:-1px;width:16px;height:16px;border-radius:50%;background:#B9BDF9;border:2px solid #262848}
+.launch .bnum{position:absolute;top:-6px;right:-8px;min-width:24px;height:24px;border-radius:12px;background:#C23434;color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.ax .launch .bnum,.ax.launch .bnum{font-size:20px;min-width:32px;height:32px;border-radius:16px}
+.launch .pop{position:absolute;left:14px;right:14px;top:150px;z-index:6;display:flex;flex-direction:column;gap:6px}
+.launch .pop .nt{margin:0}
+.launch .pop .sc{display:flex;gap:6px}.launch .pop .sc span{flex:1;min-height:48px;border-radius:24px;background:var(--sys);color:var(--syt);display:flex;align-items:center;justify-content:center;font-size:.87em;font-weight:600;padding:4px 10px;text-align:center}
+.ax.launch .pop{top:120px}.ax.launch .pop .sc{flex-direction:column}
+</style></head>
+<body>
+<div class="intro">
+<h1>Android alerts and alert settings: screen mockups</h1>
+<p>Design for rows 1 to 6 of the Android and iPhone parity table. The behaviour and the words come from the iPhone app
+(<code>ios/Orcha/App/NotificationManager.swift</code>, <code>ios/Orcha/Screens/SettingsScreen.swift</code>). Each board is one parity row: rows are its states, columns are
+Android light, Android dark, and the same two at the largest text size (Android font scale 2.0). Colours are the apps' default "Linear" skin.
+Notifications, the permission question and the home screen are Android system screens: the phone draws them, the app only gives the words.
+Read the README for the flows, the rules and the table of differences from the iPhone.</p>
+</div>
+<div id="boards"></div>
+<script>
+"use strict";
+/* ---------- glyphs ---------- */
+const I = {
+  bell: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14V9a5 5 0 0 1 10 0v5l1.4 1.6H3.6z"/><path d="M8.2 17.4a2 2 0 0 0 3.6 0"/></svg>',
+  inbox: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 11l2.4-6.5h9.2L17 11v4.5H3z"/><path d="M3 11h4l1 2h4l1-2h4"/></svg>',
+  gear: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.6v2.2M10 15.2v2.2M2.6 10h2.2M15.2 10h2.2M4.8 4.8l1.5 1.5M13.7 13.7l1.5 1.5M4.8 15.2l1.5-1.5M13.7 6.3l1.5-1.5" stroke-linecap="round"/></svg>',
+  open: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h5v5M16 4l-7 7M8 5H4.5v10.5H15V12"/></svg>',
+  logo: '<svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="1.6" fill="#fff" stroke="none"/></svg>',
+  wait: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none" stroke-dasharray="3 2.2"/><circle cx="8" cy="8" r="2" fill="var(--wa)"/></svg>',
+  err: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--da)"/><path d="M8 4v5" stroke="var(--sf)" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.1" fill="var(--sf)"/></svg>',
+  ok: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--ok)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+};
+const gl = (k) => `<span class="gl">${I[k]}</span>`;
+const tag = (t, tone) => `<span class="tag t-${tone || "mu"}"><span class="tl">${t}</span></span>`;
+
+/* ---------- words (iPhone words; "iOS" reads "Android") ---------- */
+const W = {
+  sw: "Needs-you alerts",
+  help: "Background checks post an alert when a plan, verification, or request starts waiting on you — tapping opens that exact screen. Android times the checks: expect minutes to an hour, not instant.",
+  refused: "Notifications are blocked for Embodent — enable them in Android Settings, then flip this back on.",
+  test: "Send test alert",
+  idle: "Arrives in about 3 seconds",
+  sentItem: "Arriving in 3 seconds — tap it to jump straight to that item. It shows even while the app is open.",
+  sentNone: "Arriving in 3 seconds — it shows even while the app is open.",
+  blocked: "Android has notifications blocked for Embodent — allow them in Settings → Apps → Embodent → Notifications, then retry.",
+  failed: "Couldn't schedule the alert: The notification channel is turned off.",
+  testTitle: "Embodent — test",
+  testBody: "Notifications are working. Nothing needs you right now.",
+  plan: "Plan approval — openorcha",
+  verify: "Verify task — openorcha",
+  req: "Request for you — openorcha",
+  reqOther: "Request for you — skipper",
+  taskA: "Add paging to QA lists",
+  taskB: "Fix the pairing timeout on slow Wi-Fi",
+  reqText: "Which test account should I use for sign-in? The saved one is signed out, and the check run stops at the first screen until I can sign in again.",
+  reqText2: "Can I delete the old staging database, or do you still need it?",
+};
+
+/* ---------- chrome ---------- */
+const sbar = (dark) => `<div class="sb"${dark ? ' style="color:#fff"' : ""}><span>9:41</span><span>▾ ▴ ▮</span></div>`;
+const nav = (title) => `<div class="nb"><span class="bk" aria-label="Back">←</span><b>${title}</b></div>`;
+const TABS = ["Home", "Workflows", "Requests", "Agents", "Search"];
+const tabs = (on, badge) => `<div class="tb">${TABS.map((t) => `<span class="${t === on ? "on" : ""}" style="position:relative"><i></i>${t}${t === "Home" && badge ? `<b class="tbb">${badge}</b>` : ""}</span>`).join("")}</div>`;
+const sk = (n = 3) => Array.from({ length: n }, (_, i) => `<div class="card"><div class="sk b"></div><div class="sk" style="width:${80 - i * 7}%"></div><div class="sk" style="width:40%"></div></div>`).join("");
+const empty = (t, line, btn) => `<div class="empty"><div class="ei"></div><b>${t}</b><p>${line}</p>${btn ? `<span class="bt ${btn[1] || ""}">${btn[0]}</span>` : ""}</div>`;
+const banner = (tone, text, btn) => `<div class="bn ${tone}"><span class="ic"></span><span class="bx">${text}</span>${btn ? `<span class="bt">${btn}</span>` : ""}</div>`;
+const snack = (text, act) => `<div class="snack" role="status"><span class="sx">${text}</span>${act ? `<span class="sa" data-tap>${act}</span>` : ""}</div>`;
+const row = (title, meta, right) => `<div class="row"><div class="bd"><div class="ti">${title}</div>${meta ? `<div class="me">${meta}</div>` : ""}</div>${right ? `<div class="rt">${right}</div>` : ""}<span class="chev">›</span></div>`;
+
+/* ---------- Settings: the Notifications section ---------- */
+const sw = (on, dis) => `<span class="sw${on ? " on" : ""}${dis ? " dis" : ""}"><i></i></span>`;
+const swRow = (o) => `<div class="row" role="switch" aria-checked="${!!o.on}"><span class="ri">${I.bell}</span><div class="bd"><div class="st"><span class="ti">${W.sw}</span>${sw(o.on, o.busy)}</div><div class="me">${W.help}</div></div></div>`;
+const testRow = (o) => `<div class="row trow"><span class="ri"></span><div class="bd"><span class="bt${o.testOff ? " off" : ""}">${o.testBusy ? '<span class="spin"></span>' : `<span class="gl">${I.bell}</span>`} ${W.test}</span><div class="me">${o.tone ? `<span class="gl" style="margin-right:.35em">${I.err}</span>` : ""}${o.status || W.idle}</div></div></div>`;
+const lrow = (icon, title, sub, trail) => `<div class="row"><span class="ri">${icon}</span><div class="bd"><div class="ti">${title}</div><div class="me">${sub}</div></div>${trail}</div>`;
+const settings = (p, o = {}) => {
+  const rows = [swRow(o)];
+  if (o.on) rows.push(testRow(o));
+  if (!o.noProject) rows.push(lrow(I.inbox, "Notification settings", "What reaches you, where — pause, mute and quiet hours", '<span class="chev">›</span>'));
+  rows.push(lrow(I.gear, "System notification settings", "Sounds and banners for Embodent on this phone", `<span class="oi">${I.open}</span>`));
+  const above = p.ax || o.tight ? "" : '<div class="sec" style="margin-top:0">Appearance</div><div class="card stub">Theme and skin (existing)</div>';
+  return { scroll: p.ax && o.tight ? ".trow" : "", nav: nav("Settings"), body: `${above}<div class="sec"${p.ax || o.tight ? ' style="margin-top:0"' : ""}>Notifications</div><div class="list">${rows.join("")}</div>`, overlay: o.overlay || "" };
+};
+const permDialog = `<div class="scrim"></div><div class="sysdlg" role="dialog"><div class="si">${I.bell}</div><b>Allow Embodent to send you notifications?</b><span class="sbtn top" data-tap>Allow</span><span class="sbtn bot" data-tap>Don’t allow</span></div>`;
+
+/* ---------- notifications ---------- */
+const nhead = (when, count) => `<div class="nh"><span class="ap">${I.logo}</span><span>Embodent</span><span>·</span><span>${when}</span>${count ? `<span>·</span><span>${count}</span>` : ""}<span class="ex">⌄</span></div>`;
+const note = (title, text, when = "now", cls = "") => `<div class="nt ${cls}" data-tap>${nhead(when)}<b>${title}</b><div class="nx">${text}</div></div>`;
+const hidden = (when = "now") => `<div class="nt" data-tap>${nhead(when)}<b>Embodent</b><div class="nx">Sensitive content hidden</div></div>`;
+const group = (items, when = "2m") => `<div class="nt" data-tap>${nhead(when, items.length)}${items.map(([t, x]) => `<div class="gr"><b style="margin-top:0">${t}</b><div class="nx">${x}</div></div>`).join("")}</div>`;
+const N_PLAN = [W.plan, W.taskA], N_VERIFY = [W.verify, W.taskB], N_REQ = [W.req, W.reqText.slice(0, 140)], N_REQ2 = [W.reqOther, W.reqText2];
+const lock = (notes, line) => ({ lock: true, notes: `${notes}${line ? `<div class="lk2">${line}</div>` : ""}` });
+const shade = (inner, foot = true) => ({ shade: true, notes: `<div class="qs"><i class="on"></i><i></i></div><div class="sl">Notifications</div>${inner}${foot ? '<div class="sf"><span>Manage</span><span>Clear all</span></div>' : ""}` });
+
+/* ---------- task and request screens (existing screens, drawn only as far as the alert needs) ---------- */
+const taskHead = (title, st, tone, who) => `<div class="tags" style="margin-bottom:6px">${tag(st, tone)}${tag(who)}</div><div class="h2">${title}</div>`;
+const planCard = (off) => `<div class="card" style="margin-top:10px;border-color:color-mix(in srgb,var(--wa) 45%,var(--sf))"><div class="ch">${gl("wait")}Plan waiting for approval</div><div class="t2 sm" style="margin:6px 0 10px">1. Add a cursor to the three QA list routes. 2. Load the next page at the end of each list. 3. Keep the filters between pages.</div>${off ? '<span class="bt off">Review plan</span><div class="hint" style="margin-top:6px">This project is paused or stopped on the server — controls are read-only until it resumes.</div>' : '<span class="bt pr">Review plan</span>'}</div>`;
+const verifyCard = `<div class="card" style="margin-top:10px;border-color:color-mix(in srgb,var(--in) 45%,var(--sf))"><div class="ch">${gl("wait")}Awaiting your verification</div><div class="t2 sm" style="margin:6px 0 10px">The pairing screen now waits 30 seconds and shows a retry button. PR and test output are on the thread.</div><div class="card stub" style="margin:0">Verify and reject buttons (existing)</div></div>`;
+const rest = '<div class="card stub" style="margin-top:10px">Description, deliverables and activity (existing)</div>';
+const reqBody = (state) => `<div class="tags" style="margin-bottom:6px">${state === "closed" ? tag("Closed", "mu") : tag("Open", "wa")}${tag("From Informer")}</div><div class="h2">Request for you</div><div class="card" style="margin-top:10px">${W.reqText}</div>${state === "closed" ? '<div class="t2 sm">Kedar answered this request 5 min ago.</div>' : ""}`;
+const reqBar = '<div class="bar"><span class="bt pr">Respond</span></div>';
+const homeHead = (st = "Connected", tone = "ok") => `<div class="hh"><b>openorcha</b><span class="tag t-${tone}" style="margin-left:auto"><span class="tl">${st}</span></span></div>`;
+const needsRows = `<div class="list">${row(W.taskA, `${tag("Plan", "wa")} Ethan · 2m`)}${row(W.taskB, `${tag("Verify", "ok")} Andrew · 9m`)}${row("Which test account should I use for sign-in?", `${tag("Request", "in")} Informer · 14m`)}</div>`;
+const home = (p, o = {}) => ({ head: homeHead(o.st, o.tone), body: `${o.top || ""}${o.loading ? '<div class="sec">Needs you</div>' + sk(3) : `<div class="sec">Needs you <span class="n">3</span></div>${needsRows}`}`, tabs: "Home", badge: o.loading ? 0 : 3 });
+
+/* ---------- launcher ---------- */
+const APPS = ["Phone", "Messages", "Camera", "Photos", "Maps", "Clock"];
+const app = (name) => `<span class="app"><span class="ic2"></span>${name}</span>`;
+const emb = (badge) => `<span class="app" data-tap><span class="ic2 em">${I.logo}${badge === "dot" ? '<i class="bdot"></i>' : badge ? `<b class="bnum">${badge}</b>` : ""}</span>Embodent</span>`;
+const launcher = (p, badge, o = {}) => ({ launch: true, oneui: !!o.oneui, notes: `<div class="lg">${emb(badge)}${APPS.slice(0, p.ax ? 3 : 7).map(app).join("")}</div>${o.pop || ""}` });
+const popup = (n) => `<div class="pop">${note(n[0], n[1], "2m")}<div class="sc"><span>App info</span><span>Pause app</span><span>Widgets</span></div></div>`;
+
+/* ---------- boards ---------- */
+const BOARDS = [
+{ id: "settings", title: "Settings: the Needs-you alerts switch and the permission question", row: "3. Turn needs-you alerts on or off, with permission request",
+  src: "<code>ios/Orcha/Screens/SettingsScreen.swift:376-438</code>. Android place: <code>ui/screens/SettingsScreen.kt:393</code> (section Notifications).",
+  a11y: "The whole switch row is one switch control (name: the title, value: on or off, the help text is its description), 48 dp tall or more. System dialog buttons are 56 dp. Text on surface 16.9:1 light, 15.7:1 dark; help text 7.8:1 / 9.0:1 (Linear skin; every shipped skin is 7.8:1 or more). Largest text: the switch stays on the title line; the help text wraps under it.",
+  notes: "The switch is off after install. Turning it on asks Android for the permission only then (Android 13 and later; Android 12 and earlier has no question and the switch turns on at once). The setting is kept on this phone, not in the project, so it works with no project, with the laptop off and in a paused project.",
+  states: {
+    content: [(p) => settings(p, { on: false }), "Off (the default). No test button. The two existing rows stay under the new rows."],
+    "permission question": [(p) => settings(p, { on: true, busy: true, overlay: permDialog }), "Loading: the person turned the switch on. Android asks. The switch waits, dimmed, until the person answers."],
+    on: [(p) => settings(p, { on: true }), "Allowed. The switch stays on. The test button and its status line show."],
+    "error: refused": [(p) => settings(p, { on: false, overlay: snack(W.refused, "Settings") }), "The person tapped Don't allow, or Android no longer asks (after two refusals). The switch goes back to off. The message stays until dismissed; Settings opens the app's notification page."],
+    "empty: no project": [(p) => settings(p, { on: true, noProject: true }), "No project is open. The switch and the test button still work. The Notification settings row shows only with a project open (same as iPhone)."],
+    "offline and read-only": [(p) => settings(p, { on: true }), "Laptop not reachable, or the project is paused: nothing changes here. The switch and the test are on-phone actions and stay on."],
+  } },
+{ id: "test", title: "Settings: Send test alert and each result", row: "4. Send test alert",
+  src: "<code>ios/Orcha/Screens/SettingsScreen.swift:394</code>, <code>ios/Orcha/App/NotificationManager.swift:198-228</code>.",
+  a11y: "Button 48 dp. The status line is a live region: the screen reader reads each new result. Every result uses the secondary text colour (7.8:1 or more in all six skins, light and dark). An error result adds a danger mark before the words; danger-coloured text is not used, because it is under 4.5:1 in two light skins. Largest text: the status line wraps under the button.",
+  notes: "The test alert uses the same channel and the same tap path as a real alert, so it proves both. It shows 3 seconds after the tap, also while the app is open (real alerts do not show while the app is open).",
+  states: {
+    content: [(p) => settings(p, { on: true, tight: true }), "Before the first tap: \"Arrives in about 3 seconds\"."],
+    loading: [(p) => settings(p, { on: true, tight: true, testBusy: true }), "Between the tap and the answer of Android (short). The button shows a spinner and takes no second tap."],
+    "sent: an item waits": [(p) => settings(p, { on: true, tight: true, status: W.sentItem, overlay: note(N_PLAN[0], N_PLAN[1], "now", "hu") }), "The test alert is the first waiting item of the open project, with its real title and text. A tap opens that item."],
+    "empty: nothing waits": [(p) => settings(p, { on: true, tight: true, status: W.sentNone, overlay: note(W.testTitle, W.testBody, "now", "hu") }), "Nothing waits (or no project is open): a plain test alert. A tap only opens the app."],
+    "error: blocked": [(p) => settings(p, { on: true, tight: true, status: W.blocked, tone: "da" }), "Notifications were turned off in Android settings after the switch was turned on. The System notification settings row below opens that page."],
+    "error: failed": [(p) => settings(p, { on: true, tight: true, status: W.failed, tone: "da" }), "Android refused to post. The line shows the system's own reason after the colon."],
+    "offline and read-only": [(p) => settings(p, { on: true, tight: true, status: W.sentItem, overlay: note(N_PLAN[0], N_PLAN[1], "now", "hu") }), "Laptop not reachable or project paused: the test still works. It uses the last loaded waiting item."],
+  } },
+{ id: "alert", title: "The alert: lock screen and notification list", row: "1. Needs-you alerts posted on the phone",
+  src: "<code>ios/Orcha/App/NotificationManager.swift:71</code> (check), <code>:133-162</code> (what counts and the words).",
+  a11y: "The phone draws notifications; they follow the phone theme, font scale and screen reader. Each alert is one element: app name, title, text, time. Largest text: title and text wrap, nothing is cut.",
+  notes: "One alert for each NEW waiting item, with the default sound. Three kinds: \"Plan approval — &lt;project&gt;\" + task title; \"Verify task — &lt;project&gt;\" + task title; \"Request for you — &lt;project&gt;\" + the first 140 characters of the request. One channel: \"Needs you\". The check runs for every paired project, home address first, then the remote address. No visible loading: the check runs in the background.",
+  states: {
+    content: [(p) => lock(note(N_PLAN[0], N_PLAN[1])), "Lock screen, one new item. Sound and screen wake follow the phone and the channel settings."],
+    "three kinds": [(p) => shade(note(N_PLAN[0], N_PLAN[1], "now") + note(N_VERIFY[0], N_VERIFY[1], "9m") + (p.ax ? "" : note(N_REQ[0], N_REQ[1], "14m")), !p.ax), "Notification list. Plan approval, verify task and request. A request shows at most 140 characters."],
+    grouped: [(p) => shade(group(p.ax ? [N_PLAN, N_VERIFY] : [N_PLAN, N_VERIFY, N_REQ2], "2m"), !p.ax), "Android puts the app's alerts in one group when there are several. The group opens to single alerts; each alert still opens its own item."],
+    "hidden on lock screen": [(p) => lock(hidden(), "Unlock to see"), "The phone setting \"Sensitive notifications\" is off: Android hides the title and text on the lock screen. The app does not change this."],
+    "empty: nothing waits": [(p) => lock("", "No notifications"), "Nothing new waits: no alert, no sound. Also the view while a check runs (loading) and for a read-only or paused project with nothing waiting."],
+    "error and offline": [(p) => lock("", "No notifications"), "A project that does not answer is skipped without an alert or an error. Its items alert at a later check. Other projects still alert."],
+  } },
+{ id: "open", title: "Tap an alert: the exact task or request opens", row: "2. Tap an alert to open the exact task or request",
+  src: "<code>ios/Orcha/App/AppModel.swift:281</code> (<code>openFromNotification</code>). Android model: the QA link route in <code>MainActivity.kt</code>.",
+  a11y: "Landing screens are the existing task and request screens. Buttons 48 dp. Largest text: text wraps, buttons go full width. Focus starts on the screen title.",
+  notes: "The tap opens the project of the alert (it switches project when another one is open), selects Home and pushes the item. Back goes to Home. The tapped alert leaves the list. An item that someone already decided opens as itself with its new status and no action buttons.",
+  states: {
+    content: [(p) => ({ nav: nav("Task"), body: `${taskHead(W.taskA, "Awaiting plan approval", "wa", "Ethan")}${planCard()}${rest}` }), "Plan approval alert: the task opens with its plan card."],
+    "verify task": [(p) => ({ nav: nav("Task"), body: `${taskHead(W.taskB, "Needs verification", "in", "Andrew")}${verifyCard}${rest}` }), "Verify task alert: the task opens with its verification card."],
+    request: [(p) => ({ nav: nav("Request"), body: reqBody(), bar: reqBar }), "Request alert: the request opens, ready to answer."],
+    loading: [(p) => ({ nav: nav("Task"), body: `<div class="mu sm" style="margin-bottom:8px"><span class="spin"></span> Opening openorcha</div><div class="sk b"></div>${sk(p.ax ? 2 : 3)}` }), "While the project and the item load. Also shown while the app switches to another project."],
+    "empty: item removed": [(p) => ({ nav: nav("Task"), body: empty("This item is no longer available", "It was removed from this project.", ["Open Home", "pr"]) }), "The task or request no longer exists."],
+    "already decided": [(p) => ({ nav: nav("Request"), body: reqBody("closed") }), "Someone answered first. The item opens with its new status and no buttons."],
+    "error: sign in": [(p) => ({ nav: nav("Task"), body: empty("Sign in again to open this", "Your sign-in for openorcha ended.", ["Sign in", "pr"]) }), "Remote address and the sign-in ended."],
+    offline: [(p) => ({ nav: nav("Task"), body: empty("Can't reach this Embodent", `${W.taskA} opens when your laptop is back.`, ["Try again", "pr"]) }), "Laptop asleep or off the network."],
+    "read-only": [(p) => ({ nav: nav("Task"), body: `${taskHead(W.taskA, "Awaiting plan approval", "wa", "Ethan")}${planCard(true)}${p.ax ? "" : rest}` }), "Project paused or stopped: the item opens, the action is off and says why."],
+  } },
+{ id: "badge", title: "App icon badge", row: "5. App icon badge with the needs-you count",
+  src: "<code>ios/Orcha/App/NotificationManager.swift:109</code> (<code>setBadgeCount</code>).",
+  a11y: "The home screen draws the badge. The screen reader reads \"Embodent, 3 notifications\" on the icon. The dot is never the only signal: the alerts are in the notification list.",
+  notes: "Android has no app-set badge. The home screen draws it from the app's alerts in the notification list: Pixel shows a dot, Samsung shows a number. The app sets the number on the alerts so Samsung shows how many items wait. The badge goes when the alerts go.",
+  states: {
+    content: [(p) => launcher(p, "dot"), "Pixel: a dot while one or more alerts are in the list."],
+    "samsung number": [(p) => launcher(p, 3, { oneui: true }), "Samsung: the number of items that wait (3 here)."],
+    "touch and hold": [(p) => launcher(p, "dot", { pop: popup(N_PLAN) }), "Touch and hold on the icon shows the newest alert. A tap on it opens the item."],
+    "empty: nothing waits": [(p) => launcher(p, null), "No alerts in the list: no dot, no number. Also when the switch is off or the permission is refused."],
+    "offline and read-only": [(p) => launcher(p, "dot"), "Laptop not reachable or project paused: the badge stays as it was at the last check. Loading has no own picture; the badge changes only when a check ends."],
+  } },
+{ id: "seen", title: "Alerts already seen in the app are cleared and not repeated", row: "6. Alerts already seen in the app are cleared and not repeated",
+  src: "<code>ios/Orcha/App/NotificationManager.swift:114</code> (<code>markSeen</code>), called from <code>ios/Orcha/App/AppModel.swift:643</code>.",
+  a11y: "No new controls. Removing an alert makes no sound and moves no focus.",
+  notes: "Each time the open project loads in the app, every waiting item of that project counts as seen: its alert leaves the notification list and never comes again for the same wait. Alerts of other projects stay. An item that is resolved and later waits again (a new plan, a reopened request) alerts again.",
+  states: {
+    content: [(p) => shade(note(N_PLAN[0], N_PLAN[1], "2m") + note(N_VERIFY[0], N_VERIFY[1], "9m") + (p.ax ? "" : note(N_REQ2[0], N_REQ2[1], "14m")), !p.ax), "Before: three alerts. Two are for openorcha, one is for skipper."],
+    "seen in the app": [(p) => home(p), "The person opens the app on openorcha. Home shows the same items under Needs you."],
+    "after": [(p) => shade(note(N_REQ2[0], N_REQ2[1], "14m")), "The two openorcha alerts are gone. The skipper alert stays until skipper is opened."],
+    "empty: all seen": [(p) => shade('<div class="none">No notifications</div>', false), "Every project was opened: the list is empty and the icon badge is gone."],
+    loading: [(p) => home(p, { loading: true }), "While the project still loads, its alerts stay. They go when the load ends."],
+    "error and offline": [(p) => home(p, { st: "Can't reach", tone: "wa", top: banner("wa", "Can't reach this Embodent. Showing what was last loaded.", "Try again") }), "The load failed or the laptop is not reachable: nothing new counts as seen and the alerts stay."],
+    "read-only": [(p) => home(p, { st: "Paused", tone: "mu", top: banner("in", "This project is paused or stopped on the server — controls are read-only until it resumes.") }), "Paused project: items shown still count as seen and their alerts go."],
+  } },
+];
+
+/* ---------- render ---------- */
+function frame(p, theme, s) {
+  const cls = `ph android ${theme}${p.ax ? " ax" : ""}`;
+  if (s.lock) return `<div class="${cls} lock">${sbar(true)}<div class="clock">9:41</div><div class="date">Wednesday 23 December</div>${s.notes}</div>`;
+  if (s.shade) return `<div class="${cls} shade">${sbar(theme === "dark")}${s.notes}</div>`;
+  if (s.launch) return `<div class="${cls} launch${s.oneui ? " oneui" : ""}">${sbar(true)}${s.notes}</div>`;
+  return `<div class="${cls}">${sbar()}${s.nav || ""}${s.head || ""}<div class="ct"${s.scroll ? ` data-scroll="${s.scroll}"` : ""}>${s.body}</div>${s.bar || ""}${s.tabs ? tabs(s.tabs, s.badge) : ""}${s.overlay || ""}</div>`;
+}
+const COLS = [["light", false, "Android · light"], ["dark", false, "Android · dark"], ["light", true, "Light · largest text"], ["dark", true, "Dark · largest text"]];
+function board(b) {
+  let h = `<section class="board" id="${b.id}"><div class="bh"><h2><span class="id">${b.id}</span>${b.title}</h2><dl>
+    <dt>Parity row</dt><dd>${b.row}</dd><dt>iPhone source</dt><dd>${b.src}</dd><dt>Accessibility</dt><dd>${b.a11y}</dd><dt>Notes</dt><dd>${b.notes}</dd></dl></div>
+    <div class="grid"><div></div>${COLS.map((c) => `<div class="colh">${c[2]}</div>`).join("")}`;
+  for (const [name, [fn, noteText]] of Object.entries(b.states)) {
+    h += `<div class="rowh">${name[0].toUpperCase() + name.slice(1)}<small>${noteText}</small></div>`;
+    for (const [theme, ax] of COLS) h += frame({ ax }, theme, fn({ ax }));
+  }
+  return h + "</div></section>";
+}
+const only = new URLSearchParams(location.search).get("board");
+document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
+if (only) document.querySelector(".intro").remove();
+/* largest text: a screen that is taller than the phone is shown scrolled to the part the row is about */
+for (const ct of document.querySelectorAll(".ct[data-scroll]")) {
+  const t = ct.querySelector(ct.dataset.scroll);
+  if (t) ct.scrollTop = Math.max(0, t.getBoundingClientRect().top - ct.getBoundingClientRect().top - 200);
+}
+</script>
+</body></html>
