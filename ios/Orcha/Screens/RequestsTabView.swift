@@ -35,7 +35,9 @@ struct RequestsTabView: View {
 
     private var content: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: LSpace.l) {
+            // Not lazy: after a scroll, a LazyVStack here can place its last child ("Load more") again and again
+            // with the same result, and the tab freezes. A group always builds all its rows, so lazy saved little.
+            VStack(alignment: .leading, spacing: LSpace.l) {
                 ConnectionBanners()
                 lensChips
                 if lens == .yours {
@@ -44,6 +46,8 @@ struct RequestsTabView: View {
                     flatView
                 }
             }
+            // A row that is too wide at large text must not widen the page.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, LSpace.l)
             .padding(.vertical, LSpace.m)
         }
