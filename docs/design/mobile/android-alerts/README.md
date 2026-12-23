@@ -122,7 +122,7 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 |---|---|---|---|---|---|
 | `settings` | Permission question open; the switch waits, dimmed | No project open: no Notification settings row | Refused: switch back to off + message | No change: the switch is an on-phone setting | No change (paused project) |
 | `test` | Spinner in the button | Nothing waits: plain test alert | Blocked: app notifications or the channel are off in Android settings. Failed: a real exception | Works; uses the last loaded waiting item | Works |
-| `alert` | None to see: the check runs in the background | Nothing waits: no alert | A project that does not answer is skipped, no alert; it keeps its seen items and its alerts | Same as error | Alerts still come |
+| `alert` | None to see: the check runs in the background | Nothing waits: no alert | A project that does not answer is skipped, no new alert; it keeps its seen items and its alerts (the earlier alert stays, drawn) | Same as error | Alerts still come |
 | `open` | "Opening openorcha" + skeleton | Item removed; item already decided | Sign-in ended | "Can't reach this Embodent" + Try again | Item opens, the action is off with the reason |
 | `badge` | None: the badge changes when a check ends | No dot, no number (also after the switch is turned off) | Stays as it was | Stays as it was | Stays as it was |
 | `seen` | Alerts stay until the load ends | All seen: empty list, no badge | Load failed: alerts stay | Alerts stay | Items shown count as seen |
