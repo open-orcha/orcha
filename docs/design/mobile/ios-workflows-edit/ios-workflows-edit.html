@@ -962,13 +962,15 @@ const e4_TS_GONE = { ...c4_TS_PREP, g: "cancel", label: "Withdrawn by Kedar: " +
 const e4_TS_NEWDEP = { ...e4_TS, label: "Waiting for Build the comments API", blockers: ["Waiting for Build the comments API."], deps: [c4_BUILD] };
 const e4_LIVE = "The current worker or review turn must end first.";
 const e4_FIVE = ["Submit outside result", "Withdraw outside result", "Replace missing evidence", "Edit prerequisites", "Withdraw from scope"];
-const e4_TS_RUN = { ...TS_RUN, off: [...(TS_RUN.off || []).filter(([l]) => !e4_FIVE.includes(l)), ["Submit outside result", e4_LIVE], e4_NORES, e4_NOMISS, ["Edit prerequisites", "This task has already started."], ["Withdraw from scope", e4_LIVE]] };
+const e4_TS_RUN = { ...TS_RUN, blockers: ["This task is not waiting to take a turn.", "The previous turn has not been released."], off: [...(TS_RUN.off || []).filter(([l]) => !e4_FIVE.includes(l)), ["Submit outside result", e4_LIVE], e4_NORES, e4_NOMISS, ["Edit prerequisites", "This task has already started."], ["Withdraw from scope", e4_LIVE]] };
 /* back on the task sheet after a save: at large text the frame starts at State, so the notice does not cover the label */
 const e4_saved = (p, t, text) => c4_saved(p, { scroll: ".ax .st2", ...t }, text);
 /* a task sheet of this page: at large text the frame starts at Actions */
 const e4_ts = (p, t) => tsheet(p, { scroll: ".ax .st2.ac", ...t });
 const e4_TS_NOTOWNER = { ...c4_TS_PREP, acts: [], moreActs: [["Put on hold…", ""]], off: [["Prepare task", c4_OWNER], ...e4_FIVE.map((l) => [l, c4_OWNER])] };
 const e4_TS_NOHUMAN = { ...c4_TS_PREP, acts: [], moreActs: [], off: [["Prepare task", e4_HUMAN], ["Put on hold", e4_HUMAN], ...e4_FIVE.map((l) => [l, e4_HUMAN])] };
+/* only a completed or cancelled workflow can be hidden: the task of a cancelled workflow is cancelled and has no assignee (workflow_service.py:3684-3699); blockers in the server's order (workflow_scheduling.py:176, :187, :222, workflow_integration.py:27) */
+const e4_TS_HIDDEN = { ...e4_TS_NOHUMAN, g: "cancel", who: [], label: "Cancelled", blockers: ["The workflow is not active.", "This task is not waiting to take a turn.", "Waiting for Review the API.", "Choose an available assignee."], hidden: true };
 const e4_TS_PAUSED = { ...c4_TS_PREP, blockers: ["The workflow is not active.", "Waiting for Review the API."], acts: [["Withdraw from scope…", "dg"]], moreActs: [["Put on hold…", ""], ["Submit outside result…", ""]], off: [["Prepare task", e4_NOTACTIVE], e4_NORES, e4_NOMISS, ["Edit prerequisites", e4_NOTACTIVE]] };
 /*E4-KIT-END*/
 /*KIT-MORE*/
@@ -1247,7 +1249,7 @@ const BOARDS = [
     "off: not the workflow owner": [(p) => e4_ts(p, e4_TS_NOTOWNER), "The reader owns the project but not this workflow. The server puts the permission rule first, so all five have the same reason. Put on hold… stays on for a project owner."],
     "off: the workflow is paused": [(p) => e4_ts(p, e4_TS_PAUSED), "Edit prerequisites needs an active workflow. The other four also work in a paused workflow."],
     "read-only: no person chosen": [(p) => e4_ts(p, e4_TS_NOHUMAN), "The phone has no chosen person of this project. No entry is a button; each has the reason."],
-    "read-only: hidden workflow": [(p) => e4_ts(p, { ...e4_TS_NOHUMAN, hidden: true }), "The workflow is hidden. No entry is a button; each has the reason, in the server's order."],
+    "read-only: hidden workflow": [(p) => e4_ts(p, e4_TS_HIDDEN), "The workflow is hidden. Only a completed or cancelled workflow can be hidden; this one was cancelled, so the task is Cancelled and has no assignee. No entry is a button; each has the reason, in the server's order."],
     "stale: the workflow must be read again": [(p) => e4_ts(p, { ...e4_TS, frozen: true }), "The loaded workflow is old. Each action button is off until the workflow is read again."],
   } },
 { id: "prerequisites", title: "Task: Edit prerequisites", rows: "382. Task: Edit prerequisites",
