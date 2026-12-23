@@ -29,7 +29,7 @@ final class WorkflowPageModel {
     /// Its sheet is over the page when the workflow that is on the page has the task.
     var showsTask: Bool { detail?.tasks.contains { $0.id == openTask } == true }
 
-    @ObservationIgnored private(set) var project: StoredContainer?
+    private(set) var project: StoredContainer?
     @ObservationIgnored private var opened = false
     /// Goes up with each read; an answer of an older read is dropped.
     @ObservationIgnored private var reads = 0

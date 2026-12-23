@@ -124,7 +124,9 @@ struct TaskDetailScreen: View {
         .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         .portalLinkNavigation($portalRoute)
         .task { await model.loadTaskDetail(taskId) }
-        .task(id: model.selectedContainer?.baseUrl) { await model.workflows.check(taskId, in: model.selectedContainer) }
+        .task(id: [model.selectedContainer?.baseUrl, model.humanId]) {
+            await model.workflows.check(taskId, in: model.selectedContainer)
+        }
         .refreshable {
             await model.refresh()
             await model.loadTaskDetail(taskId)

@@ -70,6 +70,7 @@ struct PlanApprovalSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         }
+        .closesForWorkflows()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: approvedTick)
@@ -184,6 +185,7 @@ struct VerifySheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         }
+        .closesForWorkflows()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: acceptedTick)

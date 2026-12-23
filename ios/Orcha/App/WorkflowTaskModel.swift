@@ -26,6 +26,9 @@ final class WorkflowTaskModel: Identifiable {
     /// Goes up with each read of the evidence; an answer of an older read is dropped.
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var loadingEarlier = false
+    /// The number of the newest read of the thread, and of the one on the screen.
+    @ObservationIgnored private var threadReads = 0
+    @ObservationIgnored private var shownThread = 0
 
     init(id: String, page: WorkflowPageModel, api: OrchaApiClient) {
         self.id = id
@@ -41,10 +44,12 @@ final class WorkflowTaskModel: Identifiable {
     /// Every read runs in its own task, so a sheet that closes does not turn it into an error.
     func readEvidence() async { await Task { await loadEvidence() }.value }
 
-    /// Refresh on the evidence banner: the workflow, then the evidence.
+    /// Refresh on the evidence banner: the workflow, then the evidence, and the thread when it is
+    /// not read yet.
     func refresh() async {
         await page.refresh()
         await readEvidence()
+        if messages == nil { await readThread() }
     }
 
     private func loadEvidence() async {
@@ -67,14 +72,15 @@ final class WorkflowTaskModel: Identifiable {
         }
     }
 
-    /// Adds the earlier page under the sets on the screen. A load that fails changes nothing.
+    /// Adds the earlier page under the sets on the screen. A load that fails changes nothing, and so
+    /// does one that starts where another first page ended.
     func loadEarlierEvidence() async {
         guard let project = page.project, let before = evidence?.nextBeforeRevision, !loadingEarlier else { return }
         loadingEarlier = true
         let mine = reads
         let more = try? await api.workflowEvidence(project.baseUrl, page.id, id, actor: project.humanAgentId, before: before)
         loadingEarlier = false
-        guard let more, mine == reads, let now = evidence else { return }
+        guard let more, mine == reads, let now = evidence, now.nextBeforeRevision == before else { return }
         let known = Set(now.sets.map(\.id))
         evidence?.sets += more.sets.filter { !known.contains($0.id) }
         evidence?.nextBeforeRevision = more.nextBeforeRevision
@@ -82,8 +88,12 @@ final class WorkflowTaskModel: Identifiable {
 
     func readThread() async {
         guard let project = page.project else { return }
+        threadReads += 1
+        let mine = threadReads
         let read = await Task { try? await api.taskMessages(project.baseUrl, id, limit: 20).messages }.value
-        if let read { messages = read }
+        guard let read, mine > shownThread else { return }
+        shownThread = mine
+        messages = read
     }
 
     /// Posts the draft as the paired person. A draft that could not be sent stays in the field.
