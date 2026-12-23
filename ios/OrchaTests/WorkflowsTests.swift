@@ -226,6 +226,24 @@ import Testing
         #expect(flows.support == .unsupported)
     }
 
+    @Test func theOtherAddressOfTheProjectIsUsedAndRepairsAFailedLoad() async throws {
+        let server = try await StubServer { request in
+            Self.answer(request) { _ in .init(json: Rules.page([Rules.json("a")])) }
+        }
+        let flows = model()
+        await flows.bind(project("http://127.0.0.1:1"))
+        #expect(flows.support == .unreachable(WorkflowApiError.connection))
+        await flows.bind(project(server.base))
+        #expect(flows.support == .supported && flows.loaded.map(\.id) == ["a"])
+        // Good data stays as it is; the next call goes to the new address.
+        await flows.bind(project("http://127.0.0.1:1"))
+        #expect(!flows.stale && server.requests.count == 2)
+        await flows.refresh()
+        #expect(flows.stale && server.requests.count == 2)
+        await flows.bind(project(server.base))
+        #expect(!flows.stale && server.requests.count == 3)
+    }
+
     @Test func anEmptyFirstPageThatFailsIsAnErrorStateNotAnEmptyList() async throws {
         let server = try await StubServer { request in Self.answer(request) { _ in .init(status: 500) } }
         let flows = model()

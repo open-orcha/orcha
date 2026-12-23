@@ -51,11 +51,17 @@ final class WorkflowsModel {
     }
 
     /// Follows the open project and its paired person. The same project and person keep their data.
+    /// The app can go over to the project's other address (`AppModel.refresh`): the next calls use it,
+    /// and a load that failed on the old address runs again.
     func bind(_ selected: StoredContainer?) async {
         guard let selected else { return }
         let same = container?.id == selected.id && container?.humanAgentId == selected.humanAgentId
+        let moved = same && container?.baseUrl != selected.baseUrl
         container = selected
-        guard !same else { return }
+        guard !same else {
+            if moved, stale || support != .supported { await refresh() }
+            return
+        }
         part = store.workflowsPart(for: selected.id)
         capability = nil
         loaded = []
