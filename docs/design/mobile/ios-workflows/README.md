@@ -31,6 +31,9 @@ How to read a frame:
   full list, and they keep the server's order. The buttons of other design pages are left out: Withdraw from scope (row 383), outside result and
   Replace missing evidence (row 384). "Edit prerequisites…" (row 382) is named under More; its sheet is on the
   edit and create page.
+- A frame that draws a hidden workflow, or the Hide sheet with a passed check, draws a completed or cancelled
+  workflow with no open worker turn: the server allows Hide for no other
+  (`portal_backend/workflow_service.py:965-972`, `:3736-3750`).
 
 Design language: the app's default **Linear** skin and the parts the iPhone app has today (`LSegmented`, `LChip`,
 `LSearchField`, `LCard`, `LButton`, `Banner`, `LEmptyState`, sheets with a navigation bar). No new colours.
@@ -353,14 +356,18 @@ The faults found were fixed:
 - Round cards agree with the round count (board `review`); the off form of "Resolve findings by owner decision…"
   is the same link in grey.
 - The filter chips count one fewer after a hide (board `hidden`).
+- A hidden workflow in a frame is a completed or cancelled one with no open worker turn, as the server allows
+  (boards `hidden`, `hide-restore`, `task-sheet`, `action-menu`); the list after a hide has the filter Completed.
+- A prepared task with no hold has the label "Waiting for …" that the server sends (boards `task-sheet`,
+  `task-prepare`, `task-hold`).
 - The card "What this action will do" lists only the ticked tasks of the last check (board `start`).
 - An off control keeps readable text: no control is dimmed below 4.5:1.
 - After the row check of the lead: the owner decision tag of a card is drawn with its three texts (board
   `list`); the loading picture of a workflow that opens from a task or from a link has the bar title only, as
   board `page` (boards `task-controls`, `workflow-link`).
 
-Audit tool result at the final commit (`audit.py`, every frame of the 35 boards, no page error): 2916 notes, all of
-kinds that section 10 accepts. tiny 2240: the five tab bar labels at 10.5 px (system tab bar). fold 292 and
-scrollcut 68: lists and pill rows that scroll. ellipsis 236: bar titles cut with "…". textcut 50 and tap 24: the
+Audit tool result at the final commit (`audit.py`, every frame of the 35 boards, no page error): 2914 notes, all of
+kinds that section 10 accepts. tiny 2240: the five tab bar labels at 10.5 px (system tab bar). fold 288 and
+scrollcut 74: lists and pill rows that scroll. ellipsis 232: bar titles cut with "…". textcut 50 and tap 24: the
 route graph (pan and zoom). contrast 6: the red danger button of the system alert and menu in light mode
 (3.55:1, system colour).
