@@ -18,6 +18,14 @@ one image per board in [`renders/`](renders/). The rows of an image are the stat
 light, iPhone dark, light at the largest text, dark at the largest text** (the largest accessibility text size).
 Every state is drawn in all four.
 
+How to read a frame:
+
+- A frame may be scrolled to its subject, so the top of the screen can be out of the picture. The note of the
+  state names the subject.
+- In a long action sheet the two normal-size frames show the start of the sheet. The two largest-text frames show
+  its end, with the Check row and the main button.
+- A notice pill floats over the content. When a sheet is open, the notice is drawn in the sheet.
+
 Design language: the app's default **Linear** skin and the parts the iPhone app has today (`LSegmented`, `LChip`,
 `LSearchField`, `LCard`, `LButton`, `Banner`, `LEmptyState`, sheets with a navigation bar). No new colours.
 
@@ -33,10 +41,10 @@ Design language: the app's default **Linear** skin and the parts the iPhone app 
 | [`page-tasks`](renders/page-tasks.png) | 342 | Workflow page: Tasks part with the repeat group | `ui/screens/WorkflowDetailScreen.kt:299-409`; bracket rule in `domain/WorkflowLogic.kt:341-365`; status words from the server (`workflow_scheduling.py`, `task_display`). | 5 |
 | [`route`](renders/route.png) | 343 | Workflow page: Route part as a list | `ui/screens/WorkflowDetailScreen.kt:416-451`; sentences in `domain/WorkflowLogic.kt:380-398`. | 3 |
 | [`review`](renders/review.png) | 345 | Workflow page: Review part (round history) | `ui/screens/WorkflowDetailScreen.kt:458-511`. | 6 |
-| [`activity`](renders/activity.png) | 346 | Workflow page: Activity part | `ui/screens/WorkflowDetailScreen.kt:515-563`; paging in `ui/WorkflowsController.kt:370-403`. | 6 |
+| [`activity`](renders/activity.png) | 346 | Workflow page: Activity part | `ui/screens/WorkflowDetailScreen.kt:515-563`; paging in `ui/WorkflowsController.kt:370-403`. | 7 |
 | [`graph`](renders/graph.png) | 344 | Workflow page: Route part as a read-only graph | `ui/screens/WorkflowGraph.kt:41-154`. | 5 |
 | [`task-sheet`](renders/task-sheet.png) | 347 | Workflow task sheet: state, round, actions, prerequisites, acceptance, authority | `ui/screens/WorkflowTaskSheet.kt:67-231`, labels in `domain/WorkflowLogic.kt:287-298` (actions), `:380-388` (route sentences), `:441-446` (owner decision headings). | 12 |
-| [`task-evidence`](renders/task-evidence.png) | 348 | Workflow task sheet: saved evidence | `ui/screens/WorkflowTaskSheet.kt:197-221`, card `:262-279`. | 6 |
+| [`task-evidence`](renders/task-evidence.png) | 348 | Workflow task sheet: saved evidence | `ui/screens/WorkflowTaskSheet.kt:197-221`, card `:262-279`. | 7 |
 | [`task-discussion`](renders/task-discussion.png) | 349 | Workflow task sheet: discussion | `ui/screens/WorkflowTaskSheet.kt:282-311`; read and send in `ui/WorkflowsController.kt:478-481`, `:501-505`. | 8 |
 | [`task-page`](renders/task-page.png) | 385 | Task page: which workflow the task belongs to | `ui/screens/TaskScreens.kt:326-382` (crumb and section), `:232-276` (menu), `:404-426` (cards that hide); membership line `ui/screens/WorkflowSmallSheets.kt:100-114`; states `ui/WorkflowsController.kt:40-45`. | 12 |
 | [`task-controls`](renders/task-controls.png) | 386 | Task page: Open task controls | `ui/screens/TaskScreens.kt:378` (button), `:326-333`, `:346-349` (same action on the crumb and the name); `MainActivity.kt:275-283`, `ui/WorkflowsController.kt:257-261`, `ui/screens/WorkflowDetailScreen.kt:96-99`. | 5 |
@@ -152,7 +160,7 @@ Workflow link in a message ─► chip ─► workflow page (new on both apps, r
 6. **Stale data is said.** When the laptop cannot be reached after data was shown, the data stays, a warn banner
    says so with Retry, and every button that changes something is off. Reading still works.
 7. **Not the owner, hidden workflow, paused project:** the screens show the same data; the actions are off with
-   the server's reason.
+   the server's reason. The main button Finish checklist stays on and has no reason line (section 7, fault 7).
 8. **The same for iPhone and Android:** states, wording, order of the parts of each screen, and what each tap does.
 
 ## 4. Words
@@ -164,8 +172,6 @@ Every word in the frames is the Android word, with these exceptions:
 | Bar of a sheet | "Done" (task sheet, Workflow actions), "Close" (action sheets) | Android has a Close icon or a Close button. "Close" is the Android word; "Done" is the iPhone word for a sheet that only shows data |
 | Workflow link chip (row 388) | "Open workflow · {title}", "Open workflow {first 8 characters of the id}", "Open Workflows" | New on both apps. Follows the task chip "Open task · {title}". Android must use the same words |
 | Task page, verification card | "See full review", "Reject…", "Accept" | The card the iPhone app has today. It only shows for a task that is in no workflow |
-
-<!-- WORDS-MORE -->
 
 ## 5. States on every board
 
@@ -181,10 +187,10 @@ Every word in the frames is the Android word, with these exceptions:
 | `page-tasks` | see board notes | empty | see board notes | offline and stale | see board notes | content; before the first round; warning, withdrawn, not selected |
 | `route` | see board notes | empty: no tasks | see board notes | offline and stale | see board notes | content |
 | `review` | see board notes | empty | see board notes | offline and stale | read-only | content; open findings; limit reached |
-| `activity` | loading | empty | error: nothing loaded | offline: rows kept | read-only | content |
+| `activity` | loading: the earlier page; loading | empty | error: nothing loaded | offline: rows kept | read-only | content |
 | `graph` | see board notes | empty: no tasks | see board notes | offline and stale | see board notes | content; zoomed out; node selected |
 | `task-sheet` | see board notes | empty: no actions | error: task removed | offline and stale: buttons off | read-only: hidden workflow | content; more actions; prerequisites and acceptance; waiting and on hold; stop not confirmed; warning: worker released; owner decision: owner; owner decision: not the owner |
-| `task-evidence` | loading | empty | error and offline | error and offline | see board notes | content; missing set; more sets |
+| `task-evidence` | loading | empty | error and offline | error and offline | see board notes | content; missing set; pending set; more sets |
 | `task-discussion` | loading | empty | error: send failed; error and offline: thread not read | error and offline: thread not read | read-only: no paired person | content; draft typed; sending |
 | `task-page` | loading: checking | empty: task in no workflow | error: check failed | offline and stale | see board notes | content; waiting, with blockers; warning and release time; accepted; accepted an earlier revision; task not found in the workflow; menu: task in a workflow; menu: task in no workflow |
 | `task-controls` | loading and error: on the workflow page | see board notes | loading and error: on the workflow page | offline and stale: still on | see board notes | content; after the tap; not drawn: workflow not known |
@@ -247,7 +253,6 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 28 | Review and decision sheets with a long title | Title in the sheet, Close at the foot | Close in the bar; the title is the heading in the sheet | The title does not fit the bar |
 | 29 | Cards and strip rows | Surface fill, no border | The 1 px border of the iPhone card | iPhone card that exists |
 | 30 | Notice after Accept objective and Accept goal (row 375) | Snackbar | A line at the top of the Finish checklist sheet | The sheet covers the page, so a pill over the tab bar is not visible |
-<!-- DIFF-MORE -->
 
 ## 7. Faults that both apps have today
 
@@ -261,9 +266,8 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 4 | Saved evidence (row 348) | "Load earlier evidence" that fails shows nothing |
 | 5 | Unclear save (row 356) | After "Saved" from Check saved result the action sheet stays open with its confirm button on (the same request cannot save twice) |
 | 6 | Owner decision (row 370) | A round that cannot be read leaves "Reading the round…" with no error words |
-| 7 | Main button of the workflow page (row 361) | The code has a reason line under the main button, but it can never show: the main button is the first of Review start and Resume workflow that is on, else Finish checklist, and Finish checklist has no reason. The design does not draw the line. A person who cannot change the workflow sees Finish checklist on |
+| 7 | Main button of the workflow page (row 361) | The code has a reason line under the main button (`ui/screens/WorkflowDetailScreen.kt:248-251`), but it is dead code on Android (`domain/WorkflowLogic.kt:266-269`) and can never show: the main button is the first of Review start and Resume workflow that is on, else Finish checklist, and Finish checklist has no reason. The design does not draw the line. A person who cannot change the workflow sees Finish checklist on |
 | 8 | Task row on the workflow page (row 342) | The line under the title is the state label, then the round, then the first thing that blocks the task (`ui/screens/WorkflowDetailScreen.kt:375`). When the label and the blocker say the same thing the row says it twice: "Waiting for Review the API · Waiting for Review the API." |
-<!-- FAULTS-MORE -->
 
 ## 8. New API asks
 
@@ -290,7 +294,7 @@ Row 388 (workflow link) needs no route: it is link handling in the two apps.
    the screen behind the sheet).
 9. A task that is in a workflow never opens the verify sheet of today: its finished work review is the sheet of
    board `result-review`.
-<!-- ETHAN-MORE -->
+10. A notice that comes while a sheet is open is drawn in the sheet, not behind it (differences 16 and 30).
 
 ## 10. Accessibility
 
@@ -314,4 +318,32 @@ Row 388 (workflow link) needs no route: it is link handling in the two apps.
 
 ## 11. Self-check before hand-off
 
-<!-- SELF-CHECK -->
+The page has 342 state rows on 35 boards. 340 of them were looked at picture by picture (8 helper passes); each
+state was compared with its note. The 2 states added after that pass (`activity` "loading: the earlier page",
+`task-evidence` "pending set") and each state changed by a fix were looked at again by Dana.
+
+Fault kinds looked for: cut text, overlap, wrong layout, a note that differs from the picture, a wrong off or on
+form, dark-mode faults, stub text. No stub text and no dark-mode fault was found.
+
+The faults found were fixed:
+
+- Main button rule: Finish checklist is on for a person who cannot change the workflow; no reason line is drawn.
+- Accepted notice: "Objective accepted." is a line at the top of the Finish checklist sheet (difference 30).
+- Counts of the sample story made equal: the workflow has 4 tasks, 1 accepted.
+- Empty state: the tile has its icon.
+- Chip counts read 0 while nothing is loaded.
+- Alert buttons stack when a label is long.
+- Largest-text frames of long sheets scroll to the main button.
+- Pill row at the largest text: the selected pill is not cut.
+- Notes made equal to the pictures.
+- Round cards agree with the round count (board `review`); the off form of "Resolve findings by owner decision…"
+  is the same link in grey.
+- The filter chips count one fewer after a hide (board `hidden`).
+- The card "What this action will do" lists only the ticked tasks of the last check (board `start`).
+- An off control keeps readable text: no control is dimmed below 4.5:1.
+
+Audit tool result at the final commit (`audit.py`, every frame of the 35 boards, no page error): 2892 notes, all of
+kinds that section 10 accepts. tiny 2220: the five tab bar labels at 10.5 px (system tab bar). fold 288 and
+scrollcut 68: lists and pill rows that scroll. ellipsis 236: bar titles cut with "…". textcut 50 and tap 24: the
+route graph (pan and zoom). contrast 6: the red danger button of the system alert and menu in light mode
+(3.55:1, system colour).
