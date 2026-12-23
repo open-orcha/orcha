@@ -32,9 +32,9 @@ them, the app only gives the words.
 ```
 Settings ─ Notifications
  ├─ Needs-you alerts (switch, off after install)
- │    turn on ─► Android asks "Allow Embodent to send you notifications?"
+ │    turn on ─► Android asks "Allow Embodent to send you notifications?" (the switch stays off until the answer)
  │                 ├─ Allow ───────► switch on ─► Send test alert + status line show
- │                 └─ Don't allow, or question dismissed ─► switch back to off + message (Settings, close)
+ │                 └─ Don't allow, or question dismissed ─► switch stays off + message (Settings, close)
  │    turn off ─► checks stop; the app's alerts leave the notification list; the badge goes
  ├─ Send test alert ─► alert 3 seconds later (also while the app is open) ─► tap opens the item
  ├─ Notification settings          (existing row, only with a project open)
@@ -71,12 +71,14 @@ App open on a project ─► every waiting item of that project counts as seen
 7. **Seen.** Each time the open project loads, all its waiting items count as seen: their alerts leave the list.
    Alerts of other projects stay.
 8. **Again.** An item that was resolved and later waits again (a new plan, a reopened request) alerts again.
-9. **Switch.** Off after install. The setting is kept on the phone. Off stops the checks and the alerts, and
+9. **Switch.** Off after install. While Android asks for the permission, the switch stays off and the test row
+   does not show; the switch turns on only after Allow, as on the iPhone (`SettingsScreen.swift:391`,
+   `:424-428`). The setting is kept on the phone. Off stops the checks and the alerts, and
    removes the app's alerts from the notification list, so the icon badge goes too (difference 15). The list of
    seen items is kept: after off and on, an item that alerted before does not alert again.
 10. **Blocked.** Android drops an alert without an error when notifications are off for the app or for the
     "Needs you" channel. The app checks both before each test alert and at each turn-on of the switch. If either
-    is off, the test shows the blocked message, and the switch goes back to off with the refused message
+    is off, the test shows the blocked message, and the switch stays off, with the refused message
     (differences 1 and 16).
 11. **Project removed.** When a project is removed from the phone, its alerts and its seen items go with it
     (difference 18).
@@ -130,8 +132,8 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 
 | Board | Loading | Empty | Error | Offline | Read-only |
 |---|---|---|---|---|---|
-| `settings` | Permission question open; the switch waits, dimmed | No project open: no Notification settings row | Refused, question dismissed, or blocked in Android settings: switch back to off + message with Settings and a close button | No change: the switch is an on-phone setting | No change (paused project, view-only member) |
-| `test` | Spinner in the button | Nothing waits: plain test alert | Blocked: app notifications or the channel are off in Android settings. Failed: a real exception | Works; uses the last loaded waiting item | Works |
+| `settings` | Permission question open; the switch stays off and the test row does not show until the answer (as on the iPhone) | No project open: no Notification settings row | Refused, question dismissed, or blocked in Android settings: switch stays off + message with Settings and a close button | No change: the switch is an on-phone setting | No change (paused project, view-only member) |
+| `test` | Spinner in the button, no second tap (difference 20) | Nothing waits: plain test alert | Blocked: app notifications or the channel are off in Android settings. Failed: a real exception. Both have a danger mark before the words (difference 21) | Works; uses the last loaded waiting item | Works |
 | `alert` | None to see: the check runs in the background | Nothing waits: no alert | A project that does not answer is skipped, no new alert; it keeps its seen items and its alerts (the earlier alert stays, drawn) | Same as error | Alerts still come |
 | `open` | "Opening" + skeleton | Item removed; item already decided | Sign-in ended | "Can't reach this Embodent" + Try again | Paused project: the item opens with its normal action; nothing is off for the person. View-only member: the existing screen (parity row 150 owns that off state) |
 | `badge` | None: the badge changes when a check ends | No dot, no number (also after the switch is turned off) | Stays as it was | Stays as it was | Stays as it was |
@@ -141,10 +143,10 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 
 | # | Topic | iPhone | Android (this design) | Why |
 |---|---|---|---|---|
-| 1 | Permission question | iOS asks at the first turn-on. Each time iOS says "not allowed" the switch goes back to off with the refused message (`SettingsScreen.swift:427-431`) | Android 13 and later asks at the first turn-on. After two refusals Android does not ask again. A dismissed question (Back, or a tap outside) is not a refusal for Android, but the app gets the same answer, so the result is the same as "Don't allow": switch off + message; Android asks again at the next turn-on. Android 12 and earlier has no question. On every version the app runs the check of rule 10 at turn-on: the switch stays on only when an alert can show (app notifications on, channel on) | Android rule. Without the check the switch would stay on and no alert would come |
-| 2 | Refused message | Error banner, no button | Snackbar with a **Settings** action that opens the app's notification page, and a close button. No timer: it goes with either action, when the switch is turned on again, or when the person leaves the screen | The person cannot be asked again, so the message must lead to the fix. A screen reader user cannot swipe, so it needs a close button |
+| 1 | Permission question | iOS asks at the first turn-on. The switch stays off while iOS asks and turns on only when iOS says "allowed" (`SettingsScreen.swift:424-428`). Each time iOS says "not allowed" it stays off, with the refused message (`:429-431`) | Android 13 and later asks at the first turn-on. After two refusals Android does not ask again. While Android asks, the switch stays off and the test row does not show, as on the iPhone. A dismissed question (Back, or a tap outside) is not a refusal for Android, but the app gets the same answer, so the result is the same as "Don't allow": switch off + message; Android asks again at the next turn-on. Android 12 and earlier has no question. On every version the app runs the check of rule 10 at turn-on: the switch turns on only when an alert can show (app notifications on, channel on) | Android rule. Without the check the switch would stay on and no alert would come |
+| 2 | Refused message | Error banner, no button. The Settings screen does not draw it: it shows on the next screen that draws the app's error line, such as Home (`HomeTabView.swift:165`) | Snackbar on the Settings screen, with a **Settings** action that opens the app's notification page, and a close button. No timer: it goes with either action, when the switch is turned on again, or when the person leaves the screen | The person cannot be asked again, so the message must lead to the fix. A screen reader user cannot swipe, so it needs a close button |
 | 3 | Channel | None | One channel, "Needs you", made with high importance (sound and heads-up). The person can change its sound, or turn it off, in Android settings. The app cannot raise the importance after the channel exists | Android needs a channel for every notification. A heads-up needs high importance |
-| 4 | Test status place | Beside the button | Under the button | The Android Settings row puts support text under the title |
+| 4 | Row layout | The switch row has no icon. The test status is beside the button (`SettingsScreen.swift:379-402`) | The switch row has a bell icon at the start. The test status is under the button | The existing Android Settings row has an icon at the start and its support text under the title (`ui/screens/SettingsScreen.kt:396-402`) |
 | 5 | Test alert while the app is open | Banner | Heads-up notification (needs the high importance of row 3). A real alert also shows as a heads-up when the phone is in use and the app is not open, as the iPhone banner does | Same thing, Android name |
 | 6 | Several alerts | iOS stacks them by app | The app makes one group for all its alerts, from all projects. From two alerts on, the list shows the group; it opens to single alerts. The app removes the group summary with the last alert | Android pattern for several alerts of one app |
 | 7 | Lock screen | Follows "Show Previews" | Follows "Sensitive notifications"; hidden text reads "Sensitive content hidden" | System settings, not ours |
@@ -160,6 +162,10 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 | 17 | Tap on an alert when the item cannot show | The tap pushes the task or request screen directly (`AppModel.swift:281-288`). An item that is not in the loaded data (removed, or the project still loads after a switch) shows "Task not found / Pull to refresh the workspace." (`TaskScreens.swift:51-55`) or "Request not found / Refresh the workspace." (`RequestDetailScreen.swift:40`) | Four landing states, only on the way in from an alert or the test alert: "Opening" while the project and the item load; "This item is no longer available" + Open Home; "Sign in again to open this" + Sign in; "Can't reach this Embodent" + Try again. Words and layout of the Quality link landing. Inside the app, "Task not found" (`TaskScreens.kt:303-311`) and "Request not found" (`RequestScreens.kt:178-184`) do not change | "Not found" is wrong for an item that only loads, and it gives no way on when the sign-in ended or the laptop is not reachable. Better than the iPhone; the lead tracks the matching iPhone change |
 | 18 | Project removed from the phone | Its alerts stay in the list; a tap on one does nothing (`AppModel.swift:283`) | Its alerts and its seen items are removed with the project | An alert that opens nothing is a dead end, and on Android it would keep the badge |
 | 19 | A check that runs while the app is open | Does not happen: the check runs only from the background task (`NotificationManager.swift:47-53`). A real alert is hidden while the app is in front (`:186-191`) | Can happen: Android background work also runs while the app is open. It posts no alert and does not store the items of the other projects as seen; they alert at the first check after the app leaves the foreground | A line-by-line port of `NotificationManager.swift:91-108` would store every item as seen without an alert, and those items would never alert |
+| 20 | Test button while the app works | No spinner, and the button is not turned off (`SettingsScreen.swift:394`; `LButton`, `Linear.swift:397`). The status line changes when the answer comes | Between the tap and the result line (short), the button shows a spinner and takes no second tap | Android pattern for a button whose work has started. It is also the loading state of this board |
+| 21 | Error result of the test | Plain `muted` text, the same look as a good result (`SettingsScreen.swift:397-399`) | The same `muted` text, with a danger mark before the words of the two error results (blocked, failed) | An error must not look the same as a good result. Danger-coloured text is not used: it is under 4.5:1 in one skin (section 8) |
+| 22 | Icon of an alert | iOS draws the app icon. The app gives nothing | The app must give a small one-colour icon and a colour: the app mark on the brand colour `#5E6AD2`. Android draws it with the app name and the time | Android rule: a notification without a small icon is not posted |
+| 23 | Touch and hold on the app icon | Shows no alert | The home screen shows the newest alert of the app; a tap on it opens the item (board `badge`, "Touch and hold") | A feature of the Android home screen, tied to the badge (row 8). Not ours to change |
 
 ## 7. Notes for Andrew (Android build, task `74784909`)
 
@@ -188,8 +194,16 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
   is not turned off. If either is off, show the blocked message and post nothing. Use "Couldn't schedule the
   alert: …" only for a thrown exception.
 - Run the same check at each turn-on of the switch, after the permission answer (on Android 12 and earlier there
-  is no question). The switch stays on only when both are on; if not, it goes back to off with the refused
+  is no question). The switch turns on only when both are on; if not, it stays off, with the refused
   message. A dismissed question (Back, or a tap outside) gives the same result as "Don't allow".
+- While Android asks, keep the switch off and do not show the test row. Store the setting as on only after the
+  answer and the check, as the iPhone does (`SettingsScreen.swift:424-428`).
+- Test button: from the tap until the result line is set, show the spinner in the button and take no second tap
+  (difference 20). An error result has the danger mark before the words; a good result has no mark
+  (difference 21).
+- Alert icon: give every alert a small one-colour icon made from the app mark (white on transparent;
+  `drawable/ic_launcher_monochrome.xml` is the model) and the brand colour `#5E6AD2` (difference 22). Set
+  auto-cancel, so that a tapped alert leaves the list, as on the iPhone.
 - The refused message: a snackbar with no timer (indefinite), the Settings action and the dismiss action
   (`withDismissAction`). Close it when the switch turns on.
 - A project that did not answer at a check: leave its seen items and its posted alerts as they are. Change the
@@ -212,7 +226,8 @@ columns of all 6 boards): the result is in section 9.
   `OrchaPalette.kt:560-563`): text 15.2:1 to 17.4:1. Help and status text use the token of the existing row
   subtitle, `muted` (`LRow`, `ui/components/Linear.kt:223-225`; the iPhone help and status text use `muted`
   too): 4.7:1 to 7.1:1. The pictures draw `muted` (Linear: 5.8:1 light, 5.6:1 dark).
-- Error results of the test use the same `muted` colour, with a danger mark before the words. Do not colour the
+- Error results of the test use the same `muted` colour, with a danger mark before the words (difference 21;
+  the iPhone has no mark). Do not colour the
   error text with the danger colour: on a surface it is 3.78:1 in Swiss light, under the 4.5:1 bar (3.78:1 to
   6.2:1 over the three skins). The mark only needs 3:1 and passes in every skin.
 - Largest text (font scale 2.0): the switch stays on the title line; help text and status wrap; nothing is cut
@@ -239,5 +254,9 @@ columns of all 6 boards): the result is in section 9.
   one new landing word.
   The Home banner of a paused project and "Task not found" / "Request not found" (difference 17) were searched
   the same way.
+- Differences: after the first QA check found three drawn differences that section 6 did not list, every state
+  of the six boards was read again against `SettingsScreen.swift:376-431`, `NotificationManager.swift` and
+  `AppModel.swift:273-288`. One difference was removed (the switch now stays off while Android asks, as on
+  the iPhone) and four were added to section 6 (20 to 23); rows 2 and 4 say more. Section 6 lists 23.
 - Not measured: the real system screens (notification, permission question, home screen badge) on a device. They
   are drawn from the Android patterns; the build task checks them on a Pixel and a Samsung phone or emulator.
