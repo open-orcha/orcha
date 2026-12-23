@@ -25,7 +25,7 @@ class TaskAttentionTest {
 
     @Test
     fun onlyPlainAndStoppedTasksNeedThePerson() {
-        val needs = OrchaSelectors.needsYou(ContainerSnapshot(ContainerDto(id = "c", name = "c"), tasks = tasks))
+        val needs = OrchaSelectors.needsYou(ContainerSnapshot(ContainerDto(id = "c", name = "c"), tasks = tasks), humanId = null)
         assertEquals(listOf("plain", "stopped"), needs.verifications.map { it.id })
         assertEquals(2, needs.total)
         assertEquals(2, NeedsYouRows.build(needs, null).size)

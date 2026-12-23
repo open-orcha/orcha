@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.BearerTokens
+import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
 import io.openorcha.mobile.data.ConversationDto
@@ -19,10 +20,12 @@ import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.RunStream
 import io.openorcha.mobile.data.RunStreamEvent
+import io.openorcha.mobile.data.PersonSource
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.data.TurnDto
+import io.openorcha.mobile.domain.PairedPerson
 import io.openorcha.mobile.domain.Paging
 import io.openorcha.mobile.domain.RunFeed
 import io.openorcha.mobile.domain.RunFeedRow
@@ -99,9 +102,9 @@ fun probeContainers() {
                     // server's open (non-terminal) total, never the capped row count.
                     val plans = snap.tasks.count { it.needsPlanDecision }
                     val verifs = snap.tasks.count { it.needsVerify }
-                    val reqs = snap.requests.count {
-                        it.status == "open" && (it.targetId == stored.humanAgentId || it.targetId == null)
-                    }
+                    // A project that was never opened has no saved person yet: find them here too.
+                    val me = PairedPerson.withPerson(stored, snap, _uiState.value.containers).humanAgentId
+                    val reqs = snap.requests.count { it.status == "open" && (it.targetId == me || it.targetId == null) }
                     ContainerHealth(
                         "polling", snap.agents.size, snap.taskOpenTotal,
                         needsYou = plans + verifs + reqs,
@@ -252,34 +255,50 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                 BearerTokens.set(baseUrl, token)
                 remoteUrl?.let { BearerTokens.set(it, token) }
             }
-            // Prefer the operator named in the QR (multi-human disambiguation), verified
-            // against the snapshot; fall back to the sole human for manual entry.
+            // The operator named in the QR, verified against the snapshot. Without one (manual
+            // entry) the project's saved person stays, else the PairedPerson rule finds them.
             val humans = snapshot.agents.filter { it.kind == "human" }
-            val human = humans.firstOrNull { it.id == pairedHumanId } ?: humans.singleOrNull()
+            val scanned = humans.firstOrNull { it.id == pairedHumanId }
             // One pairing stores EVERY project the portal lists (iOS `for dto in listed`
             // parity — "Every project on a paired Embodent appears here automatically"),
             // preserving local edits (rename, remote, resolved human) on re-pair.
             // Primary upserts last so it sorts to the top of the containers list.
             val existingById = _uiState.value.containers.associateBy { it.id }
             var containers = _uiState.value.containers
-            var primaryStored: StoredContainer? = null
-            for (dto in listed.sortedBy { it.id == primary.id }) {
+            fun project(dto: ContainerDto): StoredContainer {
                 val prev = existingById[dto.id]
                 val isPrimary = dto.id == primary.id
-                val stored = StoredContainer(
+                return StoredContainer(
                     id = dto.id,
                     displayName = prev?.displayName ?: dto.name,
                     baseUrl = baseUrl,
-                    humanAgentId = if (isPrimary) human?.id else prev?.humanAgentId,
-                    humanAlias = if (isPrimary) human?.alias else prev?.humanAlias,
+                    humanAgentId = prev?.humanAgentId,
+                    humanAlias = prev?.humanAlias,
                     lastOpenedAt = if (isPrimary) System.currentTimeMillis()
                         else prev?.lastOpenedAt ?: System.currentTimeMillis(),
                     remoteBaseUrl = remoteUrl ?: prev?.remoteBaseUrl,
                     accessToken = trimmedToken ?: prev?.accessToken,
+                    personSource = prev?.personSource,
                 )
-                containers = store.upsert(stored)
-                if (isPrimary) primaryStored = stored
             }
+            val primaryStored = project(primary).let { saved ->
+                val current = if (humans.any { it.id == saved.humanAgentId }) saved else saved.copy(humanAgentId = null)
+                if (scanned != null) PairedPerson.acting(current, scanned, PersonSource.Confirmed) else PairedPerson.withPerson(current, snapshot, containers)
+            }
+            val others = listed.filterNot { it.id == primary.id }.map(::project)
+            val corrected = PairedPerson.corrected(others, existingById[primary.id], primaryStored).associateBy { it.id }
+            // The same person uses the whole server: a project with no name yet gets it, and the
+            // first open finds the person by it (iOS `storeProject` parity). A name that is there stays.
+            val name = primaryStored.humanAlias.takeIf {
+                primaryStored.personSource == PersonSource.Confirmed || primaryStored.personSource == PersonSource.NameMatch
+            }
+            for (stored in others) {
+                containers = persistContainer(
+                    corrected[stored.id]
+                        ?: if (stored.humanAgentId == null && stored.humanAlias == null) stored.copy(humanAlias = name) else stored,
+                )
+            }
+            containers = persistContainer(primaryStored)
             _uiState.update {
                 it.copy(
                     containers = containers,
@@ -349,6 +368,16 @@ fun openContainer(id: String) {
     startPolling()
 }
 
+/** "Is that you?" answered: the open project acts as [person] from now on, and the question goes away. */
+fun confirmPerson(person: AgentDto) {
+    val selected = _uiState.value.selectedContainer ?: return
+    val known = PairedPerson.acting(selected, person, PersonSource.Confirmed)
+    PairedPerson.corrected(PairedPerson.onSameServer(selected, _uiState.value.containers), selected, known).forEach(::persistContainer)
+    val containers = persistContainer(known)
+    _uiState.update { it.copy(containers = containers, selectedContainer = known) }
+    refreshSelected() // their requests are on the screen from now on, so they are seen
+}
+
 override fun refreshSelected() {
     val selected = _uiState.value.selectedContainer ?: return
     fun isStillSelected(st: OrchaUiState = _uiState.value): Boolean =
@@ -360,18 +389,14 @@ override fun refreshSelected() {
             fetchContainerSnapshot(selected.baseUrl, selected.id)
         }.onSuccess { snapshot ->
             if (!isStillSelected()) return@onSuccess
-            val human = snapshot.agents.firstOrNull { it.kind == "human" }
-            val upgraded = if (selected.humanAgentId == null && human != null) {
-                selected.copy(humanAgentId = human.id, humanAlias = human.alias)
-            } else {
-                selected
-            }
-            val updatedContainers = if (upgraded != selected) persistContainer(upgraded) else null
+            val current = _uiState.value.selectedContainer ?: return@onSuccess
+            val upgraded = PairedPerson.withPerson(current, snapshot, _uiState.value.containers)
+            val updatedContainers = if (upgraded != current) persistContainer(upgraded) else null
             _uiState.update { state ->
                 if (!isStillSelected(state)) return@update state
                 state.copy(
                     containers = updatedContainers ?: state.containers,
-                    selectedContainer = if (upgraded != selected) upgraded else state.selectedContainer,
+                    selectedContainer = if (upgraded != current) upgraded else state.selectedContainer,
                     snapshot = snapshot,
                     selectedTask = state.selectedTask?.let { task -> snapshot.tasks.firstOrNull { it.id == task.id } ?: task },
                     selectedRequest = state.selectedRequest?.let { request -> snapshot.requests.firstOrNull { it.id == request.id } ?: request },

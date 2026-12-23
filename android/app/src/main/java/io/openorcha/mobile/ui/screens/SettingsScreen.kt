@@ -214,10 +214,11 @@ fun SettingsScreen(
                 item {
                     LSection("General") {
                         RowsCard {
-                            val alias = selected.humanAlias ?: "Paired human"
+                            val hasPerson = selected.humanAgentId != null
+                            val alias = selected.humanAlias.takeIf { hasPerson } ?: if (hasPerson) "Paired human" else "No person"
                             LRow(
                                 title = alias,
-                                subtitle = "Self-hosted — acting as the paired human",
+                                subtitle = if (hasPerson) "Self-hosted — acting as the paired human" else io.openorcha.mobile.ui.NO_PERSON,
                                 leading = { LAvatar(alias, size = 28.dp) },
                             )
                             LDivider()

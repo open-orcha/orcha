@@ -29,7 +29,7 @@ class OrchaSelectorsTest {
             ),
         )
 
-        val result = OrchaSelectors.needsYou(snapshot)
+        val result = OrchaSelectors.needsYou(snapshot, humanId = "h1")
 
         assertEquals(1, result.planApprovals.size)
         assertEquals(1, result.verifications.size)
@@ -50,8 +50,28 @@ class OrchaSelectorsTest {
             ContainerDto(id = "c1", name = "local"),
             agents = listOf(AgentDto(id = "h1", alias = "kedar", kind = "human")), requests = requests,
         )
-        assertEquals(listOf("mine", "nobody"), OrchaSelectors.needsYou(snapshot).requests.map { it.id })
-        assertEquals(listOf("nobody"), OrchaSelectors.needsYou(snapshot.copy(agents = emptyList())).requests.map { it.id })
+        assertEquals(listOf("mine", "nobody"), OrchaSelectors.needsYou(snapshot, "h1").requests.map { it.id })
+        assertEquals(listOf("nobody"), OrchaSelectors.needsYou(snapshot, null).requests.map { it.id })
+    }
+
+    @Test
+    fun needsYouFollowsThePairedPersonNotTheFirstHuman() {
+        val snapshot = ContainerSnapshot(
+            container = ContainerDto(id = "c1", name = "local"),
+            agents = listOf(
+                AgentDto(id = "h1", alias = "operator", kind = "human"),
+                AgentDto(id = "h2", alias = "Kedar", kind = "human"),
+            ),
+            requests = listOf(
+                RequestDto(id = "r1", status = "open", payload = "for operator", targetId = "h1"),
+                RequestDto(id = "r2", status = "open", payload = "for Kedar", targetId = "h2"),
+                RequestDto(id = "r3", status = "open", payload = "for nobody", targetId = null),
+            ),
+        )
+
+        assertEquals(listOf("r2", "r3"), OrchaSelectors.needsYou(snapshot, "h2").requests.map { it.id })
+        // No person: nobody's own requests show as yours.
+        assertEquals(listOf("r3"), OrchaSelectors.needsYou(snapshot, null).requests.map { it.id })
     }
 
     @Test

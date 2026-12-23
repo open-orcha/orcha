@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity() {
                             onOpenGithubHub = viewModel::showGithubHub,
                             onSearchQueryChange = viewModel::setSearchQuery,
                             onSwitchProject = viewModel::openContainer,
+                            onConfirmPerson = viewModel::confirmPerson,
                             workflows = viewModel.workflows,
                             quality = viewModel.quality,
                             onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
@@ -223,7 +224,7 @@ class MainActivity : ComponentActivity() {
                                     io.openorcha.mobile.domain.QaRules.waitingAsk(
                                         state.snapshot?.requests.orEmpty(),
                                         agentId,
-                                        io.openorcha.mobile.domain.OrchaSelectors.humanAgent(state.snapshot)?.id,
+                                        state.selectedContainer?.humanAgentId,
                                     )
                                 },
                                 onOpenAsk = viewModel::openRequest,

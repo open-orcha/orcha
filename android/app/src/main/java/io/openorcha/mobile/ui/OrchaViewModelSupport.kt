@@ -36,6 +36,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 internal const val NO_PROJECT = "Open a project first."
+internal const val NO_PERSON = "Pairing is missing the human identity. Reconnect this Embodent first."
 internal const val NO_REQUEST = "Open a request first."
 
 /**
@@ -62,7 +63,7 @@ private fun OrchaViewModelAccess.launchHumanAction(
 ) {
     val selected = _uiState.value.selectedContainer ?: return onResult(NO_PROJECT)
     val actor = selected.humanAgentId ?: run {
-        val reason = "Pairing is missing the human identity. Reconnect this Embodent first."
+        val reason = NO_PERSON
         _uiState.update { it.copy(error = reason) }
         return onResult(reason)
     }

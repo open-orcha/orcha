@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.domain.PairedPerson
 import kotlinx.coroutines.flow.update
 
 /**
@@ -60,7 +61,11 @@ suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throw
     runCatching { fetchContainerSnapshot(remote, selected.id) }
         .onSuccess { snapshot ->
             if (!isStillSelected()) return@onSuccess
-            val swapped = selected.copy(baseUrl = remote, remoteBaseUrl = selected.baseUrl)
+            // The person can be confirmed while the answer is out: start from the project as it is now.
+            val current = _uiState.value.selectedContainer ?: return@onSuccess
+            val swapped = PairedPerson.withPerson(
+                current.copy(baseUrl = remote, remoteBaseUrl = selected.baseUrl), snapshot, _uiState.value.containers,
+            )
             val containers = persistContainer(swapped)
             _uiState.update { st ->
                 if (!isStillSelected(st)) st

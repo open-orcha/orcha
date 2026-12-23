@@ -9,6 +9,7 @@ import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
+import io.openorcha.mobile.data.PersonSource
 import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.StoredContainer
 import kotlinx.coroutines.runBlocking
@@ -117,6 +118,27 @@ class NeedsYouAlertsTest {
             snap(box.id, emptyList()).copy(agents = people, requests = listOf(RequestDto(id = "k1", targetId = "k"), RequestDto(id = "x1", targetId = "x")))
         }
         runBlocking { both.check() }
+        assertEquals(setOf("c|request|k1"), shown())
+    }
+
+    /** The alerts and the projects list find the same person: the only human of a project is not a name. */
+    @Test fun theOnlyHumanOfAnotherProjectIsNotThePersonToAlert() {
+        val operator = AgentDto(id = "op", alias = "operator", kind = "human")
+        store.save(
+            listOf(
+                StoredContainer("d", "Delta", a.baseUrl, humanAgentId = "op", humanAlias = "operator", personSource = PersonSource.OnlyHuman),
+                a.copy(humanAlias = "Kedar", personSource = PersonSource.Confirmed),
+                StoredContainer("c", "Gamma", a.baseUrl),
+            ),
+        )
+        val all = NeedsYouAlerts(app, store) { _, box ->
+            if (box.id != "c") snap(box.id, emptyList())
+            else snap("c", emptyList()).copy(
+                agents = listOf(operator, AgentDto(id = "k", alias = "Kedar", kind = "human")),
+                requests = listOf(RequestDto(id = "k1", targetId = "k"), RequestDto(id = "op1", targetId = "op")),
+            )
+        }
+        runBlocking { all.check() }
         assertEquals(setOf("c|request|k1"), shown())
     }
 
