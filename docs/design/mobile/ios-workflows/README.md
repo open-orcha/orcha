@@ -262,6 +262,7 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 5 | Unclear save (row 356) | After "Saved" from Check saved result the action sheet stays open with its confirm button on (the same request cannot save twice) |
 | 6 | Owner decision (row 370) | A round that cannot be read leaves "Reading the round…" with no error words |
 | 7 | Main button of the workflow page (row 361) | The code has a reason line under the main button, but it can never show: the main button is the first of Review start and Resume workflow that is on, else Finish checklist, and Finish checklist has no reason. The design does not draw the line. A person who cannot change the workflow sees Finish checklist on |
+| 8 | Task row on the workflow page (row 342) | The line under the title is the state label, then the round, then the first thing that blocks the task (`ui/screens/WorkflowDetailScreen.kt:375`). When the label and the blocker say the same thing the row says it twice: "Waiting for Review the API · Waiting for Review the API." |
 <!-- FAULTS-MORE -->
 
 ## 8. New API asks
