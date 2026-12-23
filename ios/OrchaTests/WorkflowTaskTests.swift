@@ -248,6 +248,50 @@ import Testing
         #expect(flows.membership(of: "build") == .none)
     }
 
+    /// The task is not in its workflow any more, and the server cannot say where it is now.
+    @Test func aTaskThatLeftItsWorkflowSaysWhenItsNewPlaceCannotBeRead() async throws {
+        let left = TaskFlag(false)
+        let server = try await laptop { request in
+            guard left.isOn else { return nil }
+            if request.path == "/api/workflows/w1" { return .init(json: #"{"id":"w1","title":"Ship comments","tasks":[]}"#) }
+            return request.path.contains("/workflow-task-search") ? .init(status: 503) : nil
+        }
+        let (_, flows) = parts()
+        await flows.bind(project(server.base))
+        await flows.check("build", in: project(server.base))
+        #expect(flows.membership(of: "build").workflow != nil)
+        left.isOn = true
+        await flows.check("build", in: project(server.base))
+        #expect(flows.membership(of: "build") == .failed("Orcha could not complete this request."))
+    }
+
+    /// The first address answers 404, then the app goes over to the other address of the project. The
+    /// tab and the task page both tell the model, in any order.
+    @Test(arguments: [true, false]) func aTaskIsCheckedOnTheOtherAddressAfterOneWithoutWorkflows(tabFirst: Bool) async throws {
+        let old = try await StubServer { _ in .init(status: 404, json: #"{"detail":"Not Found"}"#) }
+        let new = try await laptop(listed: false)
+        let (_, flows) = parts()
+        await flows.check("build", in: project(old.base))
+        await flows.bind(project(old.base))
+        await flows.refresh()
+        for task in ["build", "lone"] {
+            await flows.check(task, in: project(old.base))
+            #expect(flows.membership(of: task) == .none)
+        }
+        if tabFirst {
+            async let tab: Void = flows.bind(project(new.base))
+            for task in ["build", "lone"] { await flows.check(task, in: project(new.base)) }
+            await tab
+        } else {
+            for task in ["build", "lone"] { await flows.check(task, in: project(new.base)) }
+            await flows.bind(project(new.base))
+        }
+        #expect(flows.membership(of: "build").workflow?.id == "w1")
+        #expect(flows.membership(of: "lone") == .none)
+        for _ in 0..<100 where flows.support != .supported { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(flows.support == .supported)
+    }
+
     /// Another chip loads other rows: an open task page does not lose its workflow.
     @Test func aCheckedTaskKeepsItsWorkflowWhenTheListShowsOtherRows() async throws {
         let broken = TaskFlag(false)
