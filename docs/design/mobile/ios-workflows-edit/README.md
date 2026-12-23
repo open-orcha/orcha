@@ -141,6 +141,27 @@ Change a workflow (rows 376 to 378, 381):
     workflow (standalone tasks)". The server takes only tasks that never started, and a connected group only as
     a whole.
 
+Add tasks and membership (rows 379, 380, 387):
+
+13. Add new tasks takes up to 200 drafts. Each draft has a title, Done when, an assignee, up to 3
+    prerequisites and optional instructions. "Add task summary" shows one line for each draft. Check, then
+    "Confirm task addition".
+14. Add existing tasks finds tasks by search. The check is a preview by the server: it can ask for the whole
+    connected group ("Include the whole group and review again"), a start choice for each task, and the result
+    of a finished task.
+15. "Workflow membership…" is in the task menu only for a task that is known to be in no workflow. The sheet
+    lists the loaded open workflows as "Add to {workflow title}". After the save the workflow's page is open.
+
+Change a task of a workflow (rows 382 to 384):
+
+16. The task sheet lists the entries in the server's order. An entry that the server turns off is under "Not
+    available now" with the server's reason.
+17. Edit prerequisites takes up to 3 tasks. A task that makes a loop, a fourth task and a withdrawn task are
+    off rows with their reason. Check reads the workflow again.
+18. Withdraw from scope and Withdraw outside result need a reason and ask a second question before the save.
+19. Submit outside result takes Result, Evidence and an optional "Produced by". Saving does not accept the
+    result. Replace missing evidence takes Evidence only.
+
 <!-- RULES-EDIT: rules for rows 376 to 384 and 387 from work/E2-notes.md, E3-notes.md, E4-notes.md -->
 
 ## 4. Words
@@ -163,6 +184,13 @@ Each word on a board is the Android string. The table gives the source of each g
 | Transfer ownership (row 378) | "Transfer ownership…", "Reason (optional)", "No other human in this project can own it." | `domain/WorkflowLogic.kt:240`; `ui/screens/WorkflowMenuSheet.kt:52`, `:300`, `:389` |
 | Move or remove tasks (row 381) | "Move or remove tasks…", "Tasks to move", "Move to", "No workflow (standalone tasks)" | `domain/WorkflowLogic.kt:237`; `ui/screens/WorkflowMenuSheet.kt:55`, `:360-369` |
 | Menu row reasons | "Only this workflow’s owner can make this change.", "The workflow must be active before this action is available.", "This workflow has ended. Only permitted recovery actions remain available.", "Restore this hidden workflow before making changes." | `domain/WorkflowLogic.kt:134-141`, `:197` |
+| Add new tasks, Add existing tasks, Workflow membership (rows 379, 380, 387) | Each label of the three boards is the Android string; the board's source line gives the file and lines (`ui/screens/WorkflowAddTasksSheet.kt:34-133`, `ui/screens/WorkflowMenuSheet.kt:310-489`, `ui/screens/WorkflowSmallSheets.kt:100-146`). App texts: "Could not reach Orcha. Check your connection and try again.", "Check the highlighted fields and review again. Nothing was saved.", "The workflow’s task limit has been reached.", "Choose a current human member of this project to make this change." | `data/ApiWorkflow.kt:65`, `:84`, `:107`; `domain/WorkflowLogic.kt:134-187` |
+| Server sentences on the add-task boards | "The workflow changed. Refresh before continuing.", "The selected group changed. Review a fresh import preview.", "Confirm the complete connected group before importing.", "{title} cannot be imported in its current state.", "{title} has no saved result to review, so it cannot be imported.", "On hold before it joined this workflow" | `portal_backend/workflow_service.py:173-176`, `:223-228`, `:1492-1533`, `:1938-1942` |
+| Task sheet entries (rows 382 to 384) | "Edit prerequisites", "Withdraw from scope", "Submit outside result", "Withdraw outside result", "Replace missing evidence"; a button is the label and "…"; an off line is "{label}: {reason}" | `domain/WorkflowLogic.kt:294-298`; `ui/screens/WorkflowTaskSheet.kt:162`, `:174` |
+| Edit prerequisites (row 382) | "{n} of 3 prerequisites", "{task} will wait for {title} to be accepted.", "This would create a cycle.", "At most 3 prerequisites.", "Withdrawn tasks cannot be prerequisites." | `ui/screens/WorkflowTaskActionSheet.kt:232`, `:244`; `domain/WorkflowLogic.kt:407-409` |
+| Withdraw and outside result (rows 383, 384) | "Reason", "Done when: {text}", "Result", "Evidence", "Produced by (optional)"; the question "This cannot be undone from the phone. {description}" with "Keep" | `ui/screens/WorkflowTaskActionSheet.kt:177-198`; `ui/screens/WorkflowSheets.kt:190-193` |
+| Off reasons of the task entries | "There is no pending outside result to withdraw.", "Only missing evidence can be replaced here.", "Review or withdraw the pending outside result first.", "The current worker or review turn must end first.", "This task has already started.", "This task has ended.", "This task was withdrawn from scope.", "This task cannot be withdrawn in its current state.", "An outside result cannot be submitted in this task’s current state.", "Resolve this task’s remaining dependents first." | `domain/WorkflowLogic.kt:146-174` |
+| Server sentences and labels on the task boards | "Only the current missing evidence can be replaced.", "Outside result waiting - {blocker or its turn}", "Outside result withdrawn · owner decides", "Withdrawn by {name}: {reason}", "Waiting for {title}" | `portal_backend/workflow_service.py:4152-4164`; `portal_backend/workflow_scheduling.py:350-408` |
 <!-- WORDS-EDIT: one row per sheet from the fork notes -->
 
 ## 5. States on every board
