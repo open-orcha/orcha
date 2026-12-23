@@ -155,18 +155,23 @@ Change a workflow (rows 376 to 378, 381):
 Add tasks and membership (rows 379, 380, 387):
 
 13. Add new tasks takes up to 200 drafts. Each draft has a title, Done when, an assignee, up to 3
-    prerequisites and optional instructions. "Add task summary" shows one line for each draft. Check, then
-    "Confirm task addition".
+    prerequisites and optional instructions. "Add task summary" adds one more draft. Under it are a count line
+    and one line for each draft (`ui/screens/WorkflowAddTasksSheet.kt:116-131`). Check, then "Confirm task
+    addition".
 14. Add existing tasks finds tasks by search. The check is a preview by the server: it can ask for the whole
-    connected group ("Include the whole group and review again"), a start choice for each task, and the result
-    of a finished task.
-15. "Workflow membership…" is in the task menu only for a task that is known to be in no workflow. The sheet
+    connected group ("Include the whole group and review again"). It offers a start choice for each task
+    ("Start this task when it is ready: {title}"). For a finished task the person reads the saved result, writes
+    why it satisfies the task and ticks "I accept this saved result for {title}."
+    (`ui/screens/WorkflowMenuSheet.kt:446-454`, `:476-488`).
+15. "Workflow membership…" is in the task menu only for a task that is not the root task and is known to be in no
+    workflow (`ui/screens/TaskScreens.kt:263`). The sheet
     lists the loaded open workflows as "Add to {workflow title}". After the save the workflow's page is open.
 
 Change a task of a workflow (rows 382 to 384):
 
 16. The task sheet lists the entries in the server's order. An entry that the server turns off is under "Not
-    available now" with the server's reason.
+    available now" as "{entry}: {reason}". The reason is the app's sentence for the server's reason code
+    (`ui/screens/WorkflowTaskSheet.kt:171-175`; `domain/WorkflowLogic.kt:128-204`).
 17. Edit prerequisites takes up to 3 tasks. A task that makes a loop, a fourth task and a withdrawn task are
     off rows with their reason. Check reads the workflow again.
 18. Withdraw from scope and Withdraw outside result need a reason and ask a second question before the save.
