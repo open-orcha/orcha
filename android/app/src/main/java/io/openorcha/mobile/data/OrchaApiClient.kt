@@ -37,19 +37,20 @@ class OrchaApiClient {
         containerId: String,
         taskLimit: Int? = null,
         requestLimit: Int? = null,
+        overrideToken: String? = null,
     ): ContainerSnapshot = withTimeout(10_000) {
         val window = listOfNotNull(
             taskLimit?.let { "task_limit=$it" },
             requestLimit?.let { "request_limit=$it" },
         ).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
-        client.get("${baseUrl.endpoint()}/api/containers/$containerId$window").body()
+        client.get("${baseUrl.endpoint()}/api/containers/$containerId$window") {
+            overrideToken?.let { bearerOverride(it) }
+        }.body()
     }
 
     /** [listContainersWithBearer]'s snapshot counterpart -- same override-token contract. */
     suspend fun getSnapshotWithBearer(baseUrl: String, containerId: String, overrideToken: String): ContainerSnapshot =
-        withTimeout(10_000) {
-            client.get("${baseUrl.endpoint()}/api/containers/$containerId") { bearerOverride(overrideToken) }.body()
-        }
+        getSnapshot(baseUrl, containerId, overrideToken = overrideToken)
 
     /** Keyset-paged thread fetch: newest page first; older pages via before/before_id. */
     suspend fun getTaskMessages(

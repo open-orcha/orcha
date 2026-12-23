@@ -103,6 +103,10 @@ data class OrchaUiState(
     val settingsFrom: AppRoute = AppRoute.Containers,
     val themeMode: io.openorcha.mobile.ui.theme.ThemeMode = io.openorcha.mobile.ui.theme.ThemeMode.Auto,
     val skinMode: io.openorcha.mobile.ui.theme.SkinMode = io.openorcha.mobile.ui.theme.SkinMode.Classic,
+    /** The "Needs-you alerts" switch in Settings. */
+    val alertsEnabled: Boolean = false,
+    /** A tapped alert that opens its item when the project data arrives. */
+    val pendingAlert: PendingAlert? = null,
     val containerHealth: Map<String, ContainerHealth> = emptyMap(),
     val agentExtras: AgentExtras = AgentExtras(),
     val closeImplications: List<String>? = null,

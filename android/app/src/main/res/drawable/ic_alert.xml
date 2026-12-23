@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon of an alert: the Embodent mark in one colour (Android uses only its shape). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.0175"
+        android:scaleY="0.0175"
+        android:translateX="13"
+        android:translateY="12">
+        <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.5" android:strokeWidth="204" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M390 -504 L0 -504 A504 504 0 0 0 0 504 L390 504 M0 0 L330 0" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="204" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M390 -354 L0 -354 A354 354 0 0 0 0 354 L390 354 M0 0 L330 0" />
+    </group>
+</vector>
