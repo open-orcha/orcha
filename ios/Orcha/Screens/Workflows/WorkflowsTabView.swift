@@ -136,7 +136,13 @@ private struct WorkflowListView: View {
     }
 
     private func cards(_ rows: [WorkflowDto]) -> some View {
-        ForEach(rows) { WorkflowCard(workflow: $0, ownerName: name($0.ownerHumanId)).workflowRow() }
+        ForEach(rows) { workflow in
+            Button { model.workflowsPath.append(.workflow(workflow.id)) } label: {
+                WorkflowCard(workflow: workflow, ownerName: name(workflow.ownerHumanId))
+            }
+            .buttonStyle(.plain)
+            .workflowRow()
+        }
     }
 
     private var filterChips: some View {
@@ -204,25 +210,5 @@ private struct WorkflowListView: View {
             }
             .buttonStyle(LButtonStyle())
         }
-    }
-}
-
-private extension View {
-    /// A row of the Workflows list: no separator, the page colour, the page margins.
-    func workflowRow(_ insets: EdgeInsets = EdgeInsets(top: LSpace.xs, leading: LSpace.l,
-                                                       bottom: LSpace.xs, trailing: LSpace.l)) -> some View {
-        modifier(WorkflowRowStyle(insets: insets))
-    }
-}
-
-private struct WorkflowRowStyle: ViewModifier {
-    @Environment(\.palette) private var p
-    let insets: EdgeInsets
-
-    func body(content: Content) -> some View {
-        content
-            .listRowInsets(insets)
-            .listRowSeparator(.hidden)
-            .listRowBackground(p.bg)
     }
 }

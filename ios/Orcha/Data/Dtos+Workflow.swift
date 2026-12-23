@@ -78,8 +78,14 @@ struct WorkflowCompletionDto: Decodable, Equatable, Sendable {
 struct WorkflowProgressDto: Decodable, Equatable, Sendable {
     var accepted = 0
     var total = 0
+    var objectivesAccepted = 0
+    var objectivesTotal = 0
 
-    enum CodingKeys: String, CodingKey { case accepted, total }
+    enum CodingKeys: String, CodingKey {
+        case accepted, total
+        case objectivesAccepted = "objectives_accepted"
+        case objectivesTotal = "objectives_total"
+    }
 
     init() {}
 
@@ -87,6 +93,8 @@ struct WorkflowProgressDto: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         accepted = try c.value(.accepted, or: 0)
         total = try c.value(.total, or: 0)
+        objectivesAccepted = try c.value(.objectivesAccepted, or: 0)
+        objectivesTotal = try c.value(.objectivesTotal, or: 0)
     }
 }
 
@@ -94,12 +102,20 @@ struct WorkflowProgressDto: Decodable, Equatable, Sendable {
 struct WorkflowRepeatGroupDto: Decodable, Equatable, Identifiable, Sendable {
     var id = ""
     var name = ""
+    var memberTasks: [String] = []
+    var reviewTask = ""
+    var exitOutcome = ""
+    var escalationOwnerId: String?
     var maxRounds = 5
     var currentRound = 0
     var state = ""
 
     enum CodingKeys: String, CodingKey {
         case id, name, state
+        case memberTasks = "member_tasks"
+        case reviewTask = "review_task"
+        case exitOutcome = "exit_outcome"
+        case escalationOwnerId = "escalation_owner_id"
         case maxRounds = "max_rounds"
         case currentRound = "current_round"
     }
@@ -110,20 +126,95 @@ struct WorkflowRepeatGroupDto: Decodable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.value(.id, or: "")
         name = try c.value(.name, or: "")
+        memberTasks = try c.value(.memberTasks, or: [])
+        reviewTask = try c.value(.reviewTask, or: "")
+        exitOutcome = try c.value(.exitOutcome, or: "")
+        escalationOwnerId = try c.decodeIfPresent(String.self, forKey: .escalationOwnerId)
         maxRounds = try c.value(.maxRounds, or: 5)
         currentRound = try c.value(.currentRound, or: 0)
         state = try c.value(.state, or: "")
     }
 }
 
+/// The state of a task in the server's words.
+struct WorkflowDisplayStateDto: Decodable, Equatable, Sendable {
+    var label = ""
+    /// When "Release lost worker" becomes possible.
+    var releaseAvailableAt: String?
+    var warning: String?
+    /// The warning is one for the task row too, not only for the task sheet.
+    var listWarning = false
+
+    enum CodingKeys: String, CodingKey {
+        case label, warning
+        case releaseAvailableAt = "release_available_at"
+        case listWarning = "list_warning"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.value(.label, or: "")
+        releaseAvailableAt = try c.decodeIfPresent(String.self, forKey: .releaseAvailableAt)
+        warning = try c.decodeIfPresent(String.self, forKey: .warning)
+        listWarning = try c.value(.listWarning, or: false)
+    }
+}
+
+/// Where one outcome of a step goes: next, step, return, ask_owner, exit_group or stop.
+struct WorkflowRouteDto: Decodable, Equatable, Sendable {
+    var outcome = ""
+    var destination = ""
+    var destinationTask: String?
+
+    enum CodingKeys: String, CodingKey {
+        case outcome, destination
+        case destinationTask = "destination_task"
+    }
+
+    init(outcome: String = "", destination: String = "", destinationTask: String? = nil) {
+        self.outcome = outcome
+        self.destination = destination
+        self.destinationTask = destinationTask
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        outcome = try c.value(.outcome, or: "")
+        destination = try c.value(.destination, or: "")
+        destinationTask = try c.decodeIfPresent(String.self, forKey: .destinationTask)
+    }
+}
+
 struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     var id = ""
     var title = ""
+    var status = ""
+    var autonomy = "off"
+    var displayState = WorkflowDisplayStateDto()
+    var blockers: [WorkflowBlockerDto] = []
+    var assigneeIds: [String] = []
+    var dependsOn: [String] = []
+    var routes: [WorkflowRouteDto] = []
+    /// "not_selected" when an outcome sent the work another way.
+    var routeState: String?
+    var repeatGroupId: String?
+    var round: Int?
+    var withdrawnAt: String?
+    var withdrawnBy: String?
     /// The owner decision this task waits for: limit_reached, stalled, missing_outcome or ask_owner.
     var awaitingLoopDecision: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title
+        case id, title, status, autonomy, blockers, routes, round
+        case displayState = "display_state"
+        case assigneeIds = "assignee_ids"
+        case dependsOn = "depends_on"
+        case routeState = "route_state"
+        case repeatGroupId = "repeat_group_id"
+        case withdrawnAt = "withdrawn_at"
+        case withdrawnBy = "withdrawn_by"
         case awaitingLoopDecision = "awaiting_loop_decision"
     }
 
@@ -133,7 +224,156 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.value(.id, or: "")
         title = try c.value(.title, or: "")
+        status = try c.value(.status, or: "")
+        autonomy = try c.value(.autonomy, or: "off")
+        displayState = try c.value(.displayState, or: WorkflowDisplayStateDto())
+        blockers = try c.value(.blockers, or: [])
+        assigneeIds = try c.value(.assigneeIds, or: [])
+        dependsOn = try c.value(.dependsOn, or: [])
+        routes = try c.value(.routes, or: [])
+        routeState = try c.decodeIfPresent(String.self, forKey: .routeState)
+        repeatGroupId = try c.decodeIfPresent(String.self, forKey: .repeatGroupId)
+        round = try c.decodeIfPresent(Int.self, forKey: .round)
+        withdrawnAt = try c.decodeIfPresent(String.self, forKey: .withdrawnAt)
+        withdrawnBy = try c.decodeIfPresent(String.self, forKey: .withdrawnBy)
         awaitingLoopDecision = try c.decodeIfPresent(String.self, forKey: .awaitingLoopDecision)
+    }
+}
+
+/// One review round and what came out of it.
+struct WorkflowReviewRoundDto: Decodable, Equatable, Identifiable, Sendable {
+    struct Artifact: Decodable, Equatable, Sendable {
+        struct Item: Decodable, Equatable, Sendable {
+            var deliverableVersion = 1
+            var sha256 = ""
+
+            enum CodingKeys: String, CodingKey {
+                case sha256
+                case deliverableVersion = "deliverable_version"
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                deliverableVersion = try c.value(.deliverableVersion, or: 1)
+                sha256 = try c.value(.sha256, or: "")
+            }
+        }
+
+        var items: [Item] = []
+
+        enum CodingKeys: String, CodingKey { case items }
+
+        init(from decoder: Decoder) throws {
+            items = try decoder.container(keyedBy: CodingKeys.self).value(.items, or: [])
+        }
+    }
+
+    var id = ""
+    var roundNumber = 0
+    var outcome: String?
+    var reviewTaskId = ""
+    var reviewWorkRevision: Int?
+    var reviewedTaskId: String?
+    var reviewedWorkRevision: Int?
+    var reviewedArtifact: Artifact?
+    var correctionTaskId: String?
+    var resolvedByOwner: String?
+    var resolvedReason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, outcome
+        case roundNumber = "round_number"
+        case reviewTaskId = "review_task_id"
+        case reviewWorkRevision = "review_work_revision"
+        case reviewedTaskId = "reviewed_task_id"
+        case reviewedWorkRevision = "reviewed_work_revision"
+        case reviewedArtifact = "reviewed_artifact"
+        case correctionTaskId = "correction_task_id"
+        case resolvedByOwner = "resolved_by_owner"
+        case resolvedReason = "resolved_reason"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.value(.id, or: "")
+        roundNumber = try c.value(.roundNumber, or: 0)
+        outcome = try c.decodeIfPresent(String.self, forKey: .outcome)
+        reviewTaskId = try c.value(.reviewTaskId, or: "")
+        reviewWorkRevision = try c.decodeIfPresent(Int.self, forKey: .reviewWorkRevision)
+        reviewedTaskId = try c.decodeIfPresent(String.self, forKey: .reviewedTaskId)
+        reviewedWorkRevision = try c.decodeIfPresent(Int.self, forKey: .reviewedWorkRevision)
+        reviewedArtifact = try c.decodeIfPresent(Artifact.self, forKey: .reviewedArtifact)
+        correctionTaskId = try c.decodeIfPresent(String.self, forKey: .correctionTaskId)
+        resolvedByOwner = try c.decodeIfPresent(String.self, forKey: .resolvedByOwner)
+        resolvedReason = try c.decodeIfPresent(String.self, forKey: .resolvedReason)
+    }
+}
+
+/// One entry of the activity of a workflow.
+struct WorkflowActivityDto: Decodable, Equatable, Identifiable, Sendable {
+    /// The parts of the free-form `detail` that a person reads.
+    struct Detail: Decodable, Equatable, Sendable {
+        /// The reason, warning, supplier, note and message, in this order; an empty one is left out.
+        var lines: [String] = []
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case reason, warning, supplier, note, message }
+
+        init(from decoder: Decoder) throws {
+            guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+            lines = CodingKeys.allCases.compactMap { key in
+                if let text = try? c.decode(String.self, forKey: key) {
+                    return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+                }
+                return (try? c.decode(Int.self, forKey: key)).map(String.init)
+            }
+        }
+    }
+
+    var id = ""
+    var taskId: String?
+    var actorAlias = ""
+    var actorKind = ""
+    var event = ""
+    var detail: Detail?
+    var createdAt = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, event, detail
+        case taskId = "task_id"
+        case actorAlias = "actor_alias"
+        case actorKind = "actor_kind"
+        case createdAt = "created_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.value(.id, or: "")
+        taskId = try c.decodeIfPresent(String.self, forKey: .taskId)
+        actorAlias = try c.value(.actorAlias, or: "")
+        actorKind = try c.value(.actorKind, or: "")
+        event = try c.value(.event, or: "")
+        detail = try c.decodeIfPresent(Detail.self, forKey: .detail)
+        createdAt = try c.value(.createdAt, or: "")
+    }
+}
+
+struct WorkflowActivityPageDto: Decodable, Equatable, Sendable {
+    var activity: [WorkflowActivityDto] = []
+    /// Where the earlier page starts; nil when there is none.
+    var nextBeforeAt: String?
+    var nextBeforeId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case activity
+        case nextBeforeAt = "next_before_at"
+        case nextBeforeId = "next_before_id"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        activity = try c.value(.activity, or: [])
+        nextBeforeAt = try c.decodeIfPresent(String.self, forKey: .nextBeforeAt)
+        nextBeforeId = try c.decodeIfPresent(String.self, forKey: .nextBeforeId)
     }
 }
 
@@ -148,13 +388,31 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var executionMode = "serial"
     var launchEnabled = false
     var hidden = false
+    var capability = WorkflowCapabilityDto()
+    var goalRevision = 0
+    var goalAcceptedRevision: Int?
+    var roundLimit = 0
+    var limitReached = false
+    /// 2: the workflow has routes, repeat groups and a count of agent turns.
+    var semanticsVersion = 1
+    var turnAllowance = 40
+    var turnsUsed = 0
     var progress = WorkflowProgressDto()
     var completion = WorkflowCompletionDto()
     var tasks: [WorkflowTaskDto] = []
     var repeatGroups: [WorkflowRepeatGroupDto] = []
+    var reviewRounds: [WorkflowReviewRoundDto] = []
 
     enum CodingKeys: String, CodingKey {
-        case id, title, goal, status, hidden, progress, completion, tasks
+        case id, title, goal, status, hidden, capability, progress, completion, tasks
+        case goalRevision = "goal_revision"
+        case goalAcceptedRevision = "goal_accepted_revision"
+        case roundLimit = "round_limit"
+        case limitReached = "limit_reached"
+        case semanticsVersion = "semantics_version"
+        case turnAllowance = "turn_allowance"
+        case turnsUsed = "turns_used"
+        case reviewRounds = "review_rounds"
         case createdAt = "created_at"
         case ownerHumanId = "owner_human_id"
         case executionMode = "execution_mode"
@@ -175,10 +433,19 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         executionMode = try c.value(.executionMode, or: "serial")
         launchEnabled = try c.value(.launchEnabled, or: false)
         hidden = try c.value(.hidden, or: false)
+        capability = try c.value(.capability, or: WorkflowCapabilityDto())
+        goalRevision = try c.value(.goalRevision, or: 0)
+        goalAcceptedRevision = try c.decodeIfPresent(Int.self, forKey: .goalAcceptedRevision)
+        roundLimit = try c.value(.roundLimit, or: 0)
+        limitReached = try c.value(.limitReached, or: false)
+        semanticsVersion = try c.value(.semanticsVersion, or: 1)
+        turnAllowance = try c.value(.turnAllowance, or: 40)
+        turnsUsed = try c.value(.turnsUsed, or: 0)
         progress = try c.value(.progress, or: WorkflowProgressDto())
         completion = try c.value(.completion, or: WorkflowCompletionDto())
         tasks = try c.value(.tasks, or: [])
         repeatGroups = try c.value(.repeatGroups, or: [])
+        reviewRounds = try c.value(.reviewRounds, or: [])
     }
 }
 

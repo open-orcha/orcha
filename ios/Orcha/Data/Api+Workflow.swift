@@ -49,6 +49,18 @@ extension OrchaApiClient {
         ]), actor: actor)
     }
 
+    func workflow(_ base: String, _ wid: String, actor: String?) async throws -> WorkflowDto {
+        try await workflowGet(base, "/api/workflows/\(wid)", actor: actor)
+    }
+
+    /// One page of activity, the newest first. `before` is where the page before it ended.
+    func workflowActivity(_ base: String, _ wid: String, actor: String?, before: (at: String, id: String?)?,
+                          limit: Int = 50) async throws -> WorkflowActivityPageDto {
+        try await workflowGet(base, "/api/workflows/\(wid)/activity" + query([
+            "before_at": before?.at, "before_id": before?.id, "limit": String(limit),
+        ]), actor: actor)
+    }
+
     /// Maps every failure to `WorkflowApiError`. A cancelled call stays a cancellation.
     func workflowGet<T: Decodable>(_ base: String, _ path: String, actor: String?) async throws -> T {
         var headers: [String: String] = [:]
