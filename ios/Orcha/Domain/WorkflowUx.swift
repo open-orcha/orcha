@@ -154,7 +154,6 @@ enum WorkflowUx {
     }
 
     static let staleText = "Showing the last loaded workflow data. Refresh before making changes."
-    static let noAccessText = "You do not have access to this project's workflows."
 }
 
 /// Whether the open project's server has workflows for this person.

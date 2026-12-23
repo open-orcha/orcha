@@ -92,7 +92,8 @@ private struct WorkflowListView: View {
                 .workflowRow()
         }
 
-        if flows.loading, flows.loaded.isEmpty {
+        // Also after a chip change: the old rows do not match, and the new ones are not here yet.
+        if flows.loading, shown.isEmpty {
             WorkflowSkeleton().workflowRow()
         } else if flows.loaded.isEmpty {
             LEmptyState(icon: WorkflowUx.symbol, title: "No workflows yet",
@@ -129,7 +130,7 @@ private struct WorkflowListView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(LButtonStyle(outlineWhenOff: true))
-            .disabled(flows.loadingMore)
+            .disabled(!flows.canLoadMore)
             .workflowRow()
         }
     }
