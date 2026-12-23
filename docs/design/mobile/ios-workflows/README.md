@@ -281,6 +281,12 @@ Row 388 (workflow link) needs no route: it is link handling in the two apps.
 6. The task page hides Reassign…, Close task… and the verification card while the membership check runs, when it
    failed, and for a task in a workflow (board `task-page`).
 7. The route graph is read-only: pan, pinch (0.4 to 3), tap on a node. No legend, as on Android.
+8. Plan approval (board `plan-approval`) is the sheet of today (`ApprovalSheets.swift`), opened also from the
+   workflow strip. Two changes to it, to match Android: while the answer is sent, both buttons are off (today
+   "Request changes…" stays on); a send that fails shows a danger banner in the sheet (today the error shows on
+   the screen behind the sheet).
+9. A task that is in a workflow never opens the verify sheet of today: its finished work review is the sheet of
+   board `result-review`.
 <!-- ETHAN-MORE -->
 
 ## 10. Accessibility
