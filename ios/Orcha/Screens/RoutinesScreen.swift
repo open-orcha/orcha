@@ -39,11 +39,6 @@ struct RoutinesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
-        .navigationDestination(for: RoutineDto.self) { routine in
-            OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
-                RoutineDetailScreen(routine: routine, onChanged: { await load() })
-            }
-        }
         .routineConfirmation($confirm, perform: perform)
         .toolbar {
             if canManage {
@@ -92,21 +87,22 @@ struct RoutinesScreen: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ list: [RoutineDto]) -> some View {
-        if !list.isEmpty {
-            LSection(title, count: list.count) {
+    private func section(_ title: String, _ routines: [RoutineDto]) -> some View {
+        if !routines.isEmpty {
+            LSection(title, count: routines.count) {
                 LCard(padding: 0) {
                     VStack(spacing: 0) {
-                        ForEach(list) { routine in
+                        ForEach(routines) { routine in
                             RoutineRow(
                                 routine: routine,
                                 busy: busy.contains(routine.id),
+                                onChanged: { await load() },
                                 onEdit: canManage ? { editor = .edit(routine.id) } : nil,
                                 onToggle: { Task { await setEnabled(routine, !routine.enabled) } },
                                 onRun: { confirm = .run(routine) },
                                 onDelete: { confirm = .delete(routine) }
                             )
-                            if routine.id != list.last?.id { LDivider(inset: LSpace.m) }
+                            if routine.id != routines.last?.id { LDivider(inset: LSpace.m) }
                         }
                     }
                 }
@@ -215,9 +211,11 @@ extension View {
 
 /// One routine: title, schedule in words, next run, last result, and its actions.
 private struct RoutineRow: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     let routine: RoutineDto
     let busy: Bool
+    let onChanged: () async -> Void
     let onEdit: (() -> Void)?
     let onToggle: () -> Void
     let onRun: () -> Void
@@ -225,7 +223,13 @@ private struct RoutineRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: LSpace.m) {
-            NavigationLink(value: routine) {
+            // Not `NavigationLink(value:)`: Settings opens this list with a view link, and in that
+            // stack a page opened by value closes again at once (seen on iOS 26.5).
+            NavigationLink {
+                OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
+                    RoutineDetailScreen(routine: routine, onChanged: onChanged)
+                }
+            } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(routine.displayTitle)

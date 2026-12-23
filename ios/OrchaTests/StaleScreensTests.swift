@@ -13,7 +13,10 @@ import Testing
         list.loaded([Item(id: 1), Item(id: 2)])
         list.failed(OrchaApiError(status: 500, body: #"{"detail":"test failure"}"#))
         #expect(list.rows?.map(\.id) == [1, 2])
-        #expect(list.refreshError == "Couldn't refresh — Test failure")
+        #expect(list.refreshError == "Couldn't refresh — Test failure.")
+        // A reason that already ends with a full stop keeps one.
+        list.failed(URLError(.cannotConnectToHost))
+        #expect(list.refreshError == "Couldn't refresh — Embodent couldn't be reached.")
         #expect(list.firstLoadError == nil)
 
         list.loaded([Item(id: 3)])
@@ -81,6 +84,12 @@ import Testing
         var isSet: Bool { lock.withLock { value } }
     }
 
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func next() -> Int { lock.withLock { value += 1; return value } }
+    }
+
     private let run = RunDto(runId: "r1", agentId: "a1", taskId: "t1", status: "running")
     private nonisolated static let line = #"data: {"seq": 1, "line": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}"}"# + "\n\n"
     private nonisolated static func done(_ status: String) -> String {
@@ -145,6 +154,72 @@ import Testing
         let model = model(server.base)
         model.startRunLog(run)
         try await wait("the run ends") { model.currentRun(run).status == "failed" }
+    }
+
+    @Test func oneLostAnswerDoesNotEndThePollOfAnOlderServer() async throws {
+        let reads = Counter()
+        let server = try await StubServer { request in
+            guard request.path.hasPrefix("/api/tasks/t1/runs") else { return .init(status: 404) }
+            return reads.next() == 1 ? .init(status: 500)
+                : .init(json: #"{"runs":[{"run_id":"r1","agent_id":"a1","task_id":"t1","status":"failed"}]}"#)
+        }
+        let model = model(server.base)
+        model.startRunLog(run)
+        try await wait("the page says so") { model.runStreamNote != nil }
+        #expect(model.runLogStreaming)
+        try await wait("the run ends") { model.currentRun(run).status == "failed" }
+        #expect(model.runStreamNote == nil)
+    }
+
+    /// The person taps Stop and leaves before the server answers: no log starts behind them.
+    @Test func stopRunStartsNoLogWhenItsPageIsGone() async throws {
+        let server = try await stopServer()
+        let model = model(server.base)
+        model.startRunLog(run)
+        try await wait("the log runs") { !model.runFeed.isEmpty }
+        model.closeRunLog(run)
+        let before = streams(server)
+
+        #expect(await model.stopRun(run))
+        #expect(!model.runLogStreaming)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(streams(server) == before)
+    }
+
+    /// The same, with the page of another run open: that page keeps its own log.
+    @Test func stopRunLeavesTheLogOfAnotherOpenRunAlone() async throws {
+        let server = try await stopServer()
+        let model = model(server.base)
+        let other = RunDto(runId: "r2", agentId: "a1", taskId: "t1", status: "exited")
+        model.startRunLog(run)
+        try await wait("the log runs") { !model.runFeed.isEmpty }
+        model.closeRunLog(run)
+        model.startRunLog(other)
+        model.closeRunLog(run) // a late "left the screen" of the first page
+        try await wait("the other log is there") { model.runFeed.contains { $0.text == "other" } }
+        let before = streams(server)
+
+        #expect(await model.stopRun(run))
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.runFeed.contains { $0.text == "other" })
+        #expect(streams(server) == before)
+    }
+
+    private func streams(_ server: StubServer) -> Int {
+        server.requests.count { $0.path.hasSuffix("/runs/r1/stream") }
+    }
+
+    private func stopServer() async throws -> StubServer {
+        try await StubServer { request in
+            if request.method == "POST" {
+                return .init(json: #"{"run_id":"r1","stop_requested":true,"status":"running"}"#)
+            }
+            if request.path.contains("/runs/r2/stream") {
+                return .init(json: Self.line.replacingOccurrences(of: "hello", with: "other") + Self.done("exited"))
+            }
+            guard request.path.hasSuffix("/runs/r1/stream") else { return .init(status: 404) }
+            return .init(json: Self.line)
+        }
     }
 }
 

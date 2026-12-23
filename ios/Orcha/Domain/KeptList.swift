@@ -9,7 +9,9 @@ struct KeptList<Row> {
     /// The first load failed: there is nothing to show but the error.
     var firstLoadError: String? { rows == nil ? error : nil }
     /// A later load failed: the rows stay, and this line says why they may be old.
-    var refreshError: String? { rows == nil ? nil : error.map { "Couldn't refresh — " + $0 } }
+    var refreshError: String? {
+        rows == nil ? nil : error.map { "Couldn't refresh — " + $0 + ($0.hasSuffix(".") ? "" : ".") }
+    }
 
     mutating func loaded(_ rows: [Row]) {
         self.rows = rows
