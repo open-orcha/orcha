@@ -220,14 +220,14 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .mono{font-family:"SF Mono",Menlo,monospace;font-size:.85em}
 .ln{margin:3px 0;overflow-wrap:anywhere}.ln.m{font-size:.87em;color:var(--tx2)}.ln.wa{color:var(--wa)}.ln.q{font-size:.87em;color:var(--mu)}
 .fr{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.fr .bt{flex:0 1 auto}
-.bt.gh{background:none;border-color:transparent;color:var(--ac)}
+.bt.gh{background:none;border-color:transparent;color:var(--ac);min-width:44px}.mr .tag{font-size:.92em}
 .ax .fr .bt{flex:1 1 100%}
 .chips.wrap{flex-wrap:wrap;white-space:normal;overflow:visible;margin:4px 0 6px;padding:0}
 .chips.wrap span{flex:0 1 auto;max-width:100%;white-space:normal;text-align:left;padding:6px 12px;overflow-wrap:anywhere}
 .rec{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;font-size:.87em}
 .nb .ib.ch{font-size:26px;line-height:1;padding-bottom:3px}
 .nb .ib.dim{color:var(--mu)}
-.wf.dim{opacity:.6}.wf .go{-webkit-line-clamp:1}
+.wf .go{-webkit-line-clamp:1}
 .wf .sl{display:flex;align-items:center;gap:8px;font-size:.87em;color:var(--tx2)}.wf .sl .ag{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--mu)}
 .wf .tags{margin-top:8px}.wf .tag{white-space:normal;align-items:baseline}.wf .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}.wf .pr2{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.87em;color:var(--tx2)}.wf .pr2 .pb{flex:1;margin:0}
 .cnt{font-size:.87em;color:var(--mu);margin:-4px 0 10px}
@@ -416,14 +416,14 @@ const BOARDS = [
 { id: "list-states", title: "Workflows tab: loading, empty, no match, stale, older server, no access, offline", rows: "333. Client base: errors, acting human, unsaved-write rules · 334. Server support check and its states · 338. List load more, empty, no match and stale states",
   src: "<code>ui/screens/WorkflowsTab.kt:179-212</code> (support states), <code>:273-312</code> (stale, loading, empty, no match, load more); <code>data/ApiWorkflow.kt:54-107</code> (error texts); <code>ui/WorkflowsController.kt:149-174</code> (which state).",
   api: "<code>GET /api/containers/{cid}/workflows/capability</code>: 404 = older server, 401 or 403 = no access, any other failure = cannot reach. Every workflow call sends <code>X-Orcha-Local-Actor</code> (the paired person) and stops after 15 seconds. The server's <code>detail.message</code> is the text shown.",
-  a11y: "Each state has a title and one sentence; buttons 44 pt. Banners are announced when they show. The dimmed cards of a stale list keep 4.5:1 for the title (9.1:1 light, 8.3:1 dark at 60%). Largest text: buttons go full width, one per line.",
+  a11y: "Each state has a title and one sentence; buttons 44 pt. Banners are announced when they show. The cards of a stale list are not dimmed on the iPhone: at 60% the second-level text is 2.9:1, under 4.5:1 (README, differences). The banner and the dimmed plus button carry the state. Largest text: buttons go full width, one per line.",
   notes: "The app first asks the server if it has workflows. Until the answer, a skeleton shows with no chips and no plus button. The plus button shows only when workflows are supported. A first load that fails gives one of the three error states by the same rule. A refresh that fails after rows were shown keeps the rows (stale). Writes are never kept for later: with a stale list New workflow is blocked.",
   states: {
     "loading: support check": [(p) => wfTab(PARTS() + sk(3), { bar: { plus: false } }), "The first thing after the tab opens: three grey blocks. No chips, no search, no plus button."],
     "loading: first page": [(p) => wfTab(wfTop({ count: "0 of 0 loaded" }) + sk(3)), "Workflows are supported and the first page loads. Chips, search and the count line already show. A refresh with rows on screen shows no skeleton."],
     "empty": [(p) => wfTab(wfTop({ count: "0 of 0 loaded" }) + empty("No workflows yet", "Create one to plan steps, loops and approvals for your agents.")), "The server has no rows for this read. No button in the message: the plus button of the bar creates one."],
     "no match": [(p) => wfTab(wfTop({ q: "invoice", count: "0 of 9 loaded" }) + empty("No loaded workflows match these filters", "Search and owner filters apply to the loaded pages.")), "Rows are loaded, but none passes the chip, the search and the owner filter."],
-    "stale: refresh failed": [(p) => wfTab(wfTop() + banner("wa", STALE, "Retry") + wfCard(WF.ship, true) + wfCard(WF.bill, true), { bar: { dim: true }, scroll: p.ax ? ".bn .bt" : "" }), "A refresh or Load more failed after rows were shown (laptop asleep, no network). The rows stay at 60% and still open. Retry reads the first page again. The plus button is dimmed."],
+    "stale: refresh failed": [(p) => wfTab(wfTop() + banner("wa", STALE, "Retry") + wfCard(WF.ship, true) + wfCard(WF.bill, true), { bar: { dim: true }, scroll: p.ax ? ".bn .bt" : "" }), "A refresh or Load more failed after rows were shown (laptop asleep, no network). The rows stay and still open. Retry reads the first page again. The plus button is dimmed. Android also draws the cards at 60%; the iPhone does not (README, differences)."],
     "stale: tap on New workflow": [(p) => wfTab(wfTop() + banner("wa", STALE, "Retry") + wfCard(WF.ship, true) + wfCard(WF.bill, true), { bar: { dim: true }, overlay: toast("Refresh the workflow list before creating a workflow.") }), "A tap on the dimmed plus button does not open the create screen. It shows this notice for a short time."],
     "error: older server": [(p) => wfTab(PARTS() + empty("This Orcha runs an older version without workflows", "Update Orcha on the laptop to use workflows here. Your tasks are unchanged.", ["Open tasks"]), { bar: { plus: false } }), "The server answered 404. The app has already moved the person to the Tasks part; this shows when they tap Workflows. Open tasks goes to the Tasks part."],
     "error: no access": [(p) => wfTab(PARTS() + banner("da", "You do not have access to this project's workflows.") + `<div class="t2" style="margin:2px 0 12px">Re-pair this phone as a current human member of the project, then try again.</div><div class="fr">${btn("Choose acting human")}${btn("Try again")}</div>`, { bar: { plus: false } }), "The server answered 401 or 403. The banner shows the server's own sentence when it sends one (for an ended sign-in: \"Sign in again to reach this project.\"). Choose acting human opens Settings. Try again asks the server again."],
