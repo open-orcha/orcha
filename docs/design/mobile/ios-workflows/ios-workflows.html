@@ -800,7 +800,7 @@ const a5_STALL = (o = {}) => ({ title: "The loop stopped making progress. What s
 const a5_PICKOPT = ["Choose the outcome", "Your choice takes that outcome's rule, as if the step had reported it."];
 const a5_outPick = (on) => `<div class="st2 a5-op">Outcome</div>` + ["Approved → next step", "Needs edits → Draft the launch post"].map((t, i) => a5_rd(i === on, t)).join("");
 const a5_decide = (d, o = {}) => overPage(a5_sheet(d.title, { desc: d.desc, content: (d.block || "") + `<div class="a5-os">${d.opts.map(([l, c, dg], i) => a5_opt(i === (o.sel || 0), l, c, dg)).join("")}</div>` + (o.extra || "") + `<div class="a5-nt">${fld(o.noteLabel || "Reason (shown in Activity)", o.note || "", { ta: true })}</div>`,
-  confirm: o.confirm, danger: o.danger, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, scroll: o.scroll }));
+  confirm: o.confirm, danger: o.danger, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, scroll: o.scroll }));
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
