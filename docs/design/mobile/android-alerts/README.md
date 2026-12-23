@@ -35,6 +35,7 @@ Settings ─ Notifications
  │    turn on ─► Android asks "Allow Embodent to send you notifications?"
  │                 ├─ Allow ───────► switch on ─► Send test alert + status line show
  │                 └─ Don't allow ─► switch back to off + message with a Settings action
+ │    turn off ─► checks stop; the app's alerts leave the notification list; the badge goes
  ├─ Send test alert ─► alert 3 seconds later (also while the app is open) ─► tap opens the item
  ├─ Notification settings          (existing row, only with a project open)
  └─ System notification settings   (existing row)
@@ -49,11 +50,14 @@ App open on a project ─► every waiting item of that project counts as seen
 
 ## 3. Rules (the same as the iPhone unless section 6 lists a difference)
 
-1. **What alerts.** A plan that waits for approval, a task that waits for verification, and an open request aimed
-   at the paired person or at nobody. These are the items of Home → Needs you.
+1. **What alerts.** Only three kinds: a plan that waits for approval, a task that waits for verification, and an
+   open request aimed at the paired person or at nobody. The other rows of Home → Needs you (QA time limits, QA
+   drafts, workflow decisions) do not alert.
 2. **One alert for each new item**, with the default sound. An item alerts once for one wait.
 3. **Every paired project is checked**, the home address first, then the remote address. A project that does not
-   answer is skipped without an alert and without an error.
+   answer is skipped without an alert and without an error. **A project that did not answer keeps its seen items
+   and its alerts**: its alerts stay in the list, and nothing alerts a second time when the laptop is back
+   (difference 14).
 4. **Timing.** The check runs in the background, at the earliest every 15 minutes. Android decides the exact time
    (battery saver and Doze make it later). The help text says "expect minutes to an hour, not instant".
 5. **App open.** Real alerts do not show while the app is open. The test alert does.
@@ -63,7 +67,11 @@ App open on a project ─► every waiting item of that project counts as seen
 7. **Seen.** Each time the open project loads, all its waiting items count as seen: their alerts leave the list.
    Alerts of other projects stay.
 8. **Again.** An item that was resolved and later waits again (a new plan, a reopened request) alerts again.
-9. **Switch.** Off after install. The setting is kept on the phone. Off stops the checks and the alerts.
+9. **Switch.** Off after install. The setting is kept on the phone. Off stops the checks and the alerts, and
+   removes the app's alerts from the notification list, so the icon badge goes too (difference 15).
+10. **Blocked.** Android drops an alert without an error when notifications are off for the app or for the
+    "Needs you" channel. The app checks both before each test alert, and shows the blocked message if either is
+    off (difference 16).
 
 ## 4. Words
 
@@ -75,13 +83,13 @@ The words are the iPhone words. Only the system name changes ("iOS" reads "Andro
 | Switch | Needs-you alerts | |
 | Switch help | Background checks post an alert when a plan, verification, or request starts waiting on you — tapping opens that exact screen. Android times the checks: expect minutes to an hour, not instant. | …iOS times the checks… |
 | Permission refused | Notifications are blocked for Embodent — enable them in Android Settings, then flip this back on. | …in iOS Settings… |
-| Message action (Android only) | Settings | none |
+| Message action (Android only) | Settings. The message stays until the person swipes it away, taps Settings or leaves the screen | none |
 | Test button | Send test alert | |
 | Test status, before | Arrives in about 3 seconds | |
 | Test status, an item waits | Arriving in 3 seconds — tap it to jump straight to that item. It shows even while the app is open. | |
 | Test status, nothing waits | Arriving in 3 seconds — it shows even while the app is open. | |
-| Test status, blocked | Android has notifications blocked for Embodent — allow them in Settings → Apps → Embodent → Notifications, then retry. | iOS has notifications blocked… |
-| Test status, failed | Couldn't schedule the alert: `<the system's reason>` | |
+| Test status, blocked (app notifications off, or the "Needs you" channel off) | Android has notifications blocked for Embodent — allow them in Settings → Apps → Embodent → Notifications, then retry. | iOS has notifications blocked… |
+| Test status, failed (a real exception only) | Couldn't schedule the alert: `<the system's reason>` | |
 | Test alert, nothing waits | **Embodent — test** / Notifications are working. Nothing needs you right now. | |
 | Alert, plan | **Plan approval — `<project>`** / the task title | |
 | Alert, verify | **Verify task — `<project>`** / the task title | |
@@ -89,6 +97,21 @@ The words are the iPhone words. Only the system name changes ("iOS" reads "Andro
 | Channel name (Android only) | Needs you | none |
 | Channel description (Android only) | A plan, a task to verify or a request waits for you. | none |
 | Existing rows, not changed | Notification settings · System notification settings | Notification preferences |
+
+Words on the landing screens (board `open`) and on Home (board `seen`). All but one are in both apps today, on the
+Quality link landing (`domain/QualityState.kt`, `ios/Orcha/Screens/Quality/QaComponents.swift`); the alert landing
+reuses them as written.
+
+| Where | Words | Status |
+|---|---|---|
+| While it opens | Opening | Existing, both apps |
+| Item removed | **This item is no longer available** / It was removed from this project. | Existing, both apps |
+| Item removed, button | Open Home | **New.** The Quality landing says "Open Quality"; an alert leads to Home |
+| Sign-in ended | **Sign in again to open this** / Your sign-in for `<project>` ended. / Sign in | Existing, both apps |
+| Laptop not reachable | **Can't reach this Embodent** / `<item>` opens when your laptop is back. / Try again | Existing, both apps |
+| Home, laptop not reachable | Can't reach this Embodent. Showing what was last loaded. / Try again | Existing, both apps |
+| Paused project | This project is paused or stopped on the server — controls are read-only until it resumes. | Existing, Android |
+| Item already decided | No new words: the existing task or request screen, with its new status and no action button | Existing |
 
 The system words are Android's own and are not ours to change: "Allow Embodent to send you notifications?",
 "Allow", "Don't allow", "Sensitive content hidden", "Manage", "Clear all".
@@ -98,10 +121,10 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 | Board | Loading | Empty | Error | Offline | Read-only |
 |---|---|---|---|---|---|
 | `settings` | Permission question open; the switch waits, dimmed | No project open: no Notification settings row | Refused: switch back to off + message | No change: the switch is an on-phone setting | No change (paused project) |
-| `test` | Spinner in the button | Nothing waits: plain test alert | Blocked in Android settings; Android refused to post | Works; uses the last loaded waiting item | Works |
-| `alert` | None to see: the check runs in the background | Nothing waits: no alert | A project that does not answer is skipped, no alert | Same as error | Alerts still come |
+| `test` | Spinner in the button | Nothing waits: plain test alert | Blocked: app notifications or the channel are off in Android settings. Failed: a real exception | Works; uses the last loaded waiting item | Works |
+| `alert` | None to see: the check runs in the background | Nothing waits: no alert | A project that does not answer is skipped, no alert; it keeps its seen items and its alerts | Same as error | Alerts still come |
 | `open` | "Opening openorcha" + skeleton | Item removed; item already decided | Sign-in ended | "Can't reach this Embodent" + Try again | Item opens, the action is off with the reason |
-| `badge` | None: the badge changes when a check ends | No dot, no number | Stays as it was | Stays as it was | Stays as it was |
+| `badge` | None: the badge changes when a check ends | No dot, no number (also after the switch is turned off) | Stays as it was | Stays as it was | Stays as it was |
 | `seen` | Alerts stay until the load ends | All seen: empty list, no badge | Load failed: alerts stay | Alerts stay | Items shown count as seen |
 
 ## 6. Differences between Android and iPhone
@@ -109,18 +132,21 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 | # | Topic | iPhone | Android (this design) | Why |
 |---|---|---|---|---|
 | 1 | Permission question | iOS asks at the first turn-on | Android 13 and later asks at the first turn-on. After two refusals Android does not ask again. Android 12 and earlier has no question | Android rule |
-| 2 | Refused message | Error banner, no button | Snackbar with a **Settings** action that opens the app's notification page | The person cannot be asked again, so the message must lead to the fix |
+| 2 | Refused message | Error banner, no button | Snackbar with a **Settings** action that opens the app's notification page. It stays until the person swipes it away, taps Settings or leaves the screen | The person cannot be asked again, so the message must lead to the fix |
 | 3 | Channel | None | One channel, "Needs you". The person can change its sound, or turn it off, in Android settings | Android needs a channel for every notification |
 | 4 | Test status place | Beside the button | Under the button | The Android Settings row puts support text under the title |
 | 5 | Test alert while the app is open | Banner | Heads-up notification | Same thing, Android name |
 | 6 | Several alerts | iOS stacks them by app | The app puts them in one group; the group opens to single alerts | Android pattern for several alerts of one app |
 | 7 | Lock screen | Follows "Show Previews" | Follows "Sensitive notifications"; hidden text reads "Sensitive content hidden" | System settings, not ours |
-| 8 | Icon badge | A number set by the app: all waiting items of all projects, updated at each background check | Drawn by the home screen from the alerts in the list. Pixel: a dot. Samsung: a number, the count of waiting items the alerts carry | Android has no app-set badge |
+| 8 | Icon badge | A number set by the app: all waiting items of all projects, updated at each background check | Drawn by the home screen from the alerts in the list. Pixel: a dot. Samsung: a number, the count of the app's alerts in the list (each alert counts as 1, the group summary is not counted) | Android has no app-set badge |
 | 9 | Badge after "seen" | Stays until the next background check | Goes with the alerts, at once | Follows from 8 |
 | 10 | Alert swiped away | Badge stays | Badge goes when the last alert is swiped away. The item does not alert again | Follows from 8 |
 | 11 | Check timing | iOS background refresh | Android background work, at the earliest every 15 minutes; later with battery saver | Each system times its own checks. Same promise to the person |
 | 12 | Existing settings rows | "Notification preferences" | "Notification settings" and "System notification settings" stay as they are today, under the new rows | Not part of rows 1 to 6 |
 | 13 | On-device text | The widget headline can use on-device intelligence | Not on Android | Kedar: "iOS on device intelligence is not required" |
+| 14 | A project that does not answer at a check | Its items leave the seen list and the badge count (`NotificationManager.swift:108-109` keeps only the items of the projects that answered). When the laptop is back, items that already alerted alert again | It keeps its seen items and its alerts. Nothing alerts a second time; the badge does not drop | The repeat on the iPhone is a fault, not a wanted behaviour. The lead tracks the matching iPhone fix |
+| 15 | Switch turned off | The setting is saved (`AppModel.swift:273`); alerts already delivered stay in the list | The checks stop and the app's alerts leave the list, so the badge goes too | On Android the badge follows the alerts in the list (row 8). "Off" must not leave a badge behind |
+| 16 | Notifications blocked after turn-on | iOS reports the blocked state to the app | Android drops the alert without an error. The app checks the app permission and the "Needs you" channel itself, before it says "Arriving", and shows the same blocked message for both | Android rule. Without the check the test would say "Arriving" and nothing would come |
 
 ## 7. Notes for Andrew (Android build, task `74784909`)
 
@@ -129,10 +155,18 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 - The test alert goes through the same channel and the same tap path as a real alert. It may show while the app is
   in the foreground; real alerts are not posted while the app is in the foreground.
 - One alert id for each item (the iPhone key is project + kind + item id), so "seen" can remove exactly that alert.
-- Each alert carries the count of waiting items as its number, so Samsung shows the count.
+- Badge number: each alert counts as 1 and the group summary is not counted (do not put the count of waiting
+  items on each alert: a home screen that adds the numbers up would show 9 for 3 alerts). Prove the number on a
+  Samsung phone or emulator in the build task; this page did not test it on a device.
+- Before the test says "Arriving": check that notifications are on for the app and that the "Needs you" channel
+  is not turned off. If either is off, show the blocked message and post nothing. Use "Couldn't schedule the
+  alert: …" only for a thrown exception.
+- A project that did not answer at a check: leave its seen items and its posted alerts as they are. Change the
+  seen list only for the projects that answered.
+- Switch turned off: stop the background work and remove every posted alert of the app.
 - The tap follows the QA link route: project, then Home, then the item, with Back to Home.
 - When a project is removed from the phone, remove its alerts.
-- New words are in section 4. Use them as written.
+- New words are in section 4 (one new landing word: "Open Home"). Use them as written.
 
 ## 8. Accessibility
 
@@ -155,8 +189,10 @@ columns of all 6 boards): the result is in section 9.
 
 - Frame audit of `android-alerts.html` (6 boards, 160 frames, every text node and tap target): tap targets under
   48 dp: 0. Text under 4.5:1 (3:1 for large text): 0. Text cut sideways: 0. Script errors: 0.
-  40 largest-text frames are taller than the phone and scroll; that is expected.
-- Words: the 16 iPhone phrases and the 10 existing Android phrases this page quotes were each found in the source
-  (`ios/Orcha`, `android/app/src/main`) by an exact search.
+  36 largest-text frames are taller than the phone and scroll; that is expected. In the `alert` board the
+  largest-text list of three alerts is drawn scrolled to the request alert.
+- Words: the 16 iPhone phrases and the existing Android phrases this page quotes (settings rows and landing
+  words) were each found in the source (`ios/Orcha`, `android/app/src/main`) by an exact search. "Open Home" is the
+  one new landing word.
 - Not measured: the real system screens (notification, permission question, home screen badge) on a device. They
   are drawn from the Android patterns; the build task checks them on a Pixel and a Samsung phone or emulator.
