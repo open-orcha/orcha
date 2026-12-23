@@ -314,6 +314,20 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .a5-bar .bt.gh{font-size:1em}
 .a5-fd .bt.gh{font-size:1em}
 .rec > span{overflow-wrap:anywhere;min-width:0}
+/* ----- E1: create a workflow ----- */
+.e1-pg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 2px}.e1-pg span{color:var(--mu);font-size:.87em}.e1-pg span.on{color:var(--tx);font-weight:650;font-size:1em}
+.e1-bar{align-items:center}.e1-bar .bt{flex:0 1 auto}.e1-bar .sp{flex:1}
+.ax .e1-bar .sp{display:none}.ax .e1-bar .bt{flex:1 1 40%}.ax .e1-bar .bt.pr,.ax .e1-bar .bt.mn{order:-1;flex:1 1 100%}
+.e1-c{padding:10px 12px}.e1-c .lbl:first-child{margin-top:0}.e1-c .fr{margin-bottom:0}.e1-c .fld.ta{min-height:64px}
+.e1-mi{font-size:max(11px,.75em);color:var(--mu);font-weight:600;margin-bottom:6px}
+.e1-h{font-weight:650;margin:12px 0 4px}
+.e1-oo{display:flex;gap:8px;align-items:flex-end}.e1-oo > div{flex:1;min-width:0}.e1-oo .bt{margin-bottom:4px}
+.e1-rt{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;min-height:44px;padding:4px 0;border-top:1px solid var(--bd)}.e1-h + .e1-rt{border-top:0}
+.e1-rt b{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.e1-rt span{color:var(--tx2);overflow-wrap:anywhere}
+.e1-op{padding-left:4px}.e1-op .b5-ch{padding:6px 0}
+.e1-slot{border:1px dashed var(--mu);border-radius:8px;padding:8px 10px;margin:0 0 8px;font-size:.87em;color:var(--tx2)}
+.e1-st{display:flex;align-items:center;gap:10px;margin:8px 0 2px}.e1-st .lb{flex:1;min-width:0}.e1-st .bt{min-width:44px;padding:0;font-size:1.2em}
+.ax .e1-st{flex-wrap:wrap}.ax .e1-st .lb{flex:1 1 100%}
 /*PAGE-CSS-MORE*/
 </style></head>
 <body>
@@ -814,11 +828,114 @@ const a5_PICKOPT = ["Choose the outcome", "Your choice takes that outcome's rule
 const a5_outPick = (on) => `<div class="st2 a5-op">Outcome</div>` + ["Approved → next step", "Needs edits → Draft the launch post"].map((t, i) => a5_rd(i === on, t)).join("");
 const a5_decide = (d, o = {}) => overPage(a5_sheet(d.title, { desc: d.desc, content: (d.block || "") + `<div class="a5-os">${d.opts.map(([l, c, dg], i) => a5_opt(i === (o.sel || 0), l, c, dg)).join("")}</div>` + (o.extra || "") + `<div class="a5-nt">${fld(o.noteLabel || "Reason (shown in Activity)", o.note || "", { ta: true })}</div>`,
   confirm: o.confirm, danger: o.danger, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, scroll: o.scroll }));
+/* ---------- E1: create a workflow (rows 350 to 354) ---------- */
+const e1_AGENTS = ["Andrew", "Code Reviewer", "Ethan", "Informer"];
+const e1_KEPT = "Draft kept while this app stays open. Nothing starts until you review Start.";
+const e1_GOAL = "People can read a task page in dark mode on the phone and on the web.";
+const e1_pages = (on) => `<div class="e1-pg" role="group" aria-label="Step ${on} of 3">${["Goal", "Steps", "Review"].map((t, i) => `<span class="${i + 1 === on ? "on" : ""}">${i + 1}. ${t}</span>`).join("")}</div>` + ln(e1_KEPT, "q");
+const e1_bar = (o = {}) => `<div class="bar e1-bar">${btn("Discard draft…", "gh", o.busy)}<span class="sp"></span>${o.back ? btn("Back", "", o.busy) : ""}<span class="bt ${o.off ? "off mn" : "pr"}"${o.off ? ' aria-disabled="true"' : ""}>${o.main || "Next"}</span></div>`;
+/* e1_page(n, inner, o): page n of the New workflow screen; o.main button label, o.off, o.busy (a save is sent), o.notice html over the page, o.overlay, o.scroll */
+const e1_page = (n, inner, o = {}) => ({ nav: o.busy ? nav("Workflows", "New workflow").replace('class="bk"', 'class="bk" style="color:var(--mu)" aria-disabled="true"') : nav("Workflows", "New workflow"), body: e1_pages(n) + (o.notice || "") + `<div class="e1-b">${inner}</div>`, tabs: false, bar: e1_bar({ back: n > 1, main: o.main, off: o.off, busy: o.busy }), overlay: o.overlay || "", scroll: o.scroll });
+const e1_obj = (t, d, i) => `<div class="card e1-c e1-o${i}">${fld("Title", t)}${fld("Done when", d)}<div class="fr">${btn("Remove", "gh")}</div></div>`;
+const e1_OBJS = [["Dark colours pass the contrast check", "Each text and icon on the task page has a contrast of 4.5:1 or more in dark mode."], ["Phone and web look the same", "The task page uses the same dark colours in the iPhone app, the Android app and the web."]];
+const e1_goal = (o = {}) => {
+  const objs = o.objs || [], n = o.count === undefined ? objs.length : o.count, serial = (o.mode || "Serial") === "Serial";
+  return fld("Name", o.name || "") + ln("Owner: Kedar", "m") + fld("Goal", o.goal || "", { ta: true }) + `<div class="st2 e1-hw">How work runs</div>` + chips(["Serial", "Parallel"], o.mode || "Serial")
+    + ln(serial ? "One task runs at a time, in order." : "Ready tasks can run at the same time.", "q") + `<div class="st2 e1-ob">Objectives (${n}/50)</div>` + objs.map(([t, d], i) => e1_obj(t, d, i + 1)).join("") + (n < 50 ? `<div class="fr e1-add">${btn("Add objective")}</div>` : "");
+};
+const e1_FULL = { name: "Dark mode for the task page", goal: e1_GOAL, mode: "Parallel", objs: e1_OBJS };
+/* the steps of the sample draft: [title, done when, agent, depends on (titles), outcomes, routes [[outcome, label]]] */
+const e1_T = ["Write the colour plan", "Build the dark theme", "Review the theme", "Write the release notes"];
+const e1_radio = (label, on) => `<div class="row c4-pk" role="radio" aria-checked="${!!on}" data-tap>${cb(on, true)}<div class="bd"><div class="ti">${label}</div></div></div>`;
+const e1_pick = (label, names, on) => `<div class="c4-lb">${label}</div>` + list(names.map((n) => e1_radio(n, n === on)));
+const e1_dep = (label, on, why) => `<div class="b4-pk${why ? " dis" : ""}" role="checkbox" aria-checked="${!!on}"${why ? ' aria-disabled="true"' : " data-tap"}>${cb(on, false, !!why)}<div class="bd"><div class="ti">${label}</div>${why ? ln(why, "q") : ""}</div></div>`;
+const e1_DEST = ["Next step", "Back to the step under review", "Ask the owner", "Exit the repeat group", "End of route"];
+/* e1_step(n, s, o): s = { title, done, who, deps [[label, on, why]], instr (text) | showInstr, outcomes [names on], own [own outcome names], full (8 outcomes), routes [[outcome, label]], open (index of the open route), openOn (label that is chosen),
+   removeOff ("Change dependents first" | true = the only step) }; o.slot = the place kept for the step type of PR #486 */
+function e1_step(n, s = {}, o = {}) {
+  const outs = s.outcomes || [], sug = ["Pass", "Changes requested", "Blocked", ...(s.own || [])];
+  let h = `<div class="card e1-c e1-s${n}"><div class="e1-mi">Draft · Autonomy OFF</div>`;
+  if (o.slot) h += `<div class="e1-slot">Place kept for the step type of Workflows 2.0 (PR #486). Not drawn in the app today.</div>`;
+  h += fld("Step " + n, s.title || "") + fld("Done when", s.done || "", { ta: true });
+  h += `<div class="e1-as">` + e1_pick("Assignee", ["Keep the current assignment", ...e1_AGENTS], s.who || "Keep the current assignment") + `</div>` + ln("The agent asks you to approve its plan and its finished work before anything counts.", "q");
+  if (s.deps) h += `<div class="e1-h e1-dp">Depends on</div>` + s.deps.map(([l, on, why]) => e1_dep(l, on, why)).join("");
+  else h += `<div class="e1-h e1-dp">Depends on</div>`;
+  h += `<div class="fr"><span class="lnk sm2 e1-in" role="button" data-tap>${s.instr !== undefined ? "Hide instructions" : "Instructions…"}</span></div>` + (s.instr !== undefined ? fld("Instructions", s.instr, { ta: true }) : "");
+  h += `<div class="e1-h e1-oc">Outcomes this step can report</div><div class="chips wrap">${sug.map((t) => `<span class="${outs.includes(t) ? "on" : ""}" role="checkbox" aria-checked="${outs.includes(t)}" data-tap>${t}</span>`).join("")}</div>`;
+  if (!s.full) h += `<div class="e1-oo"><div>${fld("Other outcome", s.typing || "")}</div>${btn("Add", "gh")}</div>`;
+  if (outs.length) h += `<div class="e1-h e1-wn">What happens next</div>` + (s.routes || outs.map((x) => [x, "Next step"])).map(([x, l], i) => `<div class="e1-rt" role="button" data-tap><b>${x}</b><span>→ ${l}</span></div>` + (s.open === i ? `<div class="e1-op" role="radiogroup">${[e1_DEST[0], ...e1_T.filter((t) => t !== s.title).map((t) => "Go to: " + t), ...e1_DEST.slice(1)].map((d) => b5_ch(d, d === s.openOn)).join("")}</div>` : "")).join("");
+  h += `<div class="fr e1-rm">${btn(s.removeOff === "dep" ? "Change dependents first" : "Remove step", "gh", !!s.removeOff)}</div></div>`;
+  return h;
+}
+const e1_count = (n) => ln(`Steps (${n}/200). The graph view is read-only on the phone; draw on the laptop.`, "q");
+const e1_addStep = `<div class="fr e1-as2">${btn("Add step")}</div>`;
+const e1_addGroup = (off) => `<div class="fr e1-ag">${btn("Add repeat group", "", off)}</div>`;
+const e1_S1 = { title: e1_T[0], done: "The plan lists each colour of the task page and its dark value.", who: "Informer", deps: [[e1_T[1], false, "Would create a cycle"], [e1_T[2], false, "Would create a cycle"], [e1_T[3], false, "Would create a cycle"]] };
+const e1_S2 = { title: e1_T[1], done: "The task page uses the dark colours of the plan on the phone and on the web.", who: "Ethan", deps: [[e1_T[0], true], [e1_T[2], false, "Would create a cycle"], [e1_T[3], false, "Would create a cycle"]] };
+const e1_S3 = { title: e1_T[2], done: "Each colour of the plan is checked on the built page.", who: "Code Reviewer", deps: [[e1_T[0], false], [e1_T[1], true], [e1_T[3], false, "Would create a cycle"]], outcomes: ["Pass", "Changes requested"], routes: [["Pass", "Exit the repeat group"], ["Changes requested", "Back to the step under review"]] };
+const e1_S4 = { title: e1_T[3], done: "The notes say what changed, in plain words.", who: "Informer", deps: [[e1_T[0], false], [e1_T[1], false], [e1_T[2], true]] };
+/* the repeat group card (row 352): g = { name, members [titles], review (title), exits [outcome names of the review step], exit, rounds, owner, stall } */
+function e1_group(g = {}) {
+  const mem = g.members || [], r = g.rounds === undefined ? 5 : g.rounds, own = g.owner || "Workflow owner";
+  return `<div class="card e1-c e1-g"><div class="e1-h" style="margin-top:0">Repeat group</div>${fld("Name", g.name === undefined ? "Review loop" : g.name)}`
+    + `<div class="e1-h e1-gm">Steps in the group (2–10)</div>` + (g.steps || e1_T).map((t) => e1_dep(t, mem.includes(t))).join("")
+    + `<div class="e1-h e1-gr">Review step</div><div role="radiogroup">` + mem.map((t) => b5_ch(t, t === g.review)).join("") + `</div>`
+    + `<div class="e1-h e1-ge">Exit when the review step reports</div>` + ((g.exits || []).length ? `<div class="chips wrap">${g.exits.map((x) => `<span class="${x === g.exit ? "on" : ""}" role="radio" aria-checked="${x === g.exit}" data-tap>${x}</span>`).join("")}</div>` : ln("Give the review step an outcome first.", "q"))
+    + `<div class="e1-st"><span class="lb">Most rounds: ${r}</span>${btn("−", "gh")}${btn("+", "gh")}</div>` + ln("At the limit, the owner decides what happens next.", "q")
+    + `<div class="e1-h e1-go">Escalation owner</div><div role="radiogroup">` + ["Workflow owner", "Kedar", "Maya"].map((n) => b5_ch(n, n === own)).join("") + `</div>`
+    + `<div class="b5-ch e1-gs" role="checkbox" aria-checked="${g.stall !== false}" data-tap>${cb(g.stall !== false)}<span>Stop early when a round repeats the same findings and result</span></div>`
+    + `<div class="fr">${btn("Remove repeat group", "gh")}</div></div>`;
+}
+const e1_G = { name: "Build and review", members: [e1_T[1], e1_T[2]], review: e1_T[2], exits: ["Pass", "Changes requested"], exit: "Pass" };
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
 const BOARDS = [
 /* ===== create a workflow (rows 350 to 354) ===== */
+{ id: "create-goal", title: "New workflow, page 1: name, goal, how work runs, objectives", rows: "350. Create workflow: goal page",
+  src: "<code>ui/screens/WorkflowCreateScreen.kt:84-104</code> (back, page line, draft line), <code>:116-126</code> (bottom row), <code>:182-210</code> (goal page); <code>ui/WorkflowCreateDraft.kt:50-58</code> (start values), <code>:107</code> (when Next is on).",
+  api: "None. The goal page makes no call. The draft is sent only on page 3 (board create-review).",
+  a11y: "The page line is one element: \"Step 1 of 3, Goal\". Each field has its label as the accessibility label. Serial and Parallel are two chips of 44 pt with the selected trait. Buttons 44 pt. A button that is off keeps readable text and has the dimmed trait. At the largest text the bottom bar puts the main button on its own line.",
+  notes: "The plus button of the Workflows tab opens this screen. It is a pushed screen with no tab bar: the bottom bar holds the buttons. The back button \"Workflows\" leaves the screen and keeps the draft. The page line is text, not buttons, as on Android. Name takes 200 characters and Goal 4,000; typing stops at the limit and no counter shows. Next is on when Name and Goal each have text; no line says why Next is off (README, faults that both apps have). An objective with no title is not sent, with no message (the same list). The page has no loading, error or offline state: it makes no call. A person who may not save sees the same page; the stop is on page 3.",
+  states: {
+    "empty: a new draft": [(p) => e1_page(1, e1_goal(), { off: true }), "A new draft: Name and Goal are empty, Serial is chosen, there is no objective. Next is off."],
+    "content: filled": [(p) => e1_page(1, e1_goal(e1_FULL), { scroll: p.ax ? ".e1-hw" : "" }), "Name and Goal have text, so Next is on. Parallel is chosen: the line under the chips changes. The largest-text frames are scrolled to How work runs."],
+    "objectives": [(p) => e1_page(1, e1_goal(e1_FULL), { scroll: p.ax ? ".e1-o2" : ".e1-ob" }), "The same draft, scrolled to the objectives. Each objective is a card with Title, Done when and Remove. Add objective adds an empty card at the end."],
+    "goal is empty": [(p) => e1_page(1, e1_goal({ name: "Dark mode for the task page" }), { off: true }), "Name has text and Goal is empty: Next stays off. No line gives the reason, as on Android."],
+    "limit: 50 objectives": [(p) => e1_page(1, e1_goal({ ...e1_FULL, objs: e1_OBJS, count: 50 }), { scroll: ".e1-o2" }), "At 50 objectives the Add objective button is not drawn. The frame shows the end of the list (objectives 49 and 50)."],
+  } },
+{ id: "create-steps", title: "New workflow, page 2: the steps", rows: "351. Create workflow: steps page",
+  src: "<code>ui/screens/WorkflowCreateScreen.kt:213-224</code> (page), <code>:227-300</code> (step card), <code>:303-333</code> (what happens next), <code>:55-63</code> (outcome and destination names), <code>:431-442</code> (cycle check); <code>ui/screens/WorkflowTaskActionSheet.kt:204-221</code> (assignee list); <code>ui/WorkflowCreateDraft.kt:28-37</code> (step), <code>:108</code> (when Next is on).",
+  api: "None on this page. The agents of the Assignee list come from the loaded project (agents that are not people).",
+  a11y: "Each step card is a group named \"Step 1\". Assignee is a radio group. Depends on rows are check boxes of 44 pt; a row that is off reads its reason. An outcome chip is a check box. A route row is a button: \"Pass, goes to Next step\"; its choices are a radio group.",
+  notes: "A draft starts with one step. A card has: the line \"Draft · Autonomy OFF\", the title (the label is the step number), Done when, Assignee, Depends on (the other steps), Instructions (closed until the link is tapped), the outcomes and, when there is an outcome, What happens next. The first row of Assignee is \"Keep the current assignment\": in a new step it means no agent yet (README, faults that both apps have). Depends on takes 3 steps; a fourth row is off with \"At most 3 prerequisites\", and a step that would make a loop is off with \"Would create a cycle\". A step takes 8 outcomes; at 8 the Other outcome field and Add are not drawn. Remove step is off for the only step, and reads \"Change dependents first\" when another step depends on it. Next is on when each step has a title. Back is an iPhone button: Android uses the system back (README, differences). The card keeps a place for the step type of Workflows 2.0 (state \"room for the step type\").",
+  states: {
+    "empty: one step": [(p) => e1_page(2, e1_count(1) + e1_step(1, { removeOff: true }) + e1_addStep + e1_addGroup(true), { off: true }), "The first visit: one empty step. Next is off until the step has a title. Remove step is off: a draft keeps one step. Depends on has no row: there is no other step."],
+    "content: a step": [(p) => e1_page(2, e1_count(4) + e1_step(1, e1_S1) + e1_step(2, e1_S2), { scroll: p.ax ? ".e1-s2 .e1-as" : ".e1-s2" }), "Four steps; the frame shows step 2. Assignee is Ethan. It depends on Write the colour plan. The two later steps are off: they depend on this step, so a tick would make a loop."],
+    "depends on: 3 is the most": [(p) => e1_page(2, e1_count(5) + e1_step(5, { title: "Announce the change", who: "Informer", deps: [[e1_T[0], true], [e1_T[1], true], [e1_T[2], true], [e1_T[3], false, "At most 3 prerequisites"]] }), { scroll: ".e1-dp" }), "Three steps are ticked. The fourth row is off and gives the reason. A ticked row can be cleared."],
+    "instructions open": [(p) => e1_page(2, e1_count(4) + e1_step(2, { ...e1_S2, instr: "Use the colour names of the plan. Do not change the light colours." }), { scroll: ".e1-in" }), "The link \"Instructions…\" opens the Instructions field; the link then reads \"Hide instructions\". A step that has instructions shows the field open."],
+    "outcomes and what happens next": [(p) => e1_page(2, e1_count(4) + e1_step(3, e1_S3), { scroll: p.ax ? ".e1-wn" : ".e1-oc" }), "Pass and Changes requested are on. Each outcome has one row under What happens next; a new outcome starts with \"Next step\"."],
+    "what happens next: choices": [(p) => e1_page(2, e1_count(4) + e1_step(3, { ...e1_S3, open: 1, openOn: "Back to the step under review" }), { scroll: p.ax ? ".e1-op" : ".e1-wn" }), "A tap on a route row opens its choices under the row: Next step, one \"Go to\" line for each other step, Back to the step under review, Ask the owner, Exit the repeat group, End of route. A tap on a choice closes the list."],
+    "own outcome": [(p) => e1_page(2, e1_count(4) + e1_step(3, { ...e1_S3, own: ["Unclear"], outcomes: ["Pass", "Changes requested", "Unclear"], routes: [["Pass", "Exit the repeat group"], ["Changes requested", "Back to the step under review"], ["Unclear", "Ask the owner"]], typing: "Needs design" }), { scroll: ".e1-oc" }), "Other outcome takes 40 characters. Add puts the text after the three suggested chips, turned on, with a route row."],
+    "limit: 8 outcomes": [(p) => e1_page(2, e1_count(4) + e1_step(3, { ...e1_S3, own: ["Unclear", "Needs design", "Too large", "Split", "Wait"], outcomes: ["Pass", "Changes requested", "Blocked", "Unclear", "Needs design", "Too large", "Split", "Wait"], full: true }), { scroll: ".e1-oc" }), "Eight outcomes are on: the Other outcome field and Add are not drawn. A chip can still be turned off."],
+    "remove: other steps depend on it": [(p) => e1_page(2, e1_count(4) + e1_step(2, { ...e1_S2, removeOff: "dep" }) + e1_step(3, e1_S3), { scroll: ".e1-s2 .e1-rm" }), "Review the theme depends on this step, so the button reads \"Change dependents first\" and is off."],
+    "a step has no title": [(p) => e1_page(2, e1_count(5) + e1_step(4, e1_S4) + e1_step(5, { deps: [[e1_T[0], false], [e1_T[1], false], [e1_T[2], false], [e1_T[3], false]] }) + e1_addStep, { off: true, scroll: ".e1-s5" }), "Add step put an empty step 5 at the end. Next is off until each step has a title. In the Depends on lists of the other steps this step reads \"Untitled step\"."],
+    "limit: 200 steps": [(p) => e1_page(2, e1_count(200) + e1_step(200, { title: "Close the release", who: "Informer", deps: [[e1_T[2], true], [e1_T[3], false]] }) + e1_addGroup(), { scroll: ".e1-rm" }), "At 200 steps the Add step button is not drawn. The frame shows the end of the page."],
+    "room for the step type": [(p) => e1_page(2, e1_count(4) + e1_step(2, e1_S2, { slot: true }), { scroll: ".e1-s2" }), "Not in the app today. The dashed box marks the place kept for the step type that Workflows 2.0 adds (agent, person, gate, watch): the first row of the card, over the title. The Assignee part is right under the fields, so a type with no agent can leave it out (README, room for Workflows 2.0)."],
+  } },
+{ id: "create-repeat", title: "New workflow, page 2: the repeat group", rows: "352. Create workflow: repeat group",
+  src: "<code>ui/screens/WorkflowCreateScreen.kt:344-394</code>; <code>ui/WorkflowCreateDraft.kt:39-47</code> (start values), <code>:88-97</code> (what is sent).",
+  api: "None on this page. The group is sent as <code>repeat_groups</code> in the draft body on page 3.",
+  a11y: "Steps in the group are check boxes, Review step and Escalation owner are radio groups, the exit outcomes are chips with the selected trait. The round buttons are 44 pt with the labels \"Fewer rounds\" and \"More rounds\"; the value reads \"Most rounds: 5\".",
+  notes: "The repeat group is at the end of page 2, under Add step. A draft has one group at most. Add repeat group is off when the draft has fewer than 2 steps; no line gives the reason. The card starts with the name \"Review loop\", no steps, 5 rounds, the workflow owner and the early stop on. The group takes 10 steps: a tap on an eleventh does nothing. Review step lists the steps of the group; choosing one sets the exit outcome to its first outcome. Rounds go from 1 to 20. A group with no review step is not sent, with no message (README, faults that both apps have). Remove repeat group clears the card at once.",
+  states: {
+    "no group yet": [(p) => e1_page(2, e1_count(4) + e1_step(4, e1_S4) + e1_addStep + e1_addGroup(), { scroll: ".e1-ag" }), "The end of page 2: Add step, then Add repeat group."],
+    "one step: off": [(p) => e1_page(2, e1_count(1) + e1_step(1, { title: e1_T[0], who: "Informer", removeOff: true }) + e1_addStep + e1_addGroup(true), { scroll: ".e1-ag" }), "A draft with one step: Add repeat group is off. It turns on with the second step."],
+    "new group": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group({}), { scroll: ".e1-g" }), "Just added: the name is \"Review loop\", no step is ticked, so Review step has no row and the exit line asks for an outcome."],
+    "content: group set": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group(e1_G), { scroll: p.ax ? ".e1-gr" : ".e1-g" }), "Build the dark theme and Review the theme are in the group. Review the theme is the review step; the group ends when it reports Pass."],
+    "rounds, owner, early stop": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group({ ...e1_G, rounds: 3, owner: "Maya" }), { scroll: p.ax ? ".e1-go" : ".e1-ge" }), "The second half of the card. Most rounds is 3 here; the two buttons change it by one, from 1 to 20. Escalation owner lists Workflow owner and each person of the project. The tick turns the early stop on and off."],
+    "review step has no outcome": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group({ ...e1_G, review: e1_T[1], exits: [] }), { scroll: ".e1-gr" }), "The chosen review step reports no outcome: the line says what to do first."],
+  } },
 /*E1*/
 /* ===== edit from the workflow actions list (rows 376, 377, 378, 381) ===== */
 /*E2*/
