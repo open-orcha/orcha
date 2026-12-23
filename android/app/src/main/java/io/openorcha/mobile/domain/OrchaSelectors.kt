@@ -38,12 +38,10 @@ object OrchaSelectors {
             task?.let { TaskRefMatch(m.range, it) }
         }.toList()
     }
-    fun humanAgent(snapshot: ContainerSnapshot?): AgentDto? =
-        snapshot?.agents?.firstOrNull { it.kind == "human" }
 
-    fun needsYou(snapshot: ContainerSnapshot?): NeedsYou {
+    /** [humanId] = the person this phone acts as (`StoredContainer.humanAgentId`). Null = only requests with no target. */
+    fun needsYou(snapshot: ContainerSnapshot?, humanId: String?): NeedsYou {
         if (snapshot == null) return NeedsYou(emptyList(), emptyList(), emptyList())
-        val humanId = humanAgent(snapshot)?.id
         val plans = snapshot.tasks.filter { it.needsPlanDecision }
         val verifications = snapshot.tasks.filter { it.needsVerify }
         val requests = snapshot.requests.filter {

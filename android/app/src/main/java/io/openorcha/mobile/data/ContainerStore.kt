@@ -29,7 +29,22 @@ data class StoredContainer(
      * (`ignoreUnknownKeys` + this default), same pattern as `remoteBaseUrl`.
      */
     val accessToken: String? = null,
+    /** How [humanAgentId] was found. Null: by an older app, which could guess the first human of the project. */
+    val personSource: PersonSource? = null,
 )
+
+/** How the phone found the person it acts as in a project (`PairedPerson`). */
+@Serializable
+enum class PersonSource {
+    /** A scanned code of this project named them, or they said so. Only they can change it. */
+    Confirmed,
+
+    /** By the name from another project. It changes with that name when a new code corrects that project. */
+    NameMatch,
+
+    /** The project had no other human, which does not say who holds the phone. */
+    OnlyHuman,
+}
 
 class ContainerStore(context: Context) {
     private val prefs = context.getSharedPreferences("orcha_containers", Context.MODE_PRIVATE)

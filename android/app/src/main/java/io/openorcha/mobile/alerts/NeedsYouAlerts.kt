@@ -13,6 +13,7 @@ import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
 import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.domain.PairedPerson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 
@@ -55,9 +56,8 @@ internal class NeedsYouAlerts(
         val seenBefore = store.loadSeenAlerts()
         val boxes = store.load()
         val answers = boxes.map { stored ->
-            // The same person uses every project of one server; only an opened project stores the name.
-            val alias = stored.humanAlias ?: boxes.firstOrNull { it.baseUrl == stored.baseUrl && it.humanAlias != null }?.humanAlias
-            ProjectAnswer(stored.id, snapshotOf(stored)?.let { alertItems(it, stored.copy(humanAlias = alias)) })
+            // A project that was never opened has no saved person yet.
+            ProjectAnswer(stored.id, snapshotOf(stored)?.let { alertItems(it, PairedPerson.withPerson(stored, it, boxes)) })
         }
         synchronized(LOCK) {
             // The person opened the app, turned alerts off or removed a project while the answers came in.

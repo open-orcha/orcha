@@ -1,6 +1,5 @@
 package io.openorcha.mobile.alerts
 
-import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.RequestDto
@@ -12,15 +11,14 @@ import kotlin.test.assertEquals
 
 /** One alert per new item, and none again after a laptop slept (iPhone: `SeenAlertsTests`). */
 class AlertItemsTest {
-    private fun box(id: String = "p", me: String? = "me", alias: String? = "Kedar") =
-        StoredContainer(id, "Project", "http://x", humanAgentId = me, humanAlias = alias)
+    private fun box(id: String = "p", me: String? = "me") =
+        StoredContainer(id, "Project", "http://x", humanAgentId = me)
 
     private fun snap(
         id: String = "p",
         tasks: List<TaskDto> = emptyList(),
         requests: List<RequestDto> = emptyList(),
-        agents: List<AgentDto> = emptyList(),
-    ) = ContainerSnapshot(ContainerDto(id, "Project"), agents = agents, tasks = tasks, requests = requests)
+    ) = ContainerSnapshot(ContainerDto(id, "Project"), tasks = tasks, requests = requests)
 
     private fun answer(cid: String, ids: List<String>?) = ProjectAnswer(
         cid,
@@ -67,14 +65,9 @@ class AlertItemsTest {
         )
     }
 
-    @Test fun aProjectThatWasNeverOpenedFindsItsPerson() {
-        val mine = listOf(RequestDto(id = "r", targetId = "h2"))
-        val one = listOf(AgentDto(id = "h2", alias = "Kedar", kind = "human"), AgentDto(id = "ada", alias = "Ada"))
-        val two = one + AgentDto(id = "h3", alias = "Alex", kind = "human")
-        assertEquals(1, alertItems(snap(requests = mine, agents = one), box(me = null, alias = null)).size)
-        assertEquals(1, alertItems(snap(requests = mine, agents = two), box(me = null)).size)
-        // Several people and no name to match: no guess.
-        assertEquals(0, alertItems(snap(requests = mine, agents = two), box(me = null, alias = null)).size)
+    @Test fun aProjectWithNoPersonHasOnlyTheRequestsForAnyone() {
+        val requests = listOf(RequestDto(id = "other", targetId = "h2"), RequestDto(id = "any"))
+        assertEquals(listOf("p|request|any"), alertItems(snap(requests = requests), box(me = null)).map { it.key })
     }
 
     @Test fun aProjectThatDidNotAnswerDoesNotAlertAgain() {

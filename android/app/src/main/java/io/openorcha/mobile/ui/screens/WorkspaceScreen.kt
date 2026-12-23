@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.OrchaSelectors
@@ -69,6 +70,8 @@ fun WorkspaceScreen(
     onSearchQueryChange: (String) -> Unit = {},
     /** Project switcher target; null hides the per-project list (only "All projects"). */
     onSwitchProject: ((String) -> Unit)? = null,
+    /** Answer to "Is that you?" (a person an older app may have guessed): the chosen human. */
+    onConfirmPerson: (AgentDto) -> Unit = {},
     /** Workflows tab state (design #373); null keeps the tab on its Tasks segment only. */
     workflows: io.openorcha.mobile.ui.WorkflowsController? = null,
     /** Quality read state for the Home card; null in previews and tests that do not show it. */
@@ -78,7 +81,7 @@ fun WorkspaceScreen(
     val snapshot = state.snapshot
     val selected = state.selectedContainer
     val humanId = selected?.humanAgentId
-    val needsYou = OrchaSelectors.needsYou(snapshot)
+    val needsYou = OrchaSelectors.needsYou(snapshot, humanId)
     val workflowDecisions = workflows?.state?.collectAsState()?.value?.loaded.orEmpty()
         // Only the owner decides (design W17), so only the owner's Home lists the decision.
         .filter { !it.hidden && io.openorcha.mobile.domain.WorkflowLogic.needsDecision(it) && it.ownerHumanId == state.selectedContainer?.humanAgentId }
@@ -179,6 +182,7 @@ fun WorkspaceScreen(
                         onAction = { controlsSheetOpen = true },
                     )
                 }
+                if (selected != null) PersonCheckCard(selected, snapshot, state.containers, onConfirmPerson)
                 // The Quality load of a Home pull to refresh lives only while the Home tab of this project
                 // shows: another tab or another project ends the scope, and the load with it.
                 val refreshScope = androidx.compose.runtime.key(
