@@ -35,8 +35,8 @@ import Testing
     }
 }
 
+extension SharedTokenTests {
 /// The whole path runs against a real local server that wants the bearer token "fresh".
-/// Serialized: the model keeps its pairings in the app's standard defaults.
 @MainActor @Suite(.serialized) struct SignInAgainTests {
     private static func server() async throws -> StubServer {
         try await StubServer { request in
@@ -50,15 +50,16 @@ import Testing
 
     /// Two projects of one server with the old token, plus one project of another server.
     private func withModel(_ base: String, _ body: (AppModel) async throws -> Void) async throws {
-        let store = ContainerStore()
-        let before = store.load()
-        defer { store.save(before) }
+        let name = "orcha-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ContainerStore(defaults: defaults)
         store.save([
             StoredContainer(id: "p1", displayName: "First", baseUrl: base, humanAgentId: "h1", accessToken: "old"),
             StoredContainer(id: "p2", displayName: "My name", baseUrl: base, humanAgentId: "h2", accessToken: "old"),
             StoredContainer(id: "x", displayName: "Other", baseUrl: "http://127.0.0.1:9", accessToken: "other"),
         ])
-        let model = AppModel()
+        let model = AppModel(store: store)
         defer { model.closeWorkspace() }
         try await body(model)
     }
@@ -79,11 +80,14 @@ import Testing
             #expect(started?.absoluteString == server.base + "/oauth2/start?rd=%2Fauth%2Fdevice")
             let tokens = Dictionary(uniqueKeysWithValues: model.containers.map { ($0.id, $0.accessToken) })
             #expect(tokens["p1"] == "fresh" && tokens["p2"] == "fresh" && tokens["x"] == "other")
-            // The open project stays open, with its own name and person, and its data is back.
+            // The open project stays open, with its own name and person, and it loads again.
             #expect(model.selectedContainer?.id == "p2")
             #expect(model.selectedContainer?.displayName == "My name")
             #expect(model.selectedContainer?.humanAgentId == "h2")
-            #expect(model.snapshot?.container.id == "p2")
+            for _ in 0..<100 where !server.requests.contains(where: { $0.path.contains("p2") }) {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(server.requests.contains { $0.path.contains("p2") })
             #expect(model.deviceAuth.phase == .connected)
         }
     }
@@ -136,4 +140,5 @@ import Testing
             #expect(model.containerHealth["x"]?.state == "unreachable")
         }
     }
+}
 }

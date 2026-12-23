@@ -576,13 +576,18 @@ struct SettingsScreen: View {
     }
 
     private func disconnectButton(_ container: StoredContainer) -> some View {
-        Button("Disconnect", role: .destructive) { model.forgetContainer(container.id) }
-            .ltype(.meta)
-            .fontWeight(.medium)
-            .foregroundStyle(p.danger)
-            .lineLimit(1)
-            .fixedSize()
-            .frame(minHeight: 44)
+        Button(role: .destructive) { model.forgetContainer(container.id) } label: {
+            // The height is inside the label: a frame around the button does not take taps.
+            Text("Disconnect")
+                .ltype(.meta)
+                .fontWeight(.medium)
+                .foregroundStyle(p.danger)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Applies a remote address to every project paired from the same server.
