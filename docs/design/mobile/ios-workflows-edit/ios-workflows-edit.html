@@ -1317,7 +1317,7 @@ const BOARDS = [
     "off: not the workflow owner": [(p) => e4_ts(p, e4_TS_NOTOWNER), "The reader owns the project but not this workflow. The server puts the permission rule first, so all five have the same reason. Put on hold… stays on for a project owner."],
     "off: the workflow is paused": [(p) => e4_ts(p, e4_TS_PAUSED), "Edit prerequisites needs an active workflow. The other four also work in a paused workflow."],
     "read-only: no person chosen": [(p) => e4_ts(p, e4_TS_NOHUMAN), "The phone has no chosen person of this project. No entry is a button; each has the reason."],
-    "read-only: hidden workflow": [(p) => e4_ts(p, { ...e4_TS, hidden: true }), "The workflow is hidden. No entry is a button; each has the reason."],
+    "read-only: hidden workflow": [(p) => e4_ts(p, { ...e4_TS_NOHUMAN, hidden: true }), "The workflow is hidden. No entry is a button; each has the reason, in the server's order."],
     "stale: the workflow must be read again": [(p) => e4_ts(p, { ...e4_TS, frozen: true }), "The loaded workflow is old. Each action button is off until the workflow is read again."],
   } },
 { id: "prerequisites", title: "Task: Edit prerequisites", rows: "382. Task: Edit prerequisites",
