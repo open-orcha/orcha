@@ -24,10 +24,93 @@ Design language: the app's default **Linear** skin and the parts the iPhone app 
 ## 1. Screen list
 
 <!-- TABLE-1 -->
+| Board (image) | Parity rows | What it shows | Android source | States |
+|---|---|---|---|---|
+| [`list`](renders/list.png) | 332, 335, 336, 337 | Workflows tab: the list, filters, search and owner filter | `ui/screens/WorkflowsTab.kt:137-169` (tab), `:225-272` (filters, search, count line), `:317-368` (card); `domain/WorkflowLogic.kt:23-50` (filters), `:66-107` (labels, mode, round, decision); `ui/screens/WorkspaceScreen.kt:130-140` (bottom bar). iPhone place: `ios/Orcha/Screens/WorkspaceScreen.swift:85-131`. | 6 |
+| [`list-states`](renders/list-states.png) | 333, 334, 338 | Workflows tab: loading, empty, no match, stale, older server, no access, offline | `ui/screens/WorkflowsTab.kt:179-212` (support states), `:273-312` (stale, loading, empty, no match, load more); `data/ApiWorkflow.kt:54-107` (error texts); `ui/WorkflowsController.kt:149-174` (which state). | 10 |
+| [`hidden`](renders/hidden.png) | 339 | Hidden workflows and Restore | `ui/screens/WorkflowsTab.kt:371-408`; reasons in `domain/WorkflowLogic.kt:181-199`; notices in `ui/WorkflowsController.kt:472, 524`. | 8 |
+| [`page`](renders/page.png) | 340, 341 | Workflow page: header, loading, load error, stale, read-only | `ui/screens/WorkflowDetailScreen.kt:109-141` (states), `:203-278` (top row and header), `:168-179` (the four parts); labels in `domain/WorkflowLogic.kt:66-126`. | 7 |
+| [`page-tasks`](renders/page-tasks.png) | 342 | Workflow page: Tasks part with the repeat group | `ui/screens/WorkflowDetailScreen.kt:299-409`; bracket rule in `domain/WorkflowLogic.kt:341-365`; status words from the server (`workflow_scheduling.py`, `task_display`). | 5 |
+| [`route`](renders/route.png) | 343 | Workflow page: Route part as a list | `ui/screens/WorkflowDetailScreen.kt:416-451`; sentences in `domain/WorkflowLogic.kt:380-398`. | 3 |
+| [`review`](renders/review.png) | 345 | Workflow page: Review part (round history) | `ui/screens/WorkflowDetailScreen.kt:458-511`. | 6 |
+| [`activity`](renders/activity.png) | 346 | Workflow page: Activity part | `ui/screens/WorkflowDetailScreen.kt:515-563`; paging in `ui/WorkflowsController.kt:370-403`. | 6 |
+| [`graph`](renders/graph.png) | 344 | Workflow page: Route part as a read-only graph | `ui/screens/WorkflowGraph.kt:41-154`. | 5 |
+| [`task-sheet`](renders/task-sheet.png) | 347 | Workflow task sheet: state, round, actions, prerequisites, acceptance, authority | `ui/screens/WorkflowTaskSheet.kt:67-231`, labels in `domain/WorkflowLogic.kt:287-298` (actions), `:380-388` (route sentences), `:441-446` (owner decision headings). | 12 |
+| [`task-evidence`](renders/task-evidence.png) | 348 | Workflow task sheet: saved evidence | `ui/screens/WorkflowTaskSheet.kt:197-221`, card `:262-279`. | 6 |
+| [`task-discussion`](renders/task-discussion.png) | 349 | Workflow task sheet: discussion | `ui/screens/WorkflowTaskSheet.kt:282-311`; read and send in `ui/WorkflowsController.kt:478-481`, `:501-505`. | 8 |
+| [`task-page`](renders/task-page.png) | 385 | Task page: which workflow the task belongs to | `ui/screens/TaskScreens.kt:326-382` (crumb and section), `:232-276` (menu), `:404-426` (cards that hide); membership line `ui/screens/WorkflowSmallSheets.kt:100-114`; states `ui/WorkflowsController.kt:40-45`. | 12 |
+| [`task-controls`](renders/task-controls.png) | 386 | Task page: Open task controls | `ui/screens/TaskScreens.kt:378` (button), `:326-333`, `:346-349` (same action on the crumb and the name); `MainActivity.kt:275-283`, `ui/WorkflowsController.kt:257-261`, `ui/screens/WorkflowDetailScreen.kt:96-99`. | 5 |
+| [`workflow-link`](renders/workflow-link.png) | 388 | Workflow link in a message | Today: `domain/InboxLogic.kt:85-91` ("workflows" is not a known section), `:145`, `:183`; chip `ui/components/LinkifiedText.kt:104-108`. iPhone today: `Orcha/Domain/PortalLinks.swift:82-94`, `:161-165`, `Orcha/Domain/ChatPortalLinks.swift:99-121`. | 6 |
+| [`action-sheet`](renders/action-sheet.png) | 355 | Action sheet: check, then confirm | `ui/screens/WorkflowSheets.kt:91-195` (layout `:147-186`, second question `:187-195`, hints `:179-184`), sample strings `ui/screens/WorkflowMenuSheet.kt:46`, `:48`, `:205`, `:209`. | 14 |
+| [`unclear-save`](renders/unclear-save.png) | 356 | Save notice: saving, unclear, refused | `ui/screens/WorkflowDetailScreen.kt:282-295` (the notice), `:119-120`, `:142` (place on the page and what is frozen), `ui/WorkflowsController.kt:439-461` (the two buttons and Dismiss), `data/WorkflowsRepository.kt:65-82`. | 10 |
+| [`action-menu`](renders/action-menu.png) | 361 | Main button and the Workflow actions list | `ui/screens/WorkflowDetailScreen.kt:248-276` (main button, menu, reason line), `domain/WorkflowLogic.kt:231-282` (labels, order, which action is the main button), `:181-197` and `:128-176` (reasons). | 11 |
+| [`start`](renders/start.png) | 357 | Review start: choose the prepared tasks to release | `ui/screens/WorkflowMenuSheet.kt:238-265` (content), `:402-412` (tick row), `:45` (description), `:124`, `:207` (messages); impact card `ui/screens/WorkflowImpactCard.kt:23-54`; sheet `ui/screens/WorkflowSheets.kt:91-195`. | 13 |
+| [`pause-resume`](renders/pause-resume.png) | 358 | Pause new starts and Resume workflow | `ui/screens/WorkflowMenuSheet.kt:221-222`, `:380` (content), `:46-47` (descriptions), `:116-119` (check); labels `domain/WorkflowLogic.kt:233-234`; sheet `ui/screens/WorkflowSheets.kt:91-195`. | 11 |
+| [`cancel`](renders/cancel.png) | 359 | Cancel workflow: reason, what it will do, second question | `ui/screens/WorkflowMenuSheet.kt:267-269` (content), `:48` (description), `:127` (check), `:176`, `:206-209` (confirm rule, hint); second question `ui/screens/WorkflowSheets.kt:187-195`; impact card `ui/screens/WorkflowImpactCard.kt:23-54`; label `domain/WorkflowLogic.kt:242`. | 10 |
+| [`hide-restore`](renders/hide-restore.png) | 360 | Hide workflow and Restore workflow | `ui/screens/WorkflowMenuSheet.kt:272-275` (content), `:50`, `:191` (descriptions), `:136-139` (check), `:211-215` (after the save); `ui/WorkflowsController.kt:468-475`, `:519-530` (notice and its Restore); `ui/screens/WorkflowsTab.kt:88-99` (notice), `:380-405` (hidden list); reasons `domain/WorkflowLogic.kt:197`, `:258-262`. | 12 |
+| [`task-prepare`](renders/task-prepare.png) | 362 | Task action: Prepare task | `ui/screens/WorkflowTaskActionSheet.kt:41` (description), `:156-159` (fields), `:203-221` (agent list), shared sheet `ui/screens/WorkflowSheets.kt:91`, label `domain/WorkflowLogic.kt:287`. | 10 |
+| [`task-hold`](renders/task-hold.png) | 363 | Task actions: Put on hold and Release holds | `ui/screens/WorkflowTaskActionSheet.kt:42-43` (descriptions), `:164-174` (Release holds), `:198` (Reason), `:80-81, :101, :116-117` (holds, check, button rule); impact card `ui/screens/WorkflowImpactCard.kt:23-54`; labels `domain/WorkflowLogic.kt:289-290`. | 17 |
+| [`task-stop`](renders/task-stop.png) | 364 | Task actions: Stop this task, Send stop again, Release lost worker | `ui/screens/WorkflowTaskActionSheet.kt:45, :47, :52` (descriptions), `:184-197` (Release lost worker), `:198` (Reason), `:115, :124` (button rules); second question `ui/screens/WorkflowSheets.kt:187-195`; labels `domain/WorkflowLogic.kt:291-293`. | 20 |
+| [`task-retry`](renders/task-retry.png) | 365 | Task action: Retry task (or Let worker start) | `ui/screens/WorkflowTaskActionSheet.kt:46` (description), `:160-163` (fields), `:203-221` (agent list), `:123` (button rule); labels `domain/WorkflowLogic.kt:288, :310-311`. | 13 |
+| [`home-decision`](renders/home-decision.png) | 371 | Home: the Needs you row for an owner decision | `ui/screens/WorkspaceHomeTab.kt:158-184` (row at `:178`), text in `domain/WorkflowLogic.kt:458-475`, order in `domain/NeedsYouRows.kt:52-61`, who gets a row in `ui/screens/WorkspaceScreen.kt:82-85`. | 5 |
+| [`review-outcome`](renders/review-outcome.png) | 372 | Record review outcome, with correction and follow-up tasks | `ui/screens/WorkflowReviewRoundSheet.kt:47-168`; shared sheet `ui/screens/WorkflowSheets.kt:91`; entry button `ui/screens/WorkflowDetailScreen.kt:471-473`. | 11 |
+| [`resolve-findings`](renders/resolve-findings.png) | 373 | Resolve findings by owner decision | `ui/screens/WorkflowSmallSheets.kt:56-80`; round card button and saved line `ui/screens/WorkflowDetailScreen.kt:500-507`. | 10 |
+| [`finish`](renders/finish.png) | 374 | Finish checklist and finish | `ui/screens/WorkflowMenuSheet.kt:544-584` (checklist), `:113-214` (the sheet), check result `:131`; main button `ui/screens/WorkflowDetailScreen.kt:251`. | 9 |
+| [`accept`](renders/accept.png) | 375 | Accept objective and accept goal | `ui/screens/WorkflowAcceptanceSheet.kt:45-151`; opened from `ui/screens/WorkflowMenuSheet.kt:72-73`. | 11 |
+| [`input-strip`](renders/input-strip.png) | 366 | Workflow page: owner bar and the "need your input" strip | `ui/screens/WorkflowInputStrip.kt:28-100`; placed by `ui/screens/WorkflowDetailScreen.kt:143-167` (owner bar `:143-154`, strip `:155-167`); owner bar text in `domain/WorkflowLogic.kt:458-475`. | 7 |
+| [`plan-approval`](renders/plan-approval.png) | 367 | Plan approval, opened from a workflow | `ui/screens/WorkflowSmallSheets.kt:27-53` opens `PlanApprovalSheet` (`ui/screens/WorkspaceApprovalSheets.kt:66-116`); notices in `ui/WorkflowsController.kt:507-514`. iPhone sheet today: `ios/Orcha/Screens/ApprovalSheets.swift:5-88`. | 9 |
+| [`result-review`](renders/result-review.png) | 368, 369 | Review result: accept, request changes, or report a step outcome | `ui/screens/WorkflowResultReviewSheet.kt:46-198` (decision rules `:85-105`, outcome part `:152-174`, preview `:189-197`) in the shared sheet `ui/screens/WorkflowSheets.kt:91-195`; set card `ui/screens/WorkflowTaskSheet.kt:262-279`; route sentences `domain/WorkflowLogic.kt:380-388`. | 19 |
+| [`owner-decision`](renders/owner-decision.png) | 370 | Owner decision when a loop stops | `ui/screens/WorkflowDecisionSheet.kt:44-191` in the shared sheet `ui/screens/WorkflowSheets.kt:91-195`; titles, options and checks in `domain/WorkflowLogic.kt:434-453`, `:478-494`; agent list `ui/screens/WorkflowTaskActionSheet.kt:204-221`. | 13 |
+<!-- /TABLE-1 -->
 
 Each row of the table, and the boards that draw it:
 
 <!-- TABLE-COVER -->
+| Row | Boards |
+|---|---|
+| 332 | `list` |
+| 333 | `list-states` |
+| 334 | `list-states` |
+| 335 | `list` |
+| 336 | `list` |
+| 337 | `list` |
+| 338 | `list-states` |
+| 339 | `hidden` |
+| 340 | `page` |
+| 341 | `page` |
+| 342 | `page-tasks` |
+| 343 | `route` |
+| 344 | `graph` |
+| 345 | `review` |
+| 346 | `activity` |
+| 347 | `task-sheet` |
+| 348 | `task-evidence` |
+| 349 | `task-discussion` |
+| 355 | `action-sheet` |
+| 356 | `unclear-save` |
+| 357 | `start` |
+| 358 | `pause-resume` |
+| 359 | `cancel` |
+| 360 | `hide-restore` |
+| 361 | `action-menu` |
+| 362 | `task-prepare` |
+| 363 | `task-hold` |
+| 364 | `task-stop` |
+| 365 | `task-retry` |
+| 366 | `input-strip` |
+| 367 | `plan-approval` |
+| 368 | `result-review` |
+| 369 | `result-review` |
+| 370 | `owner-decision` |
+| 371 | `home-decision` |
+| 372 | `review-outcome` |
+| 373 | `resolve-findings` |
+| 374 | `finish` |
+| 375 | `accept` |
+| 385 | `task-page` |
+| 386 | `task-controls` |
+| 388 | `workflow-link` |
+<!-- /TABLE-COVER -->
 
 ## 2. Flows
 
@@ -89,6 +172,44 @@ Every word in the frames is the Android word, with these exceptions:
 "see board notes" = the board has no such state; the Notes line over the board says why.
 
 <!-- TABLE-5 -->
+| Board | Loading | Empty | Error | Offline | Read-only | Other states |
+|---|---|---|---|---|---|---|
+| `list` | see board notes | see board notes | see board notes | see board notes | see board notes | content; all: group headers; search; owner filter; more pages; tasks part |
+| `list-states` | loading: support check; loading: first page | empty | error: older server; error: no access | stale: refresh failed; stale: tap on New workflow; offline: cannot reach | read-only: paused project | no match |
+| `hidden` | loading | empty | see board notes | offline | read-only: restore refused | content; restore is sent; restored; after a hide |
+| `page` | loading | see board notes | error: cannot load | offline and stale | read-only: not the owner; read-only: no paired person | content; goal open |
+| `page-tasks` | see board notes | empty | see board notes | offline and stale | see board notes | content; before the first round; warning, withdrawn, not selected |
+| `route` | see board notes | empty: no tasks | see board notes | offline and stale | see board notes | content |
+| `review` | see board notes | empty | see board notes | offline and stale | read-only | content; open findings; limit reached |
+| `activity` | loading | empty | error: nothing loaded | offline: rows kept | read-only | content |
+| `graph` | see board notes | empty: no tasks | see board notes | offline and stale | see board notes | content; zoomed out; node selected |
+| `task-sheet` | see board notes | empty: no actions | error: task removed | offline and stale: buttons off | read-only: hidden workflow | content; more actions; prerequisites and acceptance; waiting and on hold; stop not confirmed; warning: worker released; owner decision: owner; owner decision: not the owner |
+| `task-evidence` | loading | empty | error and offline | error and offline | see board notes | content; missing set; more sets |
+| `task-discussion` | loading | empty | error: send failed; error and offline: thread not read | error and offline: thread not read | read-only: no paired person | content; draft typed; sending |
+| `task-page` | loading: checking | empty: task in no workflow | error: check failed | offline and stale | see board notes | content; waiting, with blockers; warning and release time; accepted; accepted an earlier revision; task not found in the workflow; menu: task in a workflow; menu: task in no workflow |
+| `task-controls` | loading and error: on the workflow page | see board notes | loading and error: on the workflow page | offline and stale: still on | see board notes | content; after the tap; not drawn: workflow not known |
+| `workflow-link` | loading | empty: older Orcha on the laptop | error and offline | error and offline | see board notes | content; after the tap; link to a task of the workflow |
+| `action-sheet` | loading: checking | see board notes | error: check refused; error: save refused | offline: check cannot reach the laptop; stale: workflow data is old | read-only: the action is off in the list | not checked yet; check passed; required field missing; saving; saved; unclear save; danger: second question; still saving notice |
+| `unclear-save` | loading: saving, in the sheet | see board notes | error: refused, in the sheet; error: no person chosen; error: refused, on the workflow page | offline: stale page with an unclear save | see board notes | unclear: in the sheet; checking the saved result; no saved result yet; saved; unclear: on the workflow page |
+| `action-menu` | see board notes | see board notes | error: reason not known | offline and stale | read-only: not the owner; read-only: no person chosen; read-only: hidden workflow | main button on the page; content: active workflow, owner; content: end of the list; main button is Review start; main button is Resume workflow; frozen: a save is in progress |
+| `start` | loading: the check runs | see board notes | error: no task can start; error: no task can start, the banner; error: check failed; error: save refused | offline and stale | read-only: not allowed | content; checked: some tasks cannot start; what this action will do; selection changed; checked: ready to confirm; saved |
+| `pause-resume` | loading: the check runs | see board notes | error: no longer possible; error: check failed; error: save refused | offline and stale | read-only: not the owner | content: pause; content: resume; checked: ready to confirm; saved: paused; saved: resumed |
+| `cancel` | loading: the check runs | see board notes | error: check failed; error: save refused | offline and stale | read-only: not the owner | content; checked: reason missing; checked: ready to confirm; second question; saved |
+| `hide-restore` | loading: the check runs | see board notes | error: cannot hide now; error: check failed; error: save refused | offline and stale | read-only: server cannot hide | content: hide; checked: ready to confirm; saved: hidden; restored from the notice; content: restore; saved: restored |
+| `task-prepare` | loading: check runs | see board notes | error: check refused; error: save refused | offline: stale data | read-only: not allowed | opens from; content; check passed; field missing; saved |
+| `task-hold` | put on hold: loading; release holds: loading | empty: no hold to release | put on hold: error; error: save refused | offline: stale data | read-only: not allowed | opens from; put on hold: content; put on hold: check passed; put on hold: reason missing; put on hold: saved; release holds: content; release holds: check passed; release holds: refused in the card; release holds: ticks changed; release holds: saved |
+| `task-stop` | stop: loading | see board notes | stop: error; send stop again: error; error: save refused | offline: stale data | read-only: not allowed | stop: content; stop: check passed; stop: second question; stop: reason missing; stop: saved; send stop again: content; send stop again: saved; release lost worker: opens from; release lost worker: content; release lost worker: ready; release lost worker: second question; release lost worker: not yet, with a time; release lost worker: not yet, no time; release lost worker: saved |
+| `task-retry` | loading: check runs | see board notes | error: check refused; error: save refused | offline: stale data | read-only: not allowed | opens from; content; check passed; reassigned; no assignee; reason missing; let worker start; saved |
+| `home-decision` | see board notes | empty | see board notes | see board notes | read-only: not the owner | content; other reasons; after a tap |
+| `review-outcome` | loading: saved evidence | empty: no saved evidence | error: check refused | offline | read-only | content; evidence and outcome; new review sequence; with two new tasks; new tasks not complete; saved |
+| `resolve-findings` | loading: checking | see board notes | error: check refused; error: save refused | offline | read-only | entry: round card; content; reason missing; ready; saved |
+| `finish` | loading: checking | empty | error: can not finish; error: check not read | offline | read-only: can not accept | content; can finish; saved |
+| `accept` | see board notes | empty | error: evidence missing or changed; error: check refused | offline | read-only | content; ready; accept goal; fields missing; evidence unavailable; saved |
+| `input-strip` | see board notes | empty; empty: last item done while open | see board notes | offline and stale | read-only: not the owner | content; list open; list open: one item |
+| `plan-approval` | see board notes | empty: no plan text | error: not sent; error: task not loaded | see board notes | read-only: viewer | content; request changes: nothing written; request changes: written; sending; saved |
+| `result-review` | 368 loading | 368 empty: no saved evidence | 368 error: evidence not read; error: check failed | offline and stale | read-only: may not accept; 369 read-only: cannot report | 368 content: not checked; 368 checked: tick missing; 368 ready to accept; 368 request changes: note missing; 368 request changes: second question; 368 evidence still saving; 368 evidence missing; 369 outcome: nothing chosen; 369 outcome and findings: not reviewed; 369 preview: ready to report; 369 preview: round limit; saved |
+| `owner-decision` | loading: reading the round | see board notes | error: save refused | offline and stale | read-only: not the owner | limit reached: allow more rounds; limit reached: more rounds control; limit reached: reassign, nobody chosen; stalled: two rounds; stalled: note needed; no outcome: choose the outcome; step asks the owner; stop the loop: second question; saved |
+<!-- /TABLE-5 -->
 
 ## 6. Differences between iPhone and Android
 
@@ -121,6 +242,10 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 23 | Task page order | Workflow, then Task authority, before the description | Workflow under the header; the other sections keep the iPhone order of today | Not part of these rows |
 | 24 | Selected task in the route graph | The tasks that are not linked to it are drawn at 35% | The selected task has a thick accent outline, its linked tasks a thin one, the other tasks lose their fill. No text is dimmed | Text at 35% is under 4.5:1 (same reason as difference 4) |
 | 25 | Warning tag in a task row | One line, cut with "…" | The tag wraps; the whole warning shows | Same as difference 5 |
+| 26 | Plan approval sheet (row 367) | Its own sheet: header "Plan approval", button "Send back with changes", line "… on the next wake — required.", a label over the field, buttons at the end of the content | The plan approval sheet the iPhone has today: bar title "Review plan" with "Done", header "Plan approval · {short id}", button "Send back", line "… on the next wake. Required.", the prompt "What should change?" inside the field, buttons pinned at the foot | The iPhone sheet exists and people use it (table: "Partly"). The workflow path opens the same sheet |
+| 27 | Plan approval for a viewer | No read-only state | The line "Your role in this project is viewer — it's read-only." with the buttons off | The iPhone rule of today for every write |
+| 28 | Review and decision sheets with a long title | Title in the sheet, Close at the foot | Close in the bar; the title is the heading in the sheet | The title does not fit the bar |
+| 29 | Cards and strip rows | Surface fill, no border | The 1 px border of the iPhone card | iPhone card that exists |
 <!-- DIFF-MORE -->
 
 ## 7. Faults that both apps have today
@@ -134,6 +259,8 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 3 | Saved evidence (row 348) | The reason of a missing set is a server code (`required_evidence_unavailable`, `evidence_missing`), shown as it is |
 | 4 | Saved evidence (row 348) | "Load earlier evidence" that fails shows nothing |
 | 5 | Unclear save (row 356) | After "Saved" from Check saved result the action sheet stays open with its confirm button on (the same request cannot save twice) |
+| 6 | Owner decision (row 370) | A round that cannot be read leaves "Reading the round…" with no error words |
+| 7 | Review start (row 357) | The server ticks every prepared task, also the ones that cannot start now; the person must tap "Remove unavailable selections" and check again |
 <!-- FAULTS-MORE -->
 
 ## 8. New API asks
