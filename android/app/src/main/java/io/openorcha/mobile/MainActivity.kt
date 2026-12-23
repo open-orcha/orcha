@@ -446,6 +446,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * The app goes to the background: resolves still inside their undo window go out now, so
+     * closing the app cannot lose them. A rotation or theme change is not a background move.
+     */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) io.openorcha.mobile.ui.screens.ResolveUndoStore.flushAll()
+    }
+
+    /**
      * Device-token auth: `singleTask` (manifest) keeps one MainActivity instance,
      * so the GitHub sign-in Custom Tab's `orcha://auth/callback` redirect arrives
      * here rather than starting a second Activity on top of the in-flight flow.

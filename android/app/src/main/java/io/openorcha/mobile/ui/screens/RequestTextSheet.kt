@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,12 +91,14 @@ fun TextSheet(
     confirm: String,
     busy: Boolean,
     destructive: Boolean = false,
+    /** Why the last send failed; the sheet stays open with the typed text. */
+    error: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
     val p = Orcha.palette
     var text by remember { mutableStateOf("") }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberSubmitSheetState(busy), containerColor = p.surface) {
         // A1: a multi-thousand-char payload must never push the field/buttons out of
         // reach — cap the title (full body stays on the detail screen behind the sheet),
         // make the sheet scrollable, and keep it above the keyboard.
@@ -125,6 +126,7 @@ fun TextSheet(
                 )
                 LButton("Cancel", onDismiss, kind = LButtonKind.Ghost, enabled = !busy)
             }
+            SheetError(error)
         }
     }
 }

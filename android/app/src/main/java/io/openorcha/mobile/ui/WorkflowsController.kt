@@ -505,13 +505,13 @@ class WorkflowsController(
     }
 
     /** W18: plan approval for an autonomy-OFF workflow task (`POST /api/decisions`, subject plan_approval). */
-    fun decidePlan(taskId: String, approve: Boolean, reason: String?, onDone: () -> Unit) {
-        val c = container ?: return
-        val actor = c.humanAgentId ?: return notify(WorkflowsRepository.NO_HUMAN)
+    fun decidePlan(taskId: String, approve: Boolean, reason: String?, onFailed: (String) -> Unit, onDone: () -> Unit) {
+        val c = container ?: return onFailed(WorkflowsRepository.NO_HUMAN)
+        val actor = c.humanAgentId ?: return onFailed(WorkflowsRepository.NO_HUMAN)
         scope.launch {
             runCatching { api.decidePlan(c.baseUrl, taskId, actor, approve, reason, null) }
                 .onSuccess { notify(if (approve) "Plan approved" else "Plan sent back"); refreshDetail(); onDone() }
-                .onFailure { notify(io.openorcha.mobile.domain.ConnectionErrorCopy.friendly(it)) }
+                .onFailure { onFailed(io.openorcha.mobile.domain.ConnectionErrorCopy.friendly(it)) }
         }
     }
 

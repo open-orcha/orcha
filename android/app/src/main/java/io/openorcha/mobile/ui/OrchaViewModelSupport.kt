@@ -35,21 +35,42 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Provides shared action execution, polling, pairing parsing, and error translation. */
-internal interface OrchaViewModelSupport : OrchaViewModelAccess {
-override fun runHumanAction(success: String, block: suspend (StoredContainer, String) -> Unit) {
-    val selected = _uiState.value.selectedContainer ?: return
+/**
+ * Runs one human write and reports how it ended: `onResult(null)` when the server accepted it,
+ * or the plain-words reason when it did not. A sheet uses the reason to stay open with the typed
+ * text (iOS keeps its sheets the same way) and closes only on success.
+ */
+internal fun OrchaViewModelAccess.runReportedHumanAction(
+    success: String,
+    onResult: (String?) -> Unit,
+    block: suspend (StoredContainer, String) -> Unit,
+) {
+    val selected = _uiState.value.selectedContainer ?: return onResult("Open a project first.")
     val actor = selected.humanAgentId ?: run {
-        _uiState.update { it.copy(error = "Pairing is missing the human identity. Reconnect this Embodent first.") }
-        return
+        val reason = "Pairing is missing the human identity. Reconnect this Embodent first."
+        _uiState.update { it.copy(error = reason) }
+        return onResult(reason)
     }
+    // Set before the launch: a second tap in the same frame must already find the sheet busy.
+    _uiState.update { it.copy(actionInFlight = true, error = null) }
     scope.launch {
-        _uiState.update { it.copy(actionInFlight = true, error = null) }
         runCatching { block(selected, actor) }
-            .onSuccess { _uiState.update { it.copy(actionInFlight = false, toast = success) } }
-            .onFailure { err -> _uiState.update { it.copy(actionInFlight = false, error = friendlyConnectionError(err)) } }
+            .onSuccess {
+                _uiState.update { it.copy(actionInFlight = false, toast = success) }
+                onResult(null)
+            }
+            .onFailure { err ->
+                val reason = friendlyConnectionError(err)
+                _uiState.update { it.copy(actionInFlight = false, error = reason) }
+                onResult(reason)
+            }
     }
 }
+
+/** Provides shared action execution, polling, pairing parsing, and error translation. */
+internal interface OrchaViewModelSupport : OrchaViewModelAccess {
+override fun runHumanAction(success: String, block: suspend (StoredContainer, String) -> Unit) =
+    runReportedHumanAction(success, onResult = {}, block = block)
 
 override fun startPolling() {
     pollingJob?.cancel()

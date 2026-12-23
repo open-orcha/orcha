@@ -51,15 +51,21 @@ fun acceptSelectedTaskRequest(note: String?) = runHumanAction("Task request acce
     showWorkspace()
 }
 
-fun rejectSelectedTaskRequest(reason: String) = runHumanAction("Task request rejected") { selected, actor ->
+fun rejectSelectedTaskRequest(reason: String, onResult: (String?) -> Unit = {}) = runReportedHumanAction("Task request rejected", onResult) { selected, actor ->
     val request = _uiState.value.selectedRequest ?: error("No request selected")
     api.rejectTaskRequest(selected.baseUrl, request.id, actor, reason)
     refreshSelected()
     showWorkspace()
 }
 
-fun convertSelectedRequest(title: String, definitionOfDone: String, assigneeAlias: String?, priority: Int) =
-    runHumanAction("Request became a task") { selected, actor ->
+fun convertSelectedRequest(
+    title: String,
+    definitionOfDone: String,
+    assigneeAlias: String?,
+    priority: Int,
+    onResult: (String?) -> Unit = {},
+) =
+    runReportedHumanAction("Request became a task", onResult) { selected, actor ->
         val request = _uiState.value.selectedRequest ?: error("No request selected")
         api.convertRequest(selected.baseUrl, request.id, actor, title, definitionOfDone, assigneeAlias, priority)
         refreshSelected()

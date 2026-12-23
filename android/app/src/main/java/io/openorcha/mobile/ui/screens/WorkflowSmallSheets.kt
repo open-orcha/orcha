@@ -37,11 +37,18 @@ internal fun WorkflowPlanSheet(
         LaunchedEffect(taskId) { onClose(); onOpenTask(taskId) }
         return
     }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     PlanApprovalSheet(
         task = task,
-        busy = false,
+        busy = busy,
         onDismiss = onClose,
-        onDecide = { approve, reason -> controller.decidePlan(taskId, approve, reason, onClose) },
+        error = error,
+        onDecide = { approve, reason ->
+            busy = true
+            error = null
+            controller.decidePlan(taskId, approve, reason, onFailed = { busy = false; error = it }, onDone = onClose)
+        },
     )
 }
 

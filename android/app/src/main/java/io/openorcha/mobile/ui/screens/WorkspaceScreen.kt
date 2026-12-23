@@ -61,8 +61,9 @@ fun WorkspaceScreen(
     onOpenRequest: (String) -> Unit,
     onOpenAgent: (String) -> Unit,
     onCreateTask: () -> Unit,
-    onDecidePlanFor: (String, Boolean, String?) -> Unit,
-    onVerifyFor: (String, Boolean, String?) -> Unit,
+    /** Both report how they ended: null = accepted (the sheet closes), or the reason (the sheet stays with its text). */
+    onDecidePlanFor: (String, Boolean, String?, (String?) -> Unit) -> Unit,
+    onVerifyFor: (String, Boolean, String?, (String?) -> Unit) -> Unit,
     onSetWakes: (Boolean) -> Unit,
     onOpenGithubHub: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
@@ -93,6 +94,8 @@ fun WorkspaceScreen(
     val notifierPaused = snapshot != null && !wakesEnabled
 
     var planSheetTask by remember { mutableStateOf<TaskDto?>(null) }
+
+    var approvalError by remember { mutableStateOf<String?>(null) }
     var verifySheetTask by remember { mutableStateOf<TaskDto?>(null) }
     var controlsSheetOpen by remember { mutableStateOf(false) }
     var metricsOpen by remember { mutableStateOf(false) }
@@ -252,8 +255,12 @@ fun WorkspaceScreen(
         PlanApprovalSheet(
             task = task,
             busy = state.actionInFlight,
-            onDismiss = { planSheetTask = null },
-            onDecide = { approve, reason -> planSheetTask = null; onDecidePlanFor(task.id, approve, reason) },
+            onDismiss = { planSheetTask = null; approvalError = null },
+            error = approvalError,
+            onDecide = { approve, reason ->
+                approvalError = null
+                onDecidePlanFor(task.id, approve, reason) { failure -> if (failure == null) planSheetTask = null else approvalError = failure }
+            },
         )
     }
     verifySheetTask?.let { task ->
@@ -271,8 +278,12 @@ fun WorkspaceScreen(
             io.openorcha.mobile.ui.TaskMembership.None -> VerifySheet(
                 task = task,
                 busy = state.actionInFlight,
-                onDismiss = { verifySheetTask = null },
-                onVerify = { approve, feedback -> verifySheetTask = null; onVerifyFor(task.id, approve, feedback) },
+                onDismiss = { verifySheetTask = null; approvalError = null },
+                error = approvalError,
+                onVerify = { approve, feedback ->
+                    approvalError = null
+                    onVerifyFor(task.id, approve, feedback) { failure -> if (failure == null) verifySheetTask = null else approvalError = failure }
+                },
             )
             else -> WorkflowMembershipSheet(
                 membership,

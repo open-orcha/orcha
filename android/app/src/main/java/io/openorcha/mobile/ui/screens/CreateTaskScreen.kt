@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import androidx.activity.compose.BackHandler
 import io.openorcha.mobile.domain.shownStatus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,6 +100,8 @@ fun CreateTaskScreen(
     val agents = state.snapshot?.agents.orEmpty().filter { it.kind == "ai" && it.terminatedAt == null }
     val openTasks = state.snapshot?.tasks.orEmpty().filterNot { it.status in setOf("completed", "cancelled") }
     fun requestClose() { if (dirty) confirmDiscard = true else onBack() }
+    // The system Back gesture asks too (iOS blocks the swipe). An empty form leaves through the app's own Back.
+    BackHandler(enabled = dirty) { requestClose() }
 
     val submit: () -> Unit = submit@{
         if (submitting || state.actionInFlight) return@submit

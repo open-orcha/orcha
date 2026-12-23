@@ -60,7 +60,7 @@ fun cancelSelectedTask(reason: String?) = runHumanAction("Task closed") { select
     showWorkspace()
 }
 
-fun verifySelectedTask(approve: Boolean, feedback: String?) = runHumanAction(if (approve) "Task verified" else "Task sent back") { selected, actor ->
+fun verifySelectedTask(approve: Boolean, feedback: String?, onResult: (String?) -> Unit = {}) = runReportedHumanAction(if (approve) "Task verified" else "Task sent back", onResult) { selected, actor ->
     val task = _uiState.value.selectedTask ?: error("No task selected")
     api.verifyTask(selected.baseUrl, task.id, actor, approve, feedback)
     refreshSelectedTask()
@@ -68,22 +68,22 @@ fun verifySelectedTask(approve: Boolean, feedback: String?) = runHumanAction(if 
 }
 
 /** Flow 08: verify straight from the Home-tab queue card (no navigation). */
-fun verifyTaskById(taskId: String, approve: Boolean, feedback: String?) =
-    runHumanAction(if (approve) "Task accepted · completed" else "Task sent back") { selected, actor ->
+fun verifyTaskById(taskId: String, approve: Boolean, feedback: String?, onResult: (String?) -> Unit = {}) =
+    runReportedHumanAction(if (approve) "Task accepted · completed" else "Task sent back", onResult) { selected, actor ->
         api.verifyTask(selected.baseUrl, taskId, actor, approve, feedback)
         refreshSelected()
     }
 
 /** Flow 08: plan decision straight from the Home-tab queue card. */
-fun decidePlanById(taskId: String, approve: Boolean, reason: String?) =
-    runHumanAction(if (approve) "Plan approved" else "Changes requested") { selected, actor ->
+fun decidePlanById(taskId: String, approve: Boolean, reason: String?, onResult: (String?) -> Unit = {}) =
+    runReportedHumanAction(if (approve) "Plan approved" else "Changes requested", onResult) { selected, actor ->
         val task = _uiState.value.snapshot?.tasks?.firstOrNull { it.id == taskId }
         val target = task?.ownerId ?: task?.createdByAgentId
         api.decidePlan(selected.baseUrl, taskId, actor, approve, reason, target)
         refreshSelected()
     }
 
-fun decideSelectedPlan(approve: Boolean, reason: String?) = runHumanAction(if (approve) "Plan approved" else "Plan changes sent") { selected, actor ->
+fun decideSelectedPlan(approve: Boolean, reason: String?, onResult: (String?) -> Unit = {}) = runReportedHumanAction(if (approve) "Plan approved" else "Plan changes sent", onResult) { selected, actor ->
     val task = _uiState.value.selectedTask ?: error("No task selected")
     val target = task.ownerId ?: task.createdByAgentId
     api.decidePlan(selected.baseUrl, task.id, actor, approve, reason, target)
@@ -91,14 +91,14 @@ fun decideSelectedPlan(approve: Boolean, reason: String?) = runHumanAction(if (a
     refreshSelected()
 }
 
-fun respondSelectedRequest(text: String) = runHumanAction("Answer sent") { selected, actor ->
+fun respondSelectedRequest(text: String, onResult: (String?) -> Unit = {}) = runReportedHumanAction("Answer sent", onResult) { selected, actor ->
     val request = _uiState.value.selectedRequest ?: error("No request selected")
     api.respondRequest(selected.baseUrl, request.id, actor, text)
     refreshSelected()
     showWorkspace()
 }
 
-fun closeSelectedRequest(reason: String?) = runHumanAction("Request closed") { selected, actor ->
+fun closeSelectedRequest(reason: String?, onResult: (String?) -> Unit = {}) = runReportedHumanAction("Request closed", onResult) { selected, actor ->
     val request = _uiState.value.selectedRequest ?: error("No request selected")
     api.closeRequest(selected.baseUrl, request.id, actor, reason)
     refreshSelected()
@@ -112,16 +112,17 @@ fun closeSelectedRequest(reason: String?) = runHumanAction("Request closed") { s
  * On `{nudged: true}` the routed recipient is deterministic client-side: the target on an
  * `open` ask, the requester on an `answered` one (spec §5).
  */
-fun nudgeSelectedRequest(note: String?) {
+fun nudgeSelectedRequest(note: String?, onResult: (String?) -> Unit = {}) {
     val selected = _uiState.value.selectedContainer ?: return
     val actor = selected.humanAgentId ?: run {
-        _uiState.update { it.copy(error = "Pairing is missing the human identity. Reconnect this Embodent first.") }
-        return
+        val reason = "Pairing is missing the human identity. Reconnect this Embodent first."
+        _uiState.update { it.copy(error = reason) }
+        return onResult(reason)
     }
     val request = _uiState.value.selectedRequest ?: return
     val agents = _uiState.value.snapshot?.agents.orEmpty()
+    _uiState.update { it.copy(actionInFlight = true, error = null) }
     scope.launch {
-        _uiState.update { it.copy(actionInFlight = true, error = null) }
         runCatching { api.nudgeRequest(selected.baseUrl, request.id, actor, note) }
             .onSuccess { resp ->
                 val recipientId = if (request.status == "open") request.targetId else request.requesterId
@@ -133,8 +134,13 @@ fun nudgeSelectedRequest(note: String?) {
                 }
                 refreshSelected()
                 _uiState.update { it.copy(actionInFlight = false, toast = toast) }
+                onResult(null)
             }
-            .onFailure { err -> _uiState.update { it.copy(actionInFlight = false, error = friendlyConnectionError(err)) } }
+            .onFailure { err ->
+                val reason = friendlyConnectionError(err)
+                _uiState.update { it.copy(actionInFlight = false, error = reason) }
+                onResult(reason)
+            }
     }
 }
 
