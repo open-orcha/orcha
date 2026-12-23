@@ -42,6 +42,8 @@ targets:
       properties:
         UILaunchScreen: {}
         CFBundleDisplayName: Embodent
+        # iOS shows this one in "… Wants to Use <server> to Sign In".
+        CFBundleName: Embodent
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only the encryption built into iOS (HTTPS), so no export paperwork.
