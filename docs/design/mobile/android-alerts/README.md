@@ -120,7 +120,7 @@ opens", "Item removed" (with its button), "Sign-in ended" and "Laptop not reacha
 | Laptop not reachable | **Can't reach this Embodent** / `<item>` opens when your laptop is back. / Try again | Existing, both apps |
 | Home, laptop not reachable | Can't reach this Embodent. Showing what was last loaded. / Try again | Existing, both apps |
 | Home, paused project | This project is paused or stopped on the laptop — resume it there to continue. | Existing Home banner, both apps (`WorkspaceScreen.kt:167`; the iPhone says "This Embodent is paused…", `WorkspaceScreen.swift:359`). Nothing is turned off for the person |
-| Item found | No new words: the existing task or request screen with its normal action. The tag is the app's own status word | Existing |
+| Item found | No new words: the existing task or request screen with its normal action. The tag is the status the app shows today: "Blocked" for a task whose plan waits for the person (`TaskScreens.kt:618-622` draws `shownStatus`; `domain/TaskAttention.kt:32-33`; the iPhone rule is the same), "Needs verification" for a task to verify | Existing |
 | Item already decided | No new words: the existing task or request screen, with its new status and no action button | Existing |
 
 The system words are Android's own and are not ours to change: "Allow Embodent to send you notifications?",
