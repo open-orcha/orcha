@@ -42,15 +42,17 @@ final class WorkflowPageModel {
         detail.flatMap { WorkflowUx.readOnlyReason(project: flows.capability, workflow: $0.capability, hasHuman: hasHuman) }
     }
 
-    /// Reads the workflow when the page opens. When the app goes over to the project's other
-    /// address, a read that failed on the old one, or still waits for it, runs again.
+    /// Reads the workflow when the page opens, and again when the person changes: the server's
+    /// answer says what this person can do. When the app goes over to the project's other address,
+    /// a read that failed on the old one, or still waits for it, runs again.
     func open(in selected: StoredContainer?) async {
         guard let selected else { return }
         let first = project == nil
         let moved = !first && project?.baseUrl != selected.baseUrl
+        let otherPerson = !first && project?.humanAgentId != selected.humanAgentId
         project = selected
         let broken = reading || stale || error != nil || activityLoading || activityError != nil
-        if first || (moved && broken) { await refresh() }
+        if first || otherPerson || (moved && broken) { await refresh() }
     }
 
     /// Pull to refresh and Retry. In the Activity part it also reads the newest activity.

@@ -49,7 +49,7 @@ struct WorkflowPageView: View {
         .refreshable { await page.refresh() }
         .navigationTitle(page.detail?.title ?? "Workflow")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: model.selectedContainer?.baseUrl) { await page.open(in: model.selectedContainer) }
+        .task(id: [model.selectedContainer?.baseUrl, model.humanId]) { await page.open(in: model.selectedContainer) }
         .onChange(of: page.stale) { _, stale in
             if stale { AccessibilityNotification.Announcement(WorkflowUx.staleText).post() }
         }
@@ -61,7 +61,7 @@ struct WorkflowPageView: View {
 
     @ViewBuilder private func tasks(_ w: WorkflowDto) -> some View {
         if w.tasks.isEmpty {
-            LEmptyState(icon: "checklist", title: "No tasks yet", message: "Add new or existing tasks from the ⋯ menu.")
+            LEmptyState(icon: "checklist", title: "No tasks yet", message: "The tasks of this workflow appear here.")
                 .workflowRow()
         } else {
             ForEach(WorkflowUx.grouped(w.tasks, groups: w.repeatGroups)) { row in
@@ -146,6 +146,7 @@ private struct WorkflowTaskRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.title).ltype(.body).foregroundStyle(p.text)
                     .strikethrough(task.routeState == "not_selected")
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(WorkflowUx.statusLine(task, nameOf: nameOf)).ltype(.meta).foregroundStyle(p.text2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -354,7 +355,7 @@ private struct WorkflowActivityPart: View {
 
     private func row(_ entry: WorkflowActivityDto) -> some View {
         let line = WorkflowUx.activityLine(entry) { id in workflow.tasks.first { $0.id == id }?.title }
-        let detail = entry.detail?.lines.joined(separator: " · ") ?? ""
+        let detail = WorkflowUx.activityDetail(entry)
         let age = Text(WorkflowUx.age(entry.createdAt)).ltype(.meta).foregroundStyle(p.muted)
         return HStack(alignment: .top, spacing: 10) {
             LAvatar(name: entry.actorAlias.isEmpty ? "?" : entry.actorAlias, isAI: entry.actorKind == "ai", size: 22)
@@ -369,6 +370,6 @@ private struct WorkflowActivityPart: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([line, detail, WorkflowUx.age(entry.createdAt)].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel(WorkflowUx.spokenActivity(entry, line: line))
     }
 }
