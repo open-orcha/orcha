@@ -108,6 +108,18 @@ class FollowAlertsTest {
         assertEquals(AppRoute.Workspace, vm._uiState.value.route)
     }
 
+    @Test fun aPersonWhoLeftTheAppIsNotPulledIntoTheItemLater() = following {
+        AppScreen.shown()
+        show(snap("1"))
+        vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
+        assertNotNull(vm._uiState.value.pendingAlert)
+        AppScreen.left()
+        AppScreen.shown() // hours later, from the app icon
+        assertNull(vm._uiState.value.pendingAlert)
+        show(AppScreen.ask { snap("1", "9") })
+        assertEquals(AppRoute.Workspace, vm._uiState.value.route)
+    }
+
     @Test fun aPersonWhoWaitsOnHomeGetsTheItem() = following {
         show(snap("1"))
         vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))

@@ -149,7 +149,7 @@ fun Banner(kind: BannerKind, text: String, modifier: Modifier = Modifier, action
         if (action != null && onAction != null) {
             Box(
                 Modifier
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clickable(role = Role.Button, onClick = onAction)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,

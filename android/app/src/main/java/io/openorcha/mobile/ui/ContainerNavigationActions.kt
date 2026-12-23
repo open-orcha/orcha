@@ -5,6 +5,7 @@ import io.openorcha.mobile.domain.needsVerify
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.BearerTokens
 import io.openorcha.mobile.data.ContainerSnapshot
@@ -231,10 +232,12 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
         // `first()` unconditionally made scanning a second project on the same box
         // a silent no-op — same host, same first container, upsert deduped it away.
         val primary = listed.firstOrNull { it.id == pairedContainerId } ?: listed.first()
-        val snapshot = if (trimmedToken != null) {
-            api.getSnapshotWithBearer(baseUrl, primary.id, trimmedToken)
-        } else {
-            api.getSnapshot(baseUrl, primary.id)
+        val snapshot = AppScreen.ask {
+            if (trimmedToken != null) {
+                api.getSnapshotWithBearer(baseUrl, primary.id, trimmedToken)
+            } else {
+                api.getSnapshot(baseUrl, primary.id)
+            }
         }
         Triple(listed, primary, snapshot)
     }

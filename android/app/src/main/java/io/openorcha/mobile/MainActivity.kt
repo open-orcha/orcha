@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppScreen.shown() // before onStart: a tapped alert asks for the project from here
         routeAuthCallback(intent)
         // A Quality link that started the app applies one time: not again when the system
         // re-creates the activity (rotation, theme change) with the same intent.
@@ -476,6 +477,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        AppScreen.shown()
         routeAuthCallback(intent)
         routeQualityLink(intent)
         routeAlert(intent)

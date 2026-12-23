@@ -2,9 +2,11 @@ package io.openorcha.mobile
 
 import android.app.Application
 import android.app.NotificationManager
+import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,11 +14,14 @@ import io.openorcha.mobile.alerts.AlertItem
 import io.openorcha.mobile.alerts.AlertTarget
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
+import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
+import io.openorcha.mobile.data.ContainersResponse
 import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.ui.OrchaViewModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -46,19 +51,25 @@ class MainActivityAlertsTest {
     private val manager = app.getSystemService(NotificationManager::class.java)
     private val store = ContainerStore(app)
 
-    /** The open requests of the project; every address of the server answers with the project. */
+    /** The open requests of the project; the server answers with the list of projects or with the project. */
     @Volatile private var requests = listOf("1")
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+
+    private val address = "http://localhost.:${server.localPort}"
 
     init {
         thread(isDaemon = true) {
             while (!server.isClosed) runCatching {
                 server.accept().use { call ->
                     val lines = call.getInputStream().bufferedReader()
+                    val path = lines.readLine().split(" ")[1].substringBefore("?")
                     while (!lines.readLine().isNullOrEmpty()) Unit
-                    val body = Json.encodeToString(
-                        ContainerSnapshot(ContainerDto("a", "Alpha"), requests = requests.map { RequestDto(id = it, targetId = "me", payload = it) }),
-                    ).toByteArray()
+                    val alpha = ContainerDto("a", "Alpha")
+                    val body = if (path == "/api/containers") {
+                        Json.encodeToString(ContainersResponse(listOf(alpha)))
+                    } else {
+                        Json.encodeToString(ContainerSnapshot(alpha, listOf(AgentDto("me", "Kedar", kind = "human")), requests = requests.map { RequestDto(id = it, targetId = "me", payload = it) }))
+                    }.toByteArray()
                     call.getOutputStream().run {
                         write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
                         write(body)
@@ -68,7 +79,7 @@ class MainActivityAlertsTest {
             }
         }
         // With the dot: the app refuses "localhost" and "127.0.0.1".
-        store.save(listOf(StoredContainer("a", "Alpha", "http://localhost.:${server.localPort}", humanAgentId = "me")))
+        store.save(listOf(StoredContainer("a", "Alpha", address, humanAgentId = "me")))
         store.saveAlertsEnabled(true)
     }
 
@@ -114,6 +125,35 @@ class MainActivityAlertsTest {
         }
         waitFor("item 9 is seen") { shown().isEmpty() }
         assertEquals(setOf("a|request|1", "a|request|9"), store.loadSeenAlerts())
+
+        // The person scans the project's code again: the answer is new data, so finished items lose their alerts.
+        screen.moveToState(Lifecycle.State.CREATED)
+        alertFor("1", "9", "10")
+        screen.moveToState(Lifecycle.State.RESUMED)
+        requests = listOf("1", "9")
+        screen.onActivity { ViewModelProvider(it)[OrchaViewModel::class.java].connectManual(address) }
+        waitFor("the alert of item 10 is gone") { shown().isEmpty() }
+        assertEquals(setOf("a|request|1", "a|request|9"), store.loadSeenAlerts())
         screen.close()
+
+        // A tapped alert starts the app: its first answer is new data too.
+        AppScreen.left()
+        alertFor("1", "9", "11", "12")
+        requests = listOf("1", "9", "11")
+        val tapped = AlertItem("a|request|11", AlertTarget("a", AlertTarget.Kind.Request, "11"), "", "")
+        val started = ActivityScenario.launch<MainActivity>(
+            NeedsYouAlerts.openIntent(app, tapped).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        waitFor("the alerts of items 11 and 12 are gone") { shown().isEmpty() }
+        assertEquals(setOf("a|request|1", "a|request|9", "a|request|11"), store.loadSeenAlerts())
+        started.close()
+    }
+
+    /** The background check finds these open requests; the new ones alert. */
+    private fun alertFor(vararg ids: String) {
+        val new = ids.map { "a|request|$it" }.toSet() - store.loadSeenAlerts()
+        requests = ids.toList()
+        runBlocking { NeedsYouAlerts(app, store).check() }
+        assertEquals(new, shown())
     }
 }
