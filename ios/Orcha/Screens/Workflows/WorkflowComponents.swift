@@ -87,3 +87,23 @@ struct WorkflowSkeleton: View {
         .accessibilityLabel("Loading workflows")
     }
 }
+
+extension View {
+    /// A row of the Workflows list and of the workflow page: no separator, the page colour, the page margins.
+    func workflowRow(_ insets: EdgeInsets = EdgeInsets(top: LSpace.xs, leading: LSpace.l,
+                                                       bottom: LSpace.xs, trailing: LSpace.l)) -> some View {
+        modifier(WorkflowRowStyle(insets: insets))
+    }
+}
+
+private struct WorkflowRowStyle: ViewModifier {
+    @Environment(\.palette) private var p
+    let insets: EdgeInsets
+
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(insets)
+            .listRowSeparator(.hidden)
+            .listRowBackground(p.bg)
+    }
+}

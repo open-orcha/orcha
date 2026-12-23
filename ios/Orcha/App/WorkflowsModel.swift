@@ -111,6 +111,12 @@ final class WorkflowsModel {
     /// Not while a first page loads: the cursor belongs to the rows that this load replaces.
     var canLoadMore: Bool { nextCursor != nil && !loadingMore && !loading }
 
+    /// The workflow page read a newer copy: the card of the list shows it too.
+    func replace(_ fresh: WorkflowDto) {
+        guard let i = loaded.firstIndex(where: { $0.id == fresh.id }) else { return }
+        loaded[i] = fresh
+    }
+
     private func loadNextPage() async {
         guard let sel = container, let cursor = nextCursor, canLoadMore else { return }
         let mine = generation

@@ -12,6 +12,8 @@ enum WorkspaceRoute: Hashable {
     case githubHub
     case githubPull(Int)
     case githubIssue(Int)
+    /// One workflow, by id.
+    case workflow(String)
     /// Quality and its detail screens (push on the Home tab's stack).
     case qa(QaRoute)
 }
@@ -88,7 +90,7 @@ struct WorkspaceScreen: View {
             .badge(needsYouCount)
 
             Tab("Workflows", systemImage: WorkflowUx.symbol, value: WorkspaceTab.workflows) {
-                workspaceTab { WorkflowsTabView(showCreateTask: $showCreateTask, showSettings: $showSettings) }
+                workspaceTab(path: $model.workflowsPath) { WorkflowsTabView(showCreateTask: $showCreateTask, showSettings: $showSettings) }
             }
 
             Tab("Requests", systemImage: "tray", value: WorkspaceTab.requests) {
@@ -114,7 +116,7 @@ struct WorkspaceScreen: View {
                 .badge(needsYouCount)
                 .tag(WorkspaceTab.home)
 
-            workspaceTab { WorkflowsTabView(showCreateTask: $showCreateTask, showSettings: $showSettings) }
+            workspaceTab(path: $model.workflowsPath) { WorkflowsTabView(showCreateTask: $showCreateTask, showSettings: $showSettings) }
                 .tabItem { Label("Workflows", systemImage: WorkflowUx.symbol) }
                 .tag(WorkspaceTab.workflows)
 
@@ -138,8 +140,8 @@ struct WorkspaceScreen: View {
         path: Binding<[WorkspaceRoute]>? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        // Home gets a bound path so notification taps can push the exact
-        // task/request screen programmatically; other tabs keep local state.
+        // Home and Workflows get a bound path, so a notification tap or a link can push the
+        // exact screen; other tabs keep local state.
         if let path {
             NavigationStack(path: path) { tabRoot(content) }
         } else {
@@ -197,6 +199,7 @@ struct WorkspaceScreen: View {
                     case let .githubPull(number): GitHubPullDetailScreen(number: number)
                     case let .githubIssue(number): GitHubIssueDetailScreen(number: number)
                     case let .qa(route): QaRouteView(route: route)
+                    case let .workflow(id): WorkflowPageView(page: model.workflowPage(id))
                     }
                 }
             }

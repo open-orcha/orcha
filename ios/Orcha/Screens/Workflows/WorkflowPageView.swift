@@ -1,0 +1,374 @@
+import SwiftUI
+
+/// The page of one workflow (Android: `WorkflowDetailScreen.kt`): the header, what is wrong with the
+/// data, and the parts Tasks, Route, Review and Activity. It only reads.
+struct WorkflowPageView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    @State private var page: WorkflowPageModel
+    /// The Route part opens on the list each time.
+    @State private var showsGraph = false
+
+    init(page: WorkflowPageModel) {
+        _page = State(initialValue: page)
+    }
+
+    var body: some View {
+        List {
+            if let w = page.detail {
+                Group {
+                    WorkflowHeader(workflow: w, ownerName: name(w.ownerHumanId), stale: page.stale)
+                    if page.stale {
+                        Banner(kind: .warn, text: WorkflowUx.staleText, action: "Retry") { Task { await page.refresh() } }
+                    }
+                    if let reason = page.readOnlyReason(hasHuman: model.humanId != nil) {
+                        Banner(kind: .info, text: reason)
+                    }
+                    LSegmented(WorkflowPagePart.allCases.map { ($0, $0.label(w)) },
+                               selection: Binding(get: { page.part }, set: { showsGraph = false; page.choose($0) }))
+                }
+                .workflowRow()
+                switch page.part {
+                case .tasks: tasks(w)
+                case .route: WorkflowRoutePart(workflow: w, showsGraph: $showsGraph)
+                case .review: WorkflowReviewPart(workflow: w)
+                case .activity: WorkflowActivityPart(page: page, workflow: w)
+                }
+            } else if let error = page.error {
+                LEmptyState(icon: "wifi.slash", title: "Can't load this workflow", message: error,
+                            actionTitle: "Retry") { Task { await page.refresh() } }
+                    .workflowRow()
+            } else {
+                WorkflowSkeleton().workflowRow()
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 1)
+        .background(p.bg)
+        .refreshable { await page.refresh() }
+        .navigationTitle(page.detail?.title ?? "Workflow")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: model.selectedContainer?.baseUrl) { await page.open(in: model.selectedContainer) }
+        .onChange(of: page.stale) { _, stale in
+            if stale { AccessibilityNotification.Announcement(WorkflowUx.staleText).post() }
+        }
+    }
+
+    private func name(_ id: String?) -> String? { model.snapshot?.agents.first { $0.id == id }?.alias }
+
+    // MARK: tasks
+
+    @ViewBuilder private func tasks(_ w: WorkflowDto) -> some View {
+        if w.tasks.isEmpty {
+            LEmptyState(icon: "checklist", title: "No tasks yet", message: "Add new or existing tasks from the ⋯ menu.")
+                .workflowRow()
+        } else {
+            ForEach(WorkflowUx.grouped(w.tasks, groups: w.repeatGroups)) { row in
+                switch row {
+                case let .single(task):
+                    WorkflowTaskRow(task: task, nameOf: name).workflowRow()
+                case let .loop(group, members):
+                    WorkflowLoopBracket(
+                        group: group,
+                        sentence: WorkflowUx.loopSentence(
+                            group, reviewTitle: w.tasks.first { $0.id == group.reviewTask }?.title,
+                            ownerName: name(group.escalationOwnerId) ?? name(w.ownerHumanId))
+                    ) {
+                        ForEach(members) { WorkflowTaskRow(task: $0, nameOf: name) }
+                    }
+                    .workflowRow()
+                }
+            }
+        }
+    }
+}
+
+/// Title, status, owner, mode, what is accepted, the goal and its state, the agent turns.
+private struct WorkflowHeader: View {
+    @Environment(\.palette) private var p
+    let workflow: WorkflowDto
+    let ownerName: String?
+    let stale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: LSpace.s) {
+            Text(workflow.title).ltype(.title).foregroundStyle(p.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            WrapLayout(spacing: 8) {
+                HStack(spacing: 6) {
+                    LStatusGlyph(status: WorkflowUx.glyphStatus(workflow))
+                    fact(WorkflowUx.label(workflow))
+                }
+                if let ownerName {
+                    HStack(spacing: 6) {
+                        LAvatar(name: ownerName, size: 18).accessibilityHidden(true)
+                        fact(ownerName)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Owner \(ownerName)")
+                }
+                LTag(WorkflowUx.mode(workflow.executionMode))
+                fact(WorkflowUx.progressText(workflow.progress))
+                if WorkflowUx.goalAccepted(workflow) {
+                    LTag("Goal accepted", tint: p.ok, wraps: true)
+                } else {
+                    LTag("Goal needs acceptance", tint: stale ? nil : p.warn, wraps: true)
+                }
+                if workflow.semanticsVersion >= 2 {
+                    fact("Agent turns \(workflow.turnsUsed) of \(workflow.turnAllowance)")
+                }
+            }
+            if !workflow.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ExpandableText(collapsedLines: 2) {
+                    Text(workflow.goal).ltype(.body).foregroundStyle(p.text2)
+                }
+            }
+        }
+    }
+
+    private func fact(_ text: String) -> some View {
+        Text(text).ltype(.meta).foregroundStyle(p.text2).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One task: status, title, the server's words about it, its tags and who does it.
+private struct WorkflowTaskRow: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let task: WorkflowTaskDto
+    let nameOf: (String?) -> String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            LStatusGlyph(status: task.status)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title).ltype(.body).foregroundStyle(p.text)
+                    .strikethrough(task.routeState == "not_selected")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(WorkflowUx.statusLine(task, nameOf: nameOf)).ltype(.meta).foregroundStyle(p.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                WrapLayout {
+                    ForEach(Array(WorkflowUx.taskTags(task).enumerated()), id: \.offset) { _, tag in
+                        LTag(tag.text, tint: tag.tone == .warn ? p.warn : nil, wraps: true)
+                    }
+                }
+                // At the largest text the pictures go under the text, so no word is squeezed.
+                if typeSize.isAccessibilitySize { assignees }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !typeSize.isAccessibilitySize { assignees }
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 52)
+        .overlay(alignment: .bottom) { LDivider() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var assignees: some View {
+        HStack(spacing: 4) {
+            if task.assigneeIds.isEmpty {
+                Circle().strokeBorder(p.muted, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 22, height: 22)
+            } else {
+                ForEach(task.assigneeIds.prefix(2), id: \.self) { LAvatar(name: nameOf($0) ?? "?", size: 22) }
+            }
+        }
+    }
+
+    private var spoken: String {
+        let people = task.assigneeIds.compactMap(nameOf)
+        return ([task.title, WorkflowUx.statusLine(task, nameOf: nameOf)] + WorkflowUx.taskTags(task).map(\.text)
+            + [people.isEmpty ? "No assignee" : "Assigned to \(people.joined(separator: ", "))"])
+            .joined(separator: ", ")
+    }
+}
+
+/// The tasks of a repeat group beside an accent line, under its name, its rule and its rounds.
+private struct WorkflowLoopBracket<Content: View>: View {
+    @Environment(\.palette) private var p
+    let group: WorkflowRepeatGroupDto
+    let sentence: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(group.name).ltype(.bodyEmph).foregroundStyle(p.text)
+                Text(sentence).ltype(.meta).foregroundStyle(p.text2)
+                WrapLayout(spacing: 4) {
+                    ForEach(Array(WorkflowUx.roundDots(group).enumerated()), id: \.offset) { _, dot in
+                        Circle()
+                            .fill(dot == .done ? p.accent : dot == .current ? p.accentSoft : p.surface3)
+                            .overlay { if dot == .current { Circle().strokeBorder(p.accent, lineWidth: 2) } }
+                            .frame(width: 8, height: 8)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            content
+        }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { Capsule().fill(p.accent).frame(width: 3) }
+    }
+}
+
+// MARK: route
+
+private struct WorkflowRoutePart: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let workflow: WorkflowDto
+    @Binding var showsGraph: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: LSpace.xs) {
+            Text(WorkflowUx.routeNote).ltype(.meta).foregroundStyle(p.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            let wide = typeSize.isAccessibilitySize
+            let layout = wide ? AnyLayout(VStackLayout(spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
+            layout {
+                choice("List", on: !showsGraph, wide: wide) { showsGraph = false }
+                choice("Graph", on: showsGraph, wide: wide) { showsGraph = true }
+            }
+        }
+        .workflowRow()
+        if showsGraph {
+            WorkflowGraphView(tasks: workflow.tasks).workflowRow()
+        } else {
+            ForEach(workflow.tasks) { card($0).workflowRow() }
+        }
+    }
+
+    private func choice(_ title: String, on: Bool, wide: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).ltype(.bodyEmph).frame(maxWidth: wide ? .infinity : nil)
+        }
+        .buttonStyle(LButtonStyle(kind: on ? .primary : .secondary))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func card(_ task: WorkflowTaskDto) -> some View {
+        let depends = WorkflowUx.dependsLine(task, all: workflow.tasks)
+        let routes = task.routes.map { WorkflowUx.routeSentence($0, titleOf: title) }
+        return LCard {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: LSpace.s) {
+                    LStatusGlyph(status: task.status)
+                    Text(task.title).ltype(.body).foregroundStyle(p.text)
+                }
+                ForEach(Array(([depends] + routes).enumerated()), id: \.offset) { _, line in
+                    Text(line).ltype(.meta).foregroundStyle(p.text2)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([task.title, task.displayState.label, depends] + routes.map(WorkflowUx.spokenRoute))
+            .filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    private func title(_ id: String?) -> String? { workflow.tasks.first { $0.id == id }?.title }
+}
+
+// MARK: review
+
+private struct WorkflowReviewPart: View {
+    @Environment(\.palette) private var p
+    let workflow: WorkflowDto
+
+    var body: some View {
+        Text("Round limit \(workflow.roundLimit) · used \(workflow.reviewRounds.count)")
+            .ltype(.bodyEmph)
+            .foregroundStyle(p.text)
+            .workflowRow()
+        if workflow.limitReached {
+            Banner(kind: .warn, text: "Limit reached — no new starts").workflowRow()
+        }
+        if workflow.reviewRounds.isEmpty {
+            LEmptyState(icon: "checkmark.seal", title: "No review rounds yet",
+                        message: "Recorded review outcomes appear here, one card per round.")
+                .workflowRow()
+        } else {
+            ForEach(workflow.reviewRounds) { card($0).workflowRow() }
+        }
+    }
+
+    private func card(_ round: WorkflowReviewRoundDto) -> some View {
+        LCard {
+            VStack(alignment: .leading, spacing: 4) {
+                WrapLayout(spacing: 8) {
+                    Text("Round \(round.roundNumber)").ltype(.bodyEmph).foregroundStyle(p.text)
+                    if let outcome = round.outcome {
+                        LTag(outcome.replacingOccurrences(of: "_", with: " "), tint: outcome == "accepted" ? p.ok : p.warn, wraps: true)
+                    }
+                }
+                ForEach(Array(WorkflowUx.roundLines(round, titleOf: title).enumerated()), id: \.offset) { _, line in
+                    Text(line.text).ltype(.meta).foregroundStyle(line.muted ? p.muted : p.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func title(_ id: String?) -> String? { workflow.tasks.first { $0.id == id }?.title }
+}
+
+// MARK: activity
+
+private struct WorkflowActivityPart: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let page: WorkflowPageModel
+    let workflow: WorkflowDto
+
+    var body: some View {
+        if let error = page.activityError {
+            Banner(kind: .warn, text: page.activity.isEmpty ? error : "Showing previously loaded activity.",
+                   action: "Retry") { Task { await page.refresh() } }
+                .workflowRow()
+        }
+        if page.activity.isEmpty, page.activityLoading {
+            WorkflowSkeleton().workflowRow()
+        } else if page.activity.isEmpty, page.activityError == nil {
+            LEmptyState(icon: "clock", title: "No activity yet", message: "Changes to this workflow appear here.")
+                .workflowRow()
+        }
+        ForEach(page.activity) { row($0).workflowRow() }
+        if page.activityNext != nil {
+            Button { Task { await page.loadEarlierActivity() } } label: {
+                Text(page.activityLoading ? "Loading…" : "Load earlier activity")
+                    .ltype(.bodyEmph)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(LButtonStyle(outlineWhenOff: true))
+            .disabled(page.activityLoading)
+            .workflowRow()
+        }
+    }
+
+    private func row(_ entry: WorkflowActivityDto) -> some View {
+        let line = WorkflowUx.activityLine(entry) { id in workflow.tasks.first { $0.id == id }?.title }
+        let detail = entry.detail?.lines.joined(separator: " · ") ?? ""
+        let age = Text(WorkflowUx.age(entry.createdAt)).ltype(.meta).foregroundStyle(p.muted)
+        return HStack(alignment: .top, spacing: 10) {
+            LAvatar(name: entry.actorAlias.isEmpty ? "?" : entry.actorAlias, isAI: entry.actorKind == "ai", size: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line).ltype(.body).foregroundStyle(p.text)
+                if !detail.isEmpty { Text(detail).ltype(.meta).foregroundStyle(p.text2) }
+                if typeSize.isAccessibilitySize { age }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !typeSize.isAccessibilitySize { age }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([line, detail, WorkflowUx.age(entry.createdAt)].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
