@@ -28,12 +28,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+/** How long a new task may take to appear in a refresh before the person just stays on the project. */
+internal const val NEW_TASK_WAIT_MS = 15_000L
 
 /** Owns remaining request, agent, container-control, conversation, and creation actions. */
 internal interface AgentAndWorkspaceHumanActions : OrchaViewModelAccess, ChatSendActions {
@@ -106,6 +111,30 @@ fun endConversation() = runHumanAction("Conversation ended") { selected, actor -
     refreshConversation()
 }
 
+/** Sends the new task; a test replaces it. */
+suspend fun sendNewTask(
+    container: StoredContainer,
+    actor: String,
+    title: String,
+    description: String?,
+    definitionOfDone: String,
+    assigneeAlias: String?,
+    priority: Int,
+    dependsOn: List<String>,
+    notReady: Boolean,
+): String? = api.createTask(
+    container.baseUrl,
+    container.id,
+    title,
+    description,
+    definitionOfDone,
+    actor,
+    assigneeAlias,
+    priority,
+    dependsOn,
+    notReady,
+).taskId
+
 fun createTask(
     title: String,
     description: String?,
@@ -114,21 +143,31 @@ fun createTask(
     priority: Int,
     dependsOn: List<String>,
     notReady: Boolean,
-) = runHumanAction("Task created") { selected, actor ->
-    val response = api.createTask(
-        selected.baseUrl,
-        selected.id,
-        title,
-        description,
-        definitionOfDone,
-        actor,
-        assigneeAlias,
-        priority,
-        dependsOn,
-        notReady,
-    )
-    refreshSelected()
-    response.taskId?.let { openTask(it) } ?: showWorkspace()
+) {
+    // One tap, one task: a second tap can land before the form shows that it is busy.
+    if (_uiState.value.actionInFlight) return
+    runHumanAction("Task created") { selected, actor ->
+        val taskId = sendNewTask(selected, actor, title, description, definitionOfDone, assigneeAlias, priority, dependsOn, notReady)
+        // The server has the task, so the filled form closes now. A slow or failed refresh must not
+        // leave it open: that reads as a failed create, and a second Create makes a second task.
+        val onForm = _uiState.value.route == AppRoute.CreateTask
+        if (onForm) showWorkspace()
+        refreshSelected()
+        if (onForm && taskId != null) openWhenLoaded(selected.id, taskId)
+    }
+}
+
+/** Opens a new task when a refresh brings it, unless the person went somewhere else first. */
+private fun openWhenLoaded(containerId: String, taskId: String) {
+    val tab = _uiState.value.selectedTab
+    fun stillWaiting(st: OrchaUiState) =
+        st.selectedContainer?.id == containerId && st.route == AppRoute.Workspace && st.selectedTab == tab
+    scope.launch {
+        val state = withTimeoutOrNull(NEW_TASK_WAIT_MS) {
+            _uiState.first { st -> !stillWaiting(st) || st.snapshot?.tasks.orEmpty().any { it.id == taskId } }
+        } ?: return@launch
+        if (stillWaiting(state)) openTask(taskId)
+    }
 }
 
 fun stopSelectedRun() = runHumanAction("Stop requested") { selected, actor ->
