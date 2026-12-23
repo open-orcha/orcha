@@ -39,11 +39,46 @@ Design language: the app's default **Linear** skin and the parts the iPhone app 
 ## 1. Screen list
 
 <!-- TABLE-1 -->
+| Board (image) | Parity rows | What it shows | Android source | States |
+|---|---|---|---|---|
+| [`create-goal`](renders/create-goal.png) | 350 | New workflow, page 1: name, goal, how work runs, objectives | `ui/screens/WorkflowCreateScreen.kt:84-104` (back, page line, draft line), `:116-126` (bottom row), `:182-210` (goal page); `ui/WorkflowCreateDraft.kt:50-58` (start values), `:107` (when Next is on). | 5 |
+| [`create-steps`](renders/create-steps.png) | 351 | New workflow, page 2: the steps | `ui/screens/WorkflowCreateScreen.kt:213-224` (page), `:227-300` (step card), `:303-333` (what happens next), `:55-63` (outcome and destination names), `:431-442` (cycle check); `ui/screens/WorkflowTaskActionSheet.kt:204-221` (assignee list); `ui/WorkflowCreateDraft.kt:28-37` (step), `:108` (when Next is on). | 13 |
+| [`create-repeat`](renders/create-repeat.png) | 352 | New workflow, page 2: the repeat group | `ui/screens/WorkflowCreateScreen.kt:344-394`; `ui/WorkflowCreateDraft.kt:39-47` (start values), `:88-97` (what is sent). | 6 |
+| [`create-review`](renders/create-review.png) | 353 | New workflow, page 3: review the draft and save | `ui/screens/WorkflowCreateScreen.kt:127-160` (Review draft, Save workflow), `:397-420` (page); `ui/WorkflowCreateDraft.kt:66-104` (what is sent), `:110-112` (when Save shows); `ui/WorkflowsController.kt:414-435` (send, saved); `ui/screens/WorkflowsTab.kt:128` (after the save). | 16 |
+| [`create-draft`](renders/create-draft.png) | 354 | New workflow: the draft is kept; discard | `ui/screens/WorkflowCreateScreen.kt:84-90` (back), `:104` (draft line), `:123` (Discard draft…), `:168-177` (question); `ui/WorkflowsController.kt:131-138` (where the draft lives); `ui/screens/WorkflowsTab.kt:120-131`. | 4 |
+| [`settings`](renders/settings.png) | 376 | Workflow settings: title, goal, how tasks run, limits | `ui/screens/WorkflowMenuSheet.kt:276-298` (fields, objectives list), `:51` (first line), `:153-159` (check), `:179`, `:199-209` (when the button is on, hint), `:385-400` (reason and number fields); `domain/WorkflowLogic.kt:212-227` (mode rule, field messages), `:239`, `:255-256` (menu row); `ui/screens/WorkflowSheets.kt:91-184` (shared sheet); `data/WorkflowWrites.kt:126-134` (what is sent). | 19 |
+| [`objective`](renders/objective.png) | 377 | Edit objective: title, done when, reason | `ui/screens/WorkflowMenuSheet.kt:292-297` (the link in Workflow settings), `:70` (opens in place of the settings sheet, closes back to it), `:494-536` (sheet), `:513-515` (hint); `domain/WorkflowLogic.kt:206-209` (reason of the objective action); `ui/screens/WorkflowSheets.kt:141` (notice); `data/WorkflowWrites.kt:138-139` (what is sent). | 11 |
+| [`transfer`](renders/transfer.png) | 378 | Transfer ownership: pick the new owner | `ui/screens/WorkflowMenuSheet.kt:299-307` (list, reason), `:52` (first line), `:95` (who is listed), `:180`, `:202-209` (when the button is on, hint); `domain/WorkflowLogic.kt:240` (menu row); `data/WorkflowWrites.kt:141-142` (what is sent). | 13 |
+| [`move`](renders/move.png) | 381 | Move or remove tasks: pick tasks, pick where they go | `ui/screens/WorkflowMenuSheet.kt:359-377` (lists, reason), `:55` (first line), `:103-108` (start values, which workflows are listed), `:152` (check), `:183`, `:201-209` (when the button is on, hint), `:402-412` (tick row); `domain/WorkflowLogic.kt:237` (menu row); `data/WorkflowWrites.kt:112-113` (what is sent). | 17 |
+| [`add-new`](renders/add-new.png) | 379 | Add new tasks | `ui/screens/WorkflowAddTasksSheet.kt:34-133` (sheet), `:56-58` (the two descriptions), `:87-114` (one draft), `:116-131` (Add task summary and the summary lines); `ui/screens/WorkflowTaskActionSheet.kt:204-221` (Assignee list); `domain/WorkflowLogic.kt:591-611` (reasons and problems), `:128-197` (server reasons); `ui/screens/WorkflowSheets.kt:91-207` (shared check sheet). | 21 |
+| [`add-existing`](renders/add-existing.png) | 380 | Add existing tasks | `ui/screens/WorkflowMenuSheet.kt:310-357` (search, rows, links), `:417-461` (group review), `:466-489` (finished result), `:143-151` (check), `:205-209` (check line, reasons); `domain/WorkflowLogic.kt:534-569` (row notes, reasons). | 26 |
+| [`membership`](renders/membership.png) | 387 | Task page: Workflow membership | `ui/screens/TaskScreens.kt:238-274` (task menu), `:335-339` (line under the header); `ui/screens/WorkflowSmallSheets.kt:100-111` (checking and failed line), `:123-147` (sheet); `ui/WorkflowsController.kt:266-270`, `:309-331`; `MainActivity.kt:249-270`. | 10 |
+| [`task-entry`](renders/task-entry.png) | 382, 383, 384 | Task sheet: where the five edit actions are | `ui/screens/WorkflowTaskSheet.kt:160-174` (buttons, More, "Not available now"); `domain/WorkflowLogic.kt:294-298` (labels), `:128-204` (reason texts), `:316-319` (order); server `workflow_service.py:766-833`. | 9 |
+| [`prerequisites`](renders/prerequisites.png) | 382 | Task: Edit prerequisites | `ui/screens/WorkflowTaskActionSheet.kt:225-247` (picker), `:44` (description), `:94-111` (check), `:119`, `:135-137`, `:175`; `domain/WorkflowLogic.kt:295`, `:402-430`; `ui/screens/WorkflowSheets.kt:91-195` (shared sheet). | 16 |
+| [`withdraw`](renders/withdraw.png) | 383 | Task: Withdraw from scope | `ui/screens/WorkflowTaskActionSheet.kt:51` (description), `:124`, `:198` (Reason); `domain/WorkflowLogic.kt:294`; `ui/screens/WorkflowSheets.kt:187-195` (question). | 12 |
+| [`outside-result`](renders/outside-result.png) | 384 | Task: outside result and missing evidence | `ui/screens/WorkflowTaskActionSheet.kt:48-50` (descriptions), `:118-122` (when the button is on), `:146-150` (saves), `:176-183` (fields); `domain/WorkflowLogic.kt:296-298`, `:310-311`. | 21 |
 <!-- /TABLE-1 -->
 
 Where each parity row is:
 
 <!-- TABLE-COVER -->
+| Row | Boards |
+|---|---|
+| 350 | `create-goal` |
+| 351 | `create-steps` |
+| 352 | `create-repeat` |
+| 353 | `create-review` |
+| 354 | `create-draft` |
+| 376 | `settings` |
+| 377 | `objective` |
+| 378 | `transfer` |
+| 379 | `add-new` |
+| 380 | `add-existing` |
+| 381 | `move` |
+| 382 | `task-entry`, `prerequisites` |
+| 383 | `task-entry`, `withdraw` |
+| 384 | `task-entry`, `outside-result` |
+| 387 | `membership` |
 <!-- /TABLE-COVER -->
 
 ## 2. Flows
@@ -135,6 +170,24 @@ Each word on a board is the Android string. The table gives the source of each g
 "see board notes" = the board has no such state; the Notes line over the board says why.
 
 <!-- TABLE-5 -->
+| Board | Loading | Empty | Error | Offline | Read-only | Other states |
+|---|---|---|---|---|---|---|
+| `create-goal` | see board notes | empty: a new draft; goal is empty | see board notes | see board notes | see board notes | content: filled; objectives; limit: 50 objectives |
+| `create-steps` | see board notes | empty: one step | see board notes | see board notes | see board notes | content: a step; depends on: a loop is refused; depends on: 3 is the most; instructions open; outcomes and what happens next; what happens next: choices; own outcome; limit: 8 outcomes; remove: other steps depend on it; a step has no title; limit: 200 steps; room for the step type |
+| `create-repeat` | see board notes | see board notes | see board notes | see board notes | see board notes | no group yet; one step: off; new group; content: group set; rounds, owner, early stop; review step has no outcome |
+| `create-review` | loading: reviewing | see board notes | error: the server refuses the draft; error: save refused, task limit; error: save refused, review is old; error: save refused, project is paused | offline: cannot reach | read-only: a viewer; read-only: no person chosen; read-only: person removed after the review | not reviewed; ready to save; save is sent; no reply; no reply: nothing saved yet; no reply: found saved; saved |
+| `create-draft` | see board notes | see board notes | see board notes | see board notes | see board notes | left with back: the list; opened again; discard question; back while a save is sent |
+| `settings` | loading: checking | empty: no objectives; confirm off: a limit is empty or 0 | error: the check refuses the run change; error: refused, limit under the task count; error: refused, turns still run | offline: cannot reach | read-only: not the owner; read-only: project owner, not the workflow owner | the sheet opens; content: limits, reason, objectives; content: no repeat group; check passed; confirm off: title, goal or reason is blank; confirm off: allowance over 1000; after a change: check again; save is sent; no reply; saved |
+| `objective` | loading: checking | see board notes | error: refused by the server | offline: cannot reach | read-only: not the workflow owner | the sheet opens; content: current and proposed; check passed; confirm off: a field is blank; save is sent; no reply; saved: back on Workflow settings |
+| `transfer` | loading: checking | empty: no other person | error: the check refuses; error: refused by the server | offline: cannot reach | read-only: not the owner | the sheet opens; a person is picked; check passed; confirm off: nobody is picked; save is sent; no reply; saved |
+| `move` | loading: checking | empty: no other workflow; empty: no task | error: the check refuses; error: refused, a started task; error: refused, part of a linked group; error: refused, a paused workflow was chosen | offline: cannot reach | read-only: not the owner | the sheet opens; content: where the tasks go; a task is ticked, a workflow is chosen; check passed; confirm off: no task or no reason; save is sent; no reply; saved |
+| `add-new` | loading: checking | opens: one empty draft; empty: no draft left | error: refused | offline: the check fails | read-only: not the owner | opens: the summary; filled: two tasks; depends on: a loop is off; depends on: 3 is the most; remove is off; summary: two tasks; limit: 200 drafts; check: a name is missing; check passed; after the check: a draft is changed; check refused: the limit is reached; save is sent; no reply; saved; workflow not started |
+| `add-existing` | loading: checking | empty: no match | error: check with nothing picked; error: refused | offline: the check fails | read-only: not the owner | opens from the menu; results; one task picked; check passed; start choice ticked; start choice not available; check failed: the whole group is needed; after Include the whole group; check failed: a task cannot be added; finished task: read the result; finished task: accepted; finished task: the result changed; finished task: no saved result; start choice no longer available; save is sent; no reply; saved; from the task page; from the task page: loaded; workflow not started |
+| `membership` | loading: checking; loading: the menu | empty: no open workflow loaded | see board notes | offline: the check failed | read-only: no person chosen | menu: Workflow membership…; sheet: open workflows; sheet: rows that are off; after the tap: Add existing tasks; after the save |
+| `task-entry` | see board notes | see board notes | see board notes | stale: the workflow must be read again | read-only: no person chosen; read-only: hidden workflow | entries: a prepared task; entries: More is open; entries: an outside result waits; off: the task runs; off: not the workflow owner; off: the workflow is paused |
+| `prerequisites` | loading: the check runs | empty: no other task | error: the check gets no answer; error: the check refuses; error: the server refuses | stale: the workflow must be read again | see board notes | as it opens; changed: not checked yet; checked: ready to save; checked: nothing changed; changed after the check; limit: 3 prerequisites; off rows: a loop and a withdrawn task; save is sent; no reply; saved |
+| `withdraw` | loading: the check runs | see board notes | error: the check gets no answer; error: the check refuses; error: the server refuses | stale: the workflow must be read again | see board notes | as it opens; checked: no reason; checked: ready; the question; save is sent; no reply; saved |
+| `outside-result` | submit: loading, the check runs | submit: checked, a field is empty | submit: error, the check gets no answer; submit: error, the check refuses; submit: error, the server refuses; replace evidence: error, the server refuses | stale: the workflow must be read again | see board notes | submit: as it opens; submit: checked, ready; submit: save is sent; submit: no reply; submit: saved; withdraw result: as it opens; withdraw result: checked, no reason; withdraw result: checked, ready; withdraw result: the question; withdraw result: saved; replace evidence: as it opens; replace evidence: checked, ready; replace evidence: checked, no text; replace evidence: no reply |
 <!-- /TABLE-5 -->
 
 ## 6. Differences between iPhone and Android
