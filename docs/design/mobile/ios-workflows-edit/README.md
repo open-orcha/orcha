@@ -41,6 +41,11 @@ Design language: the app's default **Linear** skin and the parts the iPhone app 
 <!-- TABLE-1 -->
 <!-- /TABLE-1 -->
 
+Where each parity row is:
+
+<!-- TABLE-COVER -->
+<!-- /TABLE-COVER -->
+
 ## 2. Flows
 
 ```

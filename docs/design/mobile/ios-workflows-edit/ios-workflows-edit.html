@@ -630,7 +630,7 @@ const b4_startBody = (v, o = {}) => {
   return `<div class="st2 b4-tr" style="margin-top:10px">Tasks to release</div>${picks}${first || none ? '<span class="lnk sm2 b4-rm" role="button" data-tap>Remove unavailable selections</span>' : ""}${imp}${b4_TURNS}${b4_OPT(o.reason)}`;
 };
 const b4_startFirst = ln("Check to see which tasks this releases.", "q") + b4_TURNS + b4_OPT();
-const b4_STUB = '<div class="card stub">Workflow page (board page)</div>';
+const b4_STUB = '<div class="card stub">Workflow page: see the Workflows design page, board "page"</div>';
 const b4_saved = (text, title) => page(b4_STUB, { overlay: toast(text), title });
 const b4_cf = (p) => (p.ax ? ".fr.cf" : "");
 const b4_HCOUNT = ln("4 tasks · 0 running", "m");
