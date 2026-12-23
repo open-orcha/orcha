@@ -1,7 +1,10 @@
 package io.openorcha.mobile.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -18,7 +21,18 @@ import io.openorcha.mobile.alerts.NeedsYouAlerts
 import io.openorcha.mobile.ui.components.LSpace
 
 internal const val ALERTS_BLOCKED =
-    "Notifications are blocked for Embodent — enable them in Android settings, then flip this back on."
+    "Notifications are blocked for Embodent — enable them in Android Settings, then flip this back on."
+
+/** Android's page for this app's notifications. */
+internal fun openAppNotificationSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
 
 /**
  * Settings, Notifications: the "Needs-you alerts" switch. On asks for the notification permission
@@ -54,7 +68,7 @@ internal fun NeedsYouAlertsRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
             },
         )
         if (error != null) {
-            Column(Modifier.padding(top = LSpace.m)) { SheetError(error) }
+            Column(Modifier.padding(top = LSpace.m)) { SheetError(error, "Settings") { openAppNotificationSettings(context) } }
         }
     }
 }

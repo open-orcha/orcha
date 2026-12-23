@@ -4,8 +4,6 @@ package io.openorcha.mobile.ui.screens
    Execution), ACCESS (Members, Devices and pairing) and PERSONAL (Appearance,
    Notifications, Interface), with a Embodent footer. Linear rows on panel cards. */
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -409,15 +407,7 @@ fun SettingsScreen(
                         LRow(
                             title = "System notification settings",
                             subtitle = "Sounds and banners for Embodent on this phone",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                }
-                            },
+                            onClick = { openAppNotificationSettings(context) },
                             leading = { RowIcon(OrchaIcons.Settings) },
                             trailing = { Icon(OrchaIcons.OpenInNew, null, tint = p.faint, modifier = Modifier.size(16.dp)) },
                         )

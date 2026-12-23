@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui
 
+import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.StoredContainer
 import kotlinx.coroutines.flow.update
@@ -15,7 +16,7 @@ internal interface ContainerFailoverActions : OrchaViewModelAccess {
 
 /** Seam for fetching a container snapshot so stale-response race tests can gate arrival order. */
 suspend fun fetchContainerSnapshot(baseUrl: String, containerId: String): ContainerSnapshot =
-    api.getSnapshot(baseUrl, containerId)
+    AppScreen.ask { api.getSnapshot(baseUrl, containerId) }
 
 /** Seam for persisting a container update so unit tests do not require SharedPreferences. */
 fun persistContainer(container: StoredContainer): List<StoredContainer> = store.upsert(container)

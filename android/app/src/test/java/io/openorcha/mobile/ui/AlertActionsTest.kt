@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-private class FakeAlertActions(initial: OrchaUiState) : AlertActions {
+internal class FakeAlertActions(initial: OrchaUiState) : AlertActions {
     override val _uiState = MutableStateFlow(initial)
     var refreshes = 0
 

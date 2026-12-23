@@ -59,7 +59,7 @@ class NeedsYouAlertsTest {
         servers += mapOf("http://a" to listOf("1"), "http://b" to listOf("2"))
     }
 
-    @After fun tearDown() { NeedsYouAlerts.appOpen.value = false }
+    @After fun tearDown() { AppScreen.left() }
 
     @Test fun oneAlertForEachItemAndNoRepeat() {
         check()
@@ -92,9 +92,9 @@ class NeedsYouAlertsTest {
         assertEquals(0, group.flags and Notification.FLAG_AUTO_CANCEL)
         assertNull(NeedsYouAlerts.targetOf(shadowOf(group.contentIntent).savedIntent))
 
-        alerts.markSeen(snap("a", listOf("1")), a)
+        alerts.markSeen(snap("a", listOf("1")), a, current = true)
         assertTrue(group() != null)
-        alerts.markSeen(snap("b", listOf("2")), b)
+        alerts.markSeen(snap("b", listOf("2")), b, current = true)
         assertNull(group())
     }
 
@@ -129,14 +129,14 @@ class NeedsYouAlertsTest {
     }
 
     @Test fun nothingAlertsWhileTheAppIsOpenAndTheItemStaysNew() {
-        NeedsYouAlerts.appOpen.value = true
+        AppScreen.shown()
         check()
         assertEquals(emptyList(), asked)
-        NeedsYouAlerts.appOpen.value = false
-        whileAsking = { NeedsYouAlerts.appOpen.value = true }
+        AppScreen.left()
+        whileAsking = { AppScreen.shown() }
         check()
         assertEquals(emptySet(), shown())
-        NeedsYouAlerts.appOpen.value = false
+        AppScreen.left()
         whileAsking = {}
         check()
         assertEquals(2, shown().size)
@@ -154,17 +154,27 @@ class NeedsYouAlertsTest {
 
     @Test fun whatTheOpenAppShowsIsClearedAndDoesNotAlert() {
         check()
-        alerts.markSeen(snap("a", listOf("1", "3")), a)
+        alerts.markSeen(snap("a", listOf("1", "3")), a, current = true)
         assertEquals(setOf("b|request|2"), shown())
         servers["http://a"] = listOf("1", "3")
         check()
         assertEquals(setOf("b|request|2"), shown())
     }
 
+    @Test fun oldDataKeepsTheAlertOfAnItemItDoesNotHave() {
+        servers["http://a"] = listOf("1", "9")
+        check()
+        alerts.markSeen(snap("a", listOf("1")), a, current = false)
+        assertEquals(setOf("a|request|9", "b|request|2"), shown())
+        manager.cancelAll()
+        check()
+        assertEquals(emptySet(), shown())
+    }
+
     @Test fun anAnswerOlderThanTheOpenAppsDataIsNotUsed() {
         // The check asks, the person opens the app, handles item 1 and leaves, then the answer comes.
         store.saveSeenAlerts(setOf("a|request|1"))
-        whileAsking = { alerts.markSeen(snap("a", emptyList()), a) }
+        whileAsking = { alerts.markSeen(snap("a", emptyList()), a, current = true) }
         check()
         assertEquals(emptySet(), shown())
     }

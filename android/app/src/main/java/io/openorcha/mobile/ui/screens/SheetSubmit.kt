@@ -36,7 +36,7 @@ internal fun rememberSubmitSheetState(busy: Boolean): SheetState {
 /** The reason the last send failed, scrolled into view and read out when it appears. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SheetError(error: String?) {
+internal fun SheetError(error: String?, action: String? = null, onAction: (() -> Unit)? = null) {
     if (error == null) return
     val intoView = remember { BringIntoViewRequester() }
     LaunchedEffect(error) { intoView.bringIntoView() }
@@ -44,5 +44,6 @@ internal fun SheetError(error: String?) {
         BannerKind.Danger,
         error,
         Modifier.bringIntoViewRequester(intoView).semantics { liveRegion = LiveRegionMode.Polite },
+        action, onAction,
     )
 }

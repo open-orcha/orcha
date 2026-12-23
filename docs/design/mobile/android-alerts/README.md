@@ -59,7 +59,8 @@ App open on a project ─► every waiting item of that project counts as seen
    and its alerts**: its alerts stay in the list, and nothing alerts a second time when the laptop is back
    (difference 14).
 4. **Timing.** The check runs in the background, at the earliest every 15 minutes. Android decides the exact time
-   (battery saver and Doze make it later). The help text says "expect minutes to an hour, not instant".
+   (battery saver and Doze make it later). The help text says "expect 15 minutes to an hour, not instant. Battery
+   Saver can make it longer."
 5. **App open.** Real alerts do not show while the app is open. The test alert does. On Android a check can run
    while the app is open (the first one starts just after turn-on). Such a check posts no alert and does not
    store the items of the other projects as seen: they alert at the first check after the app leaves the
@@ -91,9 +92,9 @@ The words are the iPhone words. Only the system name changes ("iOS" reads "Andro
 |---|---|---|
 | Section title | Notifications | |
 | Switch | Needs-you alerts | |
-| Switch help | Background checks post an alert when a plan, verification, or request starts waiting on you — tapping opens that exact screen. Android times the checks: expect minutes to an hour, not instant. | …iOS times the checks… |
+| Switch help | Background checks post an alert when a plan, verification, or request starts waiting on you — tapping opens that exact screen. Android times the checks: expect 15 minutes to an hour, not instant. Battery Saver can make it longer. | …iOS times the checks… |
 | Permission refused | Notifications are blocked for Embodent — enable them in Android Settings, then flip this back on. | …in iOS Settings… |
-| Message actions (Android only) | **Settings**, and a close button (screen reader name: Dismiss). The message has no timer. It goes with either action, when the switch is turned on again, or when the person leaves the screen | none |
+| Message actions (Android only) | **Settings** (opens the app's notification page). Inline message under the switch, with a Settings action; no close button. The message has no timer. It goes when the switch is turned on again, or when the person leaves the screen | none |
 | Test button | Send test alert | |
 | Test status, before | Arrives in about 3 seconds | |
 | Test status, an item waits | Arriving in 3 seconds — tap it to jump straight to that item. It shows even while the app is open. | |
@@ -132,7 +133,7 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 
 | Board | Loading | Empty | Error | Offline | Read-only |
 |---|---|---|---|---|---|
-| `settings` | Permission question open; the switch stays off and the test row does not show until the answer (as on the iPhone) | No project open: no Notification settings row | Refused, question dismissed, or blocked in Android settings: switch stays off + message with Settings and a close button | No change: the switch is an on-phone setting | No change (paused project, view-only member) |
+| `settings` | Permission question open; the switch stays off and the test row does not show until the answer (as on the iPhone) | No project open: no Notification settings row | Refused, question dismissed, or blocked in Android settings: switch stays off + inline message with Settings | No change: the switch is an on-phone setting | No change (paused project, view-only member) |
 | `test` | Spinner in the button, no second tap (difference 20) | Nothing waits: plain test alert | Blocked: app notifications or the channel are off in Android settings. Failed: a real exception. Both have a danger mark before the words (difference 21) | Works; uses the last loaded waiting item | Works |
 | `alert` | None to see: the check runs in the background | Nothing waits: no alert | A project that does not answer is skipped, no new alert; it keeps its seen items and its alerts (the earlier alert stays, drawn) | Same as error | Alerts still come |
 | `open` | "Opening" + skeleton | Item removed; item already decided | Sign-in ended | "Can't reach this Embodent" + Try again | Paused project: the item opens with its normal action; nothing is off for the person. View-only member: the existing screen (parity row 150 owns that off state) |
@@ -144,11 +145,11 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 | # | Topic | iPhone | Android (this design) | Why |
 |---|---|---|---|---|
 | 1 | Permission question | iOS asks at the first turn-on. The switch stays off while iOS asks and turns on only when iOS says "allowed" (`SettingsScreen.swift:424-428`). Each time iOS says "not allowed" it stays off, with the refused message (`:429-431`) | Android 13 and later asks at the first turn-on. After two refusals Android does not ask again. While Android asks, the switch stays off and the test row does not show, as on the iPhone. A dismissed question (Back, or a tap outside) is not a refusal for Android, but the app gets the same answer, so the result is the same as "Don't allow": switch off + message; Android asks again at the next turn-on. Android 12 and earlier has no question. On every version the app runs the check of rule 10 at turn-on: the switch turns on only when an alert can show (app notifications on, channel on) | Android rule. Without the check the switch would turn on and no alert would come |
-| 2 | Refused message | Error banner, no button. The Settings screen does not draw it: it shows on the next screen that draws the app's error line, such as Home (`HomeTabView.swift:165`) | Snackbar on the Settings screen, with a **Settings** action that opens the app's notification page, and a close button. No timer: it goes with either action, when the switch is turned on again, or when the person leaves the screen | The person cannot be asked again, so the message must lead to the fix. A screen reader user cannot swipe, so it needs a close button |
+| 2 | Refused message | Error banner, no button. The Settings screen does not draw it: it shows on the next screen that draws the app's error line, such as Home (`HomeTabView.swift:165`) | Inline message under the switch, with a **Settings** action that opens the app's notification page; no close button. No timer: it goes when the switch is turned on again, or when the person leaves the screen | The person cannot be asked again, so the message must lead to the fix. Under the switch, it stays next to the control that it is about (the board `settings` draws the earlier snackbar) |
 | 3 | Channel | None | One channel, "Needs you", made with high importance (sound and heads-up). The person can change its sound, or turn it off, in Android settings. The app cannot raise the importance after the channel exists | Android needs a channel for every notification. A heads-up needs high importance |
 | 4 | Row layout and icons | The switch row has no icon. The test button has the icon `bell.badge` (`SettingsScreen.swift:394`). The test status is beside the button (`SettingsScreen.swift:379-402`) | The switch row has a bell icon at the start. The test button has the same plain bell, not a bell with a badge. The test status is under the button | The existing Android Settings row has an icon at the start and its support text under the title (`ui/screens/SettingsScreen.kt:396-402`). The bell is a new icon for the Android app (`ui/icons/OrchaIcons.kt` has none today); one plain bell serves both rows |
 | 5 | Test alert while the app is open | Banner | Heads-up notification (needs the high importance of row 3). A real alert also shows as a heads-up when the phone is in use and the app is not open, as the iPhone banner does | Same thing, Android name |
-| 6 | Several alerts | iOS stacks them by app | The app makes one group for all its alerts, from all projects. From two alerts on, the list shows the group; it opens to single alerts. The app removes the group summary with the last alert | Android pattern for several alerts of one app |
+| 6 | Several alerts | iOS stacks them by app | The app makes one group for all its alerts, from all projects. From two alerts on, the list shows the group; it opens to single alerts. A tap on the closed group opens the app and keeps the alerts. The app removes the group summary with the last alert | Android pattern for several alerts of one app |
 | 7 | Lock screen | Follows "Show Previews" | Follows "Sensitive notifications"; hidden text reads "Sensitive content hidden" | System settings, not ours |
 | 8 | Icon badge | A number set by the app at each background check: every waiting item of the projects that answered, seen or not (`NotificationManager.swift:109`) | Drawn by the home screen from the app's alerts in the list, so it shows alerts not yet seen in the app and not swiped away. Pixel: a dot. Samsung: a number, the count of the app's alerts in the list (each alert counts as 1, the group summary is not counted) | Android has no app-set badge |
 | 9 | Badge after "seen" | The number stays while items wait: `markSeen` (`NotificationManager.swift:114-121`) does not change it, and the next check sets the same count again | Goes with the alerts. After the open project loads, its alerts go, also when its items still wait. The badge goes when no alert of any project is left (rule 7: alerts of other projects stay) | Follows from 8. The iPhone number means "items that wait"; the Android badge means "alerts not yet seen" |
@@ -206,8 +207,8 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 - Alert icon: give every alert a small one-colour icon made from the app mark (white on transparent;
   `drawable/ic_launcher_monochrome.xml` is the model) and the brand colour `#5E6AD2` (difference 22). Set
   auto-cancel, so that a tapped alert leaves the list, as on the iPhone.
-- The refused message: a snackbar with no timer (indefinite), the Settings action and the dismiss action
-  (`withDismissAction`). Close it when the switch turns on.
+- The refused message: an inline message under the switch, with no timer and the Settings action. Close it when
+  the switch turns on.
 - A project that did not answer at a check: leave its seen items and its posted alerts as they are. Change the
   seen list only for the projects that answered.
 - Switch turned off: stop the background work and remove every posted alert of the app (the group summary too).
@@ -235,8 +236,7 @@ columns of all 6 boards): the result is in section 9.
 - Largest text (font scale 2.0): the switch stays on the title line; help text and status wrap; nothing is cut
   sideways. A screen taller than the phone scrolls; the test board is drawn scrolled to the test row.
 - Screen reader: switch row = "Needs-you alerts, switch, off" + the help text. The test status is a live region.
-  An alert reads app name, title, text, time. The refused message has a close button with the name "Dismiss",
-  so it does not need a swipe.
+  An alert reads app name, title, text, time. The refused message is read out when it appears.
 
 ## 9. Self-check before hand-off
 

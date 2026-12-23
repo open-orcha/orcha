@@ -37,6 +37,23 @@ class OrchaSelectorsTest {
         assertEquals(3, result.total)
     }
 
+    /** As on the iPhone (`NeedsYou.items`) and as the alerts count it (`alertItems`). */
+    @Test
+    fun aRequestForNobodyNeedsYouToo() {
+        val requests = listOf(
+            RequestDto(id = "mine", status = "open", targetId = "h1"),
+            RequestDto(id = "nobody", status = "open", targetId = null),
+            RequestDto(id = "agent", status = "open", targetId = "a1"),
+            RequestDto(id = "answered", status = "answered", targetId = null),
+        )
+        val snapshot = ContainerSnapshot(
+            ContainerDto(id = "c1", name = "local"),
+            agents = listOf(AgentDto(id = "h1", alias = "kedar", kind = "human")), requests = requests,
+        )
+        assertEquals(listOf("mine", "nobody"), OrchaSelectors.needsYou(snapshot).requests.map { it.id })
+        assertEquals(listOf("nobody"), OrchaSelectors.needsYou(snapshot.copy(agents = emptyList())).requests.map { it.id })
+    }
+
     @Test
     fun groupsTasksByStatus() {
         val tasks = listOf(

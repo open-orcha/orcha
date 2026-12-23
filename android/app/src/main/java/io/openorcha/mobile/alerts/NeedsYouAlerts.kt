@@ -15,7 +15,6 @@ import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.StoredContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * "Needs you" alerts, made on the phone: no server push. [AlertCheckWorker] asks every paired
@@ -52,7 +51,7 @@ internal class NeedsYouAlerts(
      * items) or while Android blocks alerts; those items stay new for the next check.
      */
     suspend fun check() {
-        if (!store.loadAlertsEnabled() || appOpen.value || blocked()) return
+        if (!store.loadAlertsEnabled() || AppScreen.open || blocked()) return
         val seenBefore = store.loadSeenAlerts()
         val boxes = store.load()
         val answers = boxes.map { stored ->
@@ -62,7 +61,7 @@ internal class NeedsYouAlerts(
         }
         synchronized(LOCK) {
             // The person opened the app, turned alerts off or removed a project while the answers came in.
-            if (appOpen.value || !store.loadAlertsEnabled()) return
+            if (AppScreen.open || !store.loadAlertsEnabled()) return
             // The app was opened and closed again meanwhile: its data is newer than these answers.
             if (store.loadSeenAlerts() != seenBefore) return
             val paired = store.load().map { it.id }.toSet()
@@ -77,12 +76,18 @@ internal class NeedsYouAlerts(
         }
     }
 
-    /** What the open app shows counts as seen: its alerts go away and do not come again. */
-    fun markSeen(snap: ContainerSnapshot, stored: StoredContainer) = synchronized(LOCK) {
+    /**
+     * What the open app shows counts as seen: its alerts go away and do not come again.
+     *
+     * [current] = the project answered during this visit, so its other items are finished and go too.
+     * Older data says nothing about them: a check can have alerted for an item it does not have.
+     */
+    fun markSeen(snap: ContainerSnapshot, stored: StoredContainer, current: Boolean) = synchronized(LOCK) {
         val prefix = projectPrefix(stored.id)
-        val others = store.loadSeenAlerts().filterNot { it.startsWith(prefix) }
-        store.saveSeenAlerts(alertItems(snap, stored).map { it.key }.toSet() + others)
-        clear { it.startsWith(prefix) }
+        val shown = alertItems(snap, stored).map { it.key }.toSet()
+        fun known(key: String) = if (current) key.startsWith(prefix) else key in shown
+        store.saveSeenAlerts(store.loadSeenAlerts().filterNot(::known).toSet() + shown)
+        clear(::known)
     }
 
     /** Projects that are no longer paired: their alerts have nothing to open. */
@@ -151,8 +156,8 @@ internal class NeedsYouAlerts(
     }
 
     private fun createChannel() = manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, "Needs-you alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "A plan, verification or request waits for you"
+        NotificationChannel(CHANNEL, "Needs you", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "A plan, a task to verify or a request waits for you."
         },
     )
 
@@ -167,9 +172,6 @@ internal class NeedsYouAlerts(
 
         /** The seen list is read and written by the check and by the open app. */
         private val LOCK = Any()
-
-        /** True while the app is on screen. Set by the one activity. */
-        val appOpen = MutableStateFlow(false)
 
         internal fun openIntent(context: Context, item: AlertItem): Intent =
             Intent(context, MainActivity::class.java)

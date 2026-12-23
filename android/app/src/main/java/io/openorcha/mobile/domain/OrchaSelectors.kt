@@ -47,7 +47,7 @@ object OrchaSelectors {
         val plans = snapshot.tasks.filter { it.needsPlanDecision }
         val verifications = snapshot.tasks.filter { it.needsVerify }
         val requests = snapshot.requests.filter {
-            it.status == "open" && (humanId == null || it.targetId == humanId)
+            it.status == "open" && (it.targetId == null || it.targetId == humanId)
         }
         return NeedsYou(plans, verifications, requests)
     }

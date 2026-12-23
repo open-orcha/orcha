@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,5 +68,9 @@ class NeedsYouAlertsRowTest {
         }
         rule.onNodeWithContentDescription("Needs-you alerts").assertIsOff()
         rule.onNodeWithText(ALERTS_BLOCKED).assertExists()
+        rule.onNodeWithText("Settings").performClick()
+        val opened = shadowOf(rule.activity.application).nextStartedActivity
+        assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, opened.action)
+        assertEquals(rule.activity.packageName, opened.getStringExtra(Settings.EXTRA_APP_PACKAGE))
     }
 }
