@@ -260,7 +260,6 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 4 | Saved evidence (row 348) | "Load earlier evidence" that fails shows nothing |
 | 5 | Unclear save (row 356) | After "Saved" from Check saved result the action sheet stays open with its confirm button on (the same request cannot save twice) |
 | 6 | Owner decision (row 370) | A round that cannot be read leaves "Reading the round…" with no error words |
-| 7 | Review start (row 357) | The server ticks every prepared task, also the ones that cannot start now; the person must tap "Remove unavailable selections" and check again |
 <!-- FAULTS-MORE -->
 
 ## 8. New API asks
@@ -295,7 +294,14 @@ Row 388 (workflow link) needs no route: it is link handling in the two apps.
 - VoiceOver: each card and row is one element with its state in words; a button that is off says "dimmed" and
   its reason is the next element; a notice is read when it shows.
 - The route graph has a text twin: the List view has the same tasks, order and routes.
-- The iPhone alert and the tab bar are drawn by iOS with the system's colours and sizes.
+- The iPhone alert, the pull-down menu and the tab bar are drawn by iOS with the system's colours and sizes. The
+  red of a danger button in an alert or a menu is the iOS red (3.55:1 on white at the normal text size, 6 frames);
+  the app cannot change it. The setting Increase Contrast of iOS makes it darker. The tab bar labels are 10.5 pt,
+  as in the app today.
+- The route graph is a picture that pans and zooms: a task at the edge of the panel is cut until the person pans,
+  and tasks are under 44 pt when zoomed out. The List view next to it has every task as a 44 pt row.
+- The title in a navigation bar is cut with "…" when it is long (iOS does this); the full title is the first
+  line of the page.
 
 ## 11. Self-check before hand-off
 
