@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui
 
 import android.app.Application
 import android.app.NotificationManager
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import io.openorcha.mobile.alerts.AlertTarget
 import io.openorcha.mobile.alerts.AppScreen
@@ -114,10 +115,21 @@ class FollowAlertsTest {
         vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
         assertNotNull(vm._uiState.value.pendingAlert)
         AppScreen.left()
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + ALERT_WAIT_MS + 1)
         AppScreen.shown() // hours later, from the app icon
         assertNull(vm._uiState.value.pendingAlert)
         show(AppScreen.ask { snap("1", "9") })
         assertEquals(AppRoute.Workspace, vm._uiState.value.route)
+    }
+
+    @Test fun anUnlockThatStopsTheAppOnceStillOpensTheItem() = following {
+        AppScreen.shown()
+        show(snap("1"))
+        vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
+        AppScreen.left() // the phone unlocks after a tap on the lock screen
+        AppScreen.shown()
+        show(AppScreen.ask { snap("1", "9") })
+        assertEquals("9", vm._uiState.value.selectedRequest?.id)
     }
 
     @Test fun aPersonWhoWaitsOnHomeGetsTheItem() = following {
