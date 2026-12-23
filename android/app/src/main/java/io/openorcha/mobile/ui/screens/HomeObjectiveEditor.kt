@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -33,6 +36,15 @@ import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.launch
 
+/** Matches iOS `ProjectLimitsUx.objectiveMax` and `ObjectiveEditorSheet` counter threshold. */
+internal const val OBJECTIVE_MAX = 4000
+internal const val OBJECTIVE_COUNTER_THRESHOLD = 400
+
+internal fun objectiveCharsLeftLabel(length: Int): String? {
+    val left = (OBJECTIVE_MAX - length).coerceAtLeast(0)
+    return if (left <= OBJECTIVE_COUNTER_THRESHOLD) "$left characters left" else null
+}
+
 @Composable
 internal fun HomeObjectiveEditor(state: OrchaUiState) {
     val p = Orcha.palette
@@ -46,7 +58,7 @@ internal fun HomeObjectiveEditor(state: OrchaUiState) {
     }
     if (!loaded || !ProjectAuthority.can(members, sel.humanAgentId)) return
     var saved by remember(current) { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable(sel.id) { mutableStateOf(false) }
     val shown = saved ?: current
     Text(
         if (shown == null) "Add an objective…" else "Edit objective",
@@ -62,16 +74,26 @@ internal fun HomeObjectiveEditor(state: OrchaUiState) {
     }
     if (editing) {
         val scope = rememberCoroutineScope()
-        var text by remember { mutableStateOf(shown.orEmpty()) }
+        var text by rememberSaveable(sel.id, editing) { mutableStateOf(shown.orEmpty().take(OBJECTIVE_MAX)) }
         var busy by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!busy) editing = false },
             title = { Text("Objective") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("What this project is for. Shown on the Overview and above every task.", style = ltype(LType.Meta), color = p.muted)
-                    OrchaField(text, { text = it.take(2000) }, placeholder = "What should this project achieve?", minLines = 3, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    OrchaField(
+                        text,
+                        { text = it.take(OBJECTIVE_MAX); error = null },
+                        placeholder = "What should this project achieve?",
+                        minLines = 3,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                    objectiveCharsLeftLabel(text.length)?.let {
+                        Text(it, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(top = 6.dp))
+                    }
                     error?.let { Text(it, style = ltype(LType.Meta), color = p.danger, modifier = Modifier.padding(top = 6.dp)) }
                 }
             },

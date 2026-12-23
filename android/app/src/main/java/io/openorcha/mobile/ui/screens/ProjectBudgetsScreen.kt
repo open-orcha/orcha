@@ -38,7 +38,9 @@ import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.WorktreeActionsApi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import io.openorcha.mobile.domain.BudgetLimitInput
 import io.openorcha.mobile.domain.MetricsFormat
+import io.openorcha.mobile.domain.ParsedBudgetLimit
 import io.openorcha.mobile.domain.ProjectAuthority
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
@@ -175,12 +177,30 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                                 UsageLine(b.project, "This month")
                                 if (b.project.paused) Text("Paused — the monthly limit was reached.", style = ltype(LType.Meta), color = p.danger)
                                 if (canEdit) {
-                                    OrchaField(usd, { usd = it.filter { c -> c.isDigit() || c == '.' } }, label = "Monthly limit (USD)", placeholder = "No limit", maxLines = 1)
-                                    OrchaField(tokens, { tokens = it.filter(Char::isDigit) }, label = "Monthly limit (tokens)", placeholder = "No limit", maxLines = 1,
-                                        supporting = "Leave blank for no limit. Agents stop starting new runs once a limit is reached.")
+                                    val parsedUsd = BudgetLimitInput.parseUsd(usd)
+                                    val parsedTokens = BudgetLimitInput.parseTokens(tokens)
+                                    val budgetInvalid = BudgetLimitInput.validationError(usd, tokens)
+                                    OrchaField(
+                                        usd, { usd = it },
+                                        label = "Monthly limit (USD)", placeholder = "No limit", maxLines = 1,
+                                        isError = parsedUsd is ParsedBudgetLimit.Invalid,
+                                    )
+                                    OrchaField(
+                                        tokens, { tokens = it },
+                                        label = "Monthly limit (tokens)", placeholder = "No limit", maxLines = 1,
+                                        isError = parsedTokens is ParsedBudgetLimit.Invalid,
+                                        supporting = "Leave blank for no limit. Agents stop starting new runs once a limit is reached.",
+                                    )
+                                    budgetInvalid?.let { msg ->
+                                        Text(msg, style = ltype(LType.Meta), color = p.danger)
+                                    }
                                     LButton("Save budget", {
-                                        save("Budget") { ProjectApi.setProjectBudget(base, container.id, actor, usd.toDoubleOrNull(), tokens.toLongOrNull()) }
-                                    }, kind = LButtonKind.Primary, size = LSize.Small, enabled = !busy)
+                                        if (parsedUsd !is ParsedBudgetLimit.Invalid && parsedTokens !is ParsedBudgetLimit.Invalid) {
+                                            val usdValue = (parsedUsd as? ParsedBudgetLimit.Value)?.amount
+                                            val tokensValue = (parsedTokens as? ParsedBudgetLimit.Value)?.amount
+                                            save("Budget") { ProjectApi.setProjectBudget(base, container.id, actor, usdValue, tokensValue) }
+                                        }
+                                    }, kind = LButtonKind.Primary, size = LSize.Small, enabled = !busy && budgetInvalid == null)
                                 } else {
                                     Text(
                                         "Limit: " + listOfNotNull(b.project.limits.usd?.let(MetricsFormat::usd), b.project.limits.tokens?.let { MetricsFormat.tokens(it) + " tokens" })

@@ -131,15 +131,36 @@ fun stopSelectedRun() = runHumanAction("Stop requested") { selected, actor ->
     refreshRunLog()
 }
 
+/** Seam for removing a server connection so unit tests do not require SharedPreferences. */
+fun removeContainerConnection(id: String): List<StoredContainer> = store.removeConnection(id)
+
 fun forgetContainer(id: String) {
-    val containers = store.remove(id)
-    _uiState.update {
-        it.copy(
-            containers = containers,
-            selectedContainer = null,
-            snapshot = null,
-            route = AppRoute.Containers,
-        )
+    val current = _uiState.value
+    val base = current.containers.firstOrNull { it.id == id }?.baseUrl
+        ?: current.selectedContainer?.takeIf { it.id == id }?.baseUrl
+    val removedSelected = current.selectedContainer?.let { sel ->
+        sel.id == id || (base != null && sel.baseUrl == base)
+    } ?: false
+    val containers = removeContainerConnection(id)
+    io.openorcha.mobile.data.BearerTokens.seed(containers)
+    if (removedSelected) {
+        pollingJob?.cancel()
+        cancelRunStream()
+    }
+    _uiState.update { st ->
+        if (removedSelected || st.selectedContainer == null) {
+            st.copy(
+                containers = containers,
+                selectedContainer = null,
+                snapshot = null,
+                selectedTask = null,
+                selectedRequest = null,
+                selectedAgent = null,
+                route = if (st.route == AppRoute.Settings) AppRoute.Settings else AppRoute.Containers,
+            )
+        } else {
+            st.copy(containers = containers)
+        }
     }
 }
 

@@ -40,8 +40,6 @@ import io.openorcha.mobile.data.ProjectApi
 import io.openorcha.mobile.data.RoutineDetailDto
 import io.openorcha.mobile.data.SchedulePreviewResponse
 import io.openorcha.mobile.data.StoredContainer
-import io.openorcha.mobile.domain.MobileUx
-import io.openorcha.mobile.domain.PriorityBand
 import io.openorcha.mobile.domain.RoutineCopy
 import io.openorcha.mobile.domain.RoutineSchedule
 import io.openorcha.mobile.domain.ScheduleForm
@@ -57,6 +55,7 @@ import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.OrchaField
 import io.openorcha.mobile.ui.components.lPrimaryFill
 import io.openorcha.mobile.ui.components.ltype
+import io.openorcha.mobile.ui.components.priorityLabel
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,6 +64,20 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.TimeZone
+
+/** Preset priority values offered as chips on the routine editor. */
+internal val ROUTINE_PRIORITY_PRESETS: List<Pair<Int, String>> = listOf(
+    300 to "Low",
+    100 to "Normal",
+    20 to "High",
+)
+
+/** Returns [priority] when it is not one of the preset chips so the editor keeps and shows it as Custom. */
+internal fun customRoutinePriority(priority: Int): Int? =
+    priority.takeIf { v -> ROUTINE_PRIORITY_PRESETS.none { it.first == v } }
+
+internal fun routinePrioritySummary(priority: Int): String =
+    if (customRoutinePriority(priority) != null) "Custom · P$priority" else "${priorityLabel(priority)} · P$priority"
 
 /** An AI agent the routine can be assigned to (id + alias). */
 data class RoutineAssignee(val id: String, val alias: String)
@@ -88,7 +101,8 @@ fun RoutineEditorScreen(
     var description by remember { mutableStateOf("") }
     var dod by remember { mutableStateOf("") }
     var assignee by remember { mutableStateOf<String?>(null) }
-    var band by remember { mutableStateOf(PriorityBand.Normal) }
+    var priority by remember { mutableStateOf(100) }
+    var savedCustomPriority by remember { mutableStateOf<Int?>(null) }
     var form by remember { mutableStateOf(ScheduleForm()) }
     var tz by remember { mutableStateOf(deviceZone) }
     var skipIfOpen by remember { mutableStateOf(true) }
@@ -104,7 +118,9 @@ fun RoutineEditorScreen(
             .onSuccess { r ->
                 loaded = r
                 title = r.title; description = r.description.orEmpty(); dod = r.definitionOfDone
-                assignee = r.assigneeAgentId; band = MobileUx.priorityBand(r.priority)
+                assignee = r.assigneeAgentId
+                priority = r.priority
+                savedCustomPriority = customRoutinePriority(r.priority)
                 form = RoutineSchedule.fromCron(r.cron); tz = r.timezone
                 skipIfOpen = r.skipIfOpen; enabled = r.enabled
             }
@@ -134,7 +150,7 @@ fun RoutineEditorScreen(
             put("description", description.trim().ifBlank { null }?.let { JsonPrimitive(it) } ?: JsonNull)
             put("definition_of_done", dod.trim())
             put("assignee_agent_id", assignee?.let { JsonPrimitive(it) } ?: JsonNull)
-            put("priority", MobileUx.priorityFor(band))
+            put("priority", priority)
             put("cron", cron)
             put("timezone", tz)
             put("enabled", enabled)
@@ -191,7 +207,13 @@ fun RoutineEditorScreen(
                     if (assignee == null) Text("Unassigned — normal assignment", style = ltype(LType.Meta), color = p.muted)
                 }
             }
-            item { CreateTaskPrioritySelector(band) { band = it } }
+            item {
+                RoutinePrioritySelector(
+                    priority = priority,
+                    customPriority = savedCustomPriority,
+                    onChange = { priority = it },
+                )
+            }
             item {
                 LSection("Schedule") {
                     LSegmented(
@@ -245,6 +267,29 @@ fun RoutineEditorScreen(
                 )
             }
             error?.let { item { Text(it, style = ltype(LType.Body), color = p.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RoutinePrioritySelector(
+    priority: Int,
+    customPriority: Int?,
+    onChange: (Int) -> Unit,
+) {
+    val p = Orcha.palette
+    val shownCustom = customPriority ?: customRoutinePriority(priority)
+    LSection("Priority", trailing = {
+        Text(routinePrioritySummary(priority), style = ltype(LType.Meta), color = p.faint)
+    }) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(LSpace.s), verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
+            ROUTINE_PRIORITY_PRESETS.forEach { (value, label) ->
+                LChip(label, selected = priority == value, onClick = { onChange(value) })
+            }
+            if (shownCustom != null) {
+                LChip("Custom ($shownCustom)", selected = priority == shownCustom, onClick = { onChange(shownCustom) })
+            }
         }
     }
 }
