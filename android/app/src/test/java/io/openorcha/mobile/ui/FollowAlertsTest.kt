@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui
 
 import android.app.Application
 import android.app.NotificationManager
+import android.os.Looper
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import io.openorcha.mobile.alerts.AlertTarget
@@ -23,7 +24,9 @@ import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -130,6 +133,19 @@ class FollowAlertsTest {
         AppScreen.shown()
         show(AppScreen.ask { snap("1", "9") })
         assertEquals("9", vm._uiState.value.selectedRequest?.id)
+    }
+
+    /** The opened project moves to the start of the list; no project is gone. */
+    @Test fun theTestAlertStaysWhenAnotherProjectOpensAndGoesWithItsOwn() = following {
+        val b = StoredContainer("b", "Beta", "http://b", humanAgentId = "me")
+        store.save(listOf(a, b))
+        vm._uiState.update { it.copy(containers = listOf(a, b)) }
+        alerts.sendTest(snap("1"), a)
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+        vm._uiState.update { it.copy(containers = listOf(b, a), selectedContainer = b, snapshot = null) }
+        assertEquals(setOf("test"), shown())
+        vm._uiState.update { it.copy(containers = listOf(b)) }
+        assertEquals(emptySet(), shown())
     }
 
     @Test fun aPersonWhoWaitsOnHomeGetsTheItem() = following {

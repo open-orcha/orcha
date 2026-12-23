@@ -268,6 +268,32 @@ class NeedsYouAlertsTest {
         assertNull(group())
     }
 
+    @Test fun twoTapsGiveOneTestAlert() {
+        alerts.sendTest(snap("a", listOf("1")), a)
+        shadowOf(Looper.getMainLooper()).idleFor(1_500, TimeUnit.MILLISECONDS)
+        alerts.sendTest(snap("a", listOf("1")), a)
+        shadowOf(Looper.getMainLooper()).idleFor(2_900, TimeUnit.MILLISECONDS)
+        assertEquals(emptySet(), shown())
+        wait3s()
+        assertEquals(setOf("test"), shown())
+    }
+
+    @Test fun theTestAlertGoesOnlyWithItsOwnProject() {
+        alerts.sendTest(snap("a", listOf("1")), a)
+        wait3s()
+        alerts.forgetAllExcept(listOf(a)) // Beta is removed
+        assertEquals(setOf("test"), shown())
+        alerts.forgetAllExcept(listOf(b))
+        assertEquals(emptySet(), shown())
+    }
+
+    @Test fun aProjectRemovedWithinThe3SecondsGivesNoTestAlert() {
+        alerts.sendTest(snap("a", listOf("1")), a)
+        store.save(listOf(b))
+        wait3s()
+        assertEquals(emptySet(), shown())
+    }
+
     @Test fun alertsMarkTheAppIcon() {
         check()
         assertTrue(manager.notificationChannels.single().canShowBadge())
