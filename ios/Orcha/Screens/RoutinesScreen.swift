@@ -7,10 +7,8 @@ struct RoutinesScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
 
-    @State private var routines: [RoutineDto] = []
+    @State private var list = KeptList<RoutineDto>()
     @State private var lastTickAt: String?
-    @State private var loaded = false
-    @State private var loadError: String?
     @State private var actionError: String?
     @State private var busy: Set<String> = []
     @State private var confirm: RoutineConfirm?
@@ -27,6 +25,9 @@ struct RoutinesScreen: View {
                 }
                 if let actionError {
                     Banner(kind: .danger, text: actionError)
+                }
+                if let refreshError = list.refreshError {
+                    Banner(kind: .danger, text: refreshError)
                 }
                 content
             }
@@ -58,15 +59,22 @@ struct RoutinesScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if !loaded && loadError == nil {
-            ProgressView("Loading routines")
-                .frame(maxWidth: .infinity)
-                .padding(.top, LSpace.xl)
-        } else if let loadError {
+        if let loadError = list.firstLoadError {
             LEmptyState(icon: "exclamationmark.triangle", title: "Couldn't load routines", message: loadError, actionTitle: "Try again") {
                 Task { await load() }
             }
-        } else if routines.isEmpty {
+        } else if let routines = list.rows {
+            loadedList(routines)
+        } else {
+            ProgressView("Loading routines")
+                .frame(maxWidth: .infinity)
+                .padding(.top, LSpace.xl)
+        }
+    }
+
+    @ViewBuilder
+    private func loadedList(_ routines: [RoutineDto]) -> some View {
+        if routines.isEmpty {
             LEmptyState(
                 icon: "repeat",
                 title: "No routines yet",
@@ -112,13 +120,11 @@ struct RoutinesScreen: View {
         guard let sel = model.selectedContainer else { return }
         do {
             let res = try await model.api.routines(sel.baseUrl, sel.id)
-            routines = res.routines
+            list.loaded(res.routines)
             lastTickAt = res.scheduler?.lastTickAt
-            loadError = nil
         } catch {
-            loadError = InboxErrorText.describe(error)
+            list.failed(error)
         }
-        loaded = true
     }
 
     private func setEnabled(_ routine: RoutineDto, _ enabled: Bool) async {
@@ -127,7 +133,7 @@ struct RoutinesScreen: View {
         defer { busy.remove(routine.id) }
         do {
             let updated = try await model.api.setRoutineEnabled(sel.baseUrl, routine.id, actor: model.humanId, enabled: enabled)
-            if let i = routines.firstIndex(where: { $0.id == routine.id }) { routines[i] = updated }
+            list.replace(updated)
             actionError = nil
             notice = enabled ? "\(routine.displayTitle) is on." : "\(routine.displayTitle) is paused."
         } catch {
@@ -148,7 +154,7 @@ struct RoutinesScreen: View {
                     : RoutineUx.lastResult(outcome: res.outcome, taskId: res.taskId, taskStatus: nil).text + (res.detail.map { " — \($0)" } ?? "")
             case .delete:
                 try await model.api.deleteRoutine(sel.baseUrl, routine.id, actor: model.humanId)
-                routines.removeAll { $0.id == routine.id }
+                list.remove(routine.id)
                 notice = "Routine deleted. Its history and tasks are kept."
             }
             actionError = nil
@@ -306,9 +312,7 @@ struct RoutineDetailScreen: View {
     @State var routine: RoutineDto
     let onChanged: () async -> Void
 
-    @State private var runs: [RoutineRunDto] = []
-    @State private var loaded = false
-    @State private var loadError: String?
+    @State private var recent = KeptList<RoutineRunDto>()
     @State private var actionError: String?
     @State private var notice: String?
     @State private var busy = false
@@ -348,7 +352,7 @@ struct RoutineDetailScreen: View {
                     }
                 }
 
-                LSection("Recent runs", count: loaded ? runs.count : nil) {
+                LSection("Recent runs", count: recent.rows?.count) {
                     runsList
                 }
             }
@@ -384,11 +388,21 @@ struct RoutineDetailScreen: View {
 
     @ViewBuilder
     private var runsList: some View {
-        if !loaded {
+        if let loadError = recent.firstLoadError {
+            Text("Couldn't load runs — " + loadError).ltype(.meta).foregroundStyle(p.danger)
+        } else if let runs = recent.rows {
+            if let refreshError = recent.refreshError {
+                Text(refreshError).ltype(.meta).foregroundStyle(p.danger)
+            }
+            loadedRuns(runs)
+        } else {
             ProgressView().frame(maxWidth: .infinity)
-        } else if let loadError {
-            Text(loadError).ltype(.meta).foregroundStyle(p.danger)
-        } else if runs.isEmpty {
+        }
+    }
+
+    @ViewBuilder
+    private func loadedRuns(_ runs: [RoutineRunDto]) -> some View {
+        if runs.isEmpty {
             Text("Never run").ltype(.meta).foregroundStyle(p.muted)
         } else {
             LCard(padding: 0) {
@@ -435,12 +449,10 @@ struct RoutineDetailScreen: View {
     private func loadRuns() async {
         guard let sel = model.selectedContainer else { return }
         do {
-            runs = try await model.api.routineRuns(sel.baseUrl, routine.id).runs
-            loadError = nil
+            recent.loaded(try await model.api.routineRuns(sel.baseUrl, routine.id).runs)
         } catch {
-            loadError = "Couldn't load runs — " + InboxErrorText.describe(error)
+            recent.failed(error)
         }
-        loaded = true
     }
 
     private func toggle() async {

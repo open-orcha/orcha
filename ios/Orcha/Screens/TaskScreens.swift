@@ -1126,7 +1126,13 @@ struct TaskThreadScreen: View {
 struct RunDetailScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
-    let run: RunDto
+    /// The row this page was opened with.
+    let opened: RunDto
+
+    init(run: RunDto) { opened = run }
+
+    /// That run now: when it ends on this page, the status changes and "Stop run" goes away.
+    private var run: RunDto { model.currentRun(opened) }
 
     @State private var confirmStop = false
     @State private var pinned = true

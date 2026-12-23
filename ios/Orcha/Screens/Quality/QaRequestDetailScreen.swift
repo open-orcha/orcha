@@ -33,7 +33,7 @@ struct QaRequestDetailScreen: View {
         .navigationTitle("QA request")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task(id: rid) { await load() }
+        .qaLoad(id: rid) { await load() }
         .qaPoll(active: scenePhase == .active && res.value?.status == "running", id: rid) { await load() }
     }
 

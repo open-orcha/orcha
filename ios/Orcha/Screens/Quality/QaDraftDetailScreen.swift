@@ -42,7 +42,7 @@ struct QaDraftDetailScreen: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task(id: scid) { await load() }
+        .qaLoad(id: scid) { await load() }
         .fullScreenCover(item: $viewer) { item in
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
                 QaScreenshotViewer(frames: item.frames, start: item.start, base: base)

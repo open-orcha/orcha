@@ -391,6 +391,39 @@ extension View {
 }
 
 extension View {
+    /// Loads when the screen opens or `id` changes, and again when the person returns to the
+    /// app with this screen in front (the same rule as on Android). A screen under another one
+    /// or in another tab stays quiet: it loads when it comes back on screen.
+    func qaLoad(id: some Hashable, _ load: @escaping () async -> Void) -> some View {
+        modifier(QaLoad(id: AnyHashable(id), load: load))
+    }
+}
+
+struct QaLoad: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var onScreen = false
+    @State private var returns = 0
+    let id: AnyHashable
+    let load: () async -> Void
+
+    private struct Key: Equatable { let id: AnyHashable; let returns: Int }
+
+    nonisolated static func isReturn(from old: ScenePhase, to new: ScenePhase, onScreen: Bool) -> Bool {
+        onScreen && new == .active && old != .active
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { onScreen = true }
+            .onDisappear { onScreen = false }
+            .onChange(of: scenePhase) { old, new in
+                if Self.isReturn(from: old, to: new, onScreen: onScreen) { returns += 1 }
+            }
+            .task(id: Key(id: id, returns: returns)) { await load() }
+    }
+}
+
+extension View {
     /// Loads a picture only while the app is in front (README 4: Quality loads only while it
     /// is on screen). Leaving the app cancels the download; coming back starts it again, so a
     /// download iOS cut in the background is never a false "Couldn't load picture".
