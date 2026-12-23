@@ -227,7 +227,7 @@ struct StatTile: View {
 }
 
 enum BannerKind {
-    case warn, danger, info
+    case warn, danger, info, ok
 }
 
 /// `.banner` — Linear inline notice: panel surface + hairline, a tinted
@@ -244,6 +244,7 @@ struct Banner: View {
         case .warn: p.tint("warn")
         case .danger: p.tint("danger")
         case .info: p.tint("info")
+        case .ok: p.tint("ok")
         }
     }
 
@@ -252,6 +253,7 @@ struct Banner: View {
         case .warn: "exclamationmark.triangle.fill"
         case .danger: "xmark.octagon.fill"
         case .info: "info.circle.fill"
+        case .ok: "checkmark.circle.fill"
         }
     }
 
