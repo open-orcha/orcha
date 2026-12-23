@@ -281,6 +281,92 @@ import Testing
         #expect(flows.loaded.map(\.id) == ["new"] && flows.support == .supported)
     }
 
+    /// Chip change: the cursor of the old rows never goes to the server with the new status.
+    @Test func loadMoreWaitsForTheFirstPageOfAnotherChip() async throws {
+        let server = try await StubServer { request in
+            Self.answer(request) { path in
+                guard path.contains("status=completed") else {
+                    return .init(json: Rules.page([Rules.json("a1"), Rules.json("k1")], next: "k1"))
+                }
+                Thread.sleep(forTimeInterval: 0.3)
+                return .init(json: Rules.page([Rules.json("a2"), Rules.json("a3")], next: "a3"))
+            }
+        }
+        let flows = model()
+        await flows.bind(project(server.base))
+        async let chip: Void = flows.select(.completed)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(flows.loading && !flows.canLoadMore)
+        await flows.loadMore()
+        await chip
+        #expect(flows.loaded.map(\.id) == ["a2", "a3"] && flows.nextCursor == "a3" && flows.canLoadMore)
+        #expect(!server.requests.contains { $0.path.contains("cursor=") })
+    }
+
+    @Test func loadMoreWaitsForARefresh() async throws {
+        let slow = Flag()
+        let server = try await StubServer { request in
+            Self.answer(request) { path in
+                if path.contains("cursor=b") { return .init(json: Rules.page([Rules.json("c")], next: "c")) }
+                if slow.isOn { Thread.sleep(forTimeInterval: 0.3) }
+                return .init(json: Rules.page([Rules.json("a"), Rules.json("b")], next: "b"))
+            }
+        }
+        let flows = model()
+        await flows.bind(project(server.base))
+        slow.isOn = true
+        async let refresh: Void = flows.refresh()
+        try await Task.sleep(for: .milliseconds(100))
+        await flows.loadMore()
+        await refresh
+        #expect(flows.loaded.map(\.id) == ["a", "b"] && flows.nextCursor == "b")
+        await flows.loadMore()
+        #expect(flows.loaded.map(\.id) == ["a", "b", "c"] && flows.nextCursor == "c")
+    }
+
+    @Test func aSlowAnswerOfAnotherChipNeverShows() async throws {
+        let server = try await StubServer { request in
+            Self.answer(request) { path in
+                if path.contains("status=completed") {
+                    Thread.sleep(forTimeInterval: 0.4)
+                    return .init(json: Rules.page([Rules.json("old", status: "completed")]))
+                }
+                return .init(json: Rules.page([Rules.json("new")]))
+            }
+        }
+        let flows = model()
+        await flows.bind(project(server.base))
+        async let slow: Void = flows.select(.completed)
+        try await Task.sleep(for: .milliseconds(100))
+        await flows.select(.open)
+        await slow
+        #expect(flows.filter == .open && flows.loaded.map(\.id) == ["new"] && !flows.loading)
+    }
+
+    /// The project goes to its other address while a load still waits for the old one.
+    @Test func aLoadThatStillWaitsForTheOldAddressRunsAgainOnTheNewOne() async throws {
+        let away = Flag()
+        let old = try await StubServer { request in
+            Self.answer(request) { _ in
+                guard away.isOn else { return .init(json: Rules.page([Rules.json("a")])) }
+                Thread.sleep(forTimeInterval: 0.4)
+                return .init(status: 500)
+            }
+        }
+        let new = try await StubServer { request in
+            Self.answer(request) { _ in .init(json: Rules.page([Rules.json("b")])) }
+        }
+        let flows = model()
+        await flows.bind(project(old.base))
+        away.isOn = true
+        async let chip: Void = flows.select(.completed)
+        try await Task.sleep(for: .milliseconds(100))
+        await flows.bind(project(new.base))
+        await chip
+        #expect(!flows.stale && flows.loaded.map(\.id) == ["b"])
+        #expect(new.requests.map(\.path) == ["/api/containers/p1/workflows?limit=50&status=completed"])
+    }
+
     @Test func aViewThatGoesAwayDoesNotStopTheLoad() async throws {
         let server = try await StubServer { request in
             Thread.sleep(forTimeInterval: 0.2)

@@ -52,14 +52,14 @@ final class WorkflowsModel {
 
     /// Follows the open project and its paired person. The same project and person keep their data.
     /// The app can go over to the project's other address (`AppModel.refresh`): the next calls use it,
-    /// and a load that failed on the old address runs again.
+    /// and a load that failed on the old address, or still waits for it, runs again.
     func bind(_ selected: StoredContainer?) async {
         guard let selected else { return }
         let same = container?.id == selected.id && container?.humanAgentId == selected.humanAgentId
         let moved = same && container?.baseUrl != selected.baseUrl
         container = selected
         guard !same else {
-            if moved, stale || support != .supported { await refresh() }
+            if moved, loading || stale || support != .supported { await refresh() }
             return
         }
         part = store.workflowsPart(for: selected.id)
@@ -108,8 +108,11 @@ final class WorkflowsModel {
 
     func loadMore() async { await load(loadNextPage) }
 
+    /// Not while a first page loads: the cursor belongs to the rows that this load replaces.
+    var canLoadMore: Bool { nextCursor != nil && !loadingMore && !loading }
+
     private func loadNextPage() async {
-        guard let sel = container, let cursor = nextCursor, !loadingMore else { return }
+        guard let sel = container, let cursor = nextCursor, canLoadMore else { return }
         let mine = generation
         loadingMore = true
         do {
