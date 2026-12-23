@@ -217,6 +217,13 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 19 | Danger question (Withdraw from scope, Withdraw outside result) | A dialog with the text buttons "Keep" and the confirm in the danger colour (`ui/screens/WorkflowSheets.kt:187-195`) | A system alert; the confirm is the destructive button | iPhone alert |
 | 20 | Notice after a task change | Snackbar "{title} saved" (`ui/screens/WorkflowSheets.kt:141`) | The notice with the same text, over the task sheet | A notice that comes while a sheet is open is drawn in the sheet |
 | 21 | Prerequisite rows | Check box and title; the second line starts 48 dp in (`ui/screens/WorkflowTaskActionSheet.kt:237-245`) | Tick row of the kit, the same texts | iPhone list |
+| 22 | Add new tasks: the drafts | A flat list with no border (`ui/screens/WorkflowAddTasksSheet.kt:84-132`) | One card for each draft | The fields of two drafts stay apart at the largest text |
+| 23 | "Remove new task n", "Add task summary", "Include the whole group and review again" | Text that can be tapped (`ui/screens/WorkflowAddTasksSheet.kt:110-121`; `ui/screens/WorkflowMenuSheet.kt:459`) | Link buttons 44 pt high. "Change dependents first" is readable text in a dashed border (Android: muted text, `ui/screens/WorkflowAddTasksSheet.kt:111`) | Tap size; an off control keeps readable text |
+| 24 | Add existing tasks: search | A field with the floating label "Find an existing task" (`ui/screens/WorkflowMenuSheet.kt:311-314`) | A search field with the same words as its prompt | iPhone search field |
+| 25 | Add existing tasks: group review and finished result | Text lines with no container (`ui/screens/WorkflowMenuSheet.kt:417-461`, `:466-489`) | The same lines in a card, as the impact card of the merged page | iPhone part that exists |
+| 26 | Close of the membership sheet | A "Close" button at the end of the sheet (`ui/screens/WorkflowSmallSheets.kt:144`) | "Close" in the bar of the sheet | iPhone sheet with a navigation bar |
+| 27 | Task menu that holds "Workflow membership…" | "More actions": Refresh, Reassign…, Make recurring…, Workflow membership…, Close task… (`ui/screens/TaskScreens.kt:238-274`) | "Task actions" of today (`ios/Orcha/Screens/TaskScreens.swift:79-94`): "Open full thread" is first and there is no Refresh (pull to refresh). "Workflow membership…" goes between "Make recurring…" and "Close task…" | The iPhone menu that exists |
+| 28 | Membership rows | Text rows "Add to {title}" with no divider (`ui/screens/WorkflowSmallSheets.kt:135-143`) | A grouped list with the same words; an off row keeps its reason under it | iPhone list |
 <!-- DIFF-EDIT: add rows from the fork notes, numbered on -->
 
 ## 7. Faults that both apps have today
@@ -265,6 +272,19 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 38 | Edit prerequisites (row 382) | The loop and the limit are checked on the phone only, from the loaded tasks; Check does not send the ticks (`ui/screens/WorkflowTaskActionSheet.kt:94-97`, `:107-109`). A workflow with one task shows an empty list with no text (`:233`) |
 | 39 | Withdraw from scope (row 383) | The danger question says "cannot be undone" two times; for Withdraw outside result it says so though a new result can be submitted (`ui/screens/WorkflowSheets.kt:191`; `portal_backend/workflow_service.py:3608-3612`) |
 | 40 | Withdraw from scope (row 383) | A withdrawn task that never started still gets Edit prerequisites from the server (`portal_backend/workflow_service.py:807-812`). Read from the code, not run |
+| 41 | Add new tasks (row 379) | A passed check stays valid after a later edit (`ui/screens/WorkflowAddTasksSheet.kt:53-83`; `ui/screens/WorkflowSheets.kt:117`, `:135`) |
+| 42 | Add new tasks (row 379) | The row for no agent reads "Keep the current assignment" (`ui/screens/WorkflowTaskActionSheet.kt:211`); the summary reads "Choose assignee later" (`ui/screens/WorkflowAddTasksSheet.kt:128`) |
+| 43 | Add new tasks (row 379) | "Draft · Autonomy OFF" is fixed text (`ui/screens/WorkflowAddTasksSheet.kt:56`, `:87`, `:130`); the server uses the project's setting for new tasks, which can leave Autonomy ON (`portal_backend/workflow_service.py:1908`; `portal_backend/project_defaults.py:103-118`) |
+| 44 | Add new tasks (row 379) | The sheet takes 200 drafts (`ui/screens/WorkflowAddTasksSheet.kt:116`); the task limit is 50 by default and the room left is not shown. "The task limit would be exceeded." comes only at the save (`portal_backend/workflow_service.py:1870-1871`) |
+| 45 | Add new tasks (row 379) | A prerequisite that is a draft with no name reads "unavailable prerequisite" in the summary (`ui/screens/WorkflowAddTasksSheet.kt:50-51`) and "Untitled task" in the list (`:92`) |
+| 46 | Add existing tasks (row 380) | The search has no loading state and no error state. "No tasks match this search." shows from the first character and after a failed search (`ui/screens/WorkflowMenuSheet.kt:312`, `:322`, `:340`). With a task picked and an empty field, the server's first five tasks are listed (`:320-325`; `portal_backend/workflow_routes.py:242-257`) |
+| 47 | Add existing tasks (row 380) | Check is on with no task picked, and the server needs one (`portal_backend/schemas/workflows.py:212`) |
+| 48 | Add existing tasks (row 380) | Each blocker of the check shows two times: in the banner and as a "• …" line (`ui/screens/WorkflowMenuSheet.kt:149`, `:456`) |
+| 49 | Add existing tasks (row 380) | "Include the whole group and review again" only adds the tasks: no check starts and the old banner stays (`ui/screens/WorkflowMenuSheet.kt:344`; `ui/screens/WorkflowSheets.kt:130`, `:164`) |
+| 50 | Add existing tasks (row 380) | The state line keeps "· Awaiting release" after the start choice is ticked (`ui/screens/WorkflowMenuSheet.kt:438-439`). "Completed: …" is the server time cut to 16 characters, not the time of the phone (`:477`) |
+| 51 | Add existing tasks (row 380) | After a refused save the passed check stays, and the confirm button is on again with the old digest |
+| 52 | Workflow membership (row 387) | The sheet lists only the workflows that the Workflows tab has loaded under its filter (`ui/screens/WorkflowSmallSheets.kt:126`). Paused workflows are listed and the server refuses them (`portal_backend/workflow_service.py:952`) |
+| 53 | Workflow membership (row 387) | A stored "not in a workflow" answer is not checked again (`ui/WorkflowsController.kt:313`). After the save the person stays on the workflow page, with no way back to the task (`ui/screens/WorkflowSheets.kt:58`, `:74`) |
 <!-- FAULTS-EDIT: add rows from the fork notes, numbered on -->
 
 ## 8. New API asks
