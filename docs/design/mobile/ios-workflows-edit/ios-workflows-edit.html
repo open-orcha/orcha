@@ -443,7 +443,6 @@ const TS_WARN = { g: "run", title: "Build the comments API", who: ["Ethan"], aut
 const TS_LOOP = { g: "review", title: "Review the API", who: ["Code Reviewer"], auto: "OFF", id: "9a1e07c2", label: "Round limit reached, waiting for the owner",
   round: ["Round 5 of 5 · Build and review", "Exits when Review the API reports Passed."], decision: "The loop reached its round limit",
   acts: [], off: [], deps: ["Build the comments API"], needed: ["Write the release notes"], routes: ["Passed → next step", "Changes needed ↺ Build the comments API (round)"] };
-const TS_NONE = { g: "cancel", title: "Draft the launch post", who: ["Informer"], auto: "ON", id: "77aa0b13", label: "Cancelled", acts: [], off: [], none: true, deps: [], needed: [], routes: [] };
 const chipList = (a) => a.length ? `<div class="chips wrap">${a.map((t) => `<span>${t}</span>`).join("")}</div>` : ln("Nothing", "q");
 function tsheet(p, t) {
   const off = t.hidden ? [...t.acts, ...(t.moreActs || []), ...t.off.map(([l]) => [l])].map(([l]) => [l.replace("…", ""), HIDDEN_REASON]) : t.off;
@@ -502,7 +501,6 @@ const STALE = "Showing the last loaded workflow data. Refresh before making chan
 const act = (t, a) => `<div class="toast ios act" role="status"><span class="tx">${t}</span><span class="ta" data-tap>${a}</span><span class="ta" role="button" aria-label="Dismiss" data-tap style="color:var(--invt)">✕</span></div>`;
 const PAUSED = "This project is paused or stopped on the laptop — resume it there to continue.";
 const hidCard = (title, was, by, o = {}) => `<div class="card"><div style="font-weight:650">${title}</div><div class="ln m">Was ${was}</div><div class="ln q">${by}</div><div class="fr">${btn("Restore", "", o.off)}</div>${o.reason ? ln(o.reason, "q") : ""}</div>`;
-const hidTab = (inner, o = {}) => ({ nav: nav("Workflows", "Hidden workflows"), body: inner, tabs: "Workflows", overlay: o.overlay || "" });
 
 /* ---------- board 2: the workflow page ---------- */
 const moreBtn = (off) => `<span class="ib" role="button" aria-label="More workflow actions" data-tap>${I.more}</span>`;
@@ -522,20 +520,16 @@ const bracket = (name, sentence, done, max, rows) => `<div class="brk"><div styl
 const LOOP = bracket("Build and review", "Round 2 of 5 · exits when Review the API reports Passed · then asks Kedar", 1, 5, T_BUILD + T_REVIEW);
 const taskList = () => T_PLAN + LOOP + T_NOTES;
 const page = (inner, o = {}) => ({ nav: pageNav(o.title), body: inner, tabs: "Workflows", overlay: o.overlay || "", scroll: o.scroll });
-const READONLY = "Only this workflow’s owner can make these changes.";
 
 /* ---------- board 2: Route, Review, Activity ---------- */
 const ROUTE_NOTE = "Routes and the repeat group were set when this workflow was created. Drawing the graph stays on the laptop.";
 const routeTop = (mode = "List") => `${ln(ROUTE_NOTE, "q")}<div class="fr">${btn("List", mode === "List" ? "pr" : "")}${btn("Graph", mode === "Graph" ? "pr" : "")}</div>`;
 const rcard = (g, title, dep, routes = []) => `<div class="rc" data-tap><div class="rt2">${sg(g)}<span>${title}</span></div>${ln(dep, "m")}${routes.map((r) => ln(r, "m")).join("")}</div>`;
-const routeCards = () => rcard("done", "Write the API plan", "Needed by Build the comments API") + rcard("run", "Build the comments API", "Depends on Write the API plan · Needed by Review the API") + rcard("wait", "Review the API", "Depends on Build the comments API · Needed by Write the release notes", ["Passed → next step", "Changes needed ↺ Build the comments API (round)", "Unclear → ask the owner"]) + rcard("wait", "Write the release notes", "Depends on Review the API");
 const round = (n, outcome, tone, lines, extra = "") => `<div class="rc"><div class="rt2"><b>Round ${n}</b>${outcome ? tag(outcome, tone) : ""}</div>${lines.map((l, i) => ln(l, l.startsWith("Files:") ? "q" : "m")).join("")}${extra}</div>`;
 const R1 = (o = {}) => round(1, "changes requested", "wa", ["Review: Review the API · revision 1", "Reviewed: Build the comments API · revision 1", "Files: v1 · 51c0de77", "Correction: Build the comments API"], o.resolved ? ln("Resolved by owner decision: Accepting the remaining notes.", "m") : o.resolve ? `<div class="fr rsv">${o.frozen ? '<span class="bt gh" aria-disabled="true" style="color:var(--mu)">Resolve findings by owner decision…</span>' : btn("Resolve findings by owner decision…", "gh")}</div>` : "");
 const RN = (n, extra = "") => round(n, "changes requested", "wa", [`Review: Review the API · revision ${n}`, `Reviewed: Build the comments API · revision ${n}`, "Correction: Build the comments API"], extra);
-const R2 = round(2, "accepted", "ok", ["Review: Review the API · revision 2", "Reviewed: Build the comments API · revision 2", "Files: v2 · 9f3a1c0b, v1 · 51c0de77"]);
 const reviewHead = (o = {}) => `<div style="font-weight:650;margin-bottom:8px">Round limit 5 · used ${o.used === undefined ? 2 : o.used}</div>${o.limit ? banner("wa", "Limit reached — no new starts") : ""}<div class="fr">${btn("Record review outcome", "", o.off)}</div>${o.reason ? ln(o.reason, "q") : ""}`;
 const arow = (who, ai, line1, line2, age) => `<div class="arow"><span class="av${ai ? " ai" : ""}" aria-hidden="true">${who[0]}</span><div class="bd"><div>${line1}</div>${line2 ? ln(line2, "m") : ""}</div><span class="ag">${age}</span></div>`;
-const actRows = () => arow("Code Reviewer", true, "Code Reviewer · Review round recorded · Review the API", "Needs a second look", "12m") + arow("Kedar", false, "Kedar · Task released · Build the comments API", "", "3h") + arow("Ethan", true, "Ethan · Task started · Build the comments API", "", "3h") + arow("Kedar", false, "Kedar · Workflow started", "", "1d");
 
 /* ---------- board 2: the route graph (read-only) ---------- */
 const GN = [["Write the API", "plan", "Accepted"], ["Build the comments", "API", "Running"], ["Review the API", "", "Waiting for Build the co…"], ["Write the release", "notes", "Waiting for Review the API"]];
@@ -552,11 +546,9 @@ const evSet = (cur, st, tone, rev, items, missing) => `<div class="rec" style="m
 const EV1 = evSet(true, "Saved", "ok", "Work revision 3 · result 2", ["result summary · v2 · 9f3a1c0b · worker submission · Ethan", "file changes · v2 · 77b0c1d4 · worker submission · Ethan"]);
 const EV0 = evSet(false, "Superseded", "", "Work revision 2 · result 1", ["result summary · v1 · 0a9d5e11 · worker submission · Ethan", "log excerpt · v1 · 5d20b7aa · worker terminal · Ethan · incomplete"]);
 const evSheet = (inner) => ({ nav: nav("Workflows", "Ship comments on tasks"), body: "", tabs: "Workflows", overlay: bigSheet(`<div class="hd2">${sg("run")}<div class="h2">Build the comments API</div></div><div class="st2 ev">Saved evidence</div>${inner}${st2("Discussion")}<div class="card stub" style="margin:0">Discussion (board task-discussion)</div>`, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>` }) });
-const evRefresh = '<span class="lnk sm2">Refresh evidence</span>';
 
 /* ---------- shared: the check-then-confirm sheet of every action (row 355) and the save notice (row 356) ---------- */
 const UNCLEAR = "We did not get a reply. Check saved result, or retry the same request.";
-const NO_RESULT = "Orcha has no saved result for this change yet. Retry the same request, or refresh.";
 const opNotice = (kind, label, msg) => kind === "sending" ? banner("in", `Saving… keep this screen open. (${label})`) : kind === "unclear" ? banner("wa", msg || UNCLEAR) + `<div class="fr">${btn("Check saved result")}${btn("Retry same request")}</div>` : kind === "refused" ? banner("da", msg || "Orcha refused this change.", "Dismiss") : "";
 /* actSheet(title, o): o.desc text under the bar; o.content fields, pickers, impact card (html); o.check undefined (the action has no check) | "idle" | "checking" | "passed" | "error" (+ o.checkErr); o.checkLabel; o.checkedNote;
    o.op "sending" | "unclear" | "refused" (+ o.opMsg); o.confirm label; o.danger; o.off + o.hint (a required field is missing); o.stale; o.alert (the second question of a danger action is open); o.scroll */
@@ -583,7 +575,6 @@ const overPage = (overlay, o = {}) => ({ nav: pageNav(o.title), body: "", tabs: 
 
 /* ---------- board 3: discussion in the task sheet (row 349) ---------- */
 const c3_msg = (who, body) => `<div class="rec" style="margin-bottom:6px;padding:8px"><span class="t2">${who}</span><span style="font-size:1.15em;color:var(--tx);overflow-wrap:anywhere">${body}</span></div>`;
-const C3_MSGS = c3_msg("Ethan", "The delete route now checks the author. I added the test for an empty comment.") + c3_msg("Code Reviewer", "I will read revision 3 next.") + c3_msg("Kedar", "Good. Keep the limit of one picture.");
 const c3_send = (draft, o = {}) => `<div class="c3-snd">${fld("Message", draft)}<div class="fr">${btn(o.sending ? "Sending…" : "Send", "", o.sending || !draft)}</div></div>`;
 const c3_disc = (inner, sc) => ({ nav: nav("Workflows", "Ship comments on tasks"), body: "", tabs: "Workflows", overlay: bigSheet(`<div class="hd2">${sg("run")}<div class="h2">Build the comments API</div></div><div class="st2">Saved evidence</div><div class="card stub" style="margin:0">Saved evidence (board task-evidence)</div><div class="st2 dc">Discussion</div>${inner}${ln(AUTH_OFF, "m")}`, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>`, scroll: sc || ".st2.dc" }) });
 
@@ -593,25 +584,17 @@ const C3_STALE = "Showing the last loaded workflow. Refresh before making change
 I.refresh = S('<path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16.2 3.6v3.2H13"/>');
 const c3_bar = (o = {}) => `<div class="nb"><span class="bk">‹ ${o.back || "Workflows"}</span><b>4bc609be</b><span class="sp"></span><span class="ib" role="button" aria-label="Task actions" data-tap>${I.more}</span></div>`;
 const c3_head = (o = {}) => `<div class="ln q">openorcha › 4bc609be</div><div class="h2" style="margin:2px 0 4px">Build the comments API</div><div class="mr" style="margin-top:0">${sg(o.g || "run")}<span>${o.st || "In progress"}</span><span>·</span>${av("Ethan")}<span>Ethan</span><span>· 3h</span></div>`;
-const c3_crumb = `<span class="lnk sm2" role="button" data-tap>Back to Ship comments on tasks</span>`;
 /* the section "Workflow": o.label state line, o.blockers, o.warning, o.release, o.acc acceptance line, o.stale, o.norow (this task is not found in the workflow) */
 const c3_wf = (o = {}) => `<div class="st2 wfs" style="margin-top:12px">Workflow</div><div class="card" style="margin:0 0 4px"><div style="display:flex;align-items:center;gap:6px"><span class="lnk c3-wn" role="button" data-tap>Ship comments on tasks</span><span class="ib c3-rf" role="button" aria-label="Refresh workflow" data-tap>${I.refresh}</span></div>${o.stale ? banner("wa", C3_STALE) : ""}${o.norow ? "" : ln((o.label || "Running") + (o.stale ? " (last loaded)" : ""), "m") + (o.blockers || []).map((b) => ln("• " + b, "m")).join("") + (o.warning ? `<div class="ln" style="color:var(--wa);font-size:.87em">${o.warning}</div>` : "") + (o.release ? ln("Can be released from " + o.release, "m") : "") + ln(o.acc || "Not accepted yet", "m")}${ln(C3_LINE, "q")}<div class="fr c3-otc">${btn("Open task controls", "pr")}</div></div>`;
 const c3_rest = (t = "Description, Done when, Properties, Autonomy and QA, Depends on, Deliverables, Quality, Activity and Runs: as today") => `<div class="card stub" style="margin:12px 0 0">${t}</div>`;
 const c3_cmp = `<div class="c3-cmp"><span class="fld" style="flex:1;margin:0"><span class="ph2">Comment</span></span></div>`;
-const c3_page = (inner, o = {}) => ({ nav: c3_bar(o), body: inner, tabs: o.tab || "Workflows", bar: o.cmp === false ? "" : c3_cmp, overlay: o.overlay || "", scroll: o.scroll === undefined ? ".ax .wfs" : o.scroll });
 const c3_menu = (items) => `<div class="menu" style="top:98px">${items.map(([t, c]) => `<span${c === "de" ? ' style="color:var(--sysred)"' : ""} data-tap>${t}</span>`).join("")}</div>`;
 const c3_verify = `<div class="card" style="margin:12px 0 0"><div style="font-weight:650">Awaiting your verification</div><span class="lnk sm2">See full review</span><div class="fr">${btn("Reject…")}${btn("Accept", "pr")}</div></div>`;
 
 /* ---------- board 3: a workflow link in a message (row 388) ---------- */
 const c3_chip = (t) => `<span class="c3-chip" role="link" data-tap>↗ ${t}</span>`;
 const c3_bub = (who, body) => `<div class="arow"><span class="av ai" aria-hidden="true">${who[0]}</span><div class="bd"><div class="ln q" style="margin:0">${who} · 12m</div><div>${body}</div></div></div>`;
-const c3_thread = (inner) => ({ nav: `<div class="nb"><span class="bk">‹ 4bc609be</span><b>Thread</b><span class="sp"></span></div>`, body: inner, tabs: "Home", bar: c3_cmp });
 /* ---------- part b4a: rows 355, 356, 361 ---------- */
-const a4_PAUSE = { desc: "No new tasks start while paused. Running work continues and is not stopped.", confirm: "Pause new starts" };
-const a4_CANCEL = { desc: "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone.", confirm: "Cancel workflow", danger: true };
-const a4_pause = (o = {}) => overPage(actSheet("Pause new starts", { ...a4_PAUSE, content: reason("Reason (optional)", o.text || ""), check: "idle", ...o }) + (o.toast ? toast(o.toast) : ""));
-const a4_cancel = (o = {}) => overPage(actSheet("Cancel workflow", { ...a4_CANCEL, content: reason("Reason", o.text || "") + (o.check === "passed" ? impact({ counts: "2 ready · 1 blocked", kept: 3, stop: "Ethan" }) : ""), check: "idle", ...o }));
-const a4_OFFLINE = "Could not reach Orcha. Check your connection and try again.";
 const a4_head = (o = {}) => o.paused ? pageHead({ ...o, primary: "Resume workflow" }).replace("<span>Active</span>", "<span>Paused</span>").replace(sg("run"), sg("ready")) : pageHead(o);
 const a4_page = (mid, o = {}) => page(a4_head(o) + mid + PILLS() + taskList(), { overlay: o.toast ? toast(o.toast) : "", scroll: o.scroll });
 /* the Workflow actions sheet: one row for each action; a row that is off shows its reason and is not a button */
@@ -621,13 +604,6 @@ const a4_item = ([label, why, danger]) => why ? `<div class="row dis" aria-disab
 /* a4_menu(main, why, o): the list without the action that is the main button; why = { label: reason } or (label) => reason; o.hidden swaps Hide for Restore */
 const a4_menu = (main, why = {}, o = {}) => overPage(bigSheet(a4_ALL.map((g) => g.filter((l) => l !== main)).filter((g) => g.length).map((g, i) => `<div class="list a4-g a4-g${i + 1}">${g.map((l) => { const lab = o.hidden && l === "Hide workflow…" ? "Restore workflow…" : l; return a4_item([lab, typeof why === "function" ? why(lab) : why[l], l === "Cancel workflow…"]); }).join("")}</div>`).join(""), { title: "Workflow actions", scroll: o.scroll }), { title: o.title });
 /* ---------- board 4, part b: Review start, Pause, Resume, Cancel, Hide, Restore (rows 357-360) ---------- */
-const b4_START_DESC = "Review start releases the prepared tasks below. Dependencies, holds and task autonomy still apply; nothing else starts.";
-const b4_PAUSE_DESC = "No new tasks start while paused. Running work continues and is not stopped.";
-const b4_RESUME_DESC = "New starts are allowed again. Holds, dependencies and owner decisions stay in place.";
-const b4_CANCEL_DESC = "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone.";
-const b4_HIDE_DESC = "Hidden workflows leave the main list. Nothing is deleted; you can restore it from Hidden workflows.";
-const b4_RESTORE_DESC = "Restore puts this workflow back in the main list.";
-const b4_OWNER = "Only this workflow’s owner can make this change.";
 const b4_NET = "Could not reach Orcha. Check your connection and try again.";
 const b4_TURNS = ln("Agent turns 0 of 40. Change the allowance in Workflow settings.", "m");
 const b4_OPT = (v) => reason("Reason (optional)", v || "");
@@ -644,18 +620,10 @@ const b4_startBody = (v, o = {}) => {
   const imp = impact({ tasks: v === "ok" ? all.slice(0, 1) : none ? all.slice(1, 2) : all });
   return `<div class="st2 b4-tr" style="margin-top:10px">Tasks to release</div>${picks}${first || none ? '<span class="lnk sm2 b4-rm" role="button" data-tap>Remove unavailable selections</span>' : ""}${imp}${b4_TURNS}${b4_OPT(o.reason)}`;
 };
-const b4_startFirst = ln("Check to see which tasks this releases.", "q") + b4_TURNS + b4_OPT();
 const b4_STUB = '<div class="card stub">Workflow page: see the Workflows design page, board "page"</div>';
 const b4_saved = (text, title) => page(b4_STUB, { overlay: toast(text), title });
-const b4_cf = (p) => (p.ax ? ".fr.cf" : "");
-const b4_HCOUNT = ln("4 tasks · 0 running", "m");
 /* Hide is only for a completed or cancelled workflow with no open worker turn (workflow_service.py:965-972, :3736-3750): the sheets of board hide-restore are on the page of the completed workflow "Old pricing page" */
-const b4_HID = { title: "Old pricing page" };
 /* the server's blocker workflow_hidden (workflow_service.py:3732-3735) is in each check of a hidden workflow: the Hide check of a workflow that another person hid after this page was read (can_hide false), and each Restore check (can_restore true, :3760) */
-const b4_GONE_MSG = "This workflow is already hidden.";
-const b4_HCOUNT_GONE = b4_HCOUNT + ln("• " + b4_GONE_MSG, "m");
-const b4_afterHide = () => wfTab(wfTop({ filter: "Completed", count: "2 of 8 loaded" }).replace("Completed 3", "Completed 2").replace("All 9", "All 8") + wfCard(WF.done) + wfCard(WF.done2), { overlay: act("Workflow hidden", "Restore") });
-const b4_CIMP = impact({ counts: "1 completed · 1 in progress · 2 pending", kept: 1, stop: "Ethan" });
 /* ---------- board 4, part 3: task action sheets (rows 362-365) ---------- */
 const c4_D = {
   prepare: "Set what done means and who does it. Preparing does not start the task; Review start releases prepared tasks.",
@@ -676,32 +644,12 @@ const c4_sheet = (title, k, task, o = {}) => overPage(actSheet(title, { desc: `$
 /* back on the task sheet after a save, with the notice over it */
 const c4_saved = (p, t, text) => { const f = tsheet(p, t); f.overlay += `<div class="toast ios c4-low" role="status">${text}</div>`; return f; };
 const c4_DONE_WHEN = "The notes list each change of the comments feature in plain words.";
-const c4_prep = (o = {}) => c4_sheet("Prepare task", "prepare", c4_NOTES, { content: fld("Done when", o.dw === undefined ? c4_DONE_WHEN : o.dw, { ta: true }) + c4_pick("Assignee", o.who === undefined ? "Informer" : o.who), ...o });
-const c4_hold = (o = {}) => c4_sheet("Put on hold", "hold", c4_NOTES, { content: reason("Reason", o.r === undefined ? "Waiting for the legal review" : o.r), ...o });
-const c4_HOLDS = (a = true, b = true) => `<div class="c4-lb">Holds to release</div>` + list([c4_tick("Start hold", a), c4_tick("Human hold: Waiting for the legal review", b)]);
-const c4_rel = (o = {}) => c4_sheet("Release holds", "release", c4_NOTES, { content: c4_HOLDS(o.a !== false, o.b !== false) + fld("Reason (optional)", o.r || "") + (o.imp || ""), ...o });
-const c4_IMP_OK = impact({ counts: "1 waiting for prerequisites", tasks: [[c4_NOTES, "waiting for prerequisites", "", [["Waiting for Review the API.", "m"]]]] });
-const c4_IMP_NO = impact({ counts: "1 refused", tasks: [[c4_NOTES, "refused", "da", [["A project owner may release only their own safety hold.", "da"]]]] });
-const c4_stop = (o = {}) => c4_sheet("Stop this task", "stop", c4_BUILD, { danger: true, content: reason("Reason", o.r === undefined ? "The plan changed" : o.r), ...o });
-const c4_again = (o = {}) => c4_sheet("Send stop again", "reissue", c4_BUILD, { content: reason("Reason", o.r === undefined ? "The worker did not answer the first stop" : o.r), ...o });
-const c4_lost = (o = {}) => c4_sheet("Release lost worker", "lost", c4_BUILD, { danger: true, content: reason("Reason", o.r === undefined ? "The laptop was restarted" : o.r) + list([c4_tick("I understand the worker may still be running", o.tick)]) + (o.wait ? ln(o.wait, "q") : ""), ...o });
-const c4_retry = (o = {}) => c4_sheet(o.title || "Retry task", "retry", c4_BUILD, { content: reason("Reason", o.r === undefined ? "The stop is done. Start again with the new plan." : o.r) + c4_pick("Reassign for this attempt (optional)", o.who === undefined ? "Ethan" : o.who, true), ...o });
 /* task sheets these actions open from and go back to */
 const c4_TS_DRAFT = { g: "ready", title: c4_NOTES, who: [], auto: "ON", id: "c07d11aa", label: "Draft", blockers: ["Prepare this task first."], acts: [["Prepare task…", ""]], moreActs: [["Edit prerequisites…", ""]], off: [], deps: ["Review the API"], needed: [], routes: [] };
 const c4_TS_PREP = { ...c4_TS_DRAFT, g: "wait", who: ["Informer"], label: "Waiting for Review the API", blockers: ["Waiting for Review the API."], acts: [["Prepare task…", ""]], moreActs: [["Put on hold…", ""], ["Edit prerequisites…", ""]] };
-const c4_TS_STOPPING = { g: "run", title: c4_BUILD, who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Stopping - stopped by owner", release: "Release lost worker becomes available at 14:05.", acts: [], moreActs: [["Send stop again…", ""]], off: [["Stop this task", "A stop has already been requested. Use Send stop again if needed."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
-const c4_TS_AVAIL = { ...TS_LOST, label: "Worker ended, stop not confirmed - release available", acts: [["Stop this task…", "dg"], ["Release lost worker…", "dg"]], moreActs: [], off: [["Send stop again", "There is no pending stop request."]] };
-const c4_TS_GATE = { g: "wait", title: c4_BUILD, who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Stopped by owner · owner decides", acts: [["Retry task…", ""]], moreActs: [["Put on hold…", ""]], off: [["Stop this task", "There is no running worker to stop."], ["Edit prerequisites", "This task has already started."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
 const c4_OWNER = "Only this workflow’s owner can make this change.";
 /* ---------- board 5, rows 371-375: Home decision row, review outcome, resolve findings, finish, accept ---------- */
 const b5_sec = (t, n) => `<div class="sec">${t}${n === undefined ? "" : `<span class="n">${n}</span>`}</div>`;
-const b5_OB_LIMIT = "“Build and review” used all 5 rounds and the last review reported “changes_requested”. No round 6 was started. Nothing is lost: every round’s work and review is kept.";
-const b5_OB_STALL = "“Build and review” is paused: round 3 brought back the same findings on unchanged work, so another round would likely repeat them.";
-const b5_OB_MISS = "Review the API was accepted without an outcome, so Orcha did not guess what comes next.";
-const b5_OB_ASK = "Review the API reported “unclear”, and its rule asks you what happens next.";
-const b5_decide = (text, wf) => row(text, wf, tag("Decide", "wa"), { lead: gl("err") }).replace('class="row"', 'class="row b5-dec"');
-const b5_plan = () => row("Add the comment box to the task page", "", tag("Plan", "wa") + '<span class="b5-ag">12m</span>', { lead: sg("review") });
-const b5_verify = () => row("Fix the pairing timeout", "", tag("Verify", "ok") + '<span class="b5-ag">1h</span>', { lead: sg("review") });
 const b5_home = (rows, n, scroll) => ({ nav: rootBar({ plus: false }), tabs: "Home", badge: n || undefined, scroll,
   body: `<div class="card stub">Workspace brief and Quality (no change)</div>${b5_sec("Needs you", n)}${rows.length ? list(rows) : '<div class="b5-quiet">Nothing needs you right now.</div>'}${b5_sec("Active work", 2)}<div class="card stub">Active work (no change)</div>` });
 /* one choice line: radio (default) or tick box; the whole line is the button */
@@ -711,8 +659,6 @@ const b5_TASKS = ["Write the API plan", "Build the comments API", "Review the AP
 const b5_RO_DESC = "The review outcome records findings. Acceptance of the delivered report is a separate action. Corrections and follow-up reviews use fresh tasks.";
 const b5_RO_PAIR = "Two fresh tasks will be requested as one change, subject to workflow limits. Existing reviews are not reopened. Goal acceptance will need review again. This does not finish the workflow.";
 const b5_RO_ONE = "Record the outcome without adding tasks. Goal acceptance will need review again. This does not finish the workflow.";
-const b5_RO_PICK = "Choose the review task, the task it reviewed and its current saved evidence.";
-const b5_RO_BOTH = "Give both new tasks a title, completion criteria and assignee.";
 const b5_task = (legend, c, note, v) => `${b5_h(legend, c)}${fld("Title", v ? v[0] : "")}${fld("Done when", v ? v[1] : "", { ta: true })}<div class="lbl">Assignee</div>${["Code Reviewer", "Ethan", "Informer"].map((a) => b5_ch(a, v && v[2] === a)).join("")}${ln(note, "q")}`;
 function b5_ro(o = {}) {
   const out = o.outcome || "Changes requested";
@@ -728,13 +674,9 @@ function b5_ro(o = {}) {
   }
   return overPage(actSheet("Record review outcome", { desc: b5_RO_DESC, content: c, check: o.check || "idle", checkErr: o.checkErr, checkedNote: o.pair ? b5_RO_PAIR : b5_RO_ONE, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, scroll: o.scroll }));
 }
-const b5_reviewPage = (inner, o = {}) => page(pageHead(o.head) + PILLS("Review") + inner, { overlay: o.toast ? toast(o.toast) : "", scroll: o.scroll });
 /* row 373 */
-const b5_RF_DESC = "Records that you closed the open review findings without another round. The findings stay in Review history beside your reason.";
-const b5_rf = (o = {}) => overPage(actSheet("Resolve findings by owner decision", { desc: b5_RF_DESC, content: fld("Reason (shown in Activity)", o.why || "", { ta: true }), check: o.check || "idle", checkErr: o.checkErr, confirm: "Resolve findings", off: o.off, hint: "Write the reason first.", stale: o.stale, op: o.op, opMsg: o.opMsg }));
 /* row 374 */
 const b5_FIN_DESC = "Finishing closes the workflow once every required task and the goal are accepted.";
-const b5_OWNER_ONLY = "Only this workflow’s owner can make this change.";
 const b5_link = (t) => `<span class="lnk sm2" role="button" data-tap>${t}</span>`;
 function b5_fin(o = {}) {
   const all = o.all, no = o.reasonNo;
@@ -744,10 +686,8 @@ function b5_fin(o = {}) {
   c += `<div class="b5-res" style="margin-top:10px">${o.blockers ? o.blockers.map((b) => ln("• " + b, "m")).join("") : o.check === "passed" ? ln("Every required task and the goal are accepted.", "sm") : ln("Check to confirm the workflow can finish.", "q")}</div>`;
   return actSheet("Finish checklist", { desc: b5_FIN_DESC, content: c, check: o.check || "idle", checkErr: o.blockers ? o.blockers.join("<br>") : o.checkErr, stale: o.stale, op: o.op, opMsg: o.opMsg, scroll: o.scroll });
 }
-const b5_BLOCK = ["Every required task must have its current work accepted.", "Accept every current objective and its evidence.", "Accept the current goal and its evidence."];
 /* row 375 */
 const b5_ACC_DESC = "This records acceptance against the selected task revisions and exact saved file versions. It does not finish the workflow.";
-const b5_ACC_FILL = "Explain the decision and select the current saved evidence before reviewing.";
 function b5_acc(o = {}) {
   const n = o.picks || 0;
   let c = o.goal ? ln(GOAL, "t2") : '<div style="font-weight:650">Comments work on the web</div>' + ln("A person can add, change and delete a comment in the portal.", "m");
@@ -759,15 +699,11 @@ function b5_acc(o = {}) {
   return actSheet(o.goal ? "Accept goal" : "Accept objective", { desc: b5_ACC_DESC, content: c, check: o.check || "idle", checkErr: o.checkErr, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, scroll: o.scroll });
 }
 /* ---------- board 5a (rows 366-370): needs-your-input strip, plan approval, result review, owner decision ---------- */
-const a5_PILLS = seg(["Tasks 4", "Route", "Review 5/5", "Activity"], "Tasks");
 const a5_OB = "“Build and review” used all 5 rounds and the last review reported “Changes needed”. No round 6 was started. Nothing is lost: every round’s work and review is kept.";
 const a5_ownerBar = (owner, decide) => `<div class="a5-ob">${banner("wa", (owner ? "Needs you. " : "Waiting for Kedar. ") + a5_OB, owner && decide !== false ? "Decide…" : "")}</div>`;
 const a5_strip = (n, open) => `<div class="a5-strip">${banner("in", `${n} need your input`, open ? "Close" : "View")}</div>`;
 const a5_item = (kind, title, line2) => `<div class="a5-it" role="button" data-tap>${tag(kind)}<div class="bd"><div>${title}</div>${line2 ? ln(line2, "m") : ""}</div></div>`;
-const a5_IT = [a5_item("Owner decision", "Review the API"), a5_item("Finished work", "Draft the launch post", "from Informer · 12m"), a5_item("Plan approval", "Translate the release notes", "from Ethan · 3h")];
 const a5_openList = (n, items) => `<div class="a5-lh"><div class="h2 a5-h" role="heading">${n} need your input</div>${ln("Workflow questions are not available on this server. Questions stay in the Requests tab.", "q")}</div>${items.join("")}`;
-const a5_rows = () => T_PLAN + bracket("Build and review", "Round 5 of 5 · exits when Review the API reports Passed · then asks Kedar", 4, 5, trow("done", "Build the comments API", "Accepted · Round 5", [["Autonomy OFF"]], "Ethan") + trow("review", "Review the API", "Round limit reached, waiting for the owner · Round 5", [["Autonomy OFF"]], "Code Reviewer")) + trow("wait", "Write the release notes", "Waiting for the owner's loop decision", [["Autonomy ON"]], null);
-const a5_pg = (o = {}) => pageHead(o.frozen ? { frozen: true } : {}) + (o.stale ? banner("wa", STALE, "Retry") : "") + (o.bar === false ? "" : a5_ownerBar(o.owner !== false, !o.frozen)) + (o.n ? a5_strip(o.n, o.open) : "") + (o.open ? a5_openList(o.n, o.items || a5_IT) : a5_PILLS + a5_rows());
 
 /* the plan approval sheet the iPhone app has today (ApprovalSheets.swift:5), opened from the strip */
 I.a5chk = S('<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><path d="M6.6 10.2l2.2 2.2 4.6-4.8"/>');
@@ -824,15 +760,11 @@ const a5_review = (o = {}) => {
   const confirm = dec === "reject" ? "Request changes" : dec === "outcome" ? "Report " + (o.pick === undefined ? "outcome" : a5_ON[o.pick]) : "Accept result";
   return overPage(a5_sheet(title, { desc: a5_RDESC, content: c, check: o.check || "idle", checkLabel: "Review decision", axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, checkErr: o.checkErr, confirm, danger: dec === "reject", off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, scroll: o.scroll }));
 };
-const a5_PV_BACK = [["Sends the work back to Build the comments API for round 3 of Build and review."], ["Repeats: Build the comments API, Review the API", "m"], ["Becomes stale: Write the release notes. A late result cannot satisfy the new round.", "wa"], ["Rounds remaining: 3", "m"]];
-const a5_PV_LIMIT = [["The loop Build and review reached its round limit; the owner decides what happens next."], ["Rounds remaining: 0", "m"], ["The round limit blocks another round; the owner decides.", "wa"]];
 
 /* owner decision (row 370) */
 const a5_rc = (head, lines) => `<div class="imp"><div class="it">${head}</div>${lines.map((l) => ln(l, "m")).join("")}</div>`;
 const a5_opt = (on, label, cons, danger) => `<div class="a5-rd cd" role="radio" aria-checked="${!!on}" data-tap>${cb(on, true)}<div class="bd"><div${danger ? ' class="de"' : ""}>${label}</div>${ln(cons, "m")}</div></div>`;
 const a5_step = (n, o = {}) => `<div class="a5-st"><span class="lb">More rounds</span>${btn("−", "", n <= 1)}<b>${n}</b>${btn("+", "", o.max)}</div>`;
-const a5_AGENTS = ["Andrew", "Code Reviewer", "Ethan", "Informer", "Kedar"];
-const a5_pick = (on) => `<div class="st2 a5-ag">Assign Build the comments API to</div>` + a5_AGENTS.map((a) => a5_rd(a === on, a)).join("");
 const a5_STOP = (n) => ["Stop the loop", n ? `Keeps all ${n} rounds. Later steps that depend on the loop are not needed.` : "Keeps the finished work. Later steps that depend on the loop are not needed.", true];
 const a5_ACC = (n) => ["Accept the work as it is and move on", `Records that you overrode the round-${n} review. The original “Changes needed” stays in history beside your decision.`];
 const a5_LIMIT = (n = 2) => ({ title: "The loop reached its limit. What should happen?", desc: "Build and review · 5 of 5 rounds used · last outcome: Changes needed (round 5) · 2 unresolved findings",
@@ -841,8 +773,6 @@ const a5_LIMIT = (n = 2) => ({ title: "The loop reached its limit. What should h
 const a5_STALL = (o = {}) => ({ title: "The loop stopped making progress. What should happen?", desc: "Build and review · 3 of 5 rounds used · last outcome: Changes needed (round 3) · 2 unresolved findings",
   block: `<div style="font-weight:650;margin:8px 0 4px">Why Orcha paused: rounds 2 and 3 side by side</div>` + a5_rc("Round 2 · Changes needed", o.reading ? ["Reading the round…"] : a5_FIND) + a5_rc("Round 3 · Changes needed", ["The work it reviewed did not change since round 2.", ...a5_FIND]),
   opts: [["Resume with guidance for the worker", "Round 4 starts with the same findings and your note. Rounds remaining: 2."], ["Reassign Build the comments API and resume", "Pick who does Build the comments API in round 4. The review step stays the same."], a5_ACC(3), a5_STOP(3)] });
-const a5_PICKOPT = ["Choose the outcome", "Your choice takes that outcome's rule, as if the step had reported it."];
-const a5_outPick = (on) => `<div class="st2 a5-op">Outcome</div>` + ["Approved → next step", "Needs edits → Draft the launch post"].map((t, i) => a5_rd(i === on, t)).join("");
 const a5_decide = (d, o = {}) => overPage(a5_sheet(d.title, { desc: d.desc, content: (d.block || "") + `<div class="a5-os">${d.opts.map(([l, c, dg], i) => a5_opt(i === (o.sel || 0), l, c, dg)).join("")}</div>` + (o.extra || "") + `<div class="a5-nt">${fld(o.noteLabel || "Reason (shown in Activity)", o.note || "", { ta: true })}</div>`,
   confirm: o.confirm, danger: o.danger, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, scroll: o.scroll }));
 /* ---------- E1: create a workflow (rows 350 to 354) ---------- */
@@ -958,7 +888,7 @@ const e3_lnk = (t, cls = "") => `<div class="e3-lk ${cls}"><span class="lnk" rol
 const e3_draft = (n, d = {}) => `<div class="card e1-c e3-d e3-d${n}"><div class="e1-mi">Draft · Autonomy OFF</div>${fld(`New task ${n}`, d.title)}${fld("Done when", d.done, { ta: true })}<div class="c4-lb">Assignee</div>${list(["Keep the current assignment", ...e3_AG].map((a, i) => e1_radio(a, d.who ? a === d.who : i === 0)))}<div class="c4-lb e3-dp">Depends on</div>${(d.deps || e3_WT.map((t) => [t])).map(([t, on, why]) => e1_dep(t, on, why)).join("")}${fld("Instructions (optional)", d.inst, { ta: true })}${d.locked ? `<div class="e3-lk e3-rm"><span class="e3-off" aria-disabled="true">Change dependents first</span></div>` : e3_lnk(`Remove new task ${n}`, "e3-rm")}</div>`;
 const e3_sumLine = (d) => `• ${d.title || "Untitled task"} — Draft · Autonomy OFF · Start hold · ${d.who || "Choose assignee later"}. ${d.after ? `Starts after ${d.after} is accepted.` : "No prerequisites."}`;
 const e3_sum = (ds, n) => `<div class="e3-sum">${ln(`${n || ds.length} new task${(n || ds.length) === 1 ? "" : "s"} will join this workflow atomically. Existing progress may decrease as scope grows; goal acceptance will need review.`, "t2")}${ds.map((d) => ln(e3_sumLine(d), "t2")).join("")}</div>`;
-const e3_new = (ds, o = {}) => overPage(actSheet("Add new tasks", { desc: o.wf ? e3_D_OFF : e3_D_ON, confirm: "Confirm task addition", check: "idle", ...o, content: `<div class="c4-c">${ds.map((d, i) => e3_draft(i + 1 + (o.from || 0), d)).join("")}${o.noAdd ? "" : e3_lnk("Add task summary", "e3-add")}${ds.length ? e3_sum(o.sum || ds, o.n) : ""}</div>` }), { title: o.wf });
+const e3_new = (ds, o = {}) => overPage(actSheet("Add new tasks", { desc: o.wf ? e3_D_OFF : e3_D_ON, confirm: "Confirm task addition", check: "idle", ...o, scroll: o.scroll || ((o.check && o.check !== "idle") || o.op ? ".fr.cf" : undefined), content: `<div class="c4-c">${ds.map((d, i) => e3_draft(i + 1 + (o.from || 0), d)).join("")}${o.noAdd ? "" : e3_lnk("Add task summary", "e3-add")}${ds.length ? e3_sum(o.sum || ds, o.n) : ""}</div>` }), { title: o.wf });
 const e3_A = { title: "Add comment reactions", done: "A person can add and remove a reaction on a comment.", who: "Ethan", after: "Build the comments API", locked: true, deps: [[e3_WT[0]], [e3_WT[1], true], [e3_WT[2]], [e3_WT[3]], ["Test comment reactions", false, "Would create a cycle"]] };
 const e3_B = { title: "Test comment reactions", done: "Each reaction is tested on the phone and on the web.", after: "Add comment reactions", deps: [...e3_WT.map((t) => [t]), ["Add comment reactions", true]] };
 const e3_A0 = { ...e3_A, deps: e3_A.deps.map(([t, on, why]) => [t === "Test comment reactions" ? "Untitled task" : t, on, why]) };
@@ -978,7 +908,7 @@ const e3_grp = (n, start) => `${n} task${n === 1 ? "" : "s"} in the connected gr
 const e3_prev = (o) => `<div class="imp e3-pv"><div class="it">Review the complete task group</div>${ln(e3_grp(o.tasks.length, o.start), "m")}${o.tasks.map(([t, st, x = {}]) => `<div class="e3-pt"><div>${t}</div>${ln(st, "m")}${x.hold ? ln("Hold retained: " + x.hold, "m") : ""}${x.fin ? ln("This finished task needs explicit review of its exact saved result before import.", "m") : ""}${x.start ? e3_pk(`Start this task when it is ready: ${t}`, x.start === "na" ? "Starting this task from import is unavailable in this preview." : "", x.start === "on", x.start === "na") : ""}</div>`).join("")}${(o.blockers || []).map((b) => ln("• " + b, "m")).join("")}${o.missing ? ln(`Adding your selection also requires ${o.missing} related task${o.missing === 1 ? "" : "s"}. Nothing has been added.`) + e3_lnk("Include the whole group and review again", "e3-inc") : ""}</div>${o.gone ? e3_lnk("Some saved start choices are no longer available. Remove unavailable start choices", "e3-gone") : ""}`;
 /* the review card of a finished task: o = { done, desc, result, at, why (the typed text), ok (ticked), na (result unavailable), changed } */
 const e3_rev = (t, o = {}) => `<div class="card e1-c e3-rv"><div class="c4-lb" style="margin-top:0">Review finished result: ${t}</div>${ln("This accepts the exact saved result while adding the task. It does not finish the workflow.", "m")}${ln("Done when: " + (o.done || "No completion criteria recorded"), "m")}${o.desc ? ln(o.desc, "m") : ""}${o.result ? ln(o.result) : ""}${o.at ? ln("Completed: " + o.at, "m") : ""}${o.na ? ln("The exact saved result is unavailable. Refresh the preview before accepting this import.") : ""}${fld(`Why this result satisfies ${t}`, o.why, { ta: true })}${e3_pk(`I accept this saved result for ${t}.`, "", o.ok, o.na || !o.why)}${o.changed ? ln("The result or its criteria changed. Read this preview and accept it again.") : ""}</div>`;
-const e3_ex = (content, o = {}) => overPage(actSheet("Add existing tasks", { desc: e3_X_D, check: "idle", ...o, content: `<div class="c4-c">${content}</div>` }), { title: o.wf });
+const e3_ex = (content, o = {}) => overPage(actSheet("Add existing tasks", { desc: e3_X_D, check: "idle", ...o, scroll: o.scroll || ((o.check && o.check !== "idle") || o.op ? ".fr.cf" : undefined), content: `<div class="c4-c">${content}</div>` }), { title: o.wf });
 const e3_SEL = { sel: [e3_R.badge], res: [e3_R.build, e3_R.notif, e3_R.rate, e3_R.old] };
 const e3_BADGE = ["Fix the comment count badge", "Prepared · Awaiting release"];
 const e3_NOTIF = { done: "A person gets one notice for each new comment on their task.", desc: "Send a notice when a comment is added.", result: "Notices are sent for new comments. Tested on the phone and on the web.", at: "2026-12-20 09:14" };
@@ -1027,8 +957,8 @@ const e4_addev = (o = {}) => e4_sheet("Replace missing evidence", "addev", c4_BU
 const e4_NORES = ["Withdraw outside result", "There is no pending outside result to withdraw."], e4_NOMISS = ["Replace missing evidence", "Only missing evidence can be replaced here."];
 const e4_TS = { ...c4_TS_PREP, acts: [["Prepare task…", ""], ["Withdraw from scope…", "dg"]], moreActs: [["Put on hold…", ""], ["Submit outside result…", ""], ["Edit prerequisites…", ""]], off: [e4_NORES, e4_NOMISS] };
 const e4_TS_WAIT = { ...c4_TS_PREP, label: "Outside result waiting - Waiting for Review the API", acts: [["Prepare task…", ""], ["Withdraw outside result…", "dg"], ["Withdraw from scope…", "dg"]], moreActs: [["Put on hold…", ""], ["Edit prerequisites…", ""]], off: [["Submit outside result", "Review or withdraw the pending outside result first."], e4_NOMISS] };
-const e4_TS_WRES = { ...c4_TS_PREP, label: "Outside result withdrawn · owner decides", acts: [["Let worker start…", ""], ["Withdraw from scope…", "dg"]], moreActs: [["Submit outside result…", ""], ["Edit prerequisites…", ""]], off: [e4_NORES, e4_NOMISS] };
-const e4_TS_GONE = { ...c4_TS_PREP, g: "cancel", label: "Withdrawn by Kedar: " + e4_WHY_WD, blockers: [], acts: [], moreActs: [["Edit prerequisites…", ""]], off: [["Retry task", "This task was withdrawn from scope."], ["Submit outside result", "An outside result cannot be submitted in this task’s current state."], e4_NORES, ["Replace missing evidence", "This task has ended."], ["Withdraw from scope", "This task cannot be withdrawn in its current state."]] };
+const e4_TS_WRES = { ...c4_TS_PREP, label: "Outside result withdrawn · owner decides", acts: [["Prepare task…", ""], ["Let worker start…", ""], ["Withdraw from scope…", "dg"]], moreActs: [["Put on hold…", ""], ["Submit outside result…", ""], ["Edit prerequisites…", ""]], off: [e4_NORES, e4_NOMISS] };
+const e4_TS_GONE = { ...c4_TS_PREP, g: "cancel", label: "Withdrawn by Kedar: " + e4_WHY_WD, blockers: [], acts: [], moreActs: [["Edit prerequisites…", ""]], off: [["Prepare task", "This task has ended."], ["Put on hold", "This task is not waiting. Stop its worker or wait for the current attempt."], ["Retry task", "This task was withdrawn from scope."], ["Submit outside result", "An outside result cannot be submitted in this task’s current state."], e4_NORES, ["Replace missing evidence", "This task has ended."], ["Withdraw from scope", "This task cannot be withdrawn in its current state."]] };
 const e4_TS_NEWDEP = { ...e4_TS, label: "Waiting for Build the comments API", blockers: ["Waiting for Build the comments API."], deps: [c4_BUILD] };
 const e4_LIVE = "The current worker or review turn must end first.";
 const e4_FIVE = ["Submit outside result", "Withdraw outside result", "Replace missing evidence", "Edit prerequisites", "Withdraw from scope"];
@@ -1137,7 +1067,7 @@ const BOARDS = [
   states: {
     "the sheet opens": [(p) => e2_settings({}, { scroll: ".e2-none" }), "The fields hold the values of the workflow. Nothing is checked yet."],
     "content: limits, reason, objectives": [(p) => e2_settings({}, { scroll: ".e2-lim", axScroll: ".e2-lim" }), "The lower part: the three limits, the Reason field, then one \"Edit objective: …\" line for each objective. The button is off with \"Run the check first.\"."],
-    "content: no repeat group": [(p) => e2_settings({ loops: false }, { scroll: ".e2-lim", axScroll: ".e2-lim" }), "A workflow with no repeat group has no \"Agent-turn allowance\" field."],
+    "content: no agent-turn allowance": [(p) => e2_settings({ loops: false }, { scroll: ".e2-lim", axScroll: ".e2-lim" }), "An older workflow, made with no outcomes, next-step rules or repeat groups (the server's version 1), has no \"Agent-turn allowance\" field. Each newer workflow has the field, with or without a repeat group (Android: domain/WorkflowLogic.kt:219, ui/screens/WorkflowMenuSheet.kt:288)."],
     "empty: no objectives": [(p) => e2_settings({ objs: [] }, { scroll: ".e2-ob", axScroll: ".e2-ob" }), "The workflow has no objective: one grey line, and no way into Edit objective."],
     "loading: checking": [(p) => e2_settings({ reason: e2_WHY_SET, round: "8" }, { check: "checking", scroll: ".fr.cf" }), "Check reads the workflow again. The button reads \"Checking…\" and is off; the main button stays off."],
     "check passed": [(p) => e2_settings({ reason: e2_WHY_SET, round: "8" }, { check: "passed", scroll: ".fr.cf" }), "The check passed: the line names the revision, and Workflow settings is on. Here Round limit was changed from 5 to 8."],
@@ -1258,7 +1188,7 @@ const BOARDS = [
     "opens from the menu": [(p) => e3_ex(e3_find("")), "The search field, the help line, Check. Nothing is listed. The confirm button is off with \"Run the check first.\"."],
     "empty: no match": [(p) => e3_ex(e3_find("c", { none: true })), "The same line shows in three cases: no task matches, the search is still running, the search failed or the laptop is not reachable (as Android; listed as a shared fault)."],
     "results": [(p) => e3_ex(e3_find("comment", { res: e3_FIVE })), "Five matches at most, in the server's order. Each row has a note. A row that cannot be picked is off and its note is the reason."],
-    "one task picked": [(p) => e3_ex(e3_find("comment", e3_SEL)), "The picked task moves under \"Selected tasks\" with a tick. A tap removes it. The confirm button waits for the check."],
+    "one task picked": [(p) => e3_ex(e3_find("comment", e3_SEL), { scroll: ".ax .e3-sl" }), "The picked task moves under \"Selected tasks\" with a tick. A tap removes it. The confirm button waits for the check."],
     "error: check with nothing picked": [(p) => e3_ex(e3_find(""), { check: "error", checkErr: "Check the highlighted fields and review again. Nothing was saved." }), "Check is not off with no task picked; the server refuses the empty list. Nothing is marked (as Android; shared fault)."],
     "loading: checking": [(p) => e3_ex(e3_find("comment", e3_SEL), { check: "checking" }), "\"Checking…\". The group review is not drawn while the check runs."],
     "check passed": [(p) => e3_ex(e3_find("comment", e3_SEL) + e3_prev({ tasks: [[...e3_BADGE, { start: "off" }]] }), { check: "passed", scroll: ".e3-pv" }), "The group review: one task, its state \"Prepared · Awaiting release\", and the start choice (the workflow has started). \"Checked against revision 12.\" The confirm button is on."],
