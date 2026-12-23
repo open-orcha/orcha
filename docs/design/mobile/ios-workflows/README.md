@@ -119,6 +119,8 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 21 | Task page menu of a workflow task | "Refresh", "Make recurring…" | "Open full thread", "Make recurring…" (pull to refresh, as today) | The iPhone menu of today has no Refresh |
 | 22 | Open task controls | Closes the task page and shows the workflow | Shows the Workflows tab with the workflow and the task sheet; the task page stays in the tab where it was opened | Each iPhone tab keeps its own stack |
 | 23 | Task page order | Workflow, then Task authority, before the description | Workflow under the header; the other sections keep the iPhone order of today | Not part of these rows |
+| 24 | Selected task in the route graph | The tasks that are not linked to it are drawn at 35% | The selected task has a thick accent outline, its linked tasks a thin one, the other tasks lose their fill. No text is dimmed | Text at 35% is under 4.5:1 (same reason as difference 4) |
+| 25 | Warning tag in a task row | One line, cut with "…" | The tag wraps; the whole warning shows | Same as difference 5 |
 <!-- DIFF-MORE -->
 
 ## 7. Faults that both apps have today
