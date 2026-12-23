@@ -387,7 +387,7 @@ const av = (n) => `<span class="av" aria-hidden="true">${n[0]}</span>`;
 const st2 = (t) => `<div class="st2">${t}</div>`;
 const ln = (t, c = "") => `<div class="ln ${c}">${t}</div>`;
 /* full-height sheet with a bar: an icon button on the left (optional), Done on the right */
-const bigSheet = (inner, o = {}) => `<div class="scrim"></div><div class="sh lg" role="dialog"><div class="grab"></div><div class="shb">${o.left || '<span style="min-width:44px"></span>'}<b>${o.title || ""}</b>${o.right === undefined ? '<span class="lnk" data-tap>Done</span>' : o.right}</div><div class="sc"${o.scroll ? ` data-scroll="${o.scroll}"` : ""}>${inner}</div></div>`;
+const bigSheet = (inner, o = {}) => `<div class="scrim"></div><div class="sh lg" role="dialog"><div class="grab"></div><div class="shb">${o.left || '<span style="min-width:44px"></span>'}<b>${o.title || ""}</b>${o.right === undefined ? '<span class="lnk" data-tap>Done</span>' : o.right}</div><div class="sc"${o.scroll ? ` data-scroll="${o.scroll}"` : ""}${o.axScroll ? ` data-axscroll="${o.axScroll}"` : ""}>${inner}</div></div>`;
 const btn = (t, cls = "", off) => `<span class="bt ${off ? "off" : cls}"${off ? ' aria-disabled="true"' : ""}>${t}</span>`;
 
 /* ---------- workflow task sheet ---------- */
@@ -750,7 +750,7 @@ const a5_sheet = (title, o = {}) => {
   if (ck === "error") h += banner("da", o.checkErr);
   h += opNotice(o.op, title, o.opMsg);
   h += `<div class="fr cf a5-cf"><span class="bt w ${off ? "off" : o.danger ? "dg" : "pr"}"${off ? ' aria-disabled="true"' : ""}>${o.confirm}</span></div>` + (hint ? ln(hint, "q") : "");
-  return bigSheet(h, { title: "", left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll || ".ax .fr.cf" })
+  return bigSheet(h, { title: "", left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll || ".ax .fr.cf", axScroll: o.axScroll })
     + (o.alert ? alertBox(title, "This cannot be undone from the phone. " + o.desc, [["Keep"], [o.confirm, "de"]]) : "");
 };
 const a5_rd = (on, text, cls = "") => `<div class="a5-rd ${cls}" role="radio" aria-checked="${!!on}" data-tap>${cb(on, true)}<div class="bd">${text}</div></div>`;
@@ -778,7 +778,7 @@ const a5_review = (o = {}) => {
   c += fld(dec === "reject" ? "What needs to change" : "Note (optional)", o.note || "", { ta: true });
   if (o.preview) c += `<div class="a5-pv">${o.preview.map(([t, cls]) => ln(t, cls || "")).join("")}</div>`;
   const confirm = dec === "reject" ? "Request changes" : dec === "outcome" ? "Report " + (o.pick === undefined ? "outcome" : a5_ON[o.pick]) : "Accept result";
-  return overPage(a5_sheet(title, { desc: a5_RDESC, content: c, check: o.check || "idle", checkLabel: "Review decision", checkErr: o.checkErr, confirm, danger: dec === "reject", off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, scroll: o.scroll }));
+  return overPage(a5_sheet(title, { desc: a5_RDESC, content: c, check: o.check || "idle", checkLabel: "Review decision", axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, checkErr: o.checkErr, confirm, danger: dec === "reject", off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, scroll: o.scroll }));
 };
 const a5_PV_BACK = [["Sends the work back to Build the comments API for round 3 of Build and review."], ["Repeats: Build the comments API, Review the API", "m"], ["Becomes stale: Write the release notes. A late result cannot satisfy the new round.", "wa"], ["Rounds remaining: 3", "m"]];
 const a5_PV_LIMIT = [["The loop Build and review reached its round limit; the owner decides what happens next."], ["Rounds remaining: 0", "m"], ["The round limit blocks another round; the owner decides.", "wa"]];
@@ -1441,8 +1441,9 @@ const only = new URLSearchParams(location.search).get("board");
 document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
 if (only) document.querySelector(".intro").remove();
 /* largest text: a screen that is taller than the phone is shown scrolled to the part the row is about */
-for (const ct of document.querySelectorAll("[data-scroll]")) {
-  const t = ct.querySelector(ct.dataset.scroll);
+for (const ct of document.querySelectorAll("[data-scroll],[data-axscroll]")) {
+  const sel = (ct.closest(".ax") && ct.dataset.axscroll) || ct.dataset.scroll;
+  const t = sel ? ct.querySelector(sel) : null;
   if (t) ct.scrollTop = Math.max(0, t.getBoundingClientRect().top - ct.getBoundingClientRect().top - 120);
 }
 /* the selected pill and chip always scroll into view */
