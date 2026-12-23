@@ -213,6 +213,10 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 15 | "Edit objective: {title}" | A line of accent text (`ui/screens/WorkflowMenuSheet.kt:292-297`) | The same text as a link button 44 pt high | Tap size |
 | 16 | Notice after Save objective | The snackbar of the tab behind the sheet (`ui/screens/WorkflowsTab.kt:88-99`) | The notice "Edit objective saved" shows over the Workflow settings sheet | A notice that comes while a sheet is open is drawn in the sheet (rule of the merged page) |
 | 17 | Close of a sheet | Back or a swipe down | "Close" or a swipe down; both are blocked while a save is sent or has no reply | No system back button |
+| 18 | Task sheets (prerequisites, withdraw, outside result) | A bottom sheet with "Close" beside the confirm button (`ui/screens/WorkflowSheets.kt:170`) | "Close" is in the bar and the confirm button has its own full-width line (the shared action sheet of the merged page) | iPhone sheet with a navigation bar |
+| 19 | Danger question (Withdraw from scope, Withdraw outside result) | A dialog with the text buttons "Keep" and the confirm in the danger colour (`ui/screens/WorkflowSheets.kt:187-195`) | A system alert; the confirm is the destructive button | iPhone alert |
+| 20 | Notice after a task change | Snackbar "{title} saved" (`ui/screens/WorkflowSheets.kt:141`) | The notice with the same text, over the task sheet | A notice that comes while a sheet is open is drawn in the sheet |
+| 21 | Prerequisite rows | Check box and title; the second line starts 48 dp in (`ui/screens/WorkflowTaskActionSheet.kt:237-245`) | Tick row of the kit, the same texts | iPhone list |
 <!-- DIFF-EDIT: add rows from the fork notes, numbered on -->
 
 ## 7. Faults that both apps have today
@@ -252,6 +256,15 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 29 | Move or remove tasks (row 381) | The revision of the destination comes from the list copy and is not refreshed (`ui/screens/WorkflowMenuSheet.kt:232`): a second move to the same workflow is refused with "The workflow changed. Refresh before continuing." |
 | 30 | Move or remove tasks (row 381) | The first line says that the history stays, but only a task that never started can move |
 | 31 | Settings, objective, transfer, move (rows 376 to 378, 381) | After a refused save the passed check stays passed, and the old revision is sent again until Check runs. The hint "Fill in the fields above, then check again." does not name what is missing (`ui/screens/WorkflowMenuSheet.kt:209`) |
+| 32 | Outside result (row 384) | A submitted outside result may never reach review: no caller takes the owner's review turn (`portal_backend/workflow_service.py:2442-2447`, `:2493-2504`). Read from the code, not run |
+| 33 | Replace missing evidence (row 384) | The save may fail on the server: the person row is passed where the hook reads an id (`portal_backend/workflow_service.py:4144`, `:4180-4182`; `portal_backend/workflow_integration.py:114-122`). The phone then shows "no reply". Read from the code, not run |
+| 34 | Withdraw outside result (row 384) | The phone needs a Reason (`ui/screens/WorkflowTaskActionSheet.kt:118`); the server has no reason check (`portal_backend/workflow_service.py:3637-3671`). The sheet does not show the result text |
+| 35 | Edit prerequisites (row 382) | After a tick change that follows a passed check, "Checked against revision n." stays while the button is off with "Fill in the fields above, then check again." (`ui/screens/WorkflowSheets.kt:165`, `:179-183`; `ui/screens/WorkflowTaskActionSheet.kt:119`, `:175`). A tick taken off and put back counts as a change |
+| 36 | Task sheets (rows 382 to 384) | Typing after a passed check does not ask for a new check (`ui/screens/WorkflowTaskActionSheet.kt:127-153`). No field has a counter or an error line; text is cut at 1900 characters with no message (`:178-183`, `:198`) |
+| 37 | Edit prerequisites (row 382) | The same two rules have three wordings: this sheet "This would create a cycle." and "At most 3 prerequisites." (`domain/WorkflowLogic.kt:408-409`); New workflow and Add new tasks "Would create a cycle" and "At most 3 prerequisites" (`:594-595`); the server "These prerequisites create a cycle." and "A task can have at most three prerequisites." (`portal_backend/workflow_graph.py:26-28`, `:66-68`) |
+| 38 | Edit prerequisites (row 382) | The loop and the limit are checked on the phone only, from the loaded tasks; Check does not send the ticks (`ui/screens/WorkflowTaskActionSheet.kt:94-97`, `:107-109`). A workflow with one task shows an empty list with no text (`:233`) |
+| 39 | Withdraw from scope (row 383) | The danger question says "cannot be undone" two times; for Withdraw outside result it says so though a new result can be submitted (`ui/screens/WorkflowSheets.kt:191`; `portal_backend/workflow_service.py:3608-3612`) |
+| 40 | Withdraw from scope (row 383) | A withdrawn task that never started still gets Edit prerequisites from the server (`portal_backend/workflow_service.py:807-812`). Read from the code, not run |
 <!-- FAULTS-EDIT: add rows from the fork notes, numbered on -->
 
 ## 8. New API asks
