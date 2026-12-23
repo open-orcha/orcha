@@ -105,6 +105,7 @@ struct TasksTabView: View {
             Group {
                 ConnectionBanners()
                 WorkflowsPartPills()
+                LSearchField("Search tasks", text: $query)
                 LSegmented(options, selection: $scope)
                     .padding(.bottom, LSpace.xs)
                 if filter != "All" {
@@ -160,7 +161,7 @@ struct TasksTabView: View {
         .environment(\.defaultMinListRowHeight, 1)
         .animation(.lQuick, value: collapsed)
         .animation(.lQuick, value: scope)
-        .searchable(text: $query, prompt: "Search tasks")
+        .scrollDismissesKeyboard(.immediately)
         .onChange(of: filter) { shown = Self.TASKS_PAGE }
         .onChange(of: query) { shown = Self.TASKS_PAGE }
         .onChange(of: scope) { shown = Self.TASKS_PAGE }
