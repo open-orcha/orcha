@@ -37,8 +37,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** How long a new task may take to appear in a refresh before the person just stays on the project. */
-internal const val NEW_TASK_WAIT_MS = 15_000L
+/**
+ * How long a new task may take to appear in a refresh before the person just stays on the project.
+ * Short on purpose: later than this the person can have a sheet open there, and to move them would drop their text.
+ */
+internal const val NEW_TASK_WAIT_MS = 2_000L
 
 /** Owns remaining request, agent, container-control, conversation, and creation actions. */
 internal interface AgentAndWorkspaceHumanActions : OrchaViewModelAccess, ChatSendActions {
@@ -157,16 +160,16 @@ fun createTask(
     }
 }
 
-/** Opens a new task when a refresh brings it, unless the person went somewhere else first. */
+/** Opens a new task when a refresh brings it quickly, unless the person went somewhere else first. */
 private fun openWhenLoaded(containerId: String, taskId: String) {
     val tab = _uiState.value.selectedTab
     fun stillWaiting(st: OrchaUiState) =
         st.selectedContainer?.id == containerId && st.route == AppRoute.Workspace && st.selectedTab == tab
     scope.launch {
-        val state = withTimeoutOrNull(NEW_TASK_WAIT_MS) {
+        withTimeoutOrNull(NEW_TASK_WAIT_MS) {
             _uiState.first { st -> !stillWaiting(st) || st.snapshot?.tasks.orEmpty().any { it.id == taskId } }
         } ?: return@launch
-        if (stillWaiting(state)) openTask(taskId)
+        if (stillWaiting(_uiState.value)) openTask(taskId)
     }
 }
 
