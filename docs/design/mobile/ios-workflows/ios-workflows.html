@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>iPhone Workflows (see, control, review): screen mockups</title>
+<meta name="viewport" content="width=device-width">
+<!--
+  Mockups for docs/design/mobile/ios-workflows/README.md. Open in a browser; every board is drawn by the script below.
+  Rows = states. Columns = iPhone light, iPhone dark, iPhone light at the largest text, iPhone dark at the largest text.
+  The base styles are the ones of docs/design/mobile/quality/quality.html (the apps' Linear skin tokens).
+  Add ?board=<id> to the address to show one board (the render script uses this).
+-->
+<style>
+/* base: copied from docs/design/mobile/quality/quality.html (phone frame + Linear tokens + components) */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif}
+.intro{padding:28px 32px 6px;max-width:1300px}.intro h1{font-size:22px;color:#f2f3f5;font-weight:750}
+.intro p{font-size:13px;color:#a2a6ae;margin-top:6px;line-height:1.55}
+.board{padding:26px 32px 40px;border-top:1px solid #23252a}
+.bh{max-width:1720px;margin-bottom:16px}.bh h2{font-size:19px;color:#f2f3f5;font-weight:750}
+.bh .id{display:inline-block;font:600 12px/20px Inter,sans-serif;background:#5E6AD2;color:#fff;border-radius:5px;padding:0 7px;margin-right:8px;vertical-align:2px}
+.bh dl{display:grid;grid-template-columns:118px 1fr;gap:3px 12px;margin-top:10px;font-size:12.5px;line-height:1.5}
+.bh dt{color:#8A8F98;font-weight:600}.bh dd{color:#c9ccd2}.bh code{font:12px "SF Mono",Menlo,monospace;color:#b9bdf9}
+.grid{display:grid;grid-template-columns:150px 393px 393px 412px 412px;gap:18px 18px;align-items:start}
+.colh{font-size:12px;font-weight:700;color:#8A8F98;text-transform:uppercase;letter-spacing:.6px}
+.rowh{font-size:13px;font-weight:700;color:#f2f3f5;padding-top:8px}.rowh small{display:block;font-weight:400;font-size:11.5px;color:#a2a6ae;line-height:1.45;margin-top:5px}
+
+/* ---------- phone frame + Linear tokens ---------- */
+.ph{position:relative;overflow:hidden;height:640px;background:var(--bg);color:var(--tx);font-size:15px;line-height:1.38;
+ box-shadow:0 14px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;font-family:Inter,-apple-system,system-ui,sans-serif}
+.ph.ios{width:393px;border-radius:38px;border:1px solid #33353b}
+.ph.android{width:412px;border-radius:24px;border:1px solid #33353b}
+.ph.light{--bg:#F4F4F5;--sf:#FFFFFF;--sf2:#F7F7F8;--bd:#E6E6E9;--tx:#1C1D1F;--tx2:#4E525A;--mu:#62666E;--fa:#6D7077;--ac:#505AC9;--aci:#FFFFFF;--pf:#5E6AD2;
+ --ok:#187A4C;--in:#1A68BA;--wa:#955500;--da:#C23434;--vi:#6E56CF;--sysred:#FF3B30;--bdi:#FFFFFF;--inv:#1C1D1F;--invt:#EEEFF1;--tint:10%}
+.ph.dark{--bg:#0E0F10;--sf:#151618;--sf2:#1C1D21;--bd:#25262A;--tx:#EEEFF1;--tx2:#B4B7BE;--mu:#8A8F98;--fa:#82868D;--ac:#8D93F7;--aci:#0E0F10;--pf:#5E6AD2;
+ --ok:#4CB782;--in:#4EA7FC;--wa:#E2A336;--da:#EE7070;--vi:#A78BFA;--sysred:#FF453A;--bdi:#0E0F10;--inv:#EEEFF1;--invt:#1C1D1F;--tint:14%}
+.ph.ios.ax{font-size:41px}.ph.android.ax{font-size:30px}
+.sb{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;height:50px;font-size:15px;font-weight:600}
+.android .sb{height:30px;padding:0 18px;font-size:13px;font-weight:500}
+.sb .isl{width:110px;height:30px;border-radius:16px;background:#000}
+.nb{flex:none;display:flex;align-items:center;height:44px;padding:0 8px;font-size:17px;position:relative;border-bottom:1px solid var(--bd);background:var(--bg)}
+.ios .nb .bk{color:var(--ac);min-width:92px;min-height:44px;display:flex;align-items:center;padding-left:6px}
+.ios .nb b{position:absolute;left:0;right:0;text-align:center;font-weight:650;pointer-events:none}
+.ios .nb .tr{margin-left:auto;color:var(--ac);min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;z-index:1}
+.android .nb{height:64px;padding:0 4px;font-size:21px}
+.android .nb .bk{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px}
+.android .nb b{font-weight:500;margin-left:6px}
+.android .nb .tr{margin-left:auto;min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;color:var(--tx2);padding:0 10px;font-size:15px}
+.hh{flex:none;padding:6px 16px 8px;display:flex;align-items:center;gap:8px}.hh b{font-size:1.75em;font-weight:750;letter-spacing:-.3px}
+.ct{flex:1;overflow:hidden;padding:10px 16px 16px;position:relative}
+.ct.flush{padding:0}
+.tb{flex:none;display:flex;justify-content:space-around;border-top:1px solid var(--bd);background:var(--sf);padding:6px 4px 22px;font-size:10.5px;color:var(--mu)}
+.android .tb{padding:10px 4px 16px;font-size:12px}
+.tb span{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px;min-height:44px}.android .tb span{min-height:48px}
+.tb i{width:22px;height:22px;border-radius:6px;border:2px solid currentColor;display:block;opacity:.9}
+.android .tb span.on i{background:color-mix(in srgb,var(--ac) 22%,transparent);border-color:var(--ac);width:56px;border-radius:12px}
+.tb span.on{color:var(--ac);font-weight:650}
+.tbb{position:absolute;top:-4px;left:calc(50% + 4px);min-width:18px;height:18px;border-radius:9px;background:var(--da);color:var(--bdi);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+/* text */
+.h2{font-size:1.35em;font-weight:720;line-height:1.22;letter-spacing:-.2px}
+.t2{color:var(--tx2)}.mu{color:var(--mu)}.fa{color:var(--fa)}.sm{font-size:.87em}.xs{font-size:.8em}
+.sec{display:flex;align-items:center;gap:8px;font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:14px 0 6px}
+.sec .n{background:var(--sf2);border:1px solid var(--bd);border-radius:999px;padding:0 7px;letter-spacing:0;color:var(--tx2)}
+.sec .lk{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--ac);font-weight:600}
+.lnk{color:var(--ac);font-weight:600}
+/* cards, rows */
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.card.stub{border-style:dashed;color:var(--mu);font-size:.85em;padding:10px 14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:650}.ch.hd{min-height:44px}.android .ch.hd{min-height:48px}.ch .chev{margin-left:auto;color:var(--mu);font-size:1.1em}
+.kv{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:44px;border-top:1px solid var(--bd);padding:6px 0}
+.android .kv{min-height:48px}
+.kv:first-of-type{border-top:0}.kv .k{flex:1 1 9em}.kv .v{font-weight:700;font-variant-numeric:tabular-nums}.kv .chev{color:var(--mu)}
+.list{background:var(--sf);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--bd);min-height:52px}
+.android .row{min-height:56px}
+.row:first-child{border-top:0}.row .gl{margin-top:.18em}
+.row .bd{flex:1;min-width:0}.row .ti{font-weight:600;overflow-wrap:break-word}.row .me{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row .rt{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}.row .chev{color:var(--mu);align-self:center}
+.ax .row{flex-wrap:wrap}.ax .row .chev{order:2}.ax .row .rt:empty{display:none}
+.ax .row .rt{order:3;flex-basis:100%;flex-direction:row;justify-content:flex-start;align-items:center;padding-left:calc(1.05em + 10px)}.ax .row:not(:has(> .gl)) .rt{padding-left:0}
+.ax .hh{flex-wrap:wrap}.ax .opt{grid-template-columns:repeat(2,1fr)}
+.ax .sh{top:54px;max-height:none;border-radius:14px 14px 0 0}.ax .acts{flex-direction:column}.ax .acts .bt{flex:none;width:100%}
+.ax .shh{flex-direction:column;align-items:flex-start;gap:4px}.ax .shh b{text-align:left}.ax.ios .shh .lnk{font-size:17px;min-height:44px;display:flex;align-items:center}
+.ax .sh .acts{position:absolute;left:0;right:0;bottom:0;margin:0;padding:10px 16px 26px;background:var(--sf);border-top:1px solid var(--bd)}
+.ax .ast,.ax .asm{font-size:24px}.ax .asb{font-size:30px;min-height:76px}
+.gl{display:inline-flex;flex:none;width:1.05em;height:1.05em;vertical-align:-.15em}.gl svg{width:100%;height:100%;display:block}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:.78em;font-weight:600;border-radius:5px;padding:1px 6px;white-space:nowrap;max-width:100%;min-width:0;vertical-align:middle;
+ color:var(--tx2);background:var(--sf2);border:1px solid var(--bd)}
+.tag::before{content:"";flex:none;width:.5em;height:.5em;border-radius:50%;background:var(--c)}.tag.t-mu::before{display:none}
+.tag .tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.me .tag,.sm .tag{font-size:.92em}
+.t-ok{--c:var(--ok)}.t-da{--c:var(--da)}.t-wa{--c:var(--wa)}.t-in{--c:var(--in)}.t-vi{--c:var(--vi)}.t-mu{--c:var(--mu)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* segmented pill row (LSegmented) + chips (LChip) */
+.seg{display:flex;gap:5px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}.ax .seg{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.seg span{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 11px;border-radius:999px;border:1px solid var(--bd);background:var(--sf);color:var(--tx2);font-weight:600;font-size:.93em}
+.android .seg span{min-height:48px;min-width:48px}
+.seg span.on{background:var(--ac);border-color:var(--ac);color:var(--aci)}
+.chips{display:flex;gap:6px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}
+.chips span{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx2);font-size:.87em;font-weight:550}
+.android .chips span{min-height:48px;min-width:48px}
+.chips span.on{border-color:var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+/* buttons */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:8px;font-weight:650;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);text-align:center}
+.android .bt{min-height:48px}
+.bt.pr{background:var(--pf);border-color:var(--pf);color:#fff}
+.bt.dg{color:var(--da);background:var(--sf2)}
+.bt.off{color:var(--mu);background:var(--sf2);border-style:dashed}
+.bt.w{display:flex;width:100%}
+.bar{flex:none;display:flex;gap:8px;padding:10px 16px 26px;border-top:1px solid var(--bd);background:var(--sf);flex-wrap:wrap}
+.android .bar{padding-bottom:18px}
+.bar .bt{flex:1 1 8em}
+.hint{font-size:.8em;color:var(--mu);flex-basis:100%;margin-top:-2px}
+/* states */
+.sk{background:var(--sf2);border-radius:6px;height:12px;margin:8px 0}
+.sk.b{height:18px;width:60%}.sk.c{height:70px;border-radius:10px}
+.empty{text-align:center;padding:60px 20px 20px}.empty .ei{width:44px;height:44px;margin:0 auto 12px;border-radius:12px;background:var(--sf2);border:1px solid var(--bd)}
+.empty b{display:block;font-size:1.08em;margin-bottom:6px}.empty p{color:var(--tx2);font-size:.92em}.empty .bt{margin-top:16px}
+.bn{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.9em;
+ background:color-mix(in srgb,var(--c) var(--tint),var(--sf));border:1px solid color-mix(in srgb,var(--c) 35%,var(--sf))}
+.bn .bx{flex:1 1 12em;color:var(--tx)}.bn .bt{min-height:44px;font-size:.95em}.android .bn .bt{min-height:48px}
+.bn.wa{--c:var(--wa)}.bn.da{--c:var(--da)}.bn.in{--c:var(--in)}
+.bn .ic{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--c)}
+.stale{font-size:.8em;color:var(--mu);margin:2px 0 8px}
+.spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent}
+/* overlays */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.38);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--sf);border-radius:14px 14px 0 0;padding:8px 16px 26px;max-height:88%;overflow:hidden}
+.android .sh{border-radius:28px 28px 0 0;background:var(--sf)}
+.sh .grab{width:36px;height:5px;border-radius:3px;background:var(--bd);margin:0 auto 8px}
+.android .sh .grab{width:32px;height:4px;background:var(--mu);opacity:.5}
+.shh{display:flex;align-items:center;min-height:44px;margin-bottom:6px}.shh b{flex:1;text-align:center;font-size:1.05em}.shh .lnk{min-width:64px;min-height:44px;display:flex;align-items:center;font-weight:500}
+.android .shh b{text-align:left;font-size:1.3em;font-weight:500}
+.fld{border:1px solid var(--bd);background:var(--sf2);border-radius:8px;padding:10px 12px;min-height:44px;margin:4px 0 4px}
+.android .fld{min-height:56px;border-radius:6px;background:transparent;border-color:var(--mu)}
+.fld.ta{min-height:96px}.fld.err{border-color:var(--da)}.fld .ph2{color:var(--mu)}
+.lbl{font-size:.82em;font-weight:650;color:var(--tx2);margin-top:10px}
+.err{color:var(--da);font-size:.85em}
+.opt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.opt span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);font-weight:600;font-size:.9em}
+.android .opt span{min-height:48px}.opt span.on{border:2px solid var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+.acts{display:flex;gap:8px;margin-top:12px}.acts .bt{flex:1}
+.android .acts{justify-content:flex-end}.android .acts .bt{flex:none}
+.as{position:absolute;left:10px;right:10px;bottom:28px;z-index:6;display:flex;flex-direction:column;gap:8px}
+.asg{background:var(--sf);border-radius:14px;overflow:hidden;text-align:center}
+.ast{font-size:13px;font-weight:600;color:var(--mu);padding:14px 16px 2px}.asm{font-size:13px;color:var(--mu);padding:0 16px 12px}
+.asb{font-size:20px;min-height:57px;display:flex;align-items:center;justify-content:center;border-top:1px solid var(--bd);color:#007AFF}
+.dark .asb{color:#0A84FF}.asb.de{color:var(--sysred)}.asb.b{font-weight:600}
+.dlg{position:absolute;left:28px;right:28px;top:30%;z-index:6;background:var(--sf2);border-radius:28px;padding:24px}
+.dlg b{display:block;font-size:1.45em;font-weight:500;margin-bottom:12px}.dlg p{color:var(--tx2);font-size:.95em}
+.toast{position:absolute;z-index:7;left:50%;transform:translateX(-50%);background:var(--inv);color:var(--invt);font-size:.9em;font-weight:600;white-space:nowrap}
+.toast.ios{bottom:118px;border-radius:999px;padding:10px 18px}
+.toast.android{bottom:88px;left:16px;right:16px;transform:none;border-radius:6px;padding:14px 16px;font-weight:500;white-space:normal;display:flex;justify-content:space-between}
+/* ---------- this page: iPhone only, four columns ---------- */
+.board{padding:26px 16px 40px 24px}
+.grid{grid-template-columns:118px 393px 393px 393px 393px;gap:18px 14px}
+.bh dl{grid-template-columns:132px 1fr}
+.ph{height:700px}
+.ph.ios.ax{font-size:38px}
+/* tab root bar: icon buttons */
+.nb .ib{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--ac);z-index:1}
+.nb .ib svg{width:22px;height:22px;display:block}.nb .sp{flex:1}
+.nb .tr.off{color:var(--mu)}
+.tb i{display:none}.tb .ti2{width:24px;height:24px;display:block}.tb .ti2 svg{width:100%;height:100%;display:block}
+/* LSegmented as the app draws it: quiet pills, the selected one is a filled capsule */
+.seg span{border-color:transparent;background:none;color:var(--mu);position:relative;z-index:0}
+.seg span.on{background:none;border-color:transparent;color:var(--tx)}
+.seg span.on::before{content:"";position:absolute;left:0;right:0;top:50%;height:1.9em;min-height:28px;transform:translateY(-50%);border-radius:999px;background:var(--sf);border:1px solid var(--bd);z-index:-1}
+.ax .seg{flex-wrap:nowrap}
+/* search field (LSearchField) */
+.srch{display:flex;align-items:center;gap:8px;min-height:44px;border:1px solid var(--bd);background:var(--sf);border-radius:10px;padding:0 12px;color:var(--mu);margin-bottom:10px}
+.srch .q{flex:1;min-width:0;color:var(--tx);overflow-wrap:anywhere}.srch .q.ph2{color:var(--mu)}.srch svg{width:1.05em;height:1.05em;flex:none}
+/* workflow card */
+.wf{display:block;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px;min-height:44px}
+.wf .tt{font-weight:650;font-size:1.04em;margin-top:6px;overflow-wrap:anywhere}
+.wf .go{color:var(--tx2);font-size:.9em;margin-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.wf .ml{color:var(--tx2);font-size:.85em;margin-top:6px;overflow-wrap:anywhere}
+.pb{height:6px;border-radius:3px;background:var(--sf2);border:1px solid var(--bd);overflow:hidden;margin-top:8px}.pb i{display:block;height:100%;background:var(--ok)}
+.grp{font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:12px 0 6px}
+/* key and value lines */
+.kl{display:flex;flex-wrap:wrap;gap:0 10px;padding:5px 0;border-top:1px solid var(--bd);font-size:.93em}.kl:first-child{border-top:0}
+.kl .k{flex:0 0 8.2em;color:var(--tx2)}.kl .v{flex:1 1 9em;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.ax .kl .k{flex-basis:100%}
+/* repeat-group bracket */
+.brk{border-left:3px solid var(--vi);border-radius:4px 0 0 4px;padding-left:10px;margin:0 0 10px 2px}
+.brk .bl{font-size:.82em;font-weight:650;color:var(--tx2);padding:2px 0 6px}
+/* tick boxes and radio */
+.cb{flex:none;width:1.35em;height:1.35em;min-width:22px;min-height:22px;border-radius:6px;border:2px solid var(--mu);display:inline-flex;align-items:center;justify-content:center;margin-top:.05em}
+.cb.on{background:var(--pf);border-color:var(--pf)}.cb.on::after{content:"";width:.62em;height:.34em;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(-45deg) translateY(-12%)}
+.cb.rd{border-radius:50%}.cb.rd.on{background:none;border-color:var(--pf)}.cb.rd.on::after{width:.62em;height:.62em;border:0;border-radius:50%;background:var(--pf);transform:none}
+.cb.dis{opacity:.45}
+/* iPhone alert */
+.al{position:absolute;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);width:274px;background:var(--sf);border-radius:14px;text-align:center;overflow:hidden;font-size:17px}
+.al .at{font-weight:650;padding:19px 16px 3px;overflow-wrap:anywhere}.al .am{font-size:13px;padding:0 16px 18px;color:var(--tx)}
+.al .ab{display:flex;border-top:1px solid var(--bd)}.al .ab span{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;color:#007AFF;border-left:1px solid var(--bd);padding:4px 6px}
+.al .ab span:first-child{border-left:0}.dark .al .ab span{color:#0A84FF}.al .ab span.de{color:var(--sysred)}.al .ab span.b{font-weight:650}
+.ax .al{width:340px;font-size:24px}.ax .al .am{font-size:21px}.ax .al .ab{flex-direction:column}.ax .al .ab span{border-left:0;border-top:1px solid var(--bd);min-height:56px}.ax .al .ab span:first-child{border-top:0}
+/* sheets on this page */
+.sh{max-height:92%}.sh.md{max-height:56%}.sh .sc{overflow:hidden}
+.ax .sh.md{max-height:none}
+.shh .lnk.r{justify-content:flex-end;font-weight:650}.shh .lnk.off{color:var(--mu)}
+.note{font-size:.85em;color:var(--tx2);margin:6px 0}
+.rsn{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row.dis .ti{color:var(--mu)}
+.imp{border:1px solid var(--bd);background:var(--sf2);border-radius:10px;padding:10px 12px;margin:8px 0}
+.imp .it{font-weight:650;font-size:.93em;margin-bottom:4px}.imp li{margin-left:1.1em;font-size:.9em;color:var(--tx2);padding:1px 0;overflow-wrap:anywhere}
+/* route graph */
+.gr{position:relative;border:1px solid var(--bd);border-radius:10px;background:var(--sf);overflow:hidden}
+.gr svg{display:block;width:100%}
+/* full-height sheet (large detent) with its own bar; the body scrolls */
+.sh.lg{top:54px;max-height:none;display:flex;flex-direction:column;padding-bottom:0}
+.sh.lg .sc{flex:1;min-height:0;overflow:hidden;padding-bottom:26px}
+.shb{flex:none;display:flex;align-items:center;min-height:44px;margin:0 -8px 4px;font-size:17px}
+.shb b{flex:1;text-align:center;font-weight:650}.shb .sp{flex:1}
+.shb .ib{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--ac)}.shb .ib svg{width:22px;height:22px}
+.shb .lnk{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;font-weight:650}
+.st2{font-weight:650;margin:16px 0 6px}
+.hd2{display:flex;gap:8px;align-items:flex-start}.hd2 .h2{flex:1;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.hd2 .gl{margin-top:.28em;width:1.15em;height:1.15em}
+.mr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:.87em;color:var(--tx2)}
+.av{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;min-width:20px;min-height:20px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd);font-size:.85em;font-weight:700;color:var(--tx2)}
+.mono{font-family:"SF Mono",Menlo,monospace;font-size:.85em}
+.ln{margin:3px 0;overflow-wrap:anywhere}.ln.m{font-size:.87em;color:var(--tx2)}.ln.wa{color:var(--wa)}.ln.q{font-size:.87em;color:var(--mu)}
+.fr{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.fr .bt{flex:0 1 auto}
+.bt.gh{background:none;border-color:transparent;color:var(--ac)}
+.ax .fr .bt{flex:1 1 100%}
+.chips.wrap{flex-wrap:wrap;white-space:normal;overflow:visible;margin:4px 0 6px;padding:0}
+.chips.wrap span{flex:0 1 auto;max-width:100%;white-space:normal;text-align:left;padding:6px 12px;overflow-wrap:anywhere}
+.rec{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;font-size:.87em}
+/*PAGE-CSS-MORE*/
+</style></head>
+<body>
+<div class="intro">
+<h1>iPhone Workflows (see, control, review): screen mockups</h1>
+<p>INTRO</p>
+</div>
+<div id="boards"></div>
+<script>
+"use strict";
+/* ---------- glyphs ---------- */
+const S = (d, extra = "") => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+const I = {
+  home: S('<path d="M3.5 9.2L10 3.6l6.5 5.6V16.5h-4.2v-4.6H7.7v4.6H3.5z"/>'),
+  flow: S('<circle cx="4.6" cy="5" r="2"/><circle cx="15.4" cy="5" r="2"/><circle cx="10" cy="15" r="2"/><path d="M6.6 5h6.8M5.6 6.8l3.4 6.4M14.4 6.8L11 13.2"/>'),
+  tray: S('<path d="M3 11l2.4-6.5h9.2L17 11v4.5H3z"/><path d="M3 11h4l1 2h4l1-2h4"/>'),
+  spark: S('<path d="M10 2.8l1.7 4.6 4.6 1.7-4.6 1.7L10 15.4l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M15.6 13.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/>'),
+  search: S('<circle cx="8.8" cy="8.8" r="5.2"/><path d="M12.8 12.8l4 4"/>'),
+  grid: S('<rect x="3.4" y="3.4" width="5.2" height="5.2" rx="1.2"/><rect x="11.4" y="3.4" width="5.2" height="5.2" rx="1.2"/><rect x="3.4" y="11.4" width="5.2" height="5.2" rx="1.2"/><rect x="11.4" y="11.4" width="5.2" height="5.2" rx="1.2"/>'),
+  plus: S('<path d="M10 4v12M4 10h12"/>'),
+  more: S('<circle cx="10" cy="10" r="7.2"/><circle cx="6.6" cy="10" r=".6" fill="currentColor"/><circle cx="10" cy="10" r=".6" fill="currentColor"/><circle cx="13.4" cy="10" r=".6" fill="currentColor"/>'),
+  eyeoff: S('<path d="M3 10s2.6-4.6 7-4.6S17 10 17 10s-2.6 4.6-7 4.6S3 10 3 10z"/><path d="M4 16L16 4"/>'),
+  wait: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none" stroke-dasharray="3 2.2"/><circle cx="8" cy="8" r="2" fill="var(--wa)"/></svg>',
+  err: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--da)"/><path d="M8 4v5" stroke="var(--sf)" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.1" fill="var(--sf)"/></svg>',
+  ok: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--ok)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+  warn: '<svg viewBox="0 0 16 16"><path d="M8 1.6l6.8 12.2H1.2z" fill="var(--wa)"/><path d="M8 6v3.6" stroke="var(--sf)" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".9" fill="var(--sf)"/></svg>',
+};
+const gl = (k) => `<span class="gl">${I[k]}</span>`;
+const tag = (t, tone) => `<span class="tag t-${tone || "mu"}"><span class="tl">${t}</span></span>`;
+
+/* ---------- chrome (iPhone) ---------- */
+const sbar = (dark) => `<div class="sb"${dark ? ' style="color:#fff"' : ""}><span>9:41</span><span class="isl"></span><span>▂▄▆ ▭</span></div>`;
+const ib = (k, name, off) => `<span class="ib${off ? " tr off" : ""}" role="button" aria-label="${name}"${off ? ' aria-disabled="true"' : " data-tap"}>${I[k]}</span>`;
+/* tab root: project name, the projects button on the left, the tab's own buttons on the right (existing iPhone layout) */
+const navRoot = (tr = "") => `<div class="nb">${ib("grid", "Projects")}<b>openorcha</b><span class="sp"></span>${tr}</div>`;
+const nav = (back, title, tr = "") => `<div class="nb"><span class="bk">‹ ${back}</span><b>${title}</b><span class="sp"></span>${tr}</div>`;
+const TABS = [["Home", "home"], ["Workflows", "flow"], ["Requests", "tray"], ["Agents", "spark"], ["Search", "search"]];
+const tabs = (on = "Workflows", badge) => `<div class="tb">${TABS.map(([t, k]) => `<span class="${t === on ? "on" : ""}" style="position:relative"><span class="ti2">${I[k]}</span>${t}${t === "Home" && badge ? `<b class="tbb">${badge}</b>` : ""}</span>`).join("")}</div>`;
+const seg = (list, on) => `<div class="seg">${list.map((s) => `<span class="${s === on || s.startsWith(on + " ") ? "on" : ""}">${s}</span>`).join("")}</div>`;
+const chips = (list, on) => `<div class="chips">${list.map((t) => `<span class="${t === on || t.startsWith(on + " ") ? "on" : ""}">${t}</span>`).join("")}</div>`;
+const search = (q, prompt) => `<div class="srch">${I.search}<span class="q${q ? "" : " ph2"}">${q || prompt}</span></div>`;
+const sk = (n = 3) => Array.from({ length: n }, (_, i) => `<div class="card"><div class="sk b"></div><div class="sk" style="width:${80 - i * 7}%"></div><div class="sk" style="width:40%"></div></div>`).join("");
+const empty = (t, line, btn, btn2) => `<div class="empty"><div class="ei"></div><b>${t}</b>${line ? `<p>${line}</p>` : ""}${btn ? `<span class="bt ${btn[1] || ""}">${btn[0]}</span>` : ""}${btn2 ? ` <span class="bt ${btn2[1] || ""}">${btn2[0]}</span>` : ""}</div>`;
+const banner = (tone, text, btn, btn2) => `<div class="bn ${tone}"><span class="ic"></span><span class="bx">${text}</span>${btn ? `<span class="bt">${btn}</span>` : ""}${btn2 ? `<span class="bt">${btn2}</span>` : ""}</div>`;
+const row = (title, meta, right, o = {}) => `<div class="row${o.dis ? " dis" : ""}"${o.dis ? ' aria-disabled="true"' : ""}>${o.lead || ""}<div class="bd"><div class="ti">${title}</div>${meta ? `<div class="me">${meta}</div>` : ""}</div>${right ? `<div class="rt">${right}</div>` : ""}${o.chev === false ? "" : '<span class="chev">›</span>'}</div>`;
+const list = (rows) => `<div class="list">${rows.join("")}</div>`;
+const kl = (k, v) => `<div class="kl"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+const cb = (on, radio, dis) => `<span class="cb${radio ? " rd" : ""}${on ? " on" : ""}${dis ? " dis" : ""}"></span>`;
+/* sheet: NavigationStack in a sheet. Cancel on the left, title in the middle, the main action as a full-width button at the foot. */
+const sheet = (title, inner, o = {}) => `<div class="scrim"></div><div class="sh${o.md ? " md" : ""}"${o.scroll ? ` data-scroll="${o.scroll}"` : ""} role="dialog" aria-label="${title}"><div class="grab"></div><div class="shh"><span class="lnk">${o.left || "Cancel"}</span><b>${title}</b><span style="min-width:64px"></span></div>${inner}</div>`;
+const acts = (primary, cls = "pr") => `<div class="acts"><span class="bt w ${cls}"${cls === "off" ? ' aria-disabled="true"' : ""}>${primary}</span></div>`;
+const fld = (label, value, o = {}) => `<div class="lbl">${label}</div><div class="fld${o.ta ? " ta" : ""}${o.err ? " err" : ""}">${value ? value : `<span class="ph2">${o.ph || ""}</span>`}</div>${o.help ? `<div class="${o.err ? "err" : "note"}">${o.help}</div>` : ""}`;
+/* iPhone alert (second question for a danger action) and action sheet */
+const alertBox = (title, msg, btns) => `<div class="scrim"></div><div class="al" role="alertdialog"><div class="at">${title}</div><div class="am">${msg}</div><div class="ab">${btns.map(([t, c]) => `<span class="${c || ""}" data-tap>${t}</span>`).join("")}</div></div>`;
+const toast = (t) => `<div class="toast ios" role="status">${t}</div>`;
+
+/* status glyphs of a task (LStatusGlyph look) */
+const SG = {
+  run: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none"/><path d="M8 8V1.4A6.6 6.6 0 0 1 8 14.6z" fill="var(--wa)"/></svg>',
+  wait: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--mu)" stroke-width="1.8" fill="none" stroke-dasharray="2.4 2.4"/></svg>',
+  ready: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--mu)" stroke-width="1.8" fill="none"/></svg>',
+  review: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--in)" stroke-width="1.8" fill="none"/><circle cx="8" cy="8" r="3" fill="var(--in)"/></svg>',
+  done: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--ok)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+  cancel: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--mu)"/><path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6" stroke="var(--sf)" stroke-width="1.8"/></svg>',
+};
+const sg = (k) => `<span class="gl">${SG[k]}</span>`;
+I.open = S('<path d="M11 4h5v5M16 4l-7 7M8 5H4.5v10.5H15V12"/>');
+const av = (n) => `<span class="av" aria-hidden="true">${n[0]}</span>`;
+const st2 = (t) => `<div class="st2">${t}</div>`;
+const ln = (t, c = "") => `<div class="ln ${c}">${t}</div>`;
+/* full-height sheet with a bar: an icon button on the left (optional), Done on the right */
+const bigSheet = (inner, o = {}) => `<div class="scrim"></div><div class="sh lg" role="dialog"><div class="grab"></div><div class="shb">${o.left || '<span style="min-width:44px"></span>'}<b>${o.title || ""}</b>${o.right === undefined ? '<span class="lnk" data-tap>Done</span>' : o.right}</div><div class="sc"${o.scroll ? ` data-scroll="${o.scroll}"` : ""}>${inner}</div></div>`;
+const btn = (t, cls = "", off) => `<span class="bt ${off ? "off" : cls}"${off ? ' aria-disabled="true"' : ""}>${t}</span>`;
+
+/* ---------- workflow task sheet ---------- */
+const AUTH_ON = "Task authority: Autonomy ON — the agent acts without asking for plan or result approval.";
+const AUTH_OFF = "Task authority: Autonomy OFF — the agent asks for plan approval and a human verifies finished work.";
+const HIDDEN_REASON = "Restore this hidden workflow before making changes.";
+const TS_RUN = { g: "run", title: "Build the comments API", who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Running",
+  round: ["Round 2 of 5 · Build and review", "Exits when Review the API reports Passed.", "Why it runs: Review the API reported Changes needed in round 1."],
+  findings: ["The delete route does not check the author.", "No test for an empty comment."], ownerNote: "Fix the author check first.",
+  acts: [["Stop this task…", "dg"]], moreActs: [["Put on hold…", ""], ["Edit prerequisites…", ""]],
+  off: [["Retry task", "The task is running."], ["Release lost worker", "The worker still reports."]],
+  deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const TS_DONE = { g: "done", title: "Review the API", who: ["Code Reviewer"], auto: "OFF", id: "9a1e07c2", label: "Accepted", acts: [], off: [["Retry task", "The task is accepted."]],
+  deps: ["Build the comments API"], needed: ["Write the release notes"], routes: ["Passed → next step", "Changes needed ↺ Build the comments API (round)", "Unclear → ask the owner"],
+  acc: ["Accepted by Kedar (human) · revision 3 · 2h ago", "Autonomy at acceptance: OFF · human review", ["v2 · 9f3a1c0b · stored · by Code Reviewer", "v1 · 51c0de77 · stored · by Code Reviewer"]] };
+const TS_HOLD = { g: "wait", title: "Write the release notes", who: [], auto: "ON", id: "c07d11aa", label: "Waiting for Review the API", blockers: ["Waiting for Review the API"], hold: "On hold: Waiting for the legal review (Kedar)",
+  acts: [["Release holds…", ""]], moreActs: [["Edit prerequisites…", ""]], off: [], deps: ["Review the API"], needed: [], routes: [] };
+const TS_LOST = { g: "run", title: "Build the comments API", who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Worker ended, stop not confirmed",
+  warning: "A worker of this task was released without a confirmed stop. It may still run and change files.", release: "Release lost worker becomes available at 14:05.",
+  acts: [["Send stop again…", ""]], off: [["Release lost worker", "Available at 14:05."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const TS_LOOP = { g: "review", title: "Review the API", who: ["Code Reviewer"], auto: "OFF", id: "9a1e07c2", label: "Round limit reached, waiting for the owner",
+  round: ["Round 5 of 5 · Build and review", "Exits when Review the API reports Passed."], decision: "The loop reached its round limit",
+  acts: [], off: [], deps: ["Build the comments API"], needed: ["Write the release notes"], routes: ["Passed → next step", "Changes needed ↺ Build the comments API (round)"] };
+const TS_NONE = { g: "cancel", title: "Draft the launch post", who: ["Informer"], auto: "ON", id: "77aa0b13", label: "Cancelled", acts: [], off: [], none: true, deps: [], needed: [], routes: [] };
+const chipList = (a) => a.length ? `<div class="chips wrap">${a.map((t) => `<span>${t}</span>`).join("")}</div>` : ln("Nothing", "q");
+function tsheet(p, t) {
+  const off = t.hidden ? [...t.acts, ...(t.moreActs || []), ...t.off.map(([l]) => [l])].map(([l]) => [l.replace("…", ""), HIDDEN_REASON]) : t.off;
+  const acts = t.hidden ? [] : [...t.acts, ...(t.more ? t.moreActs || [] : [])];
+  const hasMore = !t.hidden && !t.more && (t.moreActs || []).length;
+  let h = `<div class="hd2">${sg(t.g)}<div class="h2">${t.title}</div></div>
+    <div class="mr">${t.who.length ? t.who.map((n) => `${av(n)}<span>${n}</span>`).join("") : '<span class="mu">Unassigned</span>'}${tag("Autonomy " + t.auto)}<span class="mono mu">${t.id}</span></div>`;
+  h += st2("State") + ln(`<b>${t.label}</b>`);
+  h += (t.blockers || []).map((b) => ln("• " + b, "t2")).join("");
+  if (t.warning) h += banner("wa", t.warning);
+  if (t.release) h += ln(t.release, "m");
+  if (t.hold) h += ln(t.hold, "m");
+  if (t.round) h += ln(`<b>${t.round[0]}</b>`) + t.round.slice(1).map((x) => ln(x, "m")).join("");
+  if (t.findings) h += ln("Received this round", "m") + t.findings.map((f) => ln("• " + f)).join("");
+  if (t.ownerNote) h += ln("Owner note: " + t.ownerNote, "m");
+  if (t.decision) h += ln(t.decision + (t.owner ? "." : ". The workflow owner decides what happens next."), "wa") + (t.owner ? `<div class="fr">${btn("Decide…", "pr", t.frozen)}</div>` : "");
+  h += `<div class="st2 ac">Actions</div>`;
+  if (acts.length || hasMore) h += `<div class="fr">${acts.map(([l, c]) => btn(l, c, t.frozen)).join("")}${hasMore ? btn("More", "gh") : ""}</div>`;
+  if (off.length) h += ln("Not available now", "m") + off.map(([l, r]) => ln(`${l}: ${r}`, "q")).join("");
+  if (t.none) h += ln("No actions for this task right now.", "q");
+  h += `<div class="st2 pq">Prerequisites</div>` + ln("Depends on", "m") + chipList(t.deps) + ln("Needed by", "m") + chipList(t.needed) + t.routes.map((r) => ln(r, "m")).join("");
+  if (t.acc) h += st2("Acceptance record") + `<div class="rec"><span>${t.acc[0]}</span><span class="t2">${t.acc[1]}</span>${t.acc[2].map((e) => `<span class="mono t2">${e}</span>`).join("")}</div>`;
+  h += st2("Saved evidence") + '<div class="card stub" style="margin:0">Saved evidence (board task-evidence)</div>' + st2("Discussion") + '<div class="card stub" style="margin:0">Discussion (board task-discussion)</div>';
+  h += ln(t.auto === "ON" ? AUTH_ON : AUTH_OFF, "m") ;
+  return { nav: nav("Workflows", "Workflow"), body: "", tabs: "Workflows",
+    overlay: bigSheet(h, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>`, scroll: t.scroll }) };
+}
+
+/*KIT-MORE*/
+
+/* ---------- boards ---------- */
+const BOARDS = [
+/*B1*/
+/*B2*/
+/* ===== board 3, part 1: the workflow task sheet (row 347) ===== */
+{ id: "task-sheet", title: "Workflow task sheet: state, round, actions, prerequisites, acceptance, authority", rows: "347. Workflow task sheet: state, round, prerequisites, acceptance, authority",
+  src: "<code>ui/screens/WorkflowTaskSheet.kt:67-231</code>, labels in <code>domain/WorkflowLogic.kt:287-298</code> (actions), <code>:380-388</code> (route sentences), <code>:441-446</code> (owner decision headings).",
+  api: "<code>GET /api/workflows/{wid}</code> (the sheet draws from the loaded workflow), <code>GET /api/tasks/{tid}/round-context</code> for a task in a repeat group or with outcomes.",
+  a11y: "Every button 44 pt or more. The status glyph has a text twin: the state line under State. Chips for prerequisite tasks are buttons, 44 pt, name = the task title. Text 16.9:1 light, 15.7:1 dark; second-level text 7.6:1 / 8.9:1; muted 5.3:1 / 5.6:1. Largest text: the action buttons go one per line; chips wrap; nothing is cut.",
+  notes: "Opens from a task row on the workflow page, a node of the route graph, a prerequisite chip, and Open task controls on the task page (row 386). It opens at full height, as on Android. The sheet draws at once from the workflow already loaded: it has no loading picture of its own. Sections in this order: State, Actions, Prerequisites, Acceptance record (only when the task is accepted), Saved evidence (board task-evidence), Discussion (board task-discussion), then the Task authority line.",
+  states: {
+    content: [(p) => tsheet(p, TS_RUN), "A running task in round 2 of a repeat group. State shows the server's label, then the round, the exit rule, why this round runs, the findings received and the owner's note. Actions: one button for each action the server allows now; the rest of the allowed actions are under More."],
+    "more actions": [(p) => tsheet(p, { ...TS_RUN, more: true, scroll: ".st2.ac" }), "After a tap on More: the other allowed actions show in the same group and More goes. Actions that are not allowed now are text lines under \"Not available now\", each with the server's reason. They are not buttons."],
+    "prerequisites and acceptance": [(p) => tsheet(p, { ...TS_DONE, scroll: ".st2.pq" }), "An accepted task, scrolled to Prerequisites. Depends on and Needed by are chips: a tap opens that task in this sheet. Under them one line for each outcome route. Acceptance record: who accepted, which revision, when, the autonomy at that time, and each saved file. The last line of the sheet is the Task authority line."],
+    "waiting and on hold": [(p) => tsheet(p, TS_HOLD), "A task that waits: the label names the tasks it waits for; each blocker is a bullet line. A hold shows its reason and who set it."],
+    "warning: lost worker": [(p) => tsheet(p, TS_LOST), "The server's warning shows in a warn banner. Under it the time when Release lost worker becomes available."],
+    "owner decision: owner": [(p) => tsheet(p, { ...TS_LOOP, owner: true }), "The loop stopped and waits. The owner sees the reason and the Decide… button (it opens the owner decision sheet, board decision)."],
+    "owner decision: not the owner": [(p) => tsheet(p, { ...TS_LOOP, owner: false }), "Any other person sees the reason with \"The workflow owner decides what happens next.\" and no button."],
+    "empty: no actions": [(p) => tsheet(p, TS_NONE), "The server allows no action and lists none: one line, \"No actions for this task right now.\" Depends on and Needed by show \"Nothing\"."],
+    "offline and stale: buttons off": [(p) => tsheet(p, { ...TS_RUN, frozen: true }), "The workflow data is stale (laptop not reachable), a change is being sent, or a save is unclear: Decide…, Review result… and every action button are off. More stays on. The reason is on the workflow page behind the sheet (its Retry banner), not in the sheet: same as Android."],
+    "read-only: hidden workflow": [(p) => tsheet(p, { ...TS_RUN, hidden: true, scroll: ".st2.ac" }), "A hidden workflow: the server refuses every action with one reason. All actions are lines under \"Not available now\"."],
+    "error: task removed": [(p) => ({ nav: nav("Workflows", "Workflow"), body: '<div class="card stub">Workflow page (board page)</div>', tabs: "Workflows" }), "The task is no longer in the workflow (it was removed while the sheet was open): the sheet closes itself and the workflow page shows. No message, as on Android. A round that cannot be read gives no error: the round lines are not drawn."],
+  } },
+/*B3*/
+/*B4*/
+/*B5*/
+];
+
+/* ---------- render ---------- */
+function frame(p, theme, s) {
+  const cls = `ph ios ${theme}${p.ax ? " ax" : ""}`;
+  return `<div class="${cls}">${sbar()}${s.nav || ""}${s.head || ""}<div class="ct${s.flush ? " flush" : ""}"${s.scroll ? ` data-scroll="${s.scroll}"` : ""}>${s.body || ""}</div>${s.bar || ""}${s.tabs === false ? "" : tabs(s.tabs || "Workflows", s.badge)}${s.overlay || ""}</div>`;
+}
+const COLS = [["light", false, "iPhone · light"], ["dark", false, "iPhone · dark"], ["light", true, "Light · largest text"], ["dark", true, "Dark · largest text"]];
+function board(b) {
+  let h = `<section class="board" id="${b.id}"><div class="bh"><h2><span class="id">${b.id}</span>${b.title}</h2><dl>
+    <dt>Parity rows</dt><dd>${b.rows}</dd><dt>Android source</dt><dd>${b.src}</dd><dt>API</dt><dd>${b.api}</dd><dt>Accessibility</dt><dd>${b.a11y}</dd><dt>Notes</dt><dd>${b.notes}</dd></dl></div>
+    <div class="grid"><div></div>${COLS.map((c) => `<div class="colh">${c[2]}</div>`).join("")}`;
+  for (const [name, [fn, noteText]] of Object.entries(b.states)) {
+    h += `<div class="rowh">${name[0].toUpperCase() + name.slice(1)}<small>${noteText}</small></div>`;
+    for (const [theme, ax] of COLS) h += frame({ ax }, theme, fn({ ax }));
+  }
+  return h + "</div></section>";
+}
+const only = new URLSearchParams(location.search).get("board");
+document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
+if (only) document.querySelector(".intro").remove();
+/* largest text: a screen that is taller than the phone is shown scrolled to the part the row is about */
+for (const ct of document.querySelectorAll("[data-scroll]")) {
+  const t = ct.querySelector(ct.dataset.scroll);
+  if (t) ct.scrollTop = Math.max(0, t.getBoundingClientRect().top - ct.getBoundingClientRect().top - 120);
+}
+/* the selected pill and chip always scroll into view */
+for (const sg of document.querySelectorAll(".seg,.chips")) {
+  const on = sg.querySelector(".on");
+  if (on) sg.scrollLeft = Math.max(0, on.offsetLeft - sg.offsetLeft - (sg.clientWidth - on.offsetWidth) / 2);
+}
+</script>
+</body></html>
