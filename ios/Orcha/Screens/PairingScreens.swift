@@ -736,7 +736,7 @@ private struct ScannerCorners: Shape {
     }
 }
 
-private extension View {
+extension View {
     /// Linear form field: panel surface, hairline border, accent ring when focused.
     func pairingField(_ p: Palette, focused: Bool = false) -> some View {
         self

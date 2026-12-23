@@ -264,15 +264,20 @@ struct LRow<Leading: View, Trailing: View>: View {
     var subtitle: String?
     /// A subtitle that asks the person to do something: warning colour, and it wraps.
     var subtitleWarns = false
+    /// nil = show all of the text.
+    var titleLines: Int? = 2
+    var subtitleLines: Int? = 1
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
-    init(title: String, subtitle: String? = nil, subtitleWarns: Bool = false,
+    init(title: String, subtitle: String? = nil, subtitleWarns: Bool = false, titleLines: Int? = 2, subtitleLines: Int? = 1,
          @ViewBuilder leading: () -> Leading,
          @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
         self.subtitleWarns = subtitleWarns
+        self.titleLines = titleLines
+        self.subtitleLines = subtitleLines
         self.leading = leading()
         self.trailing = trailing()
     }
@@ -285,7 +290,7 @@ struct LRow<Leading: View, Trailing: View>: View {
                 Text(title)
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                    .lineLimit(2)
+                    .lineLimit(titleLines)
                 if let subtitle, !subtitle.isEmpty {
                     // GH #378: no Show more here. LRow sits inside a Button / NavigationLink, so a nested
                     // control would steal the row's tap and VoiceOver would merge it into the row; the
@@ -293,7 +298,7 @@ struct LRow<Leading: View, Trailing: View>: View {
                     Text(subtitle)
                         .ltype(.meta)
                         .foregroundStyle(subtitleWarns ? p.warn : p.muted)
-                        .lineLimit(subtitleWarns ? nil : 1)
+                        .lineLimit(subtitleWarns ? nil : subtitleLines)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

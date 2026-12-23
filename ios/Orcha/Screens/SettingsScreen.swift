@@ -8,6 +8,8 @@ struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showExecution = false
     @State private var showProjectIcon = false
     @State private var newTasks = NewTasksModel()
@@ -15,36 +17,47 @@ struct SettingsScreen: View {
     /// here, not in `model.error`: the 30-second refresh clears that one.
     @State private var serverMessage: SettingsMessage?
     @State private var notificationsError: String?
+    private static let serverMessageID = "server-message"
+    private static let notificationsErrorID = "notifications-error"
 
     var body: some View {
         NavigationStack {
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: LSpace.xl) {
-                        if model.selectedContainer != nil {
-                            groupHeader("Project")
-                            identitySection
-                            executionSection
-                            if !newTasks.hidden {
-                                NewTasksSection(settings: newTasks) { Task { await loadNewTasks() } }
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: LSpace.xl) {
+                            if model.selectedContainer != nil {
+                                groupHeader("Project")
+                                identitySection
+                                executionSection
+                                if !newTasks.hidden {
+                                    NewTasksSection(settings: newTasks) { Task { await loadNewTasks() } }
+                                }
+                                groupHeader("Access")
+                                membersSection
+                            } else {
+                                groupHeader("Access")
                             }
-                            groupHeader("Access")
-                            membersSection
-                        } else {
-                            groupHeader("Access")
+                            containersSection
+                            groupHeader("Personal")
+                            planUsageSection
+                            appearanceSection
+                            notificationsSection
+                            interfaceSection
+                            aboutSection
                         }
-                        containersSection
-                        groupHeader("Personal")
-                        planUsageSection
-                        appearanceSection
-                        notificationsSection
-                        interfaceSection
-                        aboutSection
+                        .padding(.horizontal, LSpace.l)
+                        .padding(.vertical, LSpace.l)
                     }
-                    .padding(.horizontal, LSpace.l)
-                    .padding(.vertical, LSpace.l)
+                    .background(p.bg)
+                    // At large text a result can land below the edge of the screen.
+                    .onChange(of: serverMessage) { _, message in
+                        if message != nil { withAnimation(reduceMotion ? nil : .lSpring) { scroll.scrollTo(Self.serverMessageID) } }
+                    }
+                    .onChange(of: notificationsError) { _, message in
+                        if message != nil { withAnimation(reduceMotion ? nil : .lSpring) { scroll.scrollTo(Self.notificationsErrorID) } }
+                    }
                 }
-                .background(p.bg)
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -395,6 +408,7 @@ struct SettingsScreen: View {
                 if let notificationsError {
                     Banner(kind: .danger, text: notificationsError)
                         .padding([.horizontal, .bottom], LSpace.m)
+                        .id(Self.notificationsErrorID)
                 }
                 if model.notificationsEnabled {
                     LDivider()
@@ -473,6 +487,7 @@ struct SettingsScreen: View {
                 }
                 if let serverMessage {
                     Banner(kind: serverMessage.kind, text: serverMessage.text)
+                        .id(Self.serverMessageID)
                 }
                 Text("Cloud deployments authenticate every request with the team access token — update it here when your admin rotates it; it applies to every project on that server. The remote address is for self-hosted boxes only: add the computer's Tailscale address and the app fails over to whichever answers.")
                     .ltype(.micro)
@@ -480,17 +495,15 @@ struct SettingsScreen: View {
                     .padding(.horizontal, 4)
             }
         }
-        .alert("Access token", isPresented: tokenAlertShown) {
-            SecureField("Paste the team access token", text: $tokenDraft)
-            Button("Save") { saveToken() }
-            Button("Sign in again") { signInAgain() }
-            Button("Remove", role: .destructive) {
-                if let c = tokenEditing { model.setAccessToken(c.id, to: nil) }
-                tokenEditing = nil
+        .sheet(item: $tokenEditing) { container in
+            AccessTokenSheet(container: container) {
+                show(.init(kind: .ok, text: "Signed in"))
+                guard model.selectedContainer != nil else { return }
+                Task {
+                    await model.loadMembers()
+                    await loadNewTasks()
+                }
             }
-            Button("Cancel", role: .cancel) { tokenEditing = nil }
-        } message: {
-            Text("Sent with every request to \(tokenEditing?.displayName ?? "this Embodent") and all projects on its server. “Sign in again” gets a fresh one through GitHub — paste one here only if your admin gave you a token.")
         }
         .alert("Remote address (Tailscale)", isPresented: remoteAlertShown) {
             TextField("e.g. my-mac.tailnet.ts.net:8001", text: $remoteDraft)
@@ -511,18 +524,21 @@ struct SettingsScreen: View {
         let container = group.primary
         let remote = container.remoteBaseUrl.flatMap { $0.isEmpty ? nil : $0 }
         return rowsCard {
-            LRow(title: group.title, subtitle: group.subtitle) {
+            LRow(title: group.title, subtitle: group.subtitle,
+                 titleLines: typeSize.isAccessibilitySize ? nil : 2,
+                 subtitleLines: typeSize.isAccessibilitySize ? nil : 2) {
                 LAvatar(name: group.title, size: 28)
             } trailing: {
-                Button("Disconnect", role: .destructive) { model.forgetContainer(container.id) }
-                    .ltype(.meta)
-                    .fontWeight(.medium)
-                    .foregroundStyle(p.danger)
-                    .frame(minHeight: 44)
+                if !typeSize.isAccessibilitySize { disconnectButton(container) }
+            }
+            // At the largest text sizes the address needs the full width of the row.
+            if typeSize.isAccessibilitySize {
+                disconnectButton(container)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, LSpace.m)
             }
             LDivider()
             Button {
-                tokenDraft = ""
                 serverMessage = nil
                 tokenEditing = container
             } label: {
@@ -559,6 +575,16 @@ struct SettingsScreen: View {
         }
     }
 
+    private func disconnectButton(_ container: StoredContainer) -> some View {
+        Button("Disconnect", role: .destructive) { model.forgetContainer(container.id) }
+            .ltype(.meta)
+            .fontWeight(.medium)
+            .foregroundStyle(p.danger)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minHeight: 44)
+    }
+
     /// Applies a remote address to every project paired from the same server.
     private func setRemote(for container: StoredContainer, to url: String?) {
         for sibling in model.containers where sibling.baseUrl == container.baseUrl {
@@ -569,46 +595,12 @@ struct SettingsScreen: View {
     @State private var remoteEditing: StoredContainer?
     @State private var remoteDraft = ""
     @State private var tokenEditing: StoredContainer?
-    @State private var tokenDraft = ""
 
     private var remoteAlertShown: Binding<Bool> {
         Binding(
             get: { remoteEditing != nil },
             set: { if !$0 { remoteEditing = nil } }
         )
-    }
-
-    private var tokenAlertShown: Binding<Bool> {
-        Binding(
-            get: { tokenEditing != nil },
-            set: { if !$0 { tokenEditing = nil } }
-        )
-    }
-
-    private func saveToken() {
-        guard let container = tokenEditing else { return }
-        defer { tokenEditing = nil }
-        let draft = tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !draft.isEmpty else { return }
-        model.setAccessToken(container.id, to: draft)
-        model.toast = "Access token saved"
-    }
-
-    private func signInAgain() {
-        guard let container = tokenEditing else { return }
-        tokenEditing = nil
-        Task {
-            switch await model.signInAgain(container.id) {
-            case .signedIn:
-                show(.init(kind: .info, text: "Signed in"))
-                if model.selectedContainer != nil {
-                    await model.loadMembers()
-                    await loadNewTasks()
-                }
-            case .cancelled: break
-            case let .failed(message): show(.init(kind: .danger, text: message))
-            }
-        }
     }
 
     private func show(_ message: SettingsMessage) {
