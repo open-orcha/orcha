@@ -89,7 +89,9 @@ struct HomeTabView: View {
             .map { $0 }
 
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: LSpace.xl) {
+            // Not lazy: after a scroll, a LazyVStack here can place its last section again and again with the
+            // same result, and Home freezes. A section always builds all its rows, so lazy saved little.
+            VStack(alignment: .leading, spacing: LSpace.xl) {
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     ConnectionBanners()
                     HomeHeader(
@@ -166,6 +168,8 @@ struct HomeTabView: View {
                     Banner(kind: .danger, text: error)
                 }
             }
+            // A row that is too wide at large text must not widen the page.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, LSpace.l)
             .padding(.vertical, LSpace.m)
         }
