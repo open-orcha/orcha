@@ -381,6 +381,7 @@ final class AppModel {
             selectedContainer = containers.first { $0.id == primary.id }
             snapshot = snap
             selectedTab = .home
+            workflowsPath = []
             connectDraft = nil
             resetIdentity()
             Task { await refreshIdentity() }

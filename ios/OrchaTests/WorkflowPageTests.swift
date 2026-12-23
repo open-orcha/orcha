@@ -61,6 +61,7 @@ import Testing
         project.workflowHumanWrite = false
         project.reason = "verified_sign_in_required"
         #expect(reason(project)?.hasPrefix("Sign in as a current human member") == true)
+        #expect(reason(project, human: false) == reason(project))
         project.reason = "something_new"
         #expect(reason(project) == "You do not have permission to change workflows on this connection.")
         var own = WorkflowCapabilityDto()
@@ -144,6 +145,16 @@ import Testing
         #expect(full.detail?.lines == ["Not done", "Second look"])
         #expect(try entry("{}").detail?.lines == [])
         #expect(try entry("null").detail == nil)
+
+        // VoiceOver: "agent" for the mark on the picture, and the age in words.
+        let now = try #require(MobileUx.parseInstant("2026-12-23T10:12:30Z"))
+        func spoken(_ a: WorkflowActivityDto) -> String { WorkflowUx.spokenActivity(a, line: "Ethan · Task started", now: now) }
+        #expect(spoken(full) == "agent Ethan · Task started, Not done · Second look, 12 minutes ago")
+        var human = try entry("{}")
+        human.actorKind = "human"
+        #expect(spoken(human) == "Ethan · Task started, 12 minutes ago")
+        let ages = ["2026-12-23T10:12:00Z", "2026-12-23T10:11:00Z", "2026-12-23T09:10:00Z", "2026-12-23T07:00:00Z", "2026-12-21T07:00:00Z", "soon"]
+        #expect(ages.map { WorkflowUx.spokenAge($0, now: now) } == ["just now", "1 minute ago", "1 hour ago", "3 hours ago", "2 days ago", ""])
     }
 
     @Test func theGraphPutsATaskOneColumnAfterTheLastTaskItNeeds() throws {
@@ -274,6 +285,58 @@ import Testing
         await first
         #expect(page.detail?.id == "w1" && page.error == nil && !page.stale)
         #expect(new.requests.count == 1)
+    }
+
+    /// The project page can open before the first project data names the person.
+    @Test func theOwnerIsNotToldThatOnlyTheOwnerCanChangeIt() async throws {
+        let server = try await StubServer { request in
+            let known = request.header("X-Orcha-Local-Actor") == "h1"
+            return .init(json: #"{"id":"w1","capability":{"workflow_read":true,"workflow_human_write":\#(known),"reason":\#(known ? "null" : "\"workflow_owner_required\"")}}"#)
+        }
+        let page = page()
+        var project = project(server.base)
+        project.humanAgentId = nil
+        await page.open(in: project)
+        #expect(page.readOnlyReason(hasHuman: false) == "Choose a current human member of this project to change workflows.")
+        project.humanAgentId = "h1"
+        await page.open(in: project)
+        #expect(page.readOnlyReason(hasHuman: true) == nil)
+        #expect(server.requests.count == 2)
+    }
+
+    @Test func pairingAnotherProjectClosesTheOpenPage() async throws {
+        let server = try await StubServer { request in
+            if request.path == "/api/containers" { return .init(json: #"{"containers":[{"id":"b","name":"B","status":"active"}]}"#) }
+            return .init(json: #"{"container":{"id":"b","name":"B","status":"active"},"agents":[{"id":"h1","alias":"Kedar","kind":"human"}],"tasks":[],"requests":[]}"#)
+        }
+        let name = "workflow-page-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(store: ContainerStore(defaults: defaults))
+        defer { model.closeWorkspace() }
+        model.workflowsPath = [.workflow("w1")]
+        // The address form of the pairing code, as the app reads it from a camera.
+        let base = server.base.replacingOccurrences(of: "127.0.0.1", with: "0.0.0.0")
+        #expect(await model.connect(#"{"kind":"orcha-pair","v":1,"baseUrl":"\#(base)","containerId":"b","humanAgentId":"h1"}"#))
+        #expect(model.selectedContainer?.id == "b" && model.workflowsPath.isEmpty)
+    }
+
+    @Test func aLateActivityAnswerOfTheOldAddressIsDropped() async throws {
+        let old = try await StubServer { request in
+            guard request.path.contains("/activity") else { return .init(json: WorkflowPageRulesTests.json) }
+            Thread.sleep(forTimeInterval: 0.4)
+            return .init(json: Self.entries(["old"], next: false))
+        }
+        let new = try await StubServer { request in
+            .init(json: request.path.contains("/activity") ? Self.entries(["new"], next: false) : WorkflowPageRulesTests.json)
+        }
+        let page = page()
+        await page.open(in: project(old.base))
+        page.choose(.activity)
+        try await Task.sleep(for: .milliseconds(100))
+        await page.open(in: project(new.base))
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(page.activity.map(\.id) == ["new"] && !page.activityLoading && page.activityError == nil)
     }
 
     @Test func activityLoadsWhenItsPartOpensAndPagesBack() async throws {

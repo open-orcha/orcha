@@ -7,10 +7,10 @@ extension WorkflowUx {
     // MARK: read-only
 
     /// Why this person cannot change the workflow, or nil. The reason of the project (`project`)
-    /// comes first, then the one of this workflow ("only the owner").
+    /// comes first, then a missing person, then the reason of this workflow ("only the owner",
+    /// which is what the server always says when it gets no person).
     static func readOnlyReason(project: WorkflowCapabilityDto?, workflow: WorkflowCapabilityDto, hasHuman: Bool) -> String? {
-        guard hasHuman else { return chooseHuman }
-        return [project, workflow].lazy.compactMap { $0 }.compactMap(writeReason).first
+        project.flatMap(writeReason) ?? (hasHuman ? writeReason(workflow) : chooseHuman)
     }
 
     private static let chooseHuman = "Choose a current human member of this project to change workflows."
@@ -176,6 +176,14 @@ extension WorkflowUx {
 
     static func activityLine(_ a: WorkflowActivityDto, titleOf: (String?) -> String?) -> String {
         [a.actorAlias, eventText(a.event), titleOf(a.taskId)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    static func activityDetail(_ a: WorkflowActivityDto) -> String { a.detail?.lines.joined(separator: " · ") ?? "" }
+
+    /// An activity row for VoiceOver: "agent" stands for the mark on the picture.
+    static func spokenActivity(_ a: WorkflowActivityDto, line: String, now: Date = Date()) -> String {
+        [(a.actorKind == "ai" ? "agent " : "") + line, activityDetail(a), spokenAge(a.createdAt, now: now)]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

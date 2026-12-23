@@ -153,6 +153,19 @@ enum WorkflowUx {
         }
     }
 
+    /// The age for VoiceOver, which can read "14m" as "14 metres".
+    static func spokenAge(_ iso: String?, now: Date = Date()) -> String {
+        guard let then = MobileUx.parseInstant(iso) else { return "" }
+        let mins = max(0, Int(now.timeIntervalSince(then) / 60))
+        func ago(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s") ago" }
+        switch mins {
+        case ..<1: return "just now"
+        case ..<60: return ago(mins, "minute")
+        case ..<(60 * 24): return ago(mins / 60, "hour")
+        default: return ago(mins / (60 * 24), "day")
+        }
+    }
+
     static let staleText = "Showing the last loaded workflow data. Refresh before making changes."
 }
 
