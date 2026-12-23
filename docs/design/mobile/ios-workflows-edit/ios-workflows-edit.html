@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>iPhone Workflows (edit, create): screen mockups</title>
+<meta name="viewport" content="width=device-width">
+<!--
+  Mockups for docs/design/mobile/ios-workflows-edit/README.md. Open in a browser; every board is drawn by the script below.
+  Rows = states. Columns = iPhone light, iPhone dark, iPhone light at the largest text, iPhone dark at the largest text.
+  The base styles are the ones of docs/design/mobile/quality/quality.html (the apps' Linear skin tokens).
+  Add ?board=<id> to the address to show one board (the render script uses this).
+-->
+<style>
+/* base: copied from docs/design/mobile/quality/quality.html (phone frame + Linear tokens + components) */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif}
+.intro{padding:28px 32px 6px;max-width:1300px}.intro h1{font-size:22px;color:#f2f3f5;font-weight:750}
+.intro p{font-size:13px;color:#a2a6ae;margin-top:6px;line-height:1.55}
+.board{padding:26px 32px 40px;border-top:1px solid #23252a}
+.bh{max-width:1720px;margin-bottom:16px}.bh h2{font-size:19px;color:#f2f3f5;font-weight:750}
+.bh .id{display:inline-block;font:600 12px/20px Inter,sans-serif;background:#5E6AD2;color:#fff;border-radius:5px;padding:0 7px;margin-right:8px;vertical-align:2px}
+.bh dl{display:grid;grid-template-columns:118px 1fr;gap:3px 12px;margin-top:10px;font-size:12.5px;line-height:1.5}
+.bh dt{color:#8A8F98;font-weight:600}.bh dd{color:#c9ccd2}.bh code{font:12px "SF Mono",Menlo,monospace;color:#b9bdf9}
+.grid{display:grid;grid-template-columns:150px 393px 393px 412px 412px;gap:18px 18px;align-items:start}
+.colh{font-size:12px;font-weight:700;color:#8A8F98;text-transform:uppercase;letter-spacing:.6px}
+.rowh{font-size:13px;font-weight:700;color:#f2f3f5;padding-top:8px}.rowh small{display:block;font-weight:400;font-size:11.5px;color:#a2a6ae;line-height:1.45;margin-top:5px}
+
+/* ---------- phone frame + Linear tokens ---------- */
+.ph{position:relative;overflow:hidden;height:640px;background:var(--bg);color:var(--tx);font-size:15px;line-height:1.38;
+ box-shadow:0 14px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;font-family:Inter,-apple-system,system-ui,sans-serif}
+.ph.ios{width:393px;border-radius:38px;border:1px solid #33353b}
+.ph.android{width:412px;border-radius:24px;border:1px solid #33353b}
+.ph.light{--bg:#F4F4F5;--sf:#FFFFFF;--sf2:#F7F7F8;--bd:#E6E6E9;--tx:#1C1D1F;--tx2:#4E525A;--mu:#62666E;--fa:#6D7077;--ac:#505AC9;--aci:#FFFFFF;--pf:#5E6AD2;
+ --ok:#187A4C;--in:#1A68BA;--wa:#955500;--da:#C23434;--vi:#6E56CF;--sysred:#FF3B30;--bdi:#FFFFFF;--inv:#1C1D1F;--invt:#EEEFF1;--tint:10%}
+.ph.dark{--bg:#0E0F10;--sf:#151618;--sf2:#1C1D21;--bd:#25262A;--tx:#EEEFF1;--tx2:#B4B7BE;--mu:#8A8F98;--fa:#82868D;--ac:#8D93F7;--aci:#0E0F10;--pf:#5E6AD2;
+ --ok:#4CB782;--in:#4EA7FC;--wa:#E2A336;--da:#EE7070;--vi:#A78BFA;--sysred:#FF453A;--bdi:#0E0F10;--inv:#EEEFF1;--invt:#1C1D1F;--tint:14%}
+.ph.ios.ax{font-size:41px}.ph.android.ax{font-size:30px}
+.sb{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;height:50px;font-size:15px;font-weight:600}
+.android .sb{height:30px;padding:0 18px;font-size:13px;font-weight:500}
+.sb .isl{width:110px;height:30px;border-radius:16px;background:#000}
+.nb{flex:none;display:flex;align-items:center;height:44px;padding:0 8px;font-size:17px;position:relative;border-bottom:1px solid var(--bd);background:var(--bg)}
+.ios .nb .bk{color:var(--ac);min-width:92px;min-height:44px;display:flex;align-items:center;padding-left:6px}
+.ios .nb b{position:absolute;left:0;right:0;text-align:center;font-weight:650;pointer-events:none}
+.ios .nb .tr{margin-left:auto;color:var(--ac);min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;z-index:1}
+.android .nb{height:64px;padding:0 4px;font-size:21px}
+.android .nb .bk{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px}
+.android .nb b{font-weight:500;margin-left:6px}
+.android .nb .tr{margin-left:auto;min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;color:var(--tx2);padding:0 10px;font-size:15px}
+.hh{flex:none;padding:6px 16px 8px;display:flex;align-items:center;gap:8px}.hh b{font-size:1.75em;font-weight:750;letter-spacing:-.3px}
+.ct{flex:1;overflow:hidden;padding:10px 16px 16px;position:relative}
+.ct.flush{padding:0}
+.tb{flex:none;display:flex;justify-content:space-around;border-top:1px solid var(--bd);background:var(--sf);padding:6px 4px 22px;font-size:10.5px;color:var(--mu)}
+.android .tb{padding:10px 4px 16px;font-size:12px}
+.tb span{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px;min-height:44px}.android .tb span{min-height:48px}
+.tb i{width:22px;height:22px;border-radius:6px;border:2px solid currentColor;display:block;opacity:.9}
+.android .tb span.on i{background:color-mix(in srgb,var(--ac) 22%,transparent);border-color:var(--ac);width:56px;border-radius:12px}
+.tb span.on{color:var(--ac);font-weight:650}
+.tbb{position:absolute;top:-4px;left:calc(50% + 4px);min-width:18px;height:18px;border-radius:9px;background:var(--da);color:var(--bdi);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+/* text */
+.h2{font-size:1.35em;font-weight:720;line-height:1.22;letter-spacing:-.2px}
+.t2{color:var(--tx2)}.mu{color:var(--mu)}.fa{color:var(--fa)}.sm{font-size:.87em}.xs{font-size:.8em}
+.sec{display:flex;align-items:center;gap:8px;font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:14px 0 6px}
+.sec .n{background:var(--sf2);border:1px solid var(--bd);border-radius:999px;padding:0 7px;letter-spacing:0;color:var(--tx2)}
+.sec .lk{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--ac);font-weight:600}
+.lnk{color:var(--ac);font-weight:600}
+/* cards, rows */
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.card.stub{border-style:dashed;color:var(--mu);font-size:.85em;padding:10px 14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:650}.ch.hd{min-height:44px}.android .ch.hd{min-height:48px}.ch .chev{margin-left:auto;color:var(--mu);font-size:1.1em}
+.kv{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:44px;border-top:1px solid var(--bd);padding:6px 0}
+.android .kv{min-height:48px}
+.kv:first-of-type{border-top:0}.kv .k{flex:1 1 9em}.kv .v{font-weight:700;font-variant-numeric:tabular-nums}.kv .chev{color:var(--mu)}
+.list{background:var(--sf);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--bd);min-height:52px}
+.android .row{min-height:56px}
+.row:first-child{border-top:0}.row .gl{margin-top:.18em}
+.row .bd{flex:1;min-width:0}.row .ti{font-weight:600;overflow-wrap:break-word}.row .me{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row .rt{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}.row .chev{color:var(--mu);align-self:center}
+.ax .row{flex-wrap:wrap}.ax .row .chev{order:2}.ax .row .rt:empty{display:none}
+.ax .row .rt{order:3;flex-basis:100%;flex-direction:row;justify-content:flex-start;align-items:center;padding-left:calc(1.05em + 10px)}.ax .row:not(:has(> .gl)) .rt{padding-left:0}
+.ax .hh{flex-wrap:wrap}.ax .opt{grid-template-columns:repeat(2,1fr)}
+.ax .sh{top:54px;max-height:none;border-radius:14px 14px 0 0}.ax .acts{flex-direction:column}.ax .acts .bt{flex:none;width:100%}
+.ax .shh{flex-direction:column;align-items:flex-start;gap:4px}.ax .shh b{text-align:left}.ax.ios .shh .lnk{font-size:17px;min-height:44px;display:flex;align-items:center}
+.ax .sh .acts{position:absolute;left:0;right:0;bottom:0;margin:0;padding:10px 16px 26px;background:var(--sf);border-top:1px solid var(--bd)}
+.ax .ast,.ax .asm{font-size:24px}.ax .asb{font-size:30px;min-height:76px}
+.gl{display:inline-flex;flex:none;width:1.05em;height:1.05em;vertical-align:-.15em}.gl svg{width:100%;height:100%;display:block}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:.78em;font-weight:600;border-radius:5px;padding:1px 6px;white-space:nowrap;max-width:100%;min-width:0;vertical-align:middle;
+ color:var(--tx2);background:var(--sf2);border:1px solid var(--bd)}
+.tag::before{content:"";flex:none;width:.5em;height:.5em;border-radius:50%;background:var(--c)}.tag.t-mu::before{display:none}
+.tag .tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.me .tag,.sm .tag{font-size:.92em}
+.t-ok{--c:var(--ok)}.t-da{--c:var(--da)}.t-wa{--c:var(--wa)}.t-in{--c:var(--in)}.t-vi{--c:var(--vi)}.t-mu{--c:var(--mu)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* segmented pill row (LSegmented) + chips (LChip) */
+.seg{display:flex;gap:5px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}.ax .seg{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.seg span{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 11px;border-radius:999px;border:1px solid var(--bd);background:var(--sf);color:var(--tx2);font-weight:600;font-size:.93em}
+.android .seg span{min-height:48px;min-width:48px}
+.seg span.on{background:var(--ac);border-color:var(--ac);color:var(--aci)}
+.chips{display:flex;gap:6px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}
+.chips span{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx2);font-size:.87em;font-weight:550}
+.android .chips span{min-height:48px;min-width:48px}
+.chips span.on{border-color:var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+/* buttons */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:8px;font-weight:650;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);text-align:center}
+.android .bt{min-height:48px}
+.bt.pr{background:var(--pf);border-color:var(--pf);color:#fff}
+.bt.dg{color:var(--da);background:var(--sf2)}
+.bt.off{color:var(--mu);background:var(--sf2);border-style:dashed}
+.bt.w{display:flex;width:100%}
+.bar{flex:none;display:flex;gap:8px;padding:10px 16px 26px;border-top:1px solid var(--bd);background:var(--sf);flex-wrap:wrap}
+.android .bar{padding-bottom:18px}
+.bar .bt{flex:1 1 8em}
+.hint{font-size:.8em;color:var(--mu);flex-basis:100%;margin-top:-2px}
+/* states */
+.sk{background:var(--sf2);border-radius:6px;height:12px;margin:8px 0}
+.sk.b{height:18px;width:60%}.sk.c{height:70px;border-radius:10px}
+.empty{text-align:center;padding:60px 20px 20px}.empty .ei{display:flex;align-items:center;justify-content:center;color:var(--tx2);width:44px;height:44px;margin:0 auto 12px;border-radius:12px;background:var(--sf2);border:1px solid var(--bd)}
+.empty b{display:block;font-size:1.08em;margin-bottom:6px}.empty p{color:var(--tx2);font-size:.92em}.empty .bt{margin-top:16px}
+.bn{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.9em;
+ background:color-mix(in srgb,var(--c) var(--tint),var(--sf));border:1px solid color-mix(in srgb,var(--c) 35%,var(--sf))}
+.bn .bx{flex:1 1 12em;color:var(--tx)}.bn .bt{min-height:44px;font-size:.95em}.android .bn .bt{min-height:48px}
+.bn.wa{--c:var(--wa)}.bn.da{--c:var(--da)}.bn.in{--c:var(--in)}
+.bn .ic{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--c)}
+.stale{font-size:.8em;color:var(--mu);margin:2px 0 8px}
+.spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent}
+/* overlays */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.38);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--sf);border-radius:14px 14px 0 0;padding:8px 16px 26px;max-height:88%;overflow:hidden}
+.android .sh{border-radius:28px 28px 0 0;background:var(--sf)}
+.sh .grab{width:36px;height:5px;border-radius:3px;background:var(--bd);margin:0 auto 8px}
+.android .sh .grab{width:32px;height:4px;background:var(--mu);opacity:.5}
+.shh{display:flex;align-items:center;min-height:44px;margin-bottom:6px}.shh b{flex:1;text-align:center;font-size:1.05em}.shh .lnk{min-width:64px;min-height:44px;display:flex;align-items:center;font-weight:500}
+.android .shh b{text-align:left;font-size:1.3em;font-weight:500}
+.fld{border:1px solid var(--bd);background:var(--sf2);border-radius:8px;padding:10px 12px;min-height:44px;margin:4px 0 4px}
+.android .fld{min-height:56px;border-radius:6px;background:transparent;border-color:var(--mu)}
+.fld.ta{min-height:96px}.fld.err{border-color:var(--da)}.fld .ph2{color:var(--mu)}
+.lbl{font-size:.82em;font-weight:650;color:var(--tx2);margin-top:10px}
+.err{color:var(--da);font-size:.85em}
+.opt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.opt span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);font-weight:600;font-size:.9em}
+.android .opt span{min-height:48px}.opt span.on{border:2px solid var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+.acts{display:flex;gap:8px;margin-top:12px}.acts .bt{flex:1}
+.android .acts{justify-content:flex-end}.android .acts .bt{flex:none}
+.as{position:absolute;left:10px;right:10px;bottom:28px;z-index:6;display:flex;flex-direction:column;gap:8px}
+.asg{background:var(--sf);border-radius:14px;overflow:hidden;text-align:center}
+.ast{font-size:13px;font-weight:600;color:var(--mu);padding:14px 16px 2px}.asm{font-size:13px;color:var(--mu);padding:0 16px 12px}
+.asb{font-size:20px;min-height:57px;display:flex;align-items:center;justify-content:center;border-top:1px solid var(--bd);color:#007AFF}
+.dark .asb{color:#0A84FF}.asb.de{color:var(--sysred)}.asb.b{font-weight:600}
+.dlg{position:absolute;left:28px;right:28px;top:30%;z-index:6;background:var(--sf2);border-radius:28px;padding:24px}
+.dlg b{display:block;font-size:1.45em;font-weight:500;margin-bottom:12px}.dlg p{color:var(--tx2);font-size:.95em}
+.toast{position:absolute;z-index:7;left:50%;transform:translateX(-50%);background:var(--inv);color:var(--invt);font-size:.9em;font-weight:600;white-space:nowrap}
+.toast.ios{bottom:118px;border-radius:999px;padding:10px 18px}
+.toast.android{bottom:88px;left:16px;right:16px;transform:none;border-radius:6px;padding:14px 16px;font-weight:500;white-space:normal;display:flex;justify-content:space-between}
+/* ---------- this page: iPhone only, four columns ---------- */
+.board{padding:26px 16px 40px 24px}
+.grid{grid-template-columns:118px 393px 393px 393px 393px;gap:18px 14px}
+.bh dl{grid-template-columns:132px 1fr}
+.ph{height:700px}
+.ph.ios.ax{font-size:38px}
+/* tab root bar: icon buttons */
+.nb .ib{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--ac);z-index:1}
+.nb .ib svg{width:22px;height:22px;display:block}.nb .sp{flex:1}
+.nb .tr.off{color:var(--mu)}
+.tb i.ti2{display:block;border:0;border-radius:0;opacity:1;width:24px;height:24px}.tb i.ti2 svg{width:100%;height:100%;display:block}
+/* LSegmented as the app draws it: quiet pills, the selected one is a filled capsule */
+.seg span{border-color:transparent;background:none;color:var(--mu);position:relative;z-index:0}
+.seg span.on{background:none;border-color:transparent;color:var(--tx)}
+.seg span.on::before{content:"";position:absolute;left:0;right:0;top:50%;height:1.9em;min-height:28px;transform:translateY(-50%);border-radius:999px;background:var(--sf);border:1px solid var(--bd);z-index:-1}
+.ax .seg{flex-wrap:nowrap}.ax .seg span{min-height:calc(1.9em + 6px)}
+/* search field (LSearchField) */
+.srch{display:flex;align-items:center;gap:8px;min-height:44px;border:1px solid var(--bd);background:var(--sf);border-radius:10px;padding:0 12px;color:var(--mu);margin-bottom:10px}
+.srch .q{flex:1;min-width:0;color:var(--tx);overflow-wrap:anywhere}.srch .q.ph2{color:var(--mu)}.srch svg{width:1.05em;height:1.05em;flex:none}
+/* workflow card */
+.wf{display:block;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px;min-height:44px}
+.wf .tt{font-weight:650;font-size:1.04em;margin-top:6px;overflow-wrap:anywhere}
+.wf .go{color:var(--tx2);font-size:.9em;margin-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.wf .ml{color:var(--tx2);font-size:.85em;margin-top:6px;overflow-wrap:anywhere}
+.pb{height:6px;border-radius:3px;background:var(--sf2);border:1px solid var(--bd);overflow:hidden;margin-top:8px}.pb i{display:block;height:100%;background:var(--ok)}
+.grp{font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:12px 0 6px}
+/* key and value lines */
+.kl{display:flex;flex-wrap:wrap;gap:0 10px;padding:5px 0;border-top:1px solid var(--bd);font-size:.93em}.kl:first-child{border-top:0}
+.kl .k{flex:0 0 8.2em;color:var(--tx2)}.kl .v{flex:1 1 9em;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.ax .kl .k{flex-basis:100%}
+/* repeat-group bracket */
+.brk{border-left:3px solid var(--vi);border-radius:4px 0 0 4px;padding-left:10px;margin:0 0 10px 2px}
+.brk .bl{font-size:.82em;font-weight:650;color:var(--tx2);padding:2px 0 6px}
+/* tick boxes and radio */
+.cb{flex:none;width:1.35em;height:1.35em;min-width:22px;min-height:22px;border-radius:6px;border:2px solid var(--mu);display:inline-flex;align-items:center;justify-content:center;margin-top:.05em}
+.cb.on{background:var(--pf);border-color:var(--pf)}.cb.on::after{content:"";width:.62em;height:.34em;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(-45deg) translateY(-12%)}
+.cb.rd{border-radius:50%}.cb.rd.on{background:none;border-color:var(--pf)}.cb.rd.on::after{width:.62em;height:.62em;border:0;border-radius:50%;background:var(--pf);transform:none}
+.cb.dis{opacity:.45}
+/* iPhone alert */
+.al{position:absolute;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);width:274px;background:var(--sf);border-radius:14px;text-align:center;overflow:hidden;font-size:17px}
+.al .at{font-weight:650;padding:19px 16px 3px;overflow-wrap:anywhere}.al .am{font-size:13px;padding:0 16px 18px;color:var(--tx)}
+.al .ab{display:flex;border-top:1px solid var(--bd)}.al .ab span{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;color:#007AFF;border-left:1px solid var(--bd);padding:4px 6px}
+.al .ab span:first-child{border-left:0}.al .ab.st{flex-direction:column}.al .ab.st span{border-left:0;border-top:1px solid var(--bd)}.al .ab.st span:first-child{border-top:0}.dark .al .ab span{color:#0A84FF}.al .ab span.de{color:var(--sysred)}.al .ab span.b{font-weight:650}
+.ax .al{width:340px;font-size:24px}.ax .al .am{font-size:21px}.ax .al .ab{flex-direction:column}.ax .al .ab span{border-left:0;border-top:1px solid var(--bd);min-height:56px}.ax .al .ab span:first-child{border-top:0}
+/* sheets on this page */
+.sh{max-height:92%}.sh.md{max-height:56%}.sh .sc{overflow:hidden}
+.ax .sh.md{max-height:none}
+.shh .lnk.r{justify-content:flex-end;font-weight:650}.shh .lnk.off{color:var(--mu)}
+.note{font-size:.85em;color:var(--tx2);margin:6px 0}
+.rsn{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row.dis .ti{color:var(--mu)}
+.imp{border:1px solid var(--bd);background:var(--sf2);border-radius:10px;padding:10px 12px;margin:8px 0}
+.imp .it{font-weight:650;font-size:.93em;margin-bottom:4px}.imp li{margin-left:1.1em;font-size:.9em;color:var(--tx2);padding:1px 0;overflow-wrap:anywhere}
+/* route graph */
+.gr{position:relative;border:1px solid var(--bd);border-radius:10px;background:var(--sf);overflow:hidden}
+.gr svg{display:block;width:100%}
+/* full-height sheet (large detent) with its own bar; the body scrolls */
+.sh.lg{top:54px;max-height:none;display:flex;flex-direction:column;padding-bottom:0}
+.sh.lg .sc{flex:1;min-height:0;overflow:hidden;padding-bottom:26px}
+.shb{flex:none;display:flex;align-items:center;min-height:44px;margin:0 -8px 4px;font-size:17px}
+.shb b{flex:1;text-align:center;font-weight:650}.shb .sp{flex:1}
+.shb .ib{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--ac)}.shb .ib svg{width:22px;height:22px}
+.shb .lnk{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;font-weight:650}
+.st2{font-weight:650;margin:16px 0 6px}
+.hd2{display:flex;gap:8px;align-items:flex-start}.hd2 .h2{flex:1;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.hd2 .gl{margin-top:.28em;width:1.15em;height:1.15em}
+.mr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:.87em;color:var(--tx2)}
+.av{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;min-width:20px;min-height:20px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd);font-size:.85em;font-weight:700;color:var(--tx2)}
+.mono{font-family:"SF Mono",Menlo,monospace;font-size:.85em}
+.ln{margin:3px 0;overflow-wrap:anywhere}.ln.m{font-size:.87em;color:var(--tx2)}.ln.wa{color:var(--wa)}.ln.q{font-size:.87em;color:var(--mu)}
+.fr{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.fr .bt{flex:0 1 auto}
+.bt.gh{background:none;border-color:transparent;color:var(--ac);min-width:44px}.mr .tag{font-size:.92em}
+.ax .fr .bt{flex:1 1 100%}
+.chips.wrap{flex-wrap:wrap;white-space:normal;overflow:visible;margin:4px 0 6px;padding:0}
+.chips.wrap span{flex:0 1 auto;max-width:100%;white-space:normal;text-align:left;padding:6px 12px;overflow-wrap:anywhere}
+.rec{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:2px;font-size:.87em}
+.nb .ib.ch{font-size:26px;line-height:1;padding-bottom:3px}
+.nb .ib.dim{color:var(--mu)}
+.wf .go{-webkit-line-clamp:1}
+.wf .sl{display:flex;align-items:center;gap:8px;font-size:.87em;color:var(--tx2)}.wf .sl .ag{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--mu)}
+.wf .tags{margin-top:8px}.wf .tag{white-space:normal;align-items:baseline}.wf .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}.wf .pr2{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.87em;color:var(--tx2)}.wf .pr2 .pb{flex:1;margin:0}
+.cnt{font-size:.87em;color:var(--mu);margin:-4px 0 10px}
+.sr{display:flex;gap:6px;align-items:center}.sr .srch{flex:1;min-width:0}.sr .fb{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--tx2);margin-bottom:10px}.sr .fb.on{color:var(--ac)}.sr .fb svg{width:22px;height:22px}
+.ax .sr{flex-wrap:wrap}
+.gh{font-size:.87em;color:var(--tx2);padding:6px 0;font-weight:600}
+/* iPhone pull-down menu */
+.menu{position:absolute;z-index:7;right:12px;width:250px;background:var(--sf);border:1px solid var(--bd);border-radius:13px;box-shadow:0 10px 30px rgba(0,0,0,.28);overflow:hidden;font-size:17px}
+.menu span{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border-top:1px solid var(--bd)}.menu span:first-child{border-top:0}
+.ax .menu{left:12px;width:auto;font-size:28px}
+.toast.act{display:flex;align-items:center;gap:6px;white-space:normal;left:12px;right:12px;transform:none;border-radius:14px;padding:6px 6px 6px 16px}
+.toast.act .tx{flex:1}.toast.act .ta{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0 10px;font-weight:700;color:var(--tac)}
+.ph.light{--tac:#C6C9FB}.ph.dark{--tac:#3F47B0}
+.toast.ios{white-space:normal;text-align:center;left:12px;right:12px;transform:none;border-radius:14px;padding:12px 16px}.toast.ios.act{text-align:left;padding:6px 6px 6px 16px}.ax .toast.ios{font-size:24px}
+.ax .toast.act{flex-wrap:wrap}
+.facts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0;font-size:.87em;color:var(--tx2)}
+.facts .tp{display:inline-flex;align-items:center;min-height:44px}
+.goal{color:var(--tx2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.goal.open{display:block}
+.lnk.sm2{display:flex;align-items:center;min-height:44px;font-size:.87em}
+.trow{display:flex;gap:10px;align-items:center;padding:10px 0;min-height:52px;border-top:1px solid var(--bd)}.trow:first-child{border-top:0}
+.trow .bd{flex:1;min-width:0}.trow .ti{overflow-wrap:anywhere}.trow .ti.ns{text-decoration:line-through}.trow .me{font-size:.87em;color:var(--tx2);margin:2px 0 4px;overflow-wrap:anywhere}
+.trow .chev{color:var(--mu)}.trow.wd .bd,.trow.wd .gl{opacity:1}
+.av.none{border-style:dashed;background:none}
+.dots{display:flex;gap:4px;margin:4px 0 2px}.dots i{width:8px;height:8px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd)}.dots i.d{background:var(--ac);border-color:var(--ac)}.dots i.c{background:color-mix(in srgb,var(--ac) 25%,var(--sf));border:2px solid var(--ac)}
+.brk{border-left-color:var(--ac)}
+.ax .trow{flex-wrap:wrap}
+.brk .bl{font-weight:400}
+.rc{display:block;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:8px;min-height:44px}
+.rc .rt2{display:flex;gap:8px;align-items:flex-start}.rc .rt2 .gl{margin-top:.2em}
+.arow{display:flex;gap:10px;align-items:flex-start;padding:8px 0}.arow .bd{flex:1;min-width:0;overflow-wrap:anywhere}.arow .ag{flex:none;font-size:.87em;color:var(--mu)}
+.av.ai{position:relative}.av.ai::after{content:"✦";position:absolute;top:-.5em;right:-.45em;font-size:.7em;color:var(--vi)}
+.ax .arow{flex-wrap:wrap}.ax .arow .ag{flex-basis:100%;margin-left:calc(1.55em + 10px)}
+.rc .rt2{flex-wrap:wrap;align-items:center}.rc .tag{white-space:normal}.rc .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.ios .nb b{padding:0 118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp{height:360px;border:1px solid var(--bd);border-radius:10px;background:var(--sf);overflow:hidden;color:var(--tx)}
+.gp svg{display:block;width:100%;height:100%}.gp .nt{font:600 12px Inter,-apple-system,sans-serif;fill:currentColor}.gp .ns2{font:400 11px Inter,-apple-system,sans-serif;fill:currentColor;color:var(--tx2)}
+.fr.cf{margin:10px 0 4px}.fr.cf .bt{flex:1 1 100%}
+.shb .lnk.rg{font-weight:400;min-width:58px}.shb .lnk.off{color:var(--mu)}
+.ln.da{color:var(--da);font-size:.87em}
+.sh ~ .scrim{z-index:7}.al{box-shadow:0 0 0 1px var(--bd),0 14px 44px rgba(0,0,0,.4)}
+.rec span{min-width:0;overflow-wrap:anywhere}
+.c3-snd .fr .bt{min-width:88px}
+.lnk.c3-wn{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;font-weight:650;overflow-wrap:anywhere}
+.ib.c3-rf{flex:none;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--tx2)}.ib.c3-rf svg{width:22px;height:22px}
+.c3-cmp{flex:none;display:flex;gap:8px;padding:8px 16px;border-top:1px solid var(--bd);background:var(--bg)}
+.c3-chip{display:inline-flex;align-items:center;min-height:44px;margin:4px 0;padding:6px 12px;border:1px solid var(--bd);border-radius:16px;background:var(--sf);color:var(--ac);font-weight:600;font-size:.93em;overflow-wrap:anywhere}
+.a4-g{margin-bottom:12px}.a4-g .row{align-items:center}.a4-g .row:first-child{border-top:0}
+.b4-pk{display:flex;gap:10px;align-items:flex-start;padding:10px 0;min-height:44px;border-top:1px solid var(--bd)}.st2 + .b4-pk{border-top:0}
+.b4-pk .bd{flex:1;min-width:0}.b4-pk .ti{overflow-wrap:anywhere}.b4-pk.dis .ti{color:var(--mu)}.b4-pk .ln{margin:2px 0 0}
+/* largest text: in the impact card the task title takes its own line and the status tag goes under it (the title was squeezed to one word per line) */
+.ax .imp .rt2 > span:first-child{flex:1 1 100% !important}
+.imp .tag{white-space:normal}.imp .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.c4-pk{align-items:center;min-height:44px}.c4-pk .ti{font-weight:400}
+.c4-lb{font-weight:650;margin:12px 0 6px}
+.c4-c .fld.ta{min-height:64px}
+.toast.c4-low{bottom:30px}
+.imp .tag{white-space:normal;flex:0 1 auto;max-width:100%}.imp .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+/* board 5, rows 371-375 */
+.b5-ch{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 0;overflow-wrap:anywhere}
+.b5-ch > span:last-child,.b5-ch > div:last-child{flex:1;min-width:0}
+.b5-ch .rec{margin-bottom:0}
+.b5-quiet{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:14px 12px;color:var(--tx2);font-size:.93em}
+.row .rt .b5-ag{font-size:.8em;color:var(--mu)}
+.sh.lg .fld.ta{min-height:64px}
+.al .ab span{color:var(--ac)}.dark .al .ab span{color:var(--ac)}.al .ab span.de,.dark .al .ab span.de{color:var(--sysred)}
+.trow .tag{white-space:normal}.trow .tag .tl{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.facts .tag,.rec .tag,.imp .tag{font-size:max(11px,.84em)}
+/* board 5a (rows 366-370) */
+.a5-it{display:flex;gap:10px;align-items:flex-start;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:8px;min-height:44px}
+.a5-it .bd{flex:1;min-width:0;overflow-wrap:anywhere}.a5-it .tag{margin-top:.22em;flex:none}
+.ax .a5-it{flex-wrap:wrap}.ax .a5-it .bd{flex-basis:100%}
+.a5-lh{padding:4px 0 10px}.a5-h{font-size:1.2em;margin:2px 0 6px;overflow-wrap:anywhere}
+.a5-kick{display:flex;align-items:center;gap:6px;font-size:.8em;color:var(--mu);margin:2px 0 4px}
+.a5-cap{font-size:.87em;color:var(--mu);margin:14px 0 6px}
+.a5-bar{flex:none;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin:0 -16px;padding:10px 16px 26px;border-top:1px solid var(--bd);background:var(--sf)}
+.ax .a5-bar .bt{flex:1 1 100%}
+.a5-rd{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:9px 0}
+.a5-rd .bd{flex:1;min-width:0;overflow-wrap:anywhere}.a5-rd .de{color:var(--da)}
+.a5-rd.cd{background:var(--sf2);border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:8px}
+.a5-st{display:flex;align-items:center;gap:10px;margin:6px 0 10px}.a5-st .lb{flex:1;min-width:0}.a5-st .bt{min-width:44px;padding:0;font-size:1.2em}.a5-st b{min-width:1.6em;text-align:center}
+.a5-fd{display:flex;gap:6px;align-items:flex-end}.a5-fd .f{flex:1;min-width:0}.ax .a5-fd{flex-wrap:wrap}.ax .a5-fd .f{flex-basis:100%}
+.a5-pv{border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--sf2)}
+.a5-plan{margin-left:1.2em}.a5-plan li{padding:1px 0}
+.a5-bar .bt.gh{font-size:1em}
+.a5-fd .bt.gh{font-size:1em}
+.rec > span{overflow-wrap:anywhere;min-width:0}
+/*PAGE-CSS-MORE*/
+</style></head>
+<body>
+<div class="intro">
+<h1>iPhone Workflows (edit, create): screen mockups</h1>
+<p>Design for 15 rows of the Android and iPhone parity table (rows 350 to 354, 376 to 384, 387): the iPhone screens for creating a workflow and for editing one. The behaviour and the words are those of the Android app; the navigation and the sheets are the iPhone's. The kit and the rules are those of <a href="../ios-workflows/README.md">the first Workflows page</a> (see, control, review). No app code.</p>
+<p>Each board is one screen or one sheet. The rows of a board are its states. The columns are iPhone light, iPhone dark, light at the largest text size and dark at the largest text size. The lines over a board give the parity rows, the Android source, the API routes, the accessibility notes and the notes for the build.</p>
+<p>The text of a state label, a blocker, a warning or a reason is the text the server sends, copied from the server code. Names, ids and titles are samples. A frame is scrolled when the part that the note is about is not on the first screen. In a long action sheet the two normal frames show the start of the sheet and the two largest text frames show its end (Check, the confirm button and its hint), unless the note says something else. A notice pill floats over the content for a short time; when a sheet is open the pill is drawn in the sheet. Add <code>?board=&lt;id&gt;</code> to the address to see one board. The README next to this page has the flows, the rules, the list of differences from Android and the notes for the build.</p>
+</div>
+<div id="boards"></div>
+<script>
+"use strict";
+/* ---------- glyphs ---------- */
+const S = (d, extra = "") => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+const I = {
+  home: S('<path d="M3.5 9.2L10 3.6l6.5 5.6V16.5h-4.2v-4.6H7.7v4.6H3.5z"/>'),
+  flow: S('<circle cx="4.6" cy="5" r="2"/><circle cx="15.4" cy="5" r="2"/><circle cx="10" cy="15" r="2"/><path d="M6.6 5h6.8M5.6 6.8l3.4 6.4M14.4 6.8L11 13.2"/>'),
+  tray: S('<path d="M3 11l2.4-6.5h9.2L17 11v4.5H3z"/><path d="M3 11h4l1 2h4l1-2h4"/>'),
+  spark: S('<path d="M10 2.8l1.7 4.6 4.6 1.7-4.6 1.7L10 15.4l-1.7-4.6-4.6-1.7 4.6-1.7z"/><path d="M15.6 13.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/>'),
+  search: S('<circle cx="8.8" cy="8.8" r="5.2"/><path d="M12.8 12.8l4 4"/>'),
+  grid: S('<rect x="3.4" y="3.4" width="5.2" height="5.2" rx="1.2"/><rect x="11.4" y="3.4" width="5.2" height="5.2" rx="1.2"/><rect x="3.4" y="11.4" width="5.2" height="5.2" rx="1.2"/><rect x="11.4" y="11.4" width="5.2" height="5.2" rx="1.2"/>'),
+  plus: S('<path d="M10 4v12M4 10h12"/>'),
+  more: S('<circle cx="10" cy="10" r="7.2"/><circle cx="6.6" cy="10" r=".6" fill="currentColor"/><circle cx="10" cy="10" r=".6" fill="currentColor"/><circle cx="13.4" cy="10" r=".6" fill="currentColor"/>'),
+  eyeoff: S('<path d="M3 10s2.6-4.6 7-4.6S17 10 17 10s-2.6 4.6-7 4.6S3 10 3 10z"/><path d="M4 16L16 4"/>'),
+  wait: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none" stroke-dasharray="3 2.2"/><circle cx="8" cy="8" r="2" fill="var(--wa)"/></svg>',
+  err: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--da)"/><path d="M8 4v5" stroke="var(--sf)" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.6" r="1.1" fill="var(--sf)"/></svg>',
+  ok: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--ok)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+  warn: '<svg viewBox="0 0 16 16"><path d="M8 1.6l6.8 12.2H1.2z" fill="var(--wa)"/><path d="M8 6v3.6" stroke="var(--sf)" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".9" fill="var(--sf)"/></svg>',
+};
+const gl = (k) => `<span class="gl">${I[k]}</span>`;
+const tag = (t, tone) => `<span class="tag t-${tone || "mu"}"><span class="tl">${t}</span></span>`;
+
+/* ---------- chrome (iPhone) ---------- */
+const sbar = (dark) => `<div class="sb"${dark ? ' style="color:#fff"' : ""}><span>9:41</span><span class="isl"></span><span>▂▄▆ ▭</span></div>`;
+const ib = (k, name, off) => `<span class="ib${off ? " tr off" : ""}" role="button" aria-label="${name}"${off ? ' aria-disabled="true"' : " data-tap"}>${I[k]}</span>`;
+/* tab root: project name, the projects button on the left, the tab's own buttons on the right (existing iPhone layout) */
+const navRoot = (tr = "") => `<div class="nb">${ib("grid", "Projects")}<b>openorcha</b><span class="sp"></span>${tr}</div>`;
+const nav = (back, title, tr = "") => `<div class="nb"><span class="bk">‹ ${back}</span><b>${title}</b><span class="sp"></span>${tr}</div>`;
+const TABS = [["Home", "home"], ["Workflows", "flow"], ["Requests", "tray"], ["Agents", "spark"], ["Search", "search"]];
+const tabs = (on = "Workflows", badge) => `<div class="tb">${TABS.map(([t, k]) => `<span class="${t === on ? "on" : ""}" style="position:relative"><i class="ti2">${I[k]}</i>${t}${t === "Home" && badge ? `<b class="tbb">${badge}</b>` : ""}</span>`).join("")}</div>`;
+const seg = (list, on) => `<div class="seg">${list.map((s) => `<span class="${s === on || s.startsWith(on + " ") ? "on" : ""}">${s}</span>`).join("")}</div>`;
+const chips = (list, on) => `<div class="chips">${list.map((t) => `<span class="${t === on || t.startsWith(on + " ") ? "on" : ""}">${t}</span>`).join("")}</div>`;
+const search = (q, prompt) => `<div class="srch">${I.search}<span class="q${q ? "" : " ph2"}">${q || prompt}</span></div>`;
+const sk = (n = 3) => Array.from({ length: n }, (_, i) => `<div class="card"><div class="sk b"></div><div class="sk" style="width:${80 - i * 7}%"></div><div class="sk" style="width:40%"></div></div>`).join("");
+const empty = (t, line, btn, btn2) => `<div class="empty"><div class="ei" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7.2 8.3l3.6 7.4M16.8 8.3l-3.6 7.4"/></svg></div><b>${t}</b>${line ? `<p>${line}</p>` : ""}${btn ? `<span class="bt ${btn[1] || ""}">${btn[0]}</span>` : ""}${btn2 ? ` <span class="bt ${btn2[1] || ""}">${btn2[0]}</span>` : ""}</div>`;
+const banner = (tone, text, btn, btn2) => `<div class="bn ${tone}"><span class="ic"></span><span class="bx">${text}</span>${btn ? `<span class="bt">${btn}</span>` : ""}${btn2 ? `<span class="bt">${btn2}</span>` : ""}</div>`;
+const row = (title, meta, right, o = {}) => `<div class="row${o.dis ? " dis" : ""}"${o.dis ? ' aria-disabled="true"' : ""}>${o.lead || ""}<div class="bd"><div class="ti">${title}</div>${meta ? `<div class="me">${meta}</div>` : ""}</div>${right ? `<div class="rt">${right}</div>` : ""}${o.chev === false ? "" : '<span class="chev">›</span>'}</div>`;
+const list = (rows) => `<div class="list">${rows.join("")}</div>`;
+const kl = (k, v) => `<div class="kl"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+const cb = (on, radio, dis) => `<span class="cb${radio ? " rd" : ""}${on ? " on" : ""}${dis ? " dis" : ""}"></span>`;
+/* sheet: NavigationStack in a sheet. Cancel on the left, title in the middle, the main action as a full-width button at the foot. */
+const sheet = (title, inner, o = {}) => `<div class="scrim"></div><div class="sh${o.md ? " md" : ""}"${o.scroll ? ` data-scroll="${o.scroll}"` : ""} role="dialog" aria-label="${title}"><div class="grab"></div><div class="shh"><span class="lnk">${o.left || "Cancel"}</span><b>${title}</b><span style="min-width:64px"></span></div>${inner}</div>`;
+const acts = (primary, cls = "pr") => `<div class="acts"><span class="bt w ${cls}"${cls === "off" ? ' aria-disabled="true"' : ""}>${primary}</span></div>`;
+const fld = (label, value, o = {}) => `<div class="lbl">${label}</div><div class="fld${o.ta ? " ta" : ""}${o.err ? " err" : ""}">${value ? value : `<span class="ph2">${o.ph || ""}</span>`}</div>${o.help ? `<div class="${o.err ? "err" : "note"}">${o.help}</div>` : ""}`;
+/* iPhone alert (second question for a danger action) and action sheet */
+const alertBox = (title, msg, btns) => `<div class="scrim"></div><div class="al" role="alertdialog"><div class="at">${title}</div><div class="am">${msg}</div><div class="ab${btns.some(([t]) => t.length > 10) ? " st" : ""}">${btns.map(([t, c]) => `<span class="${c || ""}" data-tap>${t}</span>`).join("")}</div></div>`;
+const toast = (t) => `<div class="toast ios" role="status">${t}</div>`;
+
+/* status glyphs of a task (LStatusGlyph look) */
+const SG = {
+  run: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--wa)" stroke-width="1.8" fill="none"/><path d="M8 8V1.4A6.6 6.6 0 0 1 8 14.6z" fill="var(--wa)"/></svg>',
+  wait: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--mu)" stroke-width="1.8" fill="none" stroke-dasharray="2.4 2.4"/></svg>',
+  ready: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--mu)" stroke-width="1.8" fill="none"/></svg>',
+  review: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" stroke="var(--in)" stroke-width="1.8" fill="none"/><circle cx="8" cy="8" r="3" fill="var(--in)"/></svg>',
+  done: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--ok)"/><path d="M4.6 8.3l2.2 2.2 4.6-4.7" stroke="var(--sf)" stroke-width="1.9" fill="none"/></svg>',
+  cancel: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="var(--mu)"/><path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6" stroke="var(--sf)" stroke-width="1.8"/></svg>',
+};
+const sg = (k) => `<span class="gl">${SG[k]}</span>`;
+I.open = S('<path d="M11 4h5v5M16 4l-7 7M8 5H4.5v10.5H15V12"/>');
+const av = (n) => `<span class="av" aria-hidden="true">${n[0]}</span>`;
+const st2 = (t) => `<div class="st2">${t}</div>`;
+const ln = (t, c = "") => `<div class="ln ${c}">${t}</div>`;
+/* full-height sheet with a bar: an icon button on the left (optional), Done on the right */
+const bigSheet = (inner, o = {}) => `<div class="scrim"></div><div class="sh lg" role="dialog"><div class="grab"></div><div class="shb">${o.left || '<span style="min-width:44px"></span>'}<b>${o.title || ""}</b>${o.right === undefined ? '<span class="lnk" data-tap>Done</span>' : o.right}</div><div class="sc"${o.scroll ? ` data-scroll="${o.scroll}"` : ""}${o.axScroll ? ` data-axscroll="${o.axScroll}"` : ""}>${inner}</div></div>`;
+const btn = (t, cls = "", off) => `<span class="bt ${off ? "off" : cls}"${off ? ' aria-disabled="true"' : ""}>${t}</span>`;
+
+/* ---------- workflow task sheet ---------- */
+const AUTH_ON = "Task authority: Autonomy ON — the agent acts without asking for plan or result approval.";
+const AUTH_OFF = "Task authority: Autonomy OFF — the agent asks for plan approval and a human verifies finished work.";
+const HIDDEN_REASON = "Restore this hidden workflow before making changes.";
+const TS_RUN = { g: "run", title: "Build the comments API", who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Running",
+  round: ["Round 2 of 5 · Build and review", "Exits when Review the API reports Passed.", "Why it runs: Review the API reported Changes needed in round 1."],
+  findings: ["The delete route does not check the author.", "No test for an empty comment."], ownerNote: "Fix the author check first.",
+  acts: [["Stop this task…", "dg"]], moreActs: [],
+  off: [["Put on hold", "The current worker or review turn must end first."], ["Retry task", "The current worker or review turn must end first."], ["Release lost worker", "Wait until the server confirms that lost-worker release is available."], ["Edit prerequisites", "This task has already started."]],
+  deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const TS_DONE = { g: "done", title: "Review the API", who: ["Code Reviewer"], auto: "OFF", id: "9a1e07c2", label: "Accepted", acts: [], off: [["Retry task", "This task has already started."], ["Stop this task", "There is no running worker to stop."]], /* story: the next task has started, so Retry is off (workflow_service.py:713-721) */
+  deps: ["Build the comments API"], needed: ["Write the release notes"], routes: ["Passed → next step", "Changes needed ↺ Build the comments API (round)", "Unclear → ask the owner"],
+  acc: ["Accepted by Kedar (human) · revision 3 · 2h ago", "Autonomy at acceptance: OFF · human review", ["v2 · 9f3a1c0b · stored · by Code Reviewer", "v1 · 51c0de77 · stored · by Code Reviewer"]] };
+const TS_HOLD = { g: "wait", title: "Write the release notes", who: [], auto: "ON", id: "c07d11aa", label: "Prepared · awaiting release · on hold by Kedar", blockers: ["This task is on hold.", "Waiting for Review the API."], hold: "On hold: Waiting for the legal review (Kedar)",
+  acts: [["Prepare task…", ""], ["Release holds…", ""]], moreActs: [["Put on hold…", ""], ["Edit prerequisites…", ""]], off: [], deps: ["Review the API"], needed: [], routes: [] };
+const TS_LOST = { g: "run", title: "Build the comments API", who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Worker ended, stop not confirmed", release: "Release lost worker becomes available at 14:05.",
+  acts: [["Stop this task…", "dg"]], off: [["Release lost worker", "Wait until the server confirms that lost-worker release is available."], ["Send stop again", "There is no pending stop request."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const TS_WARN = { g: "run", title: "Build the comments API", who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Running", warning: "Released without stop confirmation: the worker may still be running outside Orcha.",
+  acts: [["Stop this task…", "dg"]], moreActs: [], off: [["Put on hold", "The current worker or review turn must end first."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const TS_LOOP = { g: "review", title: "Review the API", who: ["Code Reviewer"], auto: "OFF", id: "9a1e07c2", label: "Round limit reached, waiting for the owner",
+  round: ["Round 5 of 5 · Build and review", "Exits when Review the API reports Passed."], decision: "The loop reached its round limit",
+  acts: [], off: [], deps: ["Build the comments API"], needed: ["Write the release notes"], routes: ["Passed → next step", "Changes needed ↺ Build the comments API (round)"] };
+const TS_NONE = { g: "cancel", title: "Draft the launch post", who: ["Informer"], auto: "ON", id: "77aa0b13", label: "Cancelled", acts: [], off: [], none: true, deps: [], needed: [], routes: [] };
+const chipList = (a) => a.length ? `<div class="chips wrap">${a.map((t) => `<span>${t}</span>`).join("")}</div>` : ln("Nothing", "q");
+function tsheet(p, t) {
+  const off = t.hidden ? [...t.acts, ...(t.moreActs || []), ...t.off.map(([l]) => [l])].map(([l]) => [l.replace("…", ""), HIDDEN_REASON]) : t.off;
+  const acts = t.hidden ? [] : [...t.acts, ...(t.more ? t.moreActs || [] : [])];
+  const hasMore = !t.hidden && !t.more && (t.moreActs || []).length;
+  let h = `<div class="hd2">${sg(t.g)}<div class="h2">${t.title}</div></div>
+    <div class="mr">${t.who.length ? t.who.map((n) => `${av(n)}<span>${n}</span>`).join("") : '<span class="mu">Unassigned</span>'}${tag("Autonomy " + t.auto)}<span class="mono mu">${t.id}</span></div>`;
+  h += st2("State") + ln(`<b>${t.label}</b>`);
+  h += (t.blockers || []).map((b) => ln("• " + b, "t2")).join("");
+  if (t.warning) h += banner("wa", t.warning);
+  if (t.release) h += ln(t.release, "m");
+  if (t.hold) h += ln(t.hold, "m");
+  if (t.round) h += ln(`<b>${t.round[0]}</b>`) + t.round.slice(1).map((x) => ln(x, "m")).join("");
+  if (t.findings) h += ln("Received this round", "m") + t.findings.map((f) => ln("• " + f)).join("");
+  if (t.ownerNote) h += ln("Owner note: " + t.ownerNote, "m");
+  if (t.decision) h += ln(t.decision + (t.owner ? "." : ". The workflow owner decides what happens next."), "wa") + (t.owner ? `<div class="fr">${btn("Decide…", "pr", t.frozen)}</div>` : "");
+  h += `<div class="st2 ac">Actions</div>`;
+  if (acts.length || hasMore) h += `<div class="fr">${acts.map(([l, c]) => btn(l, c, t.frozen)).join("")}${hasMore ? btn("More", "gh") : ""}</div>`;
+  if (off.length) h += ln("Not available now", "m") + off.map(([l, r]) => ln(`${l}: ${r}`, "q")).join("");
+  if (t.none || (t.acts && !t.acts.length && t.off && !t.off.length && !(t.moreActs || []).length && !t.hidden && !t.review)) h += ln("No actions for this task right now.", "q");
+  h += `<div class="st2 pq">Prerequisites</div>` + ln("Depends on", "m") + chipList(t.deps) + ln("Needed by", "m") + chipList(t.needed) + t.routes.map((r) => ln(r, "m")).join("");
+  if (t.acc) h += st2("Acceptance record") + `<div class="rec"><span>${t.acc[0]}</span><span class="t2">${t.acc[1]}</span>${t.acc[2].map((e) => `<span class="mono t2">${e}</span>`).join("")}</div>`;
+  h += st2("Saved evidence") + '<div class="card stub" style="margin:0">Saved evidence (board task-evidence)</div>' + st2("Discussion") + '<div class="card stub" style="margin:0">Discussion (board task-discussion)</div>';
+  h += ln(t.auto === "ON" ? AUTH_ON : AUTH_OFF, "m") ;
+  return { nav: nav("Workflows", "Workflow"), body: "", tabs: "Workflows",
+    overlay: bigSheet(h, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>`, scroll: t.scroll }) };
+}
+
+/* ---------- board 1: the Workflows tab ---------- */
+I.filter = S('<path d="M3.5 5.5h13M6 10h8M8.5 14.5h3"/>');
+I.wifi = S('<path d="M3 8.2a10 10 0 0 1 14 0M5.6 11a6.2 6.2 0 0 1 8.8 0M8.3 13.8a2.4 2.4 0 0 1 3.4 0M3.5 3.5l13 13"/>');
+/* tab root bar of the project: unchanged, plus the tab's own button on the right */
+const rootBar = (o = {}) => `<div class="nb"><span class="ib ch" role="button" aria-label="All projects" data-tap>‹</span><b>openorcha ⌄</b><span class="sp"></span>${o.plus === false ? "" : `<span class="ib${o.dim ? " dim" : ""}" role="button" aria-label="${o.plus || "New workflow"}" data-tap>${I.plus}</span>`}<span class="ib" role="button" aria-label="More" data-tap>${I.more}</span></div>`;
+const PARTS = (on = "Workflows") => seg(["Workflows", "Tasks"], on);
+const FILTERS = ["Open 5", "Preparing 1", "Active 3", "Paused 1", "Ready to finish 1", "Completed 3", "Cancelled 1", "All 9"];
+const filterRow = (on = "Open", hidden = true, zero = false) => chips([...FILTERS.map((f) => zero ? f.replace(/\d+$/, "0") : f), ...(hidden ? ["Hidden workflows"] : [])], zero ? on.replace(/\d+$/, "0") : on);
+const searchRow = (q, ownerOn) => `<div class="sr">${search(q, "Search loaded workflows")}<span class="fb${ownerOn ? " on" : ""}" role="button" aria-label="Owner filter" data-tap>${I.filter}</span></div>`;
+const count = (t) => `<div class="cnt">${t}</div>`;
+const WF = {
+  ship: { g: "run", st: "Active", title: "Ship comments on tasks", goal: "People can comment on a task from the phone and the web.", who: "Kedar", age: "3h", tags: [["Serial"], ["Every required task must have its current work accepted.", "wa"], ["Round 2 of 5", "in"]], acc: 1, total: 4 },
+  bill: { g: "review", st: "Ready to finish", title: "Billing export", goal: "Finance can download a month of invoices as one file.", who: "Maya", age: "2d", tags: [["Parallel"]], acc: 5, total: 5 },
+  onb: { g: "wait", st: "Preparing", title: "Onboarding email series", goal: "Three emails for the first week of a new team.", who: "Kedar", age: "12m", tags: [["Serial"], ["Start the workflow before finishing.", "wa"]], acc: 0, total: 0 },
+  qa: { g: "ready", st: "Paused", title: "QA sweep for release 2.7", goal: "Each screen of the phone apps is checked before the release.", who: "Kedar", age: "5d", tags: [["Serial"], ["Resume the workflow and project before finishing.", "wa"], ["Limit reached", "wa"]], acc: 2, total: 6 },
+  srch: { g: "run", st: "Active", title: "Search in archived tasks", goal: "Closed tasks show in Search with a filter.", who: "Maya", age: "1d", tags: [["Parallel"], ["Every required task must have its current work accepted.", "wa"]], acc: 1, total: 4 },
+  stall: { g: "run", st: "Active", title: "Release notes for 2.7", goal: "The release notes name each change a person can see.", who: "Kedar", age: "6h", tags: [["Serial"], ["Every required task must have its current work accepted.", "wa"], ["Stalled", "wa"]], acc: 2, total: 5 },
+  ask: { g: "run", st: "Active", title: "API review for partners", goal: "Partners get a reviewed list of the public routes.", who: "Maya", age: "1d", tags: [["Parallel"], ["Every required task must have its current work accepted.", "wa"], ["Needs your decision", "wa"]], acc: 1, total: 3 },
+  done: { g: "done", st: "Completed", title: "Pairing over slow Wi-Fi", goal: "Pairing waits 30 seconds and offers a retry.", who: "Kedar", age: "9d", tags: [["Serial"]], acc: 4, total: 4 },
+  done2: { g: "done", st: "Completed", title: "Dark theme for the phone apps", goal: "Each screen of the two apps has a dark theme.", who: "Maya", age: "12d", tags: [["Parallel"]], acc: 3, total: 3 },
+  old: { g: "done", st: "Completed", title: "Old pricing page", goal: "The old pricing page is removed and its links go to the new page.", who: "Kedar", age: "30d", tags: [["Serial"]], acc: 4, total: 4 },
+};
+const wfCard = (w, dim) => `<div class="wf${dim ? " dim" : ""}" data-tap><div class="sl">${sg(w.g)}<span>${w.st}</span><span class="ag">${av(w.who)}<span>${w.age}</span></span></div><div class="tt">${w.title}</div><div class="go">${w.goal}</div><div class="tags">${w.tags.map(([t, c]) => tag(t, c)).join("")}</div>${w.total ? `<div class="pr2"><div class="pb"><i style="width:${Math.round(100 * w.acc / w.total)}%"></i></div><span>${w.acc}/${w.total}</span></div>` : '<div class="pr2 mu">No tasks yet</div>'}</div>`;
+const gh = (t) => `<div class="gh" role="heading">${t}</div>`;
+const wfTop = (o = {}) => `${PARTS()}${filterRow(o.filter || "Open", true, o.zero)}${searchRow(o.q, o.ownerOn)}${count(o.count || "5 of 9 loaded")}`;
+const wfTab = (inner, o = {}) => ({ nav: rootBar(o.bar), body: inner, tabs: "Workflows", overlay: o.overlay || "", scroll: o.scroll });
+const STALE = "Showing the last loaded workflow data. Refresh before making changes.";
+const act = (t, a) => `<div class="toast ios act" role="status"><span class="tx">${t}</span><span class="ta" data-tap>${a}</span><span class="ta" role="button" aria-label="Dismiss" data-tap style="color:var(--invt)">✕</span></div>`;
+const PAUSED = "This project is paused or stopped on the laptop — resume it there to continue.";
+const hidCard = (title, was, by, o = {}) => `<div class="card"><div style="font-weight:650">${title}</div><div class="ln m">Was ${was}</div><div class="ln q">${by}</div><div class="fr">${btn("Restore", "", o.off)}</div>${o.reason ? ln(o.reason, "q") : ""}</div>`;
+const hidTab = (inner, o = {}) => ({ nav: nav("Workflows", "Hidden workflows"), body: inner, tabs: "Workflows", overlay: o.overlay || "" });
+
+/* ---------- board 2: the workflow page ---------- */
+const moreBtn = (off) => `<span class="ib" role="button" aria-label="More workflow actions" data-tap>${I.more}</span>`;
+const pageNav = (title = "Ship comments on tasks") => nav("Workflows", title, title === "Workflow" ? "" : moreBtn());
+const GOAL = "People can comment on a task from the phone and the web. A comment shows on the task thread, alerts the people of the task and can hold one picture.";
+const pageHead = (o = {}) => `<div class="h2">Ship comments on tasks</div>
+  <div class="facts">${sg("run")}<span>Active</span>${av("Kedar")}<span>Kedar</span>${tag("Serial")}<span>1/4 tasks · 1/2 objectives</span><span class="tp"${o.frozen ? ' aria-disabled="true"' : " data-tap"}>${tag("Goal needs acceptance", o.frozen ? "mu" : "wa")}</span><span>Agent turns 12 of 40</span></div>
+  <div class="goal${o.open ? " open" : ""}">${GOAL}</div><span class="lnk sm2">${o.open ? "Show less" : "Show more"}</span>
+  <div class="fr" style="margin-bottom:10px">${`<span class="bt w ${o.frozen || o.reason ? "off" : "pr"}"${o.frozen || o.reason ? ' aria-disabled="true"' : ""}>${o.primary || "Finish checklist"}</span>`}</div>${o.reason ? ln(o.reason, "q") : ""}`;
+const PILLS = (on = "Tasks") => seg(["Tasks 4", "Route", "Review 2/5", "Activity"], on);
+const trow = (g, title, sub, tags, who, o = {}) => `<div class="trow" data-tap>${sg(g)}<div class="bd"><div class="ti${o.ns ? " ns" : ""}">${title}</div><div class="me">${sub}</div><div class="tags">${tags.map(([t, c]) => tag(t, c)).join("")}</div></div>${who ? av(who) : '<span class="av none" aria-label="Unassigned"></span>'}<span class="chev">›</span></div>`;
+const T_PLAN = trow("done", "Write the API plan", "Accepted", [["Autonomy OFF"]], "Informer");
+const T_BUILD = trow("run", "Build the comments API", "Running · Round 2", [["Autonomy OFF"]], "Ethan");
+const T_REVIEW = trow("wait", "Review the API", "Waiting for Build the comments API · Round 2 · Waiting for Build the comments API.", [["Autonomy OFF"]], "Code Reviewer");
+const T_NOTES = trow("wait", "Write the release notes", "Waiting for Review the API · Waiting for Review the API.", [["Autonomy ON"]], null);
+const bracket = (name, sentence, done, max, rows) => `<div class="brk"><div style="font-weight:650">${name}</div><div class="bl">${sentence}</div><div class="dots" aria-hidden="true">${Array.from({ length: max }, (_, i) => `<i class="${i < done ? "d" : i === done ? "c" : ""}"></i>`).join("")}</div>${rows}</div>`;
+const LOOP = bracket("Build and review", "Round 2 of 5 · exits when Review the API reports Passed · then asks Kedar", 1, 5, T_BUILD + T_REVIEW);
+const taskList = () => T_PLAN + LOOP + T_NOTES;
+const page = (inner, o = {}) => ({ nav: pageNav(o.title), body: inner, tabs: "Workflows", overlay: o.overlay || "", scroll: o.scroll });
+const READONLY = "Only this workflow’s owner can make these changes.";
+
+/* ---------- board 2: Route, Review, Activity ---------- */
+const ROUTE_NOTE = "Routes and the repeat group were set when this workflow was created. Drawing the graph stays on the laptop.";
+const routeTop = (mode = "List") => `${ln(ROUTE_NOTE, "q")}<div class="fr">${btn("List", mode === "List" ? "pr" : "")}${btn("Graph", mode === "Graph" ? "pr" : "")}</div>`;
+const rcard = (g, title, dep, routes = []) => `<div class="rc" data-tap><div class="rt2">${sg(g)}<span>${title}</span></div>${ln(dep, "m")}${routes.map((r) => ln(r, "m")).join("")}</div>`;
+const routeCards = () => rcard("done", "Write the API plan", "Needed by Build the comments API") + rcard("run", "Build the comments API", "Depends on Write the API plan · Needed by Review the API") + rcard("wait", "Review the API", "Depends on Build the comments API · Needed by Write the release notes", ["Passed → next step", "Changes needed ↺ Build the comments API (round)", "Unclear → ask the owner"]) + rcard("wait", "Write the release notes", "Depends on Review the API");
+const round = (n, outcome, tone, lines, extra = "") => `<div class="rc"><div class="rt2"><b>Round ${n}</b>${outcome ? tag(outcome, tone) : ""}</div>${lines.map((l, i) => ln(l, l.startsWith("Files:") ? "q" : "m")).join("")}${extra}</div>`;
+const R1 = (o = {}) => round(1, "changes requested", "wa", ["Review: Review the API · revision 1", "Reviewed: Build the comments API · revision 1", "Files: v1 · 51c0de77", "Correction: Build the comments API"], o.resolved ? ln("Resolved by owner decision: Accepting the remaining notes.", "m") : o.resolve ? `<div class="fr rsv">${o.frozen ? '<span class="bt gh" aria-disabled="true" style="color:var(--mu)">Resolve findings by owner decision…</span>' : btn("Resolve findings by owner decision…", "gh")}</div>` : "");
+const RN = (n, extra = "") => round(n, "changes requested", "wa", [`Review: Review the API · revision ${n}`, `Reviewed: Build the comments API · revision ${n}`, "Correction: Build the comments API"], extra);
+const R2 = round(2, "accepted", "ok", ["Review: Review the API · revision 2", "Reviewed: Build the comments API · revision 2", "Files: v2 · 9f3a1c0b, v1 · 51c0de77"]);
+const reviewHead = (o = {}) => `<div style="font-weight:650;margin-bottom:8px">Round limit 5 · used ${o.used === undefined ? 2 : o.used}</div>${o.limit ? banner("wa", "Limit reached — no new starts") : ""}<div class="fr">${btn("Record review outcome", "", o.off)}</div>${o.reason ? ln(o.reason, "q") : ""}`;
+const arow = (who, ai, line1, line2, age) => `<div class="arow"><span class="av${ai ? " ai" : ""}" aria-hidden="true">${who[0]}</span><div class="bd"><div>${line1}</div>${line2 ? ln(line2, "m") : ""}</div><span class="ag">${age}</span></div>`;
+const actRows = () => arow("Code Reviewer", true, "Code Reviewer · Review round recorded · Review the API", "Needs a second look", "12m") + arow("Kedar", false, "Kedar · Task released · Build the comments API", "", "3h") + arow("Ethan", true, "Ethan · Task started · Build the comments API", "", "3h") + arow("Kedar", false, "Kedar · Workflow started", "", "1d");
+
+/* ---------- board 2: the route graph (read-only) ---------- */
+const GN = [["Write the API", "plan", "Accepted"], ["Build the comments", "API", "Running"], ["Review the API", "", "Waiting for Build the co…"], ["Write the release", "notes", "Waiting for Review the API"]];
+function graph(o = {}) {
+  const z = o.z || 1, sel = o.sel, X = (c) => 16 + c * 210;
+  const near = (i) => sel === undefined || Math.abs(i - sel) <= 1;
+  const edges = [0, 1, 2].map((c) => `<line x1="${X(c) + 150}" y1="42" x2="${X(c + 1)}" y2="42" stroke="var(--tx2)" stroke-width="1.5"/>`).join("") + `<line x1="${X(2) + 75}" y1="68" x2="${X(1) + 75}" y2="68" stroke="var(--ac)" stroke-width="1.5" stroke-dasharray="6 6"/>`;
+  const nodes = GN.map(([a, b, st], i) => `<g data-tap><rect x="${X(i)}" y="16" width="150" height="52" rx="8" fill="${sel !== undefined && !near(i) ? "none" : "var(--sf2)"}" stroke="${sel !== undefined && near(i) ? "var(--ac)" : "var(--bd)"}" stroke-width="${i === sel ? 2.5 : sel !== undefined && near(i) ? 1.5 : 1}"/><text class="nt" x="${X(i) + 6}" y="31">${a}</text>${b ? `<text class="nt" x="${X(i) + 6}" y="45">${b}</text>` : ""}<text class="ns2" x="${X(i) + 6}" y="61">${st}</text></g>`).join("");
+  return `<div class="gp" role="img" aria-label="Read-only workflow graph with 4 tasks">${o.empty ? "" : `<svg viewBox="0 0 361 360" preserveAspectRatio="xMinYMin slice"><g transform="translate(${o.tx || 0},${o.ty || 0}) scale(${z})">${edges}${nodes}</g></svg>`}</div>`;
+}
+
+/* ---------- board 3: saved evidence in the task sheet ---------- */
+const evSet = (cur, st, tone, rev, items, missing) => `<div class="rec" style="margin-bottom:8px"><div class="tags">${tag(cur ? "Current" : "Earlier")}${tag(st, tone)}<span class="t2">${rev}</span></div>${missing ? `<span style="color:var(--wa)">${missing}</span>` : ""}${items.map((i) => `<span class="mono t2">${i}</span>`).join("")}</div>`;
+const EV1 = evSet(true, "Saved", "ok", "Work revision 3 · result 2", ["result summary · v2 · 9f3a1c0b · worker submission · Ethan", "file changes · v2 · 77b0c1d4 · worker submission · Ethan"]);
+const EV0 = evSet(false, "Superseded", "", "Work revision 2 · result 1", ["result summary · v1 · 0a9d5e11 · worker submission · Ethan", "log excerpt · v1 · 5d20b7aa · worker terminal · Ethan · incomplete"]);
+const evSheet = (inner) => ({ nav: nav("Workflows", "Ship comments on tasks"), body: "", tabs: "Workflows", overlay: bigSheet(`<div class="hd2">${sg("run")}<div class="h2">Build the comments API</div></div><div class="st2 ev">Saved evidence</div>${inner}${st2("Discussion")}<div class="card stub" style="margin:0">Discussion (board task-discussion)</div>`, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>` }) });
+const evRefresh = '<span class="lnk sm2">Refresh evidence</span>';
+
+/* ---------- shared: the check-then-confirm sheet of every action (row 355) and the save notice (row 356) ---------- */
+const UNCLEAR = "We did not get a reply. Check saved result, or retry the same request.";
+const NO_RESULT = "Orcha has no saved result for this change yet. Retry the same request, or refresh.";
+const opNotice = (kind, label, msg) => kind === "sending" ? banner("in", `Saving… keep this screen open. (${label})`) : kind === "unclear" ? banner("wa", msg || UNCLEAR) + `<div class="fr">${btn("Check saved result")}${btn("Retry same request")}</div>` : kind === "refused" ? banner("da", msg || "Orcha refused this change.", "Dismiss") : "";
+/* actSheet(title, o): o.desc text under the bar; o.content fields, pickers, impact card (html); o.check undefined (the action has no check) | "idle" | "checking" | "passed" | "error" (+ o.checkErr); o.checkLabel; o.checkedNote;
+   o.op "sending" | "unclear" | "refused" (+ o.opMsg); o.confirm label; o.danger; o.off + o.hint (a required field is missing); o.stale; o.alert (the second question of a danger action is open); o.scroll */
+const actSheet = (title, o = {}) => {
+  const busy = o.op === "sending" || o.op === "unclear", ck = o.check;
+  const off = o.off || busy || o.stale || (ck && ck !== "passed");
+  const hint = o.stale ? "Refresh the workflow before making changes." : ck && ck !== "passed" ? "Run the check first." : o.off ? (o.hint || "Fill in the fields above, then check again.") : "";
+  const long = title.length > 24; /* a title too long for the bar is the heading in the sheet */
+  let h = (long ? `<div class="h2" style="margin:0 0 6px">${title}</div>` : "") + (o.desc ? ln(o.desc, "t2") : "") + (o.content || "");
+  if (ck) h += `<div class="fr cf"><span class="bt w${ck === "checking" || busy ? " off" : ""}"${ck === "checking" || busy ? ' aria-disabled="true"' : ""}>${ck === "checking" ? "Checking…" : o.checkLabel || "Check"}</span></div>`;
+  if (ck === "error") h += banner("da", o.checkErr || "The check failed. Refresh and try again.");
+  if (ck === "passed") h += ln(o.checkedNote || "Checked against revision 12.", "q");
+  h += opNotice(o.op, title, o.opMsg);
+  h += `<div class="fr cf"><span class="bt w ${off ? "off" : o.danger ? "dg" : "pr"}"${off ? ' aria-disabled="true"' : ""}>${o.confirm || title}</span></div>` + (hint ? ln(hint, "q") : "");
+  return bigSheet(h, { title: long ? "" : title, left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll || ".ax .fr.cf" })
+    + (o.alert ? alertBox(title, "This cannot be undone from the phone. " + (o.desc || ""), [["Keep"], [o.confirm || title, "de"]]) : "");
+};
+/* the impact card of an action (rows 357, 359, 363): counts line, kept results, workers to stop, then one block for each task [title, resulting status, tone, [message lines]] */
+const impact = (o = {}) => `<div class="imp"><div class="it">What this action will do</div>${o.counts ? ln(o.counts, "m") : ""}${o.kept ? ln(`${o.kept} accepted results are kept.`, "m") : ""}${o.stop ? ln("Workers to stop: " + o.stop, "wa") : ""}${(o.tasks || []).map(([t, st, tone, msgs]) => `<div class="rt2" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${t}</span>${tag(st, tone)}</div>${(msgs || []).map(([m, c]) => ln(m, c || "m")).join("")}`).join("")}</div>`;
+/* the reason field of an action sheet */
+const reason = (label, value, o = {}) => fld(label, value, { ta: true, ...o });
+/* a frame with an action sheet over the workflow page (the page behind is covered: it is not drawn again) */
+const overPage = (overlay, o = {}) => ({ nav: pageNav(o.title), body: "", tabs: "Workflows", overlay, scroll: o.scroll });
+
+/* ---------- board 3: discussion in the task sheet (row 349) ---------- */
+const c3_msg = (who, body) => `<div class="rec" style="margin-bottom:6px;padding:8px"><span class="t2">${who}</span><span style="font-size:1.15em;color:var(--tx);overflow-wrap:anywhere">${body}</span></div>`;
+const C3_MSGS = c3_msg("Ethan", "The delete route now checks the author. I added the test for an empty comment.") + c3_msg("Code Reviewer", "I will read revision 3 next.") + c3_msg("Kedar", "Good. Keep the limit of one picture.");
+const c3_send = (draft, o = {}) => `<div class="c3-snd">${fld("Message", draft)}<div class="fr">${btn(o.sending ? "Sending…" : "Send", "", o.sending || !draft)}</div></div>`;
+const c3_disc = (inner, sc) => ({ nav: nav("Workflows", "Ship comments on tasks"), body: "", tabs: "Workflows", overlay: bigSheet(`<div class="hd2">${sg("run")}<div class="h2">Build the comments API</div></div><div class="st2">Saved evidence</div><div class="card stub" style="margin:0">Saved evidence (board task-evidence)</div><div class="st2 dc">Discussion</div>${inner}${ln(AUTH_OFF, "m")}`, { left: `<span class="ib" role="button" aria-label="Open task page" data-tap>${I.open}</span>`, scroll: sc || ".st2.dc" }) });
+
+/* ---------- board 3: the task page of a workflow task (rows 385, 386) ---------- */
+const C3_LINE = "Workflow tasks are reviewed, accepted and stopped from the workflow's task controls.";
+const C3_STALE = "Showing the last loaded workflow. Refresh before making changes.";
+I.refresh = S('<path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16.2 3.6v3.2H13"/>');
+const c3_bar = (o = {}) => `<div class="nb"><span class="bk">‹ ${o.back || "Workflows"}</span><b>4bc609be</b><span class="sp"></span><span class="ib" role="button" aria-label="Task actions" data-tap>${I.more}</span></div>`;
+const c3_head = (o = {}) => `<div class="ln q">openorcha › 4bc609be</div><div class="h2" style="margin:2px 0 4px">Build the comments API</div><div class="mr" style="margin-top:0">${sg(o.g || "run")}<span>${o.st || "In progress"}</span><span>·</span>${av("Ethan")}<span>Ethan</span><span>· 3h</span></div>`;
+const c3_crumb = `<span class="lnk sm2" role="button" data-tap>Back to Ship comments on tasks</span>`;
+/* the section "Workflow": o.label state line, o.blockers, o.warning, o.release, o.acc acceptance line, o.stale, o.norow (this task is not found in the workflow) */
+const c3_wf = (o = {}) => `<div class="st2 wfs" style="margin-top:12px">Workflow</div><div class="card" style="margin:0 0 4px"><div style="display:flex;align-items:center;gap:6px"><span class="lnk c3-wn" role="button" data-tap>Ship comments on tasks</span><span class="ib c3-rf" role="button" aria-label="Refresh workflow" data-tap>${I.refresh}</span></div>${o.stale ? banner("wa", C3_STALE) : ""}${o.norow ? "" : ln((o.label || "Running") + (o.stale ? " (last loaded)" : ""), "m") + (o.blockers || []).map((b) => ln("• " + b, "m")).join("") + (o.warning ? `<div class="ln" style="color:var(--wa);font-size:.87em">${o.warning}</div>` : "") + (o.release ? ln("Can be released from " + o.release, "m") : "") + ln(o.acc || "Not accepted yet", "m")}${ln(C3_LINE, "q")}<div class="fr c3-otc">${btn("Open task controls", "pr")}</div></div>`;
+const c3_rest = (t = "Description, Done when, Properties, Autonomy and QA, Depends on, Deliverables, Quality, Activity and Runs: as today") => `<div class="card stub" style="margin:12px 0 0">${t}</div>`;
+const c3_cmp = `<div class="c3-cmp"><span class="fld" style="flex:1;margin:0"><span class="ph2">Comment</span></span></div>`;
+const c3_page = (inner, o = {}) => ({ nav: c3_bar(o), body: inner, tabs: o.tab || "Workflows", bar: o.cmp === false ? "" : c3_cmp, overlay: o.overlay || "", scroll: o.scroll === undefined ? ".ax .wfs" : o.scroll });
+const c3_menu = (items) => `<div class="menu" style="top:98px">${items.map(([t, c]) => `<span${c === "de" ? ' style="color:var(--sysred)"' : ""} data-tap>${t}</span>`).join("")}</div>`;
+const c3_verify = `<div class="card" style="margin:12px 0 0"><div style="font-weight:650">Awaiting your verification</div><span class="lnk sm2">See full review</span><div class="fr">${btn("Reject…")}${btn("Accept", "pr")}</div></div>`;
+
+/* ---------- board 3: a workflow link in a message (row 388) ---------- */
+const c3_chip = (t) => `<span class="c3-chip" role="link" data-tap>↗ ${t}</span>`;
+const c3_bub = (who, body) => `<div class="arow"><span class="av ai" aria-hidden="true">${who[0]}</span><div class="bd"><div class="ln q" style="margin:0">${who} · 12m</div><div>${body}</div></div></div>`;
+const c3_thread = (inner) => ({ nav: `<div class="nb"><span class="bk">‹ 4bc609be</span><b>Thread</b><span class="sp"></span></div>`, body: inner, tabs: "Home", bar: c3_cmp });
+/* ---------- part b4a: rows 355, 356, 361 ---------- */
+const a4_PAUSE = { desc: "No new tasks start while paused. Running work continues and is not stopped.", confirm: "Pause new starts" };
+const a4_CANCEL = { desc: "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone.", confirm: "Cancel workflow", danger: true };
+const a4_pause = (o = {}) => overPage(actSheet("Pause new starts", { ...a4_PAUSE, content: reason("Reason (optional)", o.text || ""), check: "idle", ...o }) + (o.toast ? toast(o.toast) : ""));
+const a4_cancel = (o = {}) => overPage(actSheet("Cancel workflow", { ...a4_CANCEL, content: reason("Reason", o.text || "") + (o.check === "passed" ? impact({ counts: "2 ready · 1 blocked", kept: 3, stop: "Ethan" }) : ""), check: "idle", ...o }));
+const a4_OFFLINE = "Could not reach Orcha. Check your connection and try again.";
+const a4_head = (o = {}) => o.paused ? pageHead({ ...o, primary: "Resume workflow" }).replace("<span>Active</span>", "<span>Paused</span>").replace(sg("run"), sg("ready")) : pageHead(o);
+const a4_page = (mid, o = {}) => page(a4_head(o) + mid + PILLS() + taskList(), { overlay: o.toast ? toast(o.toast) : "", scroll: o.scroll });
+/* the Workflow actions sheet: one row for each action; a row that is off shows its reason and is not a button */
+const a4_WHY = { started: "This workflow has already started.", notPaused: "The workflow is not paused.", notActive: "The workflow must be active before this action is available.", notStarted: "Start the workflow before adding work as a participant.", owner: "Only this workflow’s owner can make this change.", wait: "Wait for the current save to finish.", human: "Choose a current human member of this project to make this change.", unknown: "This action is not available in the current state. Refresh to check for changes.", noHide: "Hiding workflows is not available on this server.", ended: "This workflow has ended. Only permitted recovery actions remain available." };
+const a4_ALL = [["Review start", "Pause new starts", "Resume workflow"], ["Add new tasks…", "Add existing tasks…", "Move or remove tasks…", "Record review outcome…"], ["Workflow settings…", "Transfer ownership…"], ["Hide workflow…", "Cancel workflow…"]];
+const a4_item = ([label, why, danger]) => why ? `<div class="row dis" aria-disabled="true"><div class="bd"><div class="ti">${label}</div><div class="me">${why}</div></div></div>` : `<div class="row" role="button" data-tap><div class="bd"><div class="ti"${danger ? ' style="color:var(--da)"' : ""}>${label}</div></div></div>`;
+/* a4_menu(main, why, o): the list without the action that is the main button; why = { label: reason } or (label) => reason; o.hidden swaps Hide for Restore */
+const a4_menu = (main, why = {}, o = {}) => overPage(bigSheet(a4_ALL.map((g) => g.filter((l) => l !== main)).filter((g) => g.length).map((g, i) => `<div class="list a4-g a4-g${i + 1}">${g.map((l) => { const lab = o.hidden && l === "Hide workflow…" ? "Restore workflow…" : l; return a4_item([lab, typeof why === "function" ? why(lab) : why[l], l === "Cancel workflow…"]); }).join("")}</div>`).join(""), { title: "Workflow actions", scroll: o.scroll }), { title: o.title });
+/* ---------- board 4, part b: Review start, Pause, Resume, Cancel, Hide, Restore (rows 357-360) ---------- */
+const b4_START_DESC = "Review start releases the prepared tasks below. Dependencies, holds and task autonomy still apply; nothing else starts.";
+const b4_PAUSE_DESC = "No new tasks start while paused. Running work continues and is not stopped.";
+const b4_RESUME_DESC = "New starts are allowed again. Holds, dependencies and owner decisions stay in place.";
+const b4_CANCEL_DESC = "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone.";
+const b4_HIDE_DESC = "Hidden workflows leave the main list. Nothing is deleted; you can restore it from Hidden workflows.";
+const b4_RESTORE_DESC = "Restore puts this workflow back in the main list.";
+const b4_OWNER = "Only this workflow’s owner can make this change.";
+const b4_NET = "Could not reach Orcha. Check your connection and try again.";
+const b4_TURNS = ln("Agent turns 0 of 40. Change the allowance in Workflow settings.", "m");
+const b4_OPT = (v) => reason("Reason (optional)", v || "");
+/* one tick row of Review start: tick box, task title, the note when the task cannot start */
+const b4_pick = (on, title, note, dis) => `<div class="b4-pk${dis ? " dis" : ""}" role="checkbox" aria-checked="${on ? "true" : "false"}"${dis ? ' aria-disabled="true"' : " data-tap"}>${cb(on, false, dis)}<div class="bd"><div class="ti">${title}</div>${note ? ln(note, "m") : ""}</div></div>`;
+/* Review start lists every task of the workflow, as the server's check returns them. In a serial workflow one task can start at a time.
+   v: "first" = the server's selection (every prepared task; three of them cannot start yet) | "removed" = after Remove unavailable selections | "ok" = after the new check | "none" = only a task that cannot start is ticked */
+const b4_W1 = "Waiting for Write the API plan.", b4_W2 = "Waiting for Build the comments API.", b4_W3 = "Waiting for Review the API.";
+const b4_startBody = (v, o = {}) => {
+  const first = v === "first", none = v === "none", dim = !first;
+  const picks = b4_pick(!none, "Write the API plan") + `<div class="b4-bad">${b4_pick(first || none, "Build the comments API", b4_W1, dim && !none)}</div>` + b4_pick(first, "Review the API", b4_W2, dim) + b4_pick(first, "Write the release notes", b4_W3, dim);
+  /* The card lists the tasks that were ticked at the last check: all four at first (and after a tick change, until the next check), one after the new check. */
+  const all = [["Write the API plan", "takes turn alone", "ok"], ["Build the comments API", "waiting for prerequisites", "", [[b4_W1]]], ["Review the API", "waiting for prerequisites", "", [[b4_W2]]], ["Write the release notes", "waiting for prerequisites", "", [[b4_W3]]]];
+  const imp = impact({ tasks: v === "ok" ? all.slice(0, 1) : none ? all.slice(1, 2) : all });
+  return `<div class="st2 b4-tr" style="margin-top:10px">Tasks to release</div>${picks}${first || none ? '<span class="lnk sm2 b4-rm" role="button" data-tap>Remove unavailable selections</span>' : ""}${imp}${b4_TURNS}${b4_OPT(o.reason)}`;
+};
+const b4_startFirst = ln("Check to see which tasks this releases.", "q") + b4_TURNS + b4_OPT();
+const b4_STUB = '<div class="card stub">Workflow page (board page)</div>';
+const b4_saved = (text, title) => page(b4_STUB, { overlay: toast(text), title });
+const b4_cf = (p) => (p.ax ? ".fr.cf" : "");
+const b4_HCOUNT = ln("4 tasks · 0 running", "m");
+/* Hide is only for a completed or cancelled workflow with no open worker turn (workflow_service.py:965-972, :3736-3750): the sheets of board hide-restore are on the page of the completed workflow "Old pricing page" */
+const b4_HID = { title: "Old pricing page" };
+/* the server's blocker workflow_hidden (workflow_service.py:3732-3735) is in each check of a hidden workflow: the Hide check of a workflow that another person hid after this page was read (can_hide false), and each Restore check (can_restore true, :3760) */
+const b4_GONE_MSG = "This workflow is already hidden.";
+const b4_HCOUNT_GONE = b4_HCOUNT + ln("• " + b4_GONE_MSG, "m");
+const b4_afterHide = () => wfTab(wfTop({ filter: "Completed", count: "2 of 8 loaded" }).replace("Completed 3", "Completed 2").replace("All 9", "All 8") + wfCard(WF.done) + wfCard(WF.done2), { overlay: act("Workflow hidden", "Restore") });
+const b4_CIMP = impact({ counts: "1 completed · 1 in progress · 2 pending", kept: 1, stop: "Ethan" });
+/* ---------- board 4, part 3: task action sheets (rows 362-365) ---------- */
+const c4_D = {
+  prepare: "Set what done means and who does it. Preparing does not start the task; Review start releases prepared tasks.",
+  hold: "The task will not start while this hold remains. Existing prerequisites and start holds stay in place.",
+  release: "Only the selected holds are removed. All other holds, owner decisions and prerequisites remain; releasing a hold does not promise the task will run.",
+  stop: "This sends a stop request. The task remains Stopping until Orcha confirms shutdown; requesting a stop is not confirmation that the worker is gone.",
+  reissue: "Send the existing stop instruction again. This does not restart the waiting period or confirm shutdown.",
+  lost: "This worker may still be running outside Orcha. Orcha will refuse anything it sends from now on. Releasing it does not accept the task or confirm shutdown.",
+  retry: "This begins a new attempt through the scheduler. Dependencies, holds and task autonomy still apply.",
+};
+const c4_NOTES = "Write the release notes", c4_BUILD = "Build the comments API";
+const c4_AGENTS = ["Informer", "Ethan", "Code Reviewer", "Kedar"];
+/* radio list of agents (Android AgentPicker): keep = draw the "Keep the current assignment" row first */
+const c4_pick = (label, on, keep) => `<div class="c4-lb">${label}</div>` + list([...(keep ? ["Keep the current assignment"] : []), ...c4_AGENTS].map((n) => `<div class="row c4-pk" role="radio" aria-checked="${n === on}" data-tap>${cb(n === on, true)}<div class="bd"><div class="ti">${n}</div></div></div>`));
+const c4_tick = (label, on) => `<div class="row c4-pk" role="checkbox" aria-checked="${!!on}" data-tap>${cb(on)}<div class="bd"><div class="ti">${label}</div></div></div>`;
+/* one task action sheet: k = key of c4_D, task = task title, o = actSheet options */
+const c4_sheet = (title, k, task, o = {}) => overPage(actSheet(title, { desc: `${task}. ${c4_D[k]}`, confirm: title, ...o, content: `<div class="c4-c">${o.content || ""}</div>` }));
+/* back on the task sheet after a save, with the notice over it */
+const c4_saved = (p, t, text) => { const f = tsheet(p, t); f.overlay += `<div class="toast ios c4-low" role="status">${text}</div>`; return f; };
+const c4_DONE_WHEN = "The notes list each change of the comments feature in plain words.";
+const c4_prep = (o = {}) => c4_sheet("Prepare task", "prepare", c4_NOTES, { content: fld("Done when", o.dw === undefined ? c4_DONE_WHEN : o.dw, { ta: true }) + c4_pick("Assignee", o.who === undefined ? "Informer" : o.who), ...o });
+const c4_hold = (o = {}) => c4_sheet("Put on hold", "hold", c4_NOTES, { content: reason("Reason", o.r === undefined ? "Waiting for the legal review" : o.r), ...o });
+const c4_HOLDS = (a = true, b = true) => `<div class="c4-lb">Holds to release</div>` + list([c4_tick("Start hold", a), c4_tick("Human hold: Waiting for the legal review", b)]);
+const c4_rel = (o = {}) => c4_sheet("Release holds", "release", c4_NOTES, { content: c4_HOLDS(o.a !== false, o.b !== false) + fld("Reason (optional)", o.r || "") + (o.imp || ""), ...o });
+const c4_IMP_OK = impact({ counts: "1 waiting for prerequisites", tasks: [[c4_NOTES, "waiting for prerequisites", "", [["Waiting for Review the API.", "m"]]]] });
+const c4_IMP_NO = impact({ counts: "1 refused", tasks: [[c4_NOTES, "refused", "da", [["A project owner may release only their own safety hold.", "da"]]]] });
+const c4_stop = (o = {}) => c4_sheet("Stop this task", "stop", c4_BUILD, { danger: true, content: reason("Reason", o.r === undefined ? "The plan changed" : o.r), ...o });
+const c4_again = (o = {}) => c4_sheet("Send stop again", "reissue", c4_BUILD, { content: reason("Reason", o.r === undefined ? "The worker did not answer the first stop" : o.r), ...o });
+const c4_lost = (o = {}) => c4_sheet("Release lost worker", "lost", c4_BUILD, { danger: true, content: reason("Reason", o.r === undefined ? "The laptop was restarted" : o.r) + list([c4_tick("I understand the worker may still be running", o.tick)]) + (o.wait ? ln(o.wait, "q") : ""), ...o });
+const c4_retry = (o = {}) => c4_sheet(o.title || "Retry task", "retry", c4_BUILD, { content: reason("Reason", o.r === undefined ? "The stop is done. Start again with the new plan." : o.r) + c4_pick("Reassign for this attempt (optional)", o.who === undefined ? "Ethan" : o.who, true), ...o });
+/* task sheets these actions open from and go back to */
+const c4_TS_DRAFT = { g: "ready", title: c4_NOTES, who: [], auto: "ON", id: "c07d11aa", label: "Draft", blockers: ["Prepare this task first."], acts: [["Prepare task…", ""]], moreActs: [["Edit prerequisites…", ""]], off: [], deps: ["Review the API"], needed: [], routes: [] };
+const c4_TS_PREP = { ...c4_TS_DRAFT, g: "wait", who: ["Informer"], label: "Waiting for Review the API", blockers: ["Waiting for Review the API."], acts: [["Prepare task…", ""]], moreActs: [["Put on hold…", ""], ["Edit prerequisites…", ""]] };
+const c4_TS_STOPPING = { g: "run", title: c4_BUILD, who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Stopping - stopped by owner", release: "Release lost worker becomes available at 14:05.", acts: [], moreActs: [["Send stop again…", ""]], off: [["Stop this task", "A stop has already been requested. Use Send stop again if needed."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const c4_TS_AVAIL = { ...TS_LOST, label: "Worker ended, stop not confirmed - release available", acts: [["Stop this task…", "dg"], ["Release lost worker…", "dg"]], moreActs: [], off: [["Send stop again", "There is no pending stop request."]] };
+const c4_TS_GATE = { g: "wait", title: c4_BUILD, who: ["Ethan"], auto: "OFF", id: "4bc609be", label: "Stopped by owner · owner decides", acts: [["Retry task…", ""]], moreActs: [["Put on hold…", ""]], off: [["Stop this task", "There is no running worker to stop."], ["Edit prerequisites", "This task has already started."]], deps: ["Write the API plan"], needed: ["Review the API"], routes: [] };
+const c4_OWNER = "Only this workflow’s owner can make this change.";
+/* ---------- board 5, rows 371-375: Home decision row, review outcome, resolve findings, finish, accept ---------- */
+const b5_sec = (t, n) => `<div class="sec">${t}${n === undefined ? "" : `<span class="n">${n}</span>`}</div>`;
+const b5_OB_LIMIT = "“Build and review” used all 5 rounds and the last review reported “changes_requested”. No round 6 was started. Nothing is lost: every round’s work and review is kept.";
+const b5_OB_STALL = "“Build and review” is paused: round 3 brought back the same findings on unchanged work, so another round would likely repeat them.";
+const b5_OB_MISS = "Review the API was accepted without an outcome, so Orcha did not guess what comes next.";
+const b5_OB_ASK = "Review the API reported “unclear”, and its rule asks you what happens next.";
+const b5_decide = (text, wf) => row(text, wf, tag("Decide", "wa"), { lead: gl("err") }).replace('class="row"', 'class="row b5-dec"');
+const b5_plan = () => row("Add the comment box to the task page", "", tag("Plan", "wa") + '<span class="b5-ag">12m</span>', { lead: sg("review") });
+const b5_verify = () => row("Fix the pairing timeout", "", tag("Verify", "ok") + '<span class="b5-ag">1h</span>', { lead: sg("review") });
+const b5_home = (rows, n, scroll) => ({ nav: rootBar({ plus: false }), tabs: "Home", badge: n || undefined, scroll,
+  body: `<div class="card stub">Workspace brief and Quality (no change)</div>${b5_sec("Needs you", n)}${rows.length ? list(rows) : '<div class="b5-quiet">Nothing needs you right now.</div>'}${b5_sec("Active work", 2)}<div class="card stub">Active work (no change)</div>` });
+/* one choice line: radio (default) or tick box; the whole line is the button */
+const b5_ch = (label, on, o = {}) => `<div class="b5-ch" role="${o.box ? "checkbox" : "radio"}" aria-checked="${on ? "true" : "false"}" data-tap>${cb(on, !o.box)}<span>${label}</span></div>`;
+const b5_h = (t, c) => `<div class="st2 b5-${c}">${t}</div>`;
+const b5_TASKS = ["Write the API plan", "Build the comments API", "Review the API", "Write the release notes"];
+const b5_RO_DESC = "The review outcome records findings. Acceptance of the delivered report is a separate action. Corrections and follow-up reviews use fresh tasks.";
+const b5_RO_PAIR = "Two fresh tasks will be requested as one change, subject to workflow limits. Existing reviews are not reopened. Goal acceptance will need review again. This does not finish the workflow.";
+const b5_RO_ONE = "Record the outcome without adding tasks. Goal acceptance will need review again. This does not finish the workflow.";
+const b5_RO_PICK = "Choose the review task, the task it reviewed and its current saved evidence.";
+const b5_RO_BOTH = "Give both new tasks a title, completion criteria and assignee.";
+const b5_task = (legend, c, note, v) => `${b5_h(legend, c)}${fld("Title", v ? v[0] : "")}${fld("Done when", v ? v[1] : "", { ta: true })}<div class="lbl">Assignee</div>${["Code Reviewer", "Ethan", "Informer"].map((a) => b5_ch(a, v && v[2] === a)).join("")}${ln(note, "q")}`;
+function b5_ro(o = {}) {
+  const out = o.outcome || "Changes requested";
+  let c = b5_h("Review sequence", "sq") + b5_ch("New review sequence", o.fresh) + b5_ch("Review the API — round 2", !o.fresh);
+  c += b5_h("Review task", "rt") + (o.fresh ? b5_TASKS.map((t) => b5_ch(t, !o.blank && t === "Review the API")).join("") : ln("Review the API", "t2"));
+  c += b5_h("Task that was reviewed", "rv") + b5_TASKS.map((t) => b5_ch(t, !o.blank && t === "Build the comments API")).join("");
+  c += o.blank ? "" : o.ev === "loading" ? ln("Loading saved evidence…", "q") : o.ev === "none" ? ln("This task has no saved evidence to review.", "q") : `<div class="b5-ch" role="radio" aria-checked="${o.ev === "unpicked" ? "false" : "true"}" data-tap>${cb(o.ev !== "unpicked", true)}<div>${EV1}</div></div>`;
+  c += b5_h("Review outcome", "oc") + ["Changes requested", "Accepted", "Inconclusive"].map((t) => b5_ch(t, t === out)).join("");
+  if (out === "Changes requested") {
+    c += b5_ch("Add a fresh correction and follow-up review together", o.pair, { box: true });
+    if (o.pair) c += b5_task("Correction task", "ct", "Depends on acceptance of the current review report. Task autonomy OFF.", o.filled && ["Fix the author check on delete", "The delete route refuses a person who is not the author. A test proves it.", "Ethan"])
+      + b5_task("Follow-up review task", "ft", "Depends on acceptance of the correction. Task autonomy OFF.", o.filled && ["Review the author check", "The review reports Passed or lists each finding.", "Code Reviewer"]);
+  }
+  return overPage(actSheet("Record review outcome", { desc: b5_RO_DESC, content: c, check: o.check || "idle", checkErr: o.checkErr, checkedNote: o.pair ? b5_RO_PAIR : b5_RO_ONE, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, scroll: o.scroll }));
+}
+const b5_reviewPage = (inner, o = {}) => page(pageHead(o.head) + PILLS("Review") + inner, { overlay: o.toast ? toast(o.toast) : "", scroll: o.scroll });
+/* row 373 */
+const b5_RF_DESC = "Records that you closed the open review findings without another round. The findings stay in Review history beside your reason.";
+const b5_rf = (o = {}) => overPage(actSheet("Resolve findings by owner decision", { desc: b5_RF_DESC, content: fld("Reason (shown in Activity)", o.why || "", { ta: true }), check: o.check || "idle", checkErr: o.checkErr, confirm: "Resolve findings", off: o.off, hint: "Write the reason first.", stale: o.stale, op: o.op, opMsg: o.opMsg }));
+/* row 374 */
+const b5_FIN_DESC = "Finishing closes the workflow once every required task and the goal are accepted.";
+const b5_OWNER_ONLY = "Only this workflow’s owner can make this change.";
+const b5_link = (t) => `<span class="lnk sm2" role="button" data-tap>${t}</span>`;
+function b5_fin(o = {}) {
+  const all = o.all, no = o.reasonNo;
+  let c = (o.note ? `<div role="status">${banner("in", o.note)}</div>` : "") + b5_h("Required tasks", "rq") + (o.none ? ln("No required tasks.", "q") : b5_TASKS.map((t, i) => (all || i < 3) ? ln(`✓ ${t} — accepted`, "sm") : ln(`• ${t} — not accepted yet`, "m")).join(""));
+  c += b5_h("Objectives", "ob") + (o.none ? ln("No objectives were added to this workflow.", "q") : ln("✓ Comments work on the phone — accepted", "sm") + (all || o.objDone ? ln("✓ Comments work on the web — accepted", "sm") : ln("• Comments work on the web — needs acceptance", "m") + (no ? ln(no, "q") : b5_link("Accept objective…"))));
+  c += b5_h("Goal", "gl2") + (all ? ln("✓ Goal accepted", "sm") : ln("• Goal needs acceptance", "m") + (no ? ln(no, "q") : b5_link("Accept goal…")));
+  c += `<div class="b5-res" style="margin-top:10px">${o.blockers ? o.blockers.map((b) => ln("• " + b, "m")).join("") : o.check === "passed" ? ln("Every required task and the goal are accepted.", "sm") : ln("Check to confirm the workflow can finish.", "q")}</div>`;
+  return actSheet("Finish checklist", { desc: b5_FIN_DESC, content: c, check: o.check || "idle", checkErr: o.blockers ? o.blockers.join("<br>") : o.checkErr, stale: o.stale, op: o.op, opMsg: o.opMsg, scroll: o.scroll });
+}
+const b5_BLOCK = ["Every required task must have its current work accepted.", "Accept every current objective and its evidence.", "Accept the current goal and its evidence."];
+/* row 375 */
+const b5_ACC_DESC = "This records acceptance against the selected task revisions and exact saved file versions. It does not finish the workflow.";
+const b5_ACC_FILL = "Explain the decision and select the current saved evidence before reviewing.";
+function b5_acc(o = {}) {
+  const n = o.picks || 0;
+  let c = o.goal ? ln(GOAL, "t2") : '<div style="font-weight:650">Comments work on the web</div>' + ln("A person can add, change and delete a comment in the portal.", "m");
+  if (o.unavail) c += ln("Saved evidence is unavailable on this connection. Acceptance and Finish remain unavailable.", "q");
+  c += b5_h("Evidence", "ev2") + (o.none ? ln("No task has saved evidence yet.", "q") : b5_TASKS.slice(0, 3).map((t, i) => b5_ch("Use current saved evidence from " + t, i < n, { box: true })).join(""));
+  if (o.pickErr) c += ln(o.pickErr, "da");
+  c += ln(`${n} current saved evidence sets selected. Missing or stale files cannot be accepted.`, "m");
+  c += fld("Why this is accepted", o.why || "", { ta: true });
+  return actSheet(o.goal ? "Accept goal" : "Accept objective", { desc: b5_ACC_DESC, content: c, check: o.check || "idle", checkErr: o.checkErr, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, scroll: o.scroll });
+}
+/* ---------- board 5a (rows 366-370): needs-your-input strip, plan approval, result review, owner decision ---------- */
+const a5_PILLS = seg(["Tasks 4", "Route", "Review 5/5", "Activity"], "Tasks");
+const a5_OB = "“Build and review” used all 5 rounds and the last review reported “Changes needed”. No round 6 was started. Nothing is lost: every round’s work and review is kept.";
+const a5_ownerBar = (owner, decide) => `<div class="a5-ob">${banner("wa", (owner ? "Needs you. " : "Waiting for Kedar. ") + a5_OB, owner && decide !== false ? "Decide…" : "")}</div>`;
+const a5_strip = (n, open) => `<div class="a5-strip">${banner("in", `${n} need your input`, open ? "Close" : "View")}</div>`;
+const a5_item = (kind, title, line2) => `<div class="a5-it" role="button" data-tap>${tag(kind)}<div class="bd"><div>${title}</div>${line2 ? ln(line2, "m") : ""}</div></div>`;
+const a5_IT = [a5_item("Owner decision", "Review the API"), a5_item("Finished work", "Draft the launch post", "from Informer · 12m"), a5_item("Plan approval", "Translate the release notes", "from Ethan · 3h")];
+const a5_openList = (n, items) => `<div class="a5-lh"><div class="h2 a5-h" role="heading">${n} need your input</div>${ln("Workflow questions are not available on this server. Questions stay in the Requests tab.", "q")}</div>${items.join("")}`;
+const a5_rows = () => T_PLAN + bracket("Build and review", "Round 5 of 5 · exits when Review the API reports Passed · then asks Kedar", 4, 5, trow("done", "Build the comments API", "Accepted · Round 5", [["Autonomy OFF"]], "Ethan") + trow("review", "Review the API", "Round limit reached, waiting for the owner · Round 5", [["Autonomy OFF"]], "Code Reviewer")) + trow("wait", "Write the release notes", "Waiting for the owner's loop decision", [["Autonomy ON"]], null);
+const a5_pg = (o = {}) => pageHead(o.frozen ? { frozen: true } : {}) + (o.stale ? banner("wa", STALE, "Retry") : "") + (o.bar === false ? "" : a5_ownerBar(o.owner !== false, !o.frozen)) + (o.n ? a5_strip(o.n, o.open) : "") + (o.open ? a5_openList(o.n, o.items || a5_IT) : a5_PILLS + a5_rows());
+
+/* the plan approval sheet the iPhone app has today (ApprovalSheets.swift:5), opened from the strip */
+I.a5chk = S('<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><path d="M6.6 10.2l2.2 2.2 4.6-4.8"/>');
+const a5_PLAN = '<ol class="a5-plan"><li>Add the comment table.</li><li>Add the routes to read, add and delete a comment.</li><li>Add a test for each route.</li></ol>';
+const a5_planSheet = (o = {}) => {
+  const off = o.busy || o.denied;
+  const bar = o.reject ? btn("Cancel", "gh", o.busy) + btn("Send back", "dg", off || !o.text) : btn("Request changes…", "", off) + btn("✓ Approve plan", "pr", off);
+  let h = `<div class="a5-kick"><span class="gl" style="color:var(--vi)">${I.a5chk}</span><span>Plan approval · 4bc609be</span></div><div class="h2 a5-h" role="heading">Build the comments API</div>`;
+  h += `<div class="mr"><span class="av ai" aria-hidden="true">E</span><span>Ethan proposes a plan</span></div>`;
+  h += `<div class="a5-cap">Proposed plan</div><div class="card">${o.noPlan ? '<span class="t2">No plan text found on the thread.</span>' : a5_PLAN}</div>`;
+  if (o.denied) h += banner("in", "Your role in this project is viewer — it's read-only.");
+  if (o.reject) h += `<div class="a5-rj">${fld("", o.text, { ta: true, ph: "What should change?", help: "Ethan sees this on the next wake. Required." })}</div>`;
+  if (o.err) h += `<div class="a5-er">${banner("da", o.err)}</div>`;
+  return `<div class="scrim"></div><div class="sh lg" role="dialog" aria-label="Review plan"><div class="grab"></div><div class="shb"><span style="min-width:58px"></span><b>Review plan</b><span class="lnk" data-tap>Done</span></div><div class="sc"${o.scroll ? ` data-scroll="${o.scroll}"` : ""}>${h}</div><div class="a5-bar">${bar}</div></div>`;
+};
+
+/* check-then-confirm sheet with a long title: the bar holds Close only and the title is the heading in the sheet (as on Android). Same rules as actSheet; no checked note in these sheets. */
+const a5_sheet = (title, o = {}) => {
+  const busy = o.op === "sending" || o.op === "unclear", ck = o.check;
+  const off = o.off || busy || o.stale || (ck && ck !== "passed");
+  const hint = o.stale ? "Refresh the workflow before making changes." : ck && ck !== "passed" ? "Run the check first." : o.off ? o.hint : "";
+  let h = `<div class="h2 a5-h" role="heading">${title}</div>${ln(o.desc, "t2")}${o.content || ""}`;
+  if (ck) h += `<div class="fr cf a5-ck"><span class="bt w${ck === "checking" || busy ? " off" : ""}"${ck === "checking" || busy ? ' aria-disabled="true"' : ""}>${ck === "checking" ? "Checking…" : o.checkLabel || "Check"}</span></div>`;
+  if (ck === "error") h += banner("da", o.checkErr);
+  h += opNotice(o.op, title, o.opMsg);
+  h += `<div class="fr cf a5-cf"><span class="bt w ${off ? "off" : o.danger ? "dg" : "pr"}"${off ? ' aria-disabled="true"' : ""}>${o.confirm}</span></div>` + (hint ? ln(hint, "q") : "");
+  return bigSheet(h, { title: "", left: `<span class="lnk rg${busy ? " off" : ""}"${busy ? ' aria-disabled="true"' : " data-tap"}>Close</span>`, right: '<span style="min-width:58px"></span>', scroll: o.scroll || ".ax .fr.cf", axScroll: o.axScroll })
+    + (o.alert ? alertBox(title, "This cannot be undone from the phone. " + o.desc, [["Keep"], [o.confirm, "de"]]) : "");
+};
+const a5_rd = (on, text, cls = "") => `<div class="a5-rd ${cls}" role="radio" aria-checked="${!!on}" data-tap>${cb(on, true)}<div class="bd">${text}</div></div>`;
+
+/* result review (rows 368, 369) */
+const a5_RDESC = "This decision is about the finished result, separate from its plan approval. Accepting a result never finishes the workflow.";
+const a5_ON = ["Passed", "Changes needed", "Unclear"];
+const a5_OUT = ["Passed → next step", "Changes needed ↺ Build the comments API (round)", "Unclear → ask the owner"];
+const a5_EVR = evSet(true, "Saved", "ok", "Work revision 3 · result 2", ["result summary · v2 · 5d20e9a7 · worker submission · Code Reviewer"]);
+const a5_FIND = ["The delete route does not check the author.", "No test for an empty comment."];
+const a5_review = (o = {}) => {
+  const out = o.out, dec = o.dec === undefined ? (out && !o.cannot ? "outcome" : "accept") : o.dec;
+  const title = "Review result: " + (out ? "Review the API" : "Build the comments API");
+  let c = ln("Done when: " + (out ? "Each route of the comments API is checked against the plan." : "The comment routes pass their tests."), "t2") + ln("Work revision 3", "m");
+  if (o.evErr) c += banner("wa", o.evErr);
+  if (o.evBanner) c += banner("wa", o.evBanner);
+  c += o.sets === undefined ? (out ? a5_EVR : EV1 + EV0) : o.sets;
+  if (o.tick !== undefined) c += `<div class="a5-rd a5-tick" role="checkbox" aria-checked="${!!o.tick}" data-tap>${cb(o.tick)}<div class="bd">Use current saved evidence</div></div>`;
+  if (out) {
+    c += `<div class="st2 a5-out">Outcome</div>`;
+    if (o.cannot) c += ln("Waiting for the assigned reviewer to report an outcome.", "q");
+    else c += a5_OUT.map((t, i) => a5_rd(o.pick === i, t)).join("") + `<div class="st2 a5-fi">Findings</div>` + (o.findings || []).map((f, i) => `<div class="a5-fd"><div class="f">${fld("Finding " + (i + 1), f)}</div>${btn("Remove", "gh")}</div>`).join("") + `<div class="fr">${btn("Add finding")}</div>` + ln("Reporting an outcome cannot change the success criteria.", "q");
+  }
+  c += `<div class="st2 a5-dec">Decision</div>` + a5_rd(dec === "accept", "Accept result — the result counts toward the workflow.") + a5_rd(dec === "reject", "Request changes — the task goes back with your note.");
+  c += fld(dec === "reject" ? "What needs to change" : "Note (optional)", o.note || "", { ta: true });
+  if (o.preview) c += `<div class="a5-pv">${o.preview.map(([t, cls]) => ln(t, cls || "")).join("")}</div>`;
+  const confirm = dec === "reject" ? "Request changes" : dec === "outcome" ? "Report " + (o.pick === undefined ? "outcome" : a5_ON[o.pick]) : "Accept result";
+  return overPage(a5_sheet(title, { desc: a5_RDESC, content: c, check: o.check || "idle", checkLabel: "Review decision", axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, checkErr: o.checkErr, confirm, danger: dec === "reject", off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, scroll: o.scroll }));
+};
+const a5_PV_BACK = [["Sends the work back to Build the comments API for round 3 of Build and review."], ["Repeats: Build the comments API, Review the API", "m"], ["Becomes stale: Write the release notes. A late result cannot satisfy the new round.", "wa"], ["Rounds remaining: 3", "m"]];
+const a5_PV_LIMIT = [["The loop Build and review reached its round limit; the owner decides what happens next."], ["Rounds remaining: 0", "m"], ["The round limit blocks another round; the owner decides.", "wa"]];
+
+/* owner decision (row 370) */
+const a5_rc = (head, lines) => `<div class="imp"><div class="it">${head}</div>${lines.map((l) => ln(l, "m")).join("")}</div>`;
+const a5_opt = (on, label, cons, danger) => `<div class="a5-rd cd" role="radio" aria-checked="${!!on}" data-tap>${cb(on, true)}<div class="bd"><div${danger ? ' class="de"' : ""}>${label}</div>${ln(cons, "m")}</div></div>`;
+const a5_step = (n, o = {}) => `<div class="a5-st"><span class="lb">More rounds</span>${btn("−", "", n <= 1)}<b>${n}</b>${btn("+", "", o.max)}</div>`;
+const a5_AGENTS = ["Andrew", "Code Reviewer", "Ethan", "Informer", "Kedar"];
+const a5_pick = (on) => `<div class="st2 a5-ag">Assign Build the comments API to</div>` + a5_AGENTS.map((a) => a5_rd(a === on, a)).join("");
+const a5_STOP = (n) => ["Stop the loop", n ? `Keeps all ${n} rounds. Later steps that depend on the loop are not needed.` : "Keeps the finished work. Later steps that depend on the loop are not needed.", true];
+const a5_ACC = (n) => ["Accept the work as it is and move on", `Records that you overrode the round-${n} review. The original “Changes needed” stays in history beside your decision.`];
+const a5_LIMIT = (n = 2) => ({ title: "The loop reached its limit. What should happen?", desc: "Build and review · 5 of 5 rounds used · last outcome: Changes needed (round 5) · 2 unresolved findings",
+  block: a5_rc("Still open after round 5", a5_FIND.map((f, i) => `F${i + 1}&nbsp;&nbsp;${f}`)),
+  opts: [[`Allow ${n} more rounds (new maximum ${5 + n}, 5 used)`, "Round 6 starts with the last review and 2 open findings. Rounds already used stay counted; this never makes the loop unlimited."], ["Reassign Build the comments API, then allow 1 more round", "Pick who does Build the comments API in round 6. The review step stays the same."], a5_ACC(5), a5_STOP(5)] });
+const a5_STALL = (o = {}) => ({ title: "The loop stopped making progress. What should happen?", desc: "Build and review · 3 of 5 rounds used · last outcome: Changes needed (round 3) · 2 unresolved findings",
+  block: `<div style="font-weight:650;margin:8px 0 4px">Why Orcha paused: rounds 2 and 3 side by side</div>` + a5_rc("Round 2 · Changes needed", o.reading ? ["Reading the round…"] : a5_FIND) + a5_rc("Round 3 · Changes needed", ["The work it reviewed did not change since round 2.", ...a5_FIND]),
+  opts: [["Resume with guidance for the worker", "Round 4 starts with the same findings and your note. Rounds remaining: 2."], ["Reassign Build the comments API and resume", "Pick who does Build the comments API in round 4. The review step stays the same."], a5_ACC(3), a5_STOP(3)] });
+const a5_PICKOPT = ["Choose the outcome", "Your choice takes that outcome's rule, as if the step had reported it."];
+const a5_outPick = (on) => `<div class="st2 a5-op">Outcome</div>` + ["Approved → next step", "Needs edits → Draft the launch post"].map((t, i) => a5_rd(i === on, t)).join("");
+const a5_decide = (d, o = {}) => overPage(a5_sheet(d.title, { desc: d.desc, content: (d.block || "") + `<div class="a5-os">${d.opts.map(([l, c, dg], i) => a5_opt(i === (o.sel || 0), l, c, dg)).join("")}</div>` + (o.extra || "") + `<div class="a5-nt">${fld(o.noteLabel || "Reason (shown in Activity)", o.note || "", { ta: true })}</div>`,
+  confirm: o.confirm, danger: o.danger, off: o.off, hint: o.hint, stale: o.stale, op: o.op, opMsg: o.opMsg, alert: o.alert, axScroll: o.axScroll === undefined ? ".fr.cf" : o.axScroll, scroll: o.scroll }));
+/*KIT-MORE*/
+
+/* ---------- boards ---------- */
+const BOARDS = [
+/* ===== create a workflow (rows 350 to 354) ===== */
+/*E1*/
+/* ===== edit from the workflow actions list (rows 376, 377, 378, 381) ===== */
+/*E2*/
+/* ===== add tasks (rows 379, 380, 387) ===== */
+/*E3*/
+/* ===== task edit sheets (rows 382, 383, 384) ===== */
+/*E4*/
+];
+
+/* ---------- render ---------- */
+function frame(p, theme, s) {
+  const cls = `ph ios ${theme}${p.ax ? " ax" : ""}`;
+  return `<div class="${cls}">${sbar()}${s.nav || ""}${s.head || ""}<div class="ct${s.flush ? " flush" : ""}"${s.scroll ? ` data-scroll="${s.scroll}"` : ""}>${s.body || ""}</div>${s.bar || ""}${s.tabs === false ? "" : tabs(s.tabs || "Workflows", s.badge)}${s.overlay || ""}</div>`;
+}
+const COLS = [["light", false, "iPhone · light"], ["dark", false, "iPhone · dark"], ["light", true, "Light · largest text"], ["dark", true, "Dark · largest text"]];
+function board(b) {
+  let h = `<section class="board" id="${b.id}"><div class="bh"><h2><span class="id">${b.id}</span>${b.title}</h2><dl>
+    <dt>Parity rows</dt><dd>${b.rows}</dd><dt>Android source</dt><dd>${b.src}</dd><dt>API</dt><dd>${b.api}</dd><dt>Accessibility</dt><dd>${b.a11y}</dd><dt>Notes</dt><dd>${b.notes}</dd></dl></div>
+    <div class="grid"><div></div>${COLS.map((c) => `<div class="colh">${c[2]}</div>`).join("")}`;
+  for (const [name, [fn, noteText]] of Object.entries(b.states)) {
+    h += `<div class="rowh">${name[0].toUpperCase() + name.slice(1)}<small>${noteText}</small></div>`;
+    for (const [theme, ax] of COLS) h += frame({ ax }, theme, fn({ ax }));
+  }
+  return h + "</div></section>";
+}
+const only = new URLSearchParams(location.search).get("board");
+document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
+if (only) document.querySelector(".intro").remove();
+/* largest text: a screen that is taller than the phone is shown scrolled to the part the row is about */
+for (const ct of document.querySelectorAll("[data-scroll],[data-axscroll]")) {
+  const sel = (ct.closest(".ax") && ct.dataset.axscroll) || ct.dataset.scroll;
+  const t = sel ? ct.querySelector(sel) : null;
+  if (t) ct.scrollTop = Math.max(0, t.getBoundingClientRect().top - ct.getBoundingClientRect().top - 120);
+}
+/* the selected pill and chip always scroll into view */
+for (const sg of document.querySelectorAll(".seg,.chips")) {
+  const on = sg.querySelector(".on");
+  if (on) sg.scrollLeft = Math.max(0, on.offsetLeft - sg.offsetLeft - (sg.clientWidth - on.offsetWidth) / 2);
+}
+</script>
+</body></html>
