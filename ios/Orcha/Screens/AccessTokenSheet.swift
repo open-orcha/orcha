@@ -16,6 +16,7 @@ struct AccessTokenSheet: View {
     @State private var token = ""
     @State private var signingIn = false
     @State private var failure: String?
+    @State private var detent: PresentationDetent = .medium
     @FocusState private var tokenFocused: Bool
 
     private var draft: String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -44,9 +45,8 @@ struct AccessTokenSheet: View {
                 }
             }
         }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $detent)
         .presentationBackground(p.bg)
-        .interactiveDismissDisabled(signingIn)
     }
 
     private var signInSection: some View {
@@ -132,6 +132,7 @@ struct AccessTokenSheet: View {
             case .cancelled: break
             case let .failed(message):
                 failure = message
+                detent = .large // the message takes room: keep Remove token in sight
                 AccessibilityNotification.Announcement(message).post()
             }
         }

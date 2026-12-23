@@ -7,7 +7,11 @@ import Testing
 /// prompt (never a decode error), and the one-connection-many-projects store rules.
 
 /// Serialized: `BearerTokens` is process-global by design (the API client resolves
-/// it from any isolation), and `ContainerStore` operations rebuild it.
+/// it from any isolation), and `ContainerStore` operations rebuild it. Suites that
+/// write a store live in here, so no two of them run at the same time.
+@Suite(.serialized) enum SharedTokenTests {}
+
+extension SharedTokenTests {
 @Suite(.serialized) struct BearerTokensAndStoreTests {
 
     private func container(
@@ -85,6 +89,7 @@ import Testing
         #expect(decoded.pairingToken == "tok")
         #expect(decoded.baseUrl == "http://192.168.1.24:8001")
     }
+}
 }
 
 @Suite struct AuthPerimeterTests {

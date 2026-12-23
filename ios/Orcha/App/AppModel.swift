@@ -45,7 +45,7 @@ enum MembersState: Equatable {
 @MainActor
 @Observable
 final class AppModel {
-    private let store = ContainerStore()
+    private let store: ContainerStore
     // `internal` (not `private`): the per-feature `AppModel+*` extensions live in their
     // own files and drive their loads through this same client (github hub).
     let api = OrchaApiClient()
@@ -173,7 +173,9 @@ final class AppModel {
     private var prefsSyncedBase: String?
     private var prefsPushTask: Task<Void, Never>?
 
-    init() {
+    /// `store` is a test seam: a test keeps its pairings in a private suite.
+    init(store: ContainerStore = ContainerStore()) {
+        self.store = store
         containers = store.load()
         themeMode = store.loadThemeMode()
         skinMode = store.loadSkinMode()
@@ -522,9 +524,10 @@ final class AppModel {
         setAccessToken(id, to: token)
         deviceAuth.handle(.retrySucceeded)
         probeContainers()
+        // The sign-in is done: the reload of a large project must not hold the answer back.
         if selectedContainer?.baseUrl == base {
             Task { await syncPrefs() }
-            await refresh()
+            Task { await refresh() }
         }
         return .signedIn
     }
