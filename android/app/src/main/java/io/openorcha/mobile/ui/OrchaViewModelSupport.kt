@@ -35,23 +35,38 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+internal const val NO_PROJECT = "Open a project first."
+internal const val NO_REQUEST = "Open a request first."
+
 /**
  * Runs one human write and reports how it ended: `onResult(null)` when the server accepted it,
  * or the plain-words reason when it did not. A sheet uses the reason to stay open with the typed
  * text (iOS keeps its sheets the same way) and closes only on success.
+ *
+ * Only one runs at a time. A second tap can land before the button shows that it is busy; it sends
+ * nothing, and the first tap's result answers for both.
  */
 internal fun OrchaViewModelAccess.runReportedHumanAction(
     success: String,
     onResult: (String?) -> Unit,
     block: suspend (StoredContainer, String) -> Unit,
 ) {
-    val selected = _uiState.value.selectedContainer ?: return onResult("Open a project first.")
+    if (_uiState.value.actionInFlight) return
+    launchHumanAction(success, onResult, block)
+}
+
+private fun OrchaViewModelAccess.launchHumanAction(
+    success: String,
+    onResult: (String?) -> Unit,
+    block: suspend (StoredContainer, String) -> Unit,
+) {
+    val selected = _uiState.value.selectedContainer ?: return onResult(NO_PROJECT)
     val actor = selected.humanAgentId ?: run {
         val reason = "Pairing is missing the human identity. Reconnect this Embodent first."
         _uiState.update { it.copy(error = reason) }
         return onResult(reason)
     }
-    // Set before the launch: a second tap in the same frame must already find the sheet busy.
+    // Set before the launch, so a second tap in the same frame already finds it.
     _uiState.update { it.copy(actionInFlight = true, error = null) }
     scope.launch {
         runCatching { block(selected, actor) }
@@ -70,7 +85,7 @@ internal fun OrchaViewModelAccess.runReportedHumanAction(
 /** Provides shared action execution, polling, pairing parsing, and error translation. */
 internal interface OrchaViewModelSupport : OrchaViewModelAccess {
 override fun runHumanAction(success: String, block: suspend (StoredContainer, String) -> Unit) =
-    runReportedHumanAction(success, onResult = {}, block = block)
+    launchHumanAction(success, onResult = {}, block = block)
 
 override fun startPolling() {
     pollingJob?.cancel()
