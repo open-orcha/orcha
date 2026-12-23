@@ -254,6 +254,12 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .dots{display:flex;gap:4px;margin:4px 0 2px}.dots i{width:8px;height:8px;border-radius:50%;background:var(--sf2);border:1px solid var(--bd)}.dots i.d{background:var(--ac);border-color:var(--ac)}.dots i.c{background:color-mix(in srgb,var(--ac) 25%,var(--sf));border:2px solid var(--ac)}
 .brk{border-left-color:var(--ac)}
 .ax .trow{flex-wrap:wrap}
+.brk .bl{font-weight:400}
+.rc{display:block;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:8px;min-height:44px}
+.rc .rt2{display:flex;gap:8px;align-items:flex-start}.rc .rt2 .gl{margin-top:.2em}
+.arow{display:flex;gap:10px;align-items:flex-start;padding:8px 0}.arow .bd{flex:1;min-width:0;overflow-wrap:anywhere}.arow .ag{flex:none;font-size:.87em;color:var(--mu)}
+.av.ai{position:relative}.av.ai::after{content:"✦";position:absolute;top:-.5em;right:-.45em;font-size:.7em;color:var(--vi)}
+.ax .arow{flex-wrap:wrap}
 /*PAGE-CSS-MORE*/
 </style></head>
 <body>
@@ -427,6 +433,18 @@ const taskList = () => T_PLAN + LOOP + T_NOTES;
 const page = (inner, o = {}) => ({ nav: pageNav(o.title), body: inner, tabs: "Workflows", overlay: o.overlay || "", scroll: o.scroll });
 const READONLY = "Only this workflow’s owner can make these changes.";
 
+/* ---------- board 2: Route, Review, Activity ---------- */
+const ROUTE_NOTE = "Routes and the repeat group were set when this workflow was created. Drawing the graph stays on the laptop.";
+const routeTop = (mode = "List") => `${ln(ROUTE_NOTE, "q")}<div class="fr">${btn("List", mode === "List" ? "pr" : "")}${btn("Graph", mode === "Graph" ? "pr" : "")}</div>`;
+const rcard = (g, title, dep, routes = []) => `<div class="rc" data-tap><div class="rt2">${sg(g)}<span>${title}</span></div>${ln(dep, "m")}${routes.map((r) => ln(r, "m")).join("")}</div>`;
+const routeCards = () => rcard("done", "Write the API plan", "Needed by Build the comments API") + rcard("run", "Build the comments API", "Depends on Write the API plan · Needed by Review the API") + rcard("wait", "Review the API", "Depends on Build the comments API · Needed by Write the release notes", ["Passed → next step", "Changes needed ↺ Build the comments API (round)", "Unclear → ask the owner"]) + rcard("wait", "Write the release notes", "Depends on Review the API");
+const round = (n, outcome, tone, lines, extra = "") => `<div class="rc"><div class="rt2"><b>Round ${n}</b>${outcome ? tag(outcome, tone) : ""}</div>${lines.map((l, i) => ln(l, l.startsWith("Files:") ? "q" : "m")).join("")}${extra}</div>`;
+const R1 = (o = {}) => round(1, "changes requested", "wa", ["Review: Review the API · revision 1", "Reviewed: Build the comments API · revision 1", "Files: v1 · 51c0de77", "Correction: Build the comments API"], o.resolved ? ln("Resolved by owner decision: Accepting the remaining notes.", "m") : o.resolve ? `<div class="fr">${btn("Resolve findings by owner decision…", "gh", o.frozen)}</div>` : "");
+const R2 = round(2, "accepted", "ok", ["Review: Review the API · revision 2", "Reviewed: Build the comments API · revision 2", "Files: v2 · 9f3a1c0b, v1 · 51c0de77"]);
+const reviewHead = (o = {}) => `<div style="font-weight:650;margin-bottom:8px">Round limit 5 · used ${o.used === undefined ? 2 : o.used}</div>${o.limit ? banner("wa", "Limit reached — no new starts") : ""}<div class="fr">${btn("Record review outcome", "", o.off)}</div>${o.reason ? ln(o.reason, "q") : ""}`;
+const arow = (who, ai, line1, line2, age) => `<div class="arow"><span class="av${ai ? " ai" : ""}" aria-hidden="true">${who[0]}</span><div class="bd"><div>${line1}</div>${line2 ? ln(line2, "m") : ""}</div><span class="ag">${age}</span></div>`;
+const actRows = () => arow("Code Reviewer", true, "Code Reviewer · Review round recorded · Review the API", "Needs a second look", "12m") + arow("Kedar", false, "Kedar · Task released · Build the comments API", "", "3h") + arow("Ethan", true, "Ethan · Task started · Build the comments API", "", "3h") + arow("Kedar", false, "Kedar · Workflow started", "", "1d");
+
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
@@ -504,6 +522,42 @@ const BOARDS = [
     "warning, withdrawn, not selected": [(p) => page(PILLS() + trow("run", "Build the comments API", "Running · Round 2", [["Autonomy OFF"], ["Released without stop confirmation: the worker may still be running outside Orcha.", "wa"]], "Ethan") + trow("cancel", "Draft the launch post", "Withdrawn by Kedar: Not needed for this release · Withdrawn by Kedar", [["Autonomy ON"]], "Informer") + trow("ready", "Translate the release notes", "Not selected", [["Autonomy OFF"], ["Not selected"]], null, { ns: true })), "A task whose worker was released without a confirmed stop has the warning tag. A withdrawn task says who withdrew it. A task that the route did not select has a line through its title and the tag Not selected; it is drawn outside the bracket."],
     empty: [(p) => page(seg(["Tasks 0", "Route", "Review 0/5", "Activity"], "Tasks") + empty("No tasks yet", "Add new or existing tasks from the ⋯ menu.")), "A workflow with no tasks."],
     "offline and stale": [(p) => page(banner("wa", STALE, "Retry") + PILLS() + taskList()), "Stale data: the rows stay and still open the task sheet; in the sheet every action is off."],
+  } },
+{ id: "route", title: "Workflow page: Route part as a list", rows: "343. Route segment as a list",
+  src: "<code>ui/screens/WorkflowDetailScreen.kt:416-451</code>; sentences in <code>domain/WorkflowLogic.kt:380-398</code>.",
+  api: "<code>GET /api/workflows/{wid}</code>: <code>tasks[].depends_on</code>, <code>tasks[].routes</code>.",
+  a11y: "List and Graph are two buttons, 44 pt; the chosen one has the selected trait. A route card is one button: name = title, status, what it depends on, what needs it, each outcome route. Arrows are read as words (\"goes to\", \"returns to\").",
+  notes: "The Route part opens on List each time. Each task is a card in the server's order: the status glyph and title, one line with what it depends on and what needs it, then one line for each outcome. A tap opens the task sheet. Routes cannot be changed on the phone.",
+  states: {
+    content: [(p) => page(PILLS("Route") + routeTop() + routeCards()), "Four tasks. The review step has three outcomes: go on, return to Build for another round, or ask the owner."],
+    "empty: no tasks": [(p) => page(seg(["Tasks 0", "Route", "Review 0/5", "Activity"], "Route") + routeTop()), "A workflow with no tasks shows only the note and the two buttons, as on Android."],
+    "offline and stale": [(p) => page(banner("wa", STALE, "Retry") + PILLS("Route") + routeTop() + routeCards()), "Stale data: the route still shows from the last read. Loading and load error are the states of the page (board page); this part has none of its own."],
+  } },
+{ id: "review", title: "Workflow page: Review part (round history)", rows: "345. Review segment (round history)",
+  src: "<code>ui/screens/WorkflowDetailScreen.kt:458-511</code>.",
+  api: "<code>GET /api/workflows/{wid}</code>: <code>review_rounds</code>, <code>round_limit</code>, <code>limit_reached</code>, <code>available_actions</code> (<code>review_round</code>, <code>resolve_loop</code>).",
+  a11y: "Buttons 44 pt. The outcome is a word in a tag; the dot colour only repeats it. A button that is off has its reason as text under it. Round cards are not buttons.",
+  notes: "At the top: the round limit and the rounds used, then Record review outcome (it opens the record sheet, board record-review). Under it one card for each round in the server's order: the outcome, the review task and its revision, the reviewed task and its revision, the files, the correction task, and how the owner resolved it. A round with changes requested that is still open shows Resolve findings by owner decision… when the server allows it (board resolve).",
+  states: {
+    content: [(p) => page(PILLS("Review") + reviewHead() + R1({ resolved: true }) + R2), "Two rounds. Round 1 asked for changes and the owner resolved it; round 2 was accepted."],
+    "open findings": [(p) => page(seg(["Tasks 4", "Route", "Review 1/5", "Activity"], "Review") + reviewHead({ used: 1 }) + R1({ resolve: true })), "Round 1 asked for changes and is not resolved: the owner sees Resolve findings by owner decision…"],
+    "limit reached": [(p) => page(seg(["Tasks 4", "Route", "Review 5/5", "Activity"], "Review") + reviewHead({ used: 5, limit: true }) + R1({ resolve: true })), "All rounds are used: a warn banner says \"Limit reached — no new starts\"."],
+    empty: [(p) => page(seg(["Tasks 4", "Route", "Review 0/5", "Activity"], "Review") + reviewHead({ used: 0 }) + empty("No review rounds yet", "Recorded review outcomes appear here, one card per round.")), "No rounds yet. The head stays."],
+    "read-only": [(p) => page(PILLS("Review") + banner("in", READONLY) + reviewHead({ off: true, reason: "Only this workflow’s owner can make this change." }) + R1({ resolved: true })), "Record review outcome is off with the server's reason under it."],
+    "offline and stale": [(p) => page(banner("wa", STALE, "Retry") + seg(["Tasks 4", "Route", "Review 1/5", "Activity"], "Review") + reviewHead({ used: 1, off: true }) + R1({ resolve: true, frozen: true })), "Stale data: both buttons are off until a refresh works. Android prints no reason for them in this state; the banner gives it."],
+  } },
+{ id: "activity", title: "Workflow page: Activity part", rows: "346. Activity segment",
+  src: "<code>ui/screens/WorkflowDetailScreen.kt:515-563</code>; paging in <code>ui/WorkflowsController.kt:370-403</code>.",
+  api: "<code>GET /api/workflows/{wid}/activity?before_at&amp;before_id&amp;limit=50</code>. The first page loads when the part is opened for the first time.",
+  a11y: "A row is one element: who, what, the task, the reason, the age (\"12 minutes ago\"). Rows are not buttons. Load earlier activity is 44 pt and full width. The mark on an agent's picture has the text twin \"agent\" for the screen reader.",
+  notes: "Newest first; earlier pages are added at the end. A row shows the picture of the actor (an agent has a small mark), then actor · event · task, then a second line with the reason, warning, supplier, note or message when the entry has one, and the age at the right. The event words are the server's event name with dots and underscores as spaces.",
+  states: {
+    content: [(p) => page(PILLS("Activity") + actRows() + `<span class="bt w lm" style="margin-top:8px">Load earlier activity</span>`), "Four entries and a button for the earlier page. While the earlier page loads the button reads \"Loading…\" and is off."],
+    loading: [(p) => page(PILLS("Activity") + sk(3)), "The first load: three grey blocks."],
+    empty: [(p) => page(PILLS("Activity") + empty("No activity yet", "Changes to this workflow appear here.")), "Nothing has happened in this workflow yet."],
+    "error: nothing loaded": [(p) => page(PILLS("Activity") + banner("wa", "Could not reach Orcha. Check your connection and try again.", "Retry")), "The first load failed: a warn banner with the error text and Retry. No rows and no empty message under it."],
+    "offline: rows kept": [(p) => page(PILLS("Activity") + banner("wa", "Showing previously loaded activity.", "Retry") + actRows()), "A later load failed: the rows from before stay under the banner. Retry reads the workflow again and then the first page of the activity."],
+    "read-only": [(p) => page(banner("in", READONLY) + PILLS("Activity") + actRows()), "Nothing in this part needs a permission: it looks the same for every person. The page's read-only banner stays above it."],
   } },
 /*B2*/
 /* ===== board 3, part 1: the workflow task sheet (row 347) ===== */
