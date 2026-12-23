@@ -246,6 +246,7 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 27 | Plan approval for a viewer | No read-only state | The line "Your role in this project is viewer — it's read-only." with the buttons off | The iPhone rule of today for every write |
 | 28 | Review and decision sheets with a long title | Title in the sheet, Close at the foot | Close in the bar; the title is the heading in the sheet | The title does not fit the bar |
 | 29 | Cards and strip rows | Surface fill, no border | The 1 px border of the iPhone card | iPhone card that exists |
+| 30 | Notice after Accept objective and Accept goal (row 375) | Snackbar | A line at the top of the Finish checklist sheet | The sheet covers the page, so a pill over the tab bar is not visible |
 <!-- DIFF-MORE -->
 
 ## 7. Faults that both apps have today
@@ -260,6 +261,7 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 4 | Saved evidence (row 348) | "Load earlier evidence" that fails shows nothing |
 | 5 | Unclear save (row 356) | After "Saved" from Check saved result the action sheet stays open with its confirm button on (the same request cannot save twice) |
 | 6 | Owner decision (row 370) | A round that cannot be read leaves "Reading the round…" with no error words |
+| 7 | Main button of the workflow page (row 361) | The code has a reason line under the main button, but it can never show: the main button is the first of Review start and Resume workflow that is on, else Finish checklist, and Finish checklist has no reason. The design does not draw the line. A person who cannot change the workflow sees Finish checklist on |
 <!-- FAULTS-MORE -->
 
 ## 8. New API asks
