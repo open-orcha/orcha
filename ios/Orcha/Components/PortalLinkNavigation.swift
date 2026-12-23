@@ -30,7 +30,26 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// The workflows that a link in a message can open; nil on a server without workflows.
+    @Entry var workflowLinks: WorkflowLinks?
+}
+
 extension AppModel {
+    /// Shows the Workflows tab with the page of `place`, or with its list. The tab where the link or
+    /// the button was keeps its pages.
+    func openWorkflows(at place: WorkflowPlace?) {
+        workflows.choose(.workflows)
+        selectedTab = .workflows
+        guard var place else {
+            workflowsPath = []
+            return
+        }
+        workflowVisits += 1
+        place.visit = workflowVisits
+        workflowsPath = [.workflow(place)]
+    }
+
     /// The paired portal's base URL (portal links on this host open in the app).
     var portalBase: String? { selectedContainer?.baseUrl }
 

@@ -3,11 +3,12 @@ import UIKit
 
 /// The route as a read-only graph (Android: `WorkflowGraph.kt`): a line goes from a task to the task
 /// that needs it, a dashed line goes back to an earlier step for a new round. Drag to move, pinch to
-/// zoom, tap a task to select it. The text does not follow the text size setting: the list next to
-/// it has the same facts as text.
+/// zoom, tap a task to select it and open its sheet. The text does not follow the text size setting:
+/// the list next to it has the same facts as text.
 struct WorkflowGraphView: View {
     @Environment(\.palette) private var p
     let tasks: [WorkflowTaskDto]
+    let open: (String) -> Void
     @State private var camera = WorkflowGraphCamera()
     @State private var selected: String?
 
@@ -22,7 +23,9 @@ struct WorkflowGraphView: View {
             .background(p.surface)
             .overlay {
                 WorkflowGraphTouches(boxes: nodes.map(WorkflowGraphLayout.frame), camera: $camera) { point in
-                    selected = nodes.first { WorkflowGraphLayout.frame($0).contains(point) }?.id ?? selected
+                    guard let node = nodes.first(where: { WorkflowGraphLayout.frame($0).contains(point) }) else { return }
+                    selected = node.id
+                    open(node.id)
                 }
             }
             .clipShape(shape)

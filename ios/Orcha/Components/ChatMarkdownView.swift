@@ -7,6 +7,7 @@ import SwiftUI
 /// portal's http(s)-only rule.
 struct ChatMarkdownView: View {
     @Environment(\.palette) private var p
+    @Environment(\.workflowLinks) private var workflowLinks
     let text: String
     var tasks: [TaskDto] = []
     var onTapTask: ((String) -> Void)?
@@ -44,9 +45,9 @@ struct ChatMarkdownView: View {
     /// Inline markdown + task-ref links (and portal chips when `portalLinks`), with every link
     /// run made visually distinct (accent + underline) whatever the ambient foreground.
     static func styledInline(_ text: String, tasks: [TaskDto], portalLinks: Bool, portalBase: String?,
-                             accent: Color) -> AttributedString {
+                             workflows: WorkflowLinks? = nil, accent: Color) -> AttributedString {
         var attr = portalLinks
-            ? ChatMarkdown.inline(text, tasks: tasks, portalBase: portalBase)
+            ? ChatMarkdown.inline(text, tasks: tasks, portalBase: portalBase, workflows: workflows)
             : ChatMarkdown.inline(text, tasks: tasks)
         let linkRanges = attr.runs.filter { $0.link != nil }.map(\.range)
         for range in linkRanges {
@@ -101,7 +102,8 @@ struct ChatMarkdownView: View {
     }
 
     private func styledInline(_ text: String) -> AttributedString {
-        Self.styledInline(text, tasks: tasks, portalLinks: onTapPortal != nil, portalBase: portalBase, accent: p.accent)
+        Self.styledInline(text, tasks: tasks, portalLinks: onTapPortal != nil, portalBase: portalBase,
+                          workflows: workflowLinks, accent: p.accent)
     }
 }
 
@@ -110,6 +112,7 @@ struct ChatMarkdownView: View {
 /// `.lineLimit`, such as a collapsible comment.
 struct ChatInlineText: View {
     @Environment(\.palette) private var p
+    @Environment(\.workflowLinks) private var workflowLinks
     let text: String
     var tasks: [TaskDto] = []
     var onTapTask: ((String) -> Void)?
@@ -118,7 +121,7 @@ struct ChatInlineText: View {
 
     var body: some View {
         Text(ChatMarkdownView.styledInline(text, tasks: tasks, portalLinks: onTapPortal != nil,
-                                           portalBase: portalBase, accent: p.accent))
+                                           portalBase: portalBase, workflows: workflowLinks, accent: p.accent))
             .environment(\.openURL, ChatMarkdownView.linkRouting(onTapTask: onTapTask, onTapPortal: onTapPortal))
     }
 }

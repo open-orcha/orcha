@@ -8,6 +8,7 @@ import SwiftUI
 /// through to the system handler.
 struct LinkedMessageText: View {
     @Environment(\.palette) private var p
+    @Environment(\.workflowLinks) private var workflowLinks
     let text: String
     let tasks: [TaskDto]
     var onTapTask: (String) -> Void
@@ -19,7 +20,7 @@ struct LinkedMessageText: View {
     private var attributed: AttributedString {
         var attr = MobileUx.linkifyTaskRefs(text, tasks: tasks)
         if onTapPortal != nil {
-            attr = PortalLinks.rewrite(text, baseURL: portalBase, tasks: tasks, base: attr)
+            attr = PortalLinks.rewrite(text, baseURL: portalBase, tasks: tasks, workflows: workflowLinks, base: attr)
         }
         let linkRanges = attr.runs.filter { $0.link != nil }.map(\.range)
         for range in linkRanges {

@@ -25,6 +25,13 @@ final class WorkflowsModel {
     var query = ""
     var ownerId: String?
 
+    /// Workflows that could not be read again after they were shown.
+    private var staleIds: Set<String> = []
+    /// The answers of the server for tasks that are in no loaded workflow.
+    private var memberships: [String: WorkflowMembership] = [:]
+    /// The number of the newest check of each task; an older answer is dropped.
+    @ObservationIgnored private var checks: [String: Int] = [:]
+
     /// Goes up with each new first-page load. An answer asked for before that is dropped, so a slow
     /// answer of another project or another chip never shows.
     @ObservationIgnored private var generation = 0
@@ -53,14 +60,17 @@ final class WorkflowsModel {
     /// Follows the open project and its paired person. The same project and person keep their data.
     /// The app can go over to the project's other address (`AppModel.refresh`): the next calls use it,
     /// and a load that failed on the old address, or still waits for it, runs again.
-    func bind(_ selected: StoredContainer?) async {
-        guard let selected else { return }
+    func bind(_ selected: StoredContainer?) async { await follow(selected)?.value }
+
+    /// The new project is in place when this returns; the load it needs runs in the task.
+    @discardableResult
+    private func follow(_ selected: StoredContainer?) -> Task<Void, Never>? {
+        guard let selected else { return nil }
         let same = container?.id == selected.id && container?.humanAgentId == selected.humanAgentId
         let moved = same && container?.baseUrl != selected.baseUrl
         container = selected
         guard !same else {
-            if moved, loading || stale || support != .supported { await refresh() }
-            return
+            return moved && (loading || stale || support != .supported) ? Task { await refresh() } : nil
         }
         part = store.workflowsPart(for: selected.id)
         capability = nil
@@ -69,7 +79,11 @@ final class WorkflowsModel {
         filter = .open
         query = ""
         ownerId = nil
-        await load(readSupport)
+        staleIds = []
+        memberships = [:]
+        support = .checking
+        generation += 1
+        return Task { await readSupport() }
     }
 
     /// First the server says if it has workflows, then the first page loads.
@@ -111,10 +125,89 @@ final class WorkflowsModel {
     /// Not while a first page loads: the cursor belongs to the rows that this load replaces.
     var canLoadMore: Bool { nextCursor != nil && !loadingMore && !loading }
 
-    /// The workflow page read a newer copy: the card of the list shows it too.
+    /// The workflow page read a newer copy: the card of the list and the task page show it too.
     func replace(_ fresh: WorkflowDto) {
-        guard let i = loaded.firstIndex(where: { $0.id == fresh.id }) else { return }
-        loaded[i] = fresh
+        staleIds.remove(fresh.id)
+        if let i = loaded.firstIndex(where: { $0.id == fresh.id }) { loaded[i] = fresh }
+        for (task, known) in memberships where known.workflow?.id == fresh.id { memberships[task] = .member(fresh) }
+    }
+
+    /// The workflow page could not read its workflow again.
+    func readFailed(_ id: String) { staleIds.insert(id) }
+
+    // MARK: the workflow of a task
+
+    /// A loaded workflow that has the task comes first, then what the server said about the task.
+    func membership(of task: String) -> WorkflowMembership {
+        if support == .unsupported { return .none }
+        if let known = listed(task) { return .member(known) }
+        return memberships[task] ?? .checking
+    }
+
+    func isStale(_ workflow: WorkflowDto) -> Bool { staleIds.contains(workflow.id) }
+
+    /// The links of this project's messages can open workflows; nil on a server without workflows.
+    var links: WorkflowLinks? {
+        guard support != .unsupported, support != .checking else { return nil }
+        let known = loaded + memberships.values.compactMap(\.workflow)
+        return WorkflowLinks(titles: Dictionary(known.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    private func listed(_ task: String) -> WorkflowDto? {
+        loaded.first { w in w.tasks.contains { $0.id == task } }
+    }
+
+    /// Asks the server for the workflow of a task each time its page opens. What is known stays on
+    /// the screen: when the server cannot be read, a known workflow is marked "last loaded".
+    func check(_ task: String, in selected: StoredContainer?) async {
+        follow(selected)
+        guard let sel = container, support != .unsupported else { return }
+        await load { await self.readMembership(of: task, sel) }
+    }
+
+    private func readMembership(of task: String, _ sel: StoredContainer) async {
+        let mine = (checks[task] ?? 0) + 1
+        checks[task] = mine
+        func isNewest() -> Bool { mine == checks[task] && isOpen(sel) }
+        if case .failed? = memberships[task] { memberships[task] = nil }
+        do {
+            if let known = listed(task) {
+                let fresh = try await api.workflow(sel.baseUrl, known.id, actor: sel.humanAgentId)
+                guard isNewest() else { return }
+                replace(fresh)
+                if listed(task) != nil { return }
+            }
+            let id = try await workflowId(of: task, sel)
+            guard isNewest() else { return }
+            guard let id else {
+                memberships[task] = WorkflowMembership.none
+                return
+            }
+            let fresh = try await api.workflow(sel.baseUrl, id, actor: sel.humanAgentId)
+            guard isNewest() else { return }
+            replace(fresh)
+            memberships[task] = .member(fresh)
+        } catch {
+            guard isNewest() else { return }
+            switch membership(of: task) {
+            case let .member(known): staleIds.insert(known.id)
+            case .none: break
+            case .checking, .failed: memberships[task] = .failed(WorkflowPageModel.message(error))
+            }
+        }
+    }
+
+    /// nil also on an older server, which does not have the route.
+    private func workflowId(of task: String, _ sel: StoredContainer) async throws -> String? {
+        do {
+            return try await api.workflowId(sel.baseUrl, sel.id, ofTask: task, actor: sel.humanAgentId)
+        } catch let error as WorkflowApiError where error.status == 404 {
+            return nil
+        }
+    }
+
+    private func isOpen(_ sel: StoredContainer) -> Bool {
+        container?.id == sel.id && container?.humanAgentId == sel.humanAgentId
     }
 
     private func loadNextPage() async {
@@ -151,12 +244,14 @@ final class WorkflowsModel {
             nextCursor = page.nextCursor
             capability = page.capability
             stale = false
+            staleIds.subtract(loaded.map(\.id))
         } catch {
             guard mine == generation else { return }
             if loaded.isEmpty {
                 support = Self.support(after: error)
             } else {
                 stale = true
+                staleIds.formUnion(loaded.map(\.id))
             }
         }
         loading = false

@@ -12,8 +12,8 @@ enum WorkspaceRoute: Hashable {
     case githubHub
     case githubPull(Int)
     case githubIssue(Int)
-    /// One workflow, by id.
-    case workflow(String)
+    /// One workflow.
+    case workflow(WorkflowPlace)
     /// Quality and its detail screens (push on the Home tab's stack).
     case qa(QaRoute)
 }
@@ -76,7 +76,16 @@ struct WorkspaceScreen: View {
         .tint(p.accent)
         .sensoryFeedback(.selection, trigger: model.selectedTab)
         .task { await model.refresh() }
+        // From the start, not only in the Workflows tab: task pages and links in messages need to
+        // know the workflows of the project.
+        .task(id: WorkflowScope(project: model.selectedContainer?.id, human: model.humanId,
+                                address: model.selectedContainer?.baseUrl)) {
+            await model.workflows.bind(model.selectedContainer)
+        }
+        .environment(\.workflowLinks, model.workflows.links)
     }
+
+    private struct WorkflowScope: Equatable { let project: String?; let human: String?; let address: String? }
 
     /// iOS 26 Tab builder: the search tab takes the system search role, which
     /// renders as the separated bottom-right glass circle (the Music pattern).
@@ -199,7 +208,7 @@ struct WorkspaceScreen: View {
                     case let .githubPull(number): GitHubPullDetailScreen(number: number)
                     case let .githubIssue(number): GitHubIssueDetailScreen(number: number)
                     case let .qa(route): QaRouteView(route: route)
-                    case let .workflow(id): WorkflowPageView(page: model.workflowPage(id))
+                    case let .workflow(place): WorkflowPageView(page: model.workflowPage(place)).id(place)
                     }
                 }
             }

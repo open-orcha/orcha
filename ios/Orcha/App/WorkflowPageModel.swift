@@ -24,18 +24,30 @@ final class WorkflowPageModel {
     private(set) var activityError: String?
     @ObservationIgnored private var activityLoaded = false
 
-    @ObservationIgnored private var project: StoredContainer?
+    /// The task that a tap, a link or "Open task controls" asked for.
+    var openTask: String?
+    /// Its sheet is over the page when the workflow that is on the page has the task.
+    var showsTask: Bool { detail?.tasks.contains { $0.id == openTask } == true }
+
+    @ObservationIgnored private(set) var project: StoredContainer?
+    @ObservationIgnored private var opened = false
     /// Goes up with each read; an answer of an older read is dropped.
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var activityReads = 0
 
-    init(id: String, api: OrchaApiClient, flows: WorkflowsModel) {
-        self.id = id
+    init(_ place: WorkflowPlace, api: OrchaApiClient, flows: WorkflowsModel) {
+        id = place.id
         self.api = api
         self.flows = flows
-        detail = flows.loaded.first { $0.id == id }
+        project = flows.container
+        detail = flows.loaded.first { $0.id == place.id }
+        openTask = place.task
+        part = place.part ?? .tasks
     }
+
+    /// The state of one task's sheet.
+    func task(_ id: String) -> WorkflowTaskModel { WorkflowTaskModel(id: id, page: self, api: api) }
 
     /// The person can change the workflow only when this is nil.
     func readOnlyReason(hasHuman: Bool) -> String? {
@@ -47,10 +59,11 @@ final class WorkflowPageModel {
     /// a read that failed on the old one, or still waits for it, runs again.
     func open(in selected: StoredContainer?) async {
         guard let selected else { return }
-        let first = project == nil
+        let first = !opened
         let moved = !first && project?.baseUrl != selected.baseUrl
         let otherPerson = !first && project?.humanAgentId != selected.humanAgentId
         project = selected
+        opened = true
         let broken = reading || stale || error != nil || activityLoading || activityError != nil
         if first || otherPerson || (moved && broken) { await refresh() }
     }
@@ -86,6 +99,7 @@ final class WorkflowPageModel {
             error = nil
             stale = false
             flows.replace(fresh)
+            if !showsTask { openTask = nil }
             return true
         } catch {
             guard mine == reads else { return false }
@@ -94,6 +108,7 @@ final class WorkflowPageModel {
                 self.error = Self.message(error)
             } else {
                 stale = true
+                flows.readFailed(id)
             }
             return false
         }
@@ -119,7 +134,7 @@ final class WorkflowPageModel {
         activityLoading = false
     }
 
-    private static func message(_ error: Error) -> String {
+    static func message(_ error: Error) -> String {
         (error as? WorkflowApiError)?.message ?? WorkflowApiError.connection
     }
 }

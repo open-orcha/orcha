@@ -5,6 +5,7 @@ import SwiftUI
 /// the browser, labelled by host + short path.
 struct RequestLinkChips: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.workflowLinks) private var workflowLinks
     let portalLinks: [PortalLink]
     let externalTexts: [String]
     var portalBase: String?
@@ -23,7 +24,7 @@ struct RequestLinkChips: View {
                 guard let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
                       seen.insert(url.absoluteString).inserted else { continue }
                 if let portalHost, url.host?.lowercased() == portalHost,
-                   PortalLinks.matches(in: url.absoluteString, baseURL: portalBase).isEmpty == false { continue }
+                   PortalLinks.matches(in: url.absoluteString, baseURL: portalBase, workflows: workflowLinks).isEmpty == false { continue }
                 out.append(url)
             }
         }
@@ -42,7 +43,7 @@ struct RequestLinkChips: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: LSpace.s) {
                     ForEach(portalLinks, id: \.path) { link in
-                        let text = link.label(tasks: tasks)
+                        let text = link.label(tasks: tasks, workflows: workflowLinks)
                         LChip(text, icon: "arrow.up.right") { onTap(link) }
                             .accessibilityLabel(text)
                             .accessibilityAddTraits(.isLink)

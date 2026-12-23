@@ -61,6 +61,24 @@ extension OrchaApiClient {
         ]), actor: actor)
     }
 
+    /// The saved evidence of one task, the newest set first. `before` is where the page before it ended.
+    func workflowEvidence(_ base: String, _ wid: String, _ tid: String, actor: String?,
+                          before: Int? = nil) async throws -> WorkflowEvidencePageDto {
+        try await workflowGet(base, "/api/workflows/\(wid)/tasks/\(tid)/evidence"
+            + query(["before_revision": before.map(String.init)]), actor: actor)
+    }
+
+    func workflowRoundContext(_ base: String, _ tid: String, actor: String?) async throws -> WorkflowRoundContextDto {
+        try await workflowGet(base, "/api/tasks/\(tid)/round-context", actor: actor)
+    }
+
+    /// The workflow that a task belongs to, or nil.
+    func workflowId(_ base: String, _ cid: String, ofTask tid: String, actor: String?) async throws -> String? {
+        let found: WorkflowTaskSearchDto = try await workflowGet(
+            base, "/api/containers/\(cid)/workflow-task-search" + query(["query": "", "selected": tid, "limit": "5"]), actor: actor)
+        return found.selected.first { $0.id == tid }?.workflowId
+    }
+
     /// Maps every failure to `WorkflowApiError`. A cancelled call stays a cancellation.
     func workflowGet<T: Decodable>(_ base: String, _ path: String, actor: String?) async throws -> T {
         var headers: [String: String] = [:]

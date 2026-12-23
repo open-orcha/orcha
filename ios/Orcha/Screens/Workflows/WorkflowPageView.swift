@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The page of one workflow (Android: `WorkflowDetailScreen.kt`): the header, what is wrong with the
-/// data, and the parts Tasks, Route, Review and Activity. It only reads.
+/// data, and the parts Tasks, Route, Review and Activity. It only reads. A task opens in a sheet.
 struct WorkflowPageView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -30,7 +30,7 @@ struct WorkflowPageView: View {
                 .workflowRow()
                 switch page.part {
                 case .tasks: tasks(w)
-                case .route: WorkflowRoutePart(workflow: w, showsGraph: $showsGraph)
+                case .route: WorkflowRoutePart(workflow: w, showsGraph: $showsGraph) { page.openTask = $0 }
                 case .review: WorkflowReviewPart(workflow: w)
                 case .activity: WorkflowActivityPart(page: page, workflow: w)
                 }
@@ -50,6 +50,9 @@ struct WorkflowPageView: View {
         .navigationTitle(page.detail?.title ?? "Workflow")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: [model.selectedContainer?.baseUrl, model.humanId]) { await page.open(in: model.selectedContainer) }
+        .sheet(isPresented: Binding(get: { page.showsTask }, set: { if !$0 { page.openTask = nil } })) {
+            WorkflowTaskSheet(page: page)
+        }
         .onChange(of: page.stale) { _, stale in
             if stale { AccessibilityNotification.Announcement(WorkflowUx.staleText).post() }
         }
@@ -67,7 +70,7 @@ struct WorkflowPageView: View {
             ForEach(WorkflowUx.grouped(w.tasks, groups: w.repeatGroups)) { row in
                 switch row {
                 case let .single(task):
-                    WorkflowTaskRow(task: task, nameOf: name).workflowRow()
+                    taskRow(task).workflowRow()
                 case let .loop(group, members):
                     WorkflowLoopBracket(
                         group: group,
@@ -75,12 +78,17 @@ struct WorkflowPageView: View {
                             group, reviewTitle: w.tasks.first { $0.id == group.reviewTask }?.title,
                             ownerName: name(group.escalationOwnerId) ?? name(w.ownerHumanId))
                     ) {
-                        ForEach(members) { WorkflowTaskRow(task: $0, nameOf: name) }
+                        ForEach(members) { taskRow($0) }
                     }
                     .workflowRow()
                 }
             }
         }
+    }
+
+    private func taskRow(_ task: WorkflowTaskDto) -> some View {
+        Button { page.openTask = task.id } label: { WorkflowTaskRow(task: task, nameOf: name) }
+            .buttonStyle(.plain)
     }
 }
 
@@ -160,9 +168,11 @@ private struct WorkflowTaskRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !typeSize.isAccessibilitySize { assignees }
+            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(p.muted)
         }
         .padding(.vertical, 6)
         .frame(minHeight: 52)
+        .contentShape(Rectangle())
         .overlay(alignment: .bottom) { LDivider() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -225,6 +235,7 @@ private struct WorkflowRoutePart: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let workflow: WorkflowDto
     @Binding var showsGraph: Bool
+    let open: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.xs) {
@@ -239,9 +250,11 @@ private struct WorkflowRoutePart: View {
         }
         .workflowRow()
         if showsGraph {
-            WorkflowGraphView(tasks: workflow.tasks).workflowRow()
+            WorkflowGraphView(tasks: workflow.tasks, open: open).workflowRow()
         } else {
-            ForEach(workflow.tasks) { card($0).workflowRow() }
+            ForEach(workflow.tasks) { task in
+                Button { open(task.id) } label: { card(task) }.buttonStyle(.plain).workflowRow()
+            }
         }
     }
 
