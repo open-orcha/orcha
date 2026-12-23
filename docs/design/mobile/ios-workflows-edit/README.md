@@ -93,6 +93,19 @@ Make a workflow (rows 350 to 354):
    gives the notice "Still saving — keep this screen open."
 7. Discard draft… asks first: "Discard this draft?" with Keep draft and Discard.
 
+Change a workflow (rows 376 to 378, 381):
+
+8. Each sheet is the shared action sheet of the merged page: fill in, Check, then the main button. The check
+   line reads "Checked against revision {n}." The main button is off until the check passes.
+9. Workflow settings changes the title, the goal, how tasks run, the task limit, the round limit and, for a
+   workflow with a repeat group, the agent-turn allowance. The link "Edit objective: {title}" opens the Edit
+   objective sheet; that sheet closes back to Workflow settings.
+10. Saving an objective clears the acceptance of that objective and of the goal.
+11. Transfer ownership lists the other people of the project. A reason is optional. No second question is asked.
+12. Move or remove tasks lists each task of the workflow and each open workflow as a destination, with "No
+    workflow (standalone tasks)". The server takes only tasks that never started, and a connected group only as
+    a whole.
+
 <!-- RULES-EDIT: rules for rows 376 to 384 and 387 from work/E2-notes.md, E3-notes.md, E4-notes.md -->
 
 ## 4. Words
@@ -109,6 +122,12 @@ Each word on a board is the Android string. The table gives the source of each g
 | Review page | "Review the draft to check it with the server before saving.", "{n} steps · {m} objectives · repeat group \"{name}\"", "Ready to save", "{title} · {n} steps", "Saving does not start work. Tasks start after you review Start.", "Each agent gets up to 40 turns by default." | `ui/screens/WorkflowCreateScreen.kt:397-420` |
 | Save notice | "Saving… keep this screen open. (Save workflow)", "We did not get a reply. Check saved result, or retry the same request.", "Check saved result", "Retry same request", "Orcha has no saved result for this change yet. Retry the same request, or refresh.", "Saved", "Dismiss" | `data/WorkflowsRepository.kt:82`; `ui/WorkflowsController.kt:445-456`; `ui/screens/WorkflowDetailScreen.kt:289-293` |
 | Server sentences on the create boards | "A repeat group's review step needs an outcome that sends work back.", "The task limit would be exceeded.", "The workflow draft or imported work changed. Review it again.", "Resume the project first.", "A current non-viewer project membership is required.", "Choose a current human member of this project. Hosted proxy deployments use the verified signed-in member." | `portal_backend/workflow_graph.py:280-286`; `workflow_service.py:1674-1687`, `:1869-1871`; `workflow_routes.py:63-81` |
+| Workflow sheets, shared | "Check", "Checking…", "Checked against revision {n}.", "Run the check first.", "Fill in the fields above, then check again.", "Close", "{title} saved" | `ui/screens/WorkflowSheets.kt:98`, `:141`, `:161`, `:170`, `:181`; `ui/screens/WorkflowMenuSheet.kt:205`, `:209` |
+| Workflow settings (row 376) | "Workflow settings…", "Title", "Goal", "Run tasks", "One task at a time", "Independent tasks together", "Task limit", "Round limit", "Agent-turn allowance", "Reason", "Objectives", "No objectives were added to this workflow.", "Edit objective: {title}", "Give the workflow a name, goal and reason for the change.", "Enter positive whole-number limits.", "The agent-turn allowance can be at most 1000.", "Pause new starts and wait for current turns before changing how work runs." | `domain/WorkflowLogic.kt:214`, `:221-224`, `:239`; `ui/screens/WorkflowMenuSheet.kt:51`, `:277-294`, `:389` |
+| Edit objective (row 377) | "Edit objective", "Save objective", "Objective title", "Objective done when", "Reason for changing objective", "Current: …", "Proposed: …" | `ui/screens/WorkflowMenuSheet.kt:514-536` |
+| Transfer ownership (row 378) | "Transfer ownership…", "Reason (optional)", "No other human in this project can own it." | `domain/WorkflowLogic.kt:240`; `ui/screens/WorkflowMenuSheet.kt:52`, `:300`, `:389` |
+| Move or remove tasks (row 381) | "Move or remove tasks…", "Tasks to move", "Move to", "No workflow (standalone tasks)" | `domain/WorkflowLogic.kt:237`; `ui/screens/WorkflowMenuSheet.kt:55`, `:360-369` |
+| Menu row reasons | "Only this workflow’s owner can make this change.", "The workflow must be active before this action is available.", "This workflow has ended. Only permitted recovery actions remain available.", "Restore this hidden workflow before making changes." | `domain/WorkflowLogic.kt:134-141`, `:197` |
 <!-- WORDS-EDIT: one row per sheet from the fork notes -->
 
 ## 5. States on every board
@@ -134,6 +153,13 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 8 | Text fields | A field with a floating label | The label is over the field, as on the merged Workflows page | iPhone part that exists |
 | 9 | A button that is off | The label is drawn at 45% (`ui/components/Linear.kt:353-360`) | A muted label on a second-level fill with a dashed border; the text stays at 4.5:1 or more | A label at 45% is under 4.5:1 (the rule of the merged page) |
 | 10 | Notice over the bottom bar | A snackbar over the bottom navigation bar | The notice pill sits over the bottom bar; at the largest text it moves up with the bar | The bar is taller at the largest text |
+| 11 | Edit sheets (settings, objective, transfer, move) | A bottom sheet; the title is a headline in the sheet and "Close" is beside the main button (`ui/screens/WorkflowSheets.kt:156`, `:170`) | A large sheet; the title is in the bar, "Close" is at the left of the bar and the main button has the full width (the shared action sheet of the merged page) | iPhone sheet with a navigation bar |
+| 12 | Limit fields | Number keyboard (`ui/screens/WorkflowMenuSheet.kt:398`) | Number pad with a Done button over it | The iPhone number pad has no return key |
+| 13 | "Run tasks", the people list and "Move to" | Radio button rows (`ui/screens/WorkflowMenuSheet.kt:280-285`, `:301-306`, `:367-376`) | Grouped list rows with a radio mark, 44 pt high | iPhone list |
+| 14 | "Tasks to move" | Check box rows (`ui/screens/WorkflowMenuSheet.kt:361-365`, `:402-412`) | List rows with a tick box | iPhone list |
+| 15 | "Edit objective: {title}" | A line of accent text (`ui/screens/WorkflowMenuSheet.kt:292-297`) | The same text as a link button 44 pt high | Tap size |
+| 16 | Notice after Save objective | The snackbar of the tab behind the sheet (`ui/screens/WorkflowsTab.kt:88-99`) | The notice "Edit objective saved" shows over the Workflow settings sheet | A notice that comes while a sheet is open is drawn in the sheet (rule of the merged page) |
+| 17 | Close of a sheet | Back or a swipe down | "Close" or a swipe down; both are blocked while a save is sent or has no reply | No system back button |
 <!-- DIFF-EDIT: add rows from the fork notes, numbered on -->
 
 ## 7. Faults that both apps have today
@@ -156,6 +182,23 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 12 | Save (row 353) | After "Check saved result" or "Retry same request" finds the save, the screen stays open with the draft and Save workflow is on again (`ui/screens/WorkflowDetailScreen.kt:289-290`) |
 | 13 | Save (row 353) | After the refusal "The workflow draft or imported work changed. Review it again." the button still reads Save workflow; Review draft comes back only after a change to the draft (`ui/screens/WorkflowCreateScreen.kt:136-137`) |
 | 14 | Steps page (row 351) | "Go to: {step}" lists each other step, but the server takes only a step that waits for this one ("A branch must lead to a step that waits for this one.") |
+| 15 | Workflow settings (row 376) | The hint says "name" for the field "Title" (`domain/WorkflowLogic.kt:221`, `ui/screens/WorkflowMenuSheet.kt:277`) |
+| 16 | Workflow settings (row 376) | The phone refuses a change of "Run tasks" on each started workflow that is not paused (`domain/WorkflowLogic.kt:213`); the server refuses only while a turn is live (`portal_backend/workflow_service.py:2316-2324`). A paused workflow with a live turn passes the check and is refused at the save |
+| 17 | Workflow settings (row 376) | A task limit under the task count and a round limit under the current round pass the phone and are refused by the server (`portal_backend/workflow_service.py:2325-2332`) |
+| 18 | Workflow settings, Edit objective (rows 376, 377) | No field is marked for a hint or for "Check the highlighted fields and review again. Nothing was saved." |
+| 19 | Workflow settings (row 376) | Opening Edit objective loses what was typed in settings (`ui/screens/WorkflowMenuSheet.kt:70`, `:81-93`). The link stays on while a save is sent (`:295`) |
+| 20 | Workflow settings, Edit objective (rows 376, 377) | The phone needs a Reason; the server does not (`domain/WorkflowLogic.kt:221`, `ui/screens/WorkflowMenuSheet.kt:513`), and for an objective the server does not store it (`portal_backend/workflow_service.py:4042-4048`) |
+| 21 | Workflow settings, Move or remove tasks (rows 376, 381) | A changed goal and a move clear the goal acceptance, and no line in the sheet says so (`portal_backend/workflow_service.py:2364`, `:4131`, `:4139`) |
+| 22 | Workflow settings (row 376) | For a project owner who is not the workflow owner the menu row is on and the sheet opens, but the check refuses each time (`domain/WorkflowLogic.kt:255-256`, `ui/screens/WorkflowMenuSheet.kt:156`) |
+| 23 | Edit objective (row 377) | Saving an objective with no change still clears its acceptance and the goal acceptance (`portal_backend/workflow_service.py:4038-4047`) |
+| 24 | Edit objective (row 377) | A check made before typing still counts after edits (`ui/screens/WorkflowMenuSheet.kt:517-531`). "Current:" follows the newest loaded workflow while the fields keep the typed text (`:504`, `:535`) |
+| 25 | Transfer ownership (row 378) | Viewers are listed and the server refuses them (`ui/screens/WorkflowMenuSheet.kt:95`; `portal_backend/workflow_service.py:3848-3857`). A check with nobody picked passes (`ui/screens/WorkflowMenuSheet.kt:180`, `:209`) |
+| 26 | Transfer ownership (row 378) | No second question, although the owner rights go at once (`domain/WorkflowLogic.kt:240`). "You keep read access." is not true for a project owner (`ui/screens/WorkflowMenuSheet.kt:52`). The new owner gets no notice (`portal_backend/workflow_service.py:1248-1254`) |
+| 27 | Move or remove tasks (row 381) | Each task is listed with no off row and no reason, though the server sends a `move` entry for each task (`ui/screens/WorkflowMenuSheet.kt:361-365`; `portal_backend/workflow_service.py:834-842`). The check does not look at the ticked tasks or at the destination (`ui/screens/WorkflowMenuSheet.kt:152`) |
+| 28 | Move or remove tasks (row 381) | Paused destinations are offered and refused (`ui/screens/WorkflowMenuSheet.kt:108`; `portal_backend/workflow_service.py:4075`). No help comes with "Move the complete connected group together." (`:4085-4088`) |
+| 29 | Move or remove tasks (row 381) | The revision of the destination comes from the list copy and is not refreshed (`ui/screens/WorkflowMenuSheet.kt:232`): a second move to the same workflow is refused with "The workflow changed. Refresh before continuing." |
+| 30 | Move or remove tasks (row 381) | The first line says that the history stays, but only a task that never started can move |
+| 31 | Settings, objective, transfer, move (rows 376 to 378, 381) | After a refused save the passed check stays passed, and the old revision is sent again until Check runs. The hint "Fill in the fields above, then check again." does not name what is missing (`ui/screens/WorkflowMenuSheet.kt:209`) |
 <!-- FAULTS-EDIT: add rows from the fork notes, numbered on -->
 
 ## 8. New API asks
