@@ -8,7 +8,7 @@ struct WorkflowsTabView: View {
     @Binding var showCreateTask: Bool
     @Binding var showSettings: Bool
 
-    private struct Scope: Equatable { let project: String?; let human: String? }
+    private struct Scope: Equatable { let project: String?; let human: String?; let address: String? }
 
     var body: some View {
         let flows = model.workflows
@@ -19,7 +19,8 @@ struct WorkflowsTabView: View {
             }
         }
         .background(p.bg)
-        .task(id: Scope(project: model.selectedContainer?.id, human: model.humanId)) {
+        .task(id: Scope(project: model.selectedContainer?.id, human: model.humanId,
+                        address: model.selectedContainer?.baseUrl)) {
             await flows.bind(model.selectedContainer)
         }
     }
