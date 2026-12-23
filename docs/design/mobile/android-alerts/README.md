@@ -149,7 +149,7 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
 | 6 | Several alerts | iOS stacks them by app | The app makes one group for all its alerts, from all projects. From two alerts on, the list shows the group; it opens to single alerts. The app removes the group summary with the last alert | Android pattern for several alerts of one app |
 | 7 | Lock screen | Follows "Show Previews" | Follows "Sensitive notifications"; hidden text reads "Sensitive content hidden" | System settings, not ours |
 | 8 | Icon badge | A number set by the app at each background check: every waiting item of the projects that answered, seen or not (`NotificationManager.swift:109`) | Drawn by the home screen from the app's alerts in the list, so it shows alerts not yet seen in the app and not swiped away. Pixel: a dot. Samsung: a number, the count of the app's alerts in the list (each alert counts as 1, the group summary is not counted) | Android has no app-set badge |
-| 9 | Badge after "seen" | The number stays while items wait: `markSeen` (`NotificationManager.swift:114-121`) does not change it, and the next check sets the same count again | Goes with the alerts, at once. After the person opens the app there is no badge, also when the items still wait | Follows from 8. The iPhone number means "items that wait"; the Android badge means "alerts not yet seen" |
+| 9 | Badge after "seen" | The number stays while items wait: `markSeen` (`NotificationManager.swift:114-121`) does not change it, and the next check sets the same count again | Goes with the alerts. After the open project loads, its alerts go, also when its items still wait. The badge goes when no alert of any project is left (rule 7: alerts of other projects stay) | Follows from 8. The iPhone number means "items that wait"; the Android badge means "alerts not yet seen" |
 | 10 | Alert swiped away | Badge stays | Badge goes when the last alert is swiped away. The item does not alert again | Follows from 8 |
 | 11 | Check timing | iOS background refresh | Android background work, at the earliest every 15 minutes; later with battery saver | Each system times its own checks. Same promise to the person |
 | 12 | Existing settings rows | "Notification preferences" | "Notification settings" and "System notification settings" stay as they are today, under the new rows | Not part of rows 1 to 6 |
@@ -229,6 +229,9 @@ columns of all 6 boards): the result is in section 9.
   audit) and 4 notification lists (`alert` "three kinds" and `seen` "content", light and dark; the audit does not
   count the system lists). In the `alert` board the largest-text list of three alerts is drawn scrolled to the
   request alert.
+- Pictures: `renders/*.png` are 256-colour exports. Each one was compared pixel by pixel with its full-colour
+  render: the largest difference is 10 of 255 in one colour channel (`seen`; the other five are 5 to 7), so
+  small accent colours, such as the red dot of the "Blocked" tag, keep their colour.
 - Contrast numbers of section 8: computed from the six palettes of the three skins in `OrchaPalette.kt`
   (surface against text, `text2`, `muted`, danger).
 - Words: the 16 iPhone phrases and the existing Android phrases this page quotes (settings rows and landing
