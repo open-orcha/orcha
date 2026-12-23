@@ -70,7 +70,13 @@ final class WorkflowsModel {
         let moved = same && container?.baseUrl != selected.baseUrl
         container = selected
         guard !same else {
-            return moved && (loading || stale || support != .supported) ? Task { await refresh() } : nil
+            guard moved, loading || stale || support != .supported else { return nil }
+            // The old address had no workflows. That says nothing about the tasks on this one.
+            if support == .unsupported {
+                support = .checking
+                memberships = [:]
+            }
+            return Task { await refresh() }
         }
         part = store.workflowsPart(for: selected.id)
         capability = nil
@@ -188,8 +194,12 @@ final class WorkflowsModel {
             if let known = listed(task) {
                 let fresh = try await api.workflow(sel.baseUrl, known.id, actor: sel.humanAgentId)
                 guard isNewest() else { return }
-                keep(fresh, for: task)
-                if fresh.tasks.contains(where: { $0.id == task }) { return }
+                if fresh.tasks.contains(where: { $0.id == task }) {
+                    keep(fresh, for: task)
+                    return
+                }
+                memberships[task] = nil
+                replace(fresh)
             }
             let id = try await workflowId(of: task, sel)
             guard isNewest() else { return }
