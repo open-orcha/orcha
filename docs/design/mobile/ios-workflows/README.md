@@ -25,6 +25,12 @@ How to read a frame:
 - In a long action sheet the two normal-size frames show the start of the sheet. The two largest-text frames show
   its end, with the Check row and the main button.
 - A notice pill floats over the content. When a sheet is open, the notice is drawn in the sheet.
+- The Actions part of a task sheet follows the server's action list for that state (`portal_backend/workflow_service.py:659-812`):
+  a frame never draws an action as on when the server turns it off, and each reason under "Not available now" is
+  one the server sends for that action in that state. The lines under "Not available now" are a sample, not the
+  full list, and they keep the server's order. The buttons of other design pages are left out: Withdraw from scope (row 383), outside result and
+  Replace missing evidence (row 384). "Edit prerequisites…" (row 382) is named under More; its sheet is on the
+  edit and create page.
 
 Design language: the app's default **Linear** skin and the parts the iPhone app has today (`LSegmented`, `LChip`,
 `LSearchField`, `LCard`, `LButton`, `Banner`, `LEmptyState`, sheets with a navigation bar). No new colours.
