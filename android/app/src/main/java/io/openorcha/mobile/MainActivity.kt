@@ -33,6 +33,7 @@ import io.openorcha.mobile.ui.theme.Orcha
 import io.openorcha.mobile.domain.GitHubHubKind
 import io.openorcha.mobile.domain.GitHubIssueDetailPhase
 import io.openorcha.mobile.domain.GitHubPullDetailPhase
+import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
 import io.openorcha.mobile.ui.AppRoute
 import io.openorcha.mobile.ui.OrchaViewModel
@@ -453,7 +454,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        NeedsYouAlerts.appOpen.value = true
+        AppScreen.shown()
     }
 
     /**
@@ -463,7 +464,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            NeedsYouAlerts.appOpen.value = false
+            AppScreen.left()
             io.openorcha.mobile.ui.screens.ResolveUndoStore.flushAll()
         }
     }

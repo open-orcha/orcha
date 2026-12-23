@@ -1,0 +1,117 @@
+package io.openorcha.mobile.ui
+
+import android.app.Application
+import android.app.NotificationManager
+import androidx.test.core.app.ApplicationProvider
+import io.openorcha.mobile.alerts.AlertTarget
+import io.openorcha.mobile.alerts.AppScreen
+import io.openorcha.mobile.alerts.NeedsYouAlerts
+import io.openorcha.mobile.data.ContainerDto
+import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.data.ContainerStore
+import io.openorcha.mobile.data.RequestDto
+import io.openorcha.mobile.data.StoredContainer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/** What the open app shows and does decides which alerts stay. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class FollowAlertsTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val manager = app.getSystemService(NotificationManager::class.java)
+    private val a = StoredContainer("a", "Alpha", "http://a", humanAgentId = "me")
+    private val store = ContainerStore(app).apply { save(listOf(a)); saveAlertsEnabled(true) }
+    private var server = snap("1")
+    private val alerts = NeedsYouAlerts(app, store) { _, _ -> server }
+    private val vm = FakeAlertActions(OrchaUiState(route = AppRoute.Workspace, containers = listOf(a), selectedContainer = a))
+
+    private fun snap(vararg ids: String) =
+        ContainerSnapshot(ContainerDto("a", "a"), requests = ids.map { RequestDto(id = it, targetId = "me", payload = it) })
+
+    private fun shown() = manager.activeNotifications.mapNotNull { it.tag }.map { it.substringAfterLast("|") }.toSet()
+    private fun show(snapshot: ContainerSnapshot) = vm._uiState.update { it.copy(snapshot = snapshot) }
+
+    private fun following(test: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.launch { vm.followAlerts(alerts) }
+        test()
+    }
+
+    @After fun tearDown() = AppScreen.left()
+
+    @Test fun openingTheAppWithOldDataKeepsTheNewAlert() = following {
+        AppScreen.shown()
+        show(AppScreen.ask { server })
+        AppScreen.left()
+        server = snap("1", "9")
+        alerts.check()
+        assertEquals(setOf("9"), shown())
+
+        AppScreen.shown() // from the app icon: the data is from before item 9
+        assertEquals(setOf("9"), shown())
+        AppScreen.left()
+        manager.cancelAll()
+        alerts.check()
+        assertEquals(emptySet(), shown())
+    }
+
+    @Test fun anAnswerAskedForBeforeTheAppOpenedIsOldData() = following {
+        val late = CompletableDeferred<ContainerSnapshot>()
+        AppScreen.shown()
+        backgroundScope.launch { show(AppScreen.ask { late.await() }) }
+        AppScreen.left()
+        server = snap("1", "9")
+        alerts.check()
+        AppScreen.shown()
+        late.complete(snap("1"))
+        assertEquals(setOf("9"), shown())
+    }
+
+    @Test fun anAnswerWhileTheAppIsOpenClearsFinishedItems() = following {
+        server = snap("1", "9")
+        alerts.check()
+        AppScreen.shown()
+        show(AppScreen.ask { snap("1") })
+        assertEquals(emptySet(), shown())
+        assertEquals(setOf("a|request|1"), store.loadSeenAlerts())
+    }
+
+    @Test fun dataThatArrivesInTheBackgroundIsNotSeen() = following {
+        show(AppScreen.ask { server })
+        assertEquals(emptySet(), store.loadSeenAlerts())
+        alerts.check()
+        assertEquals(setOf("1"), shown())
+    }
+
+    @Test fun aPersonWhoMovedOnAndCameBackIsNotPulledIntoTheItem() = following {
+        show(snap("1"))
+        vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
+        assertNotNull(vm._uiState.value.pendingAlert)
+        vm.selectTab(WorkspaceTab.Agents)
+        vm.selectTab(WorkspaceTab.Home)
+        assertNull(vm._uiState.value.pendingAlert)
+        show(snap("1", "9"))
+        assertEquals(AppRoute.Workspace, vm._uiState.value.route)
+    }
+
+    @Test fun aPersonWhoWaitsOnHomeGetsTheItem() = following {
+        show(snap("1"))
+        vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
+        show(snap("1", "9"))
+        assertEquals("9", vm._uiState.value.selectedRequest?.id)
+    }
+}
