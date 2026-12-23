@@ -34,7 +34,7 @@ Design language: the app's default **Linear** skin and the parts the iPhone app 
 <!-- TABLE-1 -->
 | Board (image) | Parity rows | What it shows | Android source | States |
 |---|---|---|---|---|
-| [`list`](renders/list.png) | 332, 335, 336, 337 | Workflows tab: the list, filters, search and owner filter | `ui/screens/WorkflowsTab.kt:137-169` (tab), `:225-272` (filters, search, count line), `:317-368` (card); `domain/WorkflowLogic.kt:23-50` (filters), `:66-107` (labels, mode, round, decision); `ui/screens/WorkspaceScreen.kt:130-140` (bottom bar). iPhone place: `ios/Orcha/Screens/WorkspaceScreen.swift:85-131`. | 6 |
+| [`list`](renders/list.png) | 332, 335, 336, 337 | Workflows tab: the list, filters, search and owner filter | `ui/screens/WorkflowsTab.kt:137-169` (tab), `:225-272` (filters, search, count line), `:317-368` (card); `domain/WorkflowLogic.kt:23-50` (filters), `:66-107` (labels, mode, round, decision); `ui/screens/WorkspaceScreen.kt:130-140` (bottom bar). iPhone place: `ios/Orcha/Screens/WorkspaceScreen.swift:85-131`. | 7 |
 | [`list-states`](renders/list-states.png) | 333, 334, 338 | Workflows tab: loading, empty, no match, stale, older server, no access, offline | `ui/screens/WorkflowsTab.kt:179-212` (support states), `:273-312` (stale, loading, empty, no match, load more); `data/ApiWorkflow.kt:54-107` (error texts); `ui/WorkflowsController.kt:149-174` (which state). | 10 |
 | [`hidden`](renders/hidden.png) | 339 | Hidden workflows and Restore | `ui/screens/WorkflowsTab.kt:371-408`; reasons in `domain/WorkflowLogic.kt:181-199`; notices in `ui/WorkflowsController.kt:472, 524`. | 8 |
 | [`page`](renders/page.png) | 340, 341 | Workflow page: header, loading, load error, stale, read-only | `ui/screens/WorkflowDetailScreen.kt:109-141` (states), `:203-278` (top row and header), `:168-179` (the four parts); labels in `domain/WorkflowLogic.kt:66-126`. | 7 |
@@ -180,7 +180,7 @@ Every word in the frames is the Android word, with these exceptions:
 <!-- TABLE-5 -->
 | Board | Loading | Empty | Error | Offline | Read-only | Other states |
 |---|---|---|---|---|---|---|
-| `list` | see board notes | see board notes | see board notes | see board notes | see board notes | content; all: group headers; search; owner filter; more pages; tasks part |
+| `list` | see board notes | see board notes | see board notes | see board notes | see board notes | content; owner decision tag: three texts; all: group headers; search; owner filter; more pages; tasks part |
 | `list-states` | loading: support check; loading: first page | empty | error: older server; error: no access | stale: refresh failed; stale: tap on New workflow; offline: cannot reach | read-only: paused project | no match |
 | `hidden` | loading | empty | see board notes | offline | read-only: restore refused | content; restore is sent; restored; after a hide |
 | `page` | loading | see board notes | error: cannot load | offline and stale | read-only: not the owner; read-only: no paired person | content; goal open |
@@ -269,6 +269,7 @@ The design keeps these the same as Android, as the task asks. Each one needs one
 | 6 | Owner decision (row 370) | A round that cannot be read leaves "Reading the round…" with no error words |
 | 7 | Main button of the workflow page (row 361) | The code has a reason line under the main button (`ui/screens/WorkflowDetailScreen.kt:248-251`), but it is dead code on Android (`domain/WorkflowLogic.kt:266-269`) and can never show: the main button is the first of Review start and Resume workflow that is on, else Finish checklist, and Finish checklist has no reason. The design does not draw the line. A person who cannot change the workflow sees Finish checklist on |
 | 8 | Task row on the workflow page (row 342) | The line under the title is the state label, then the round, then the first thing that blocks the task (`ui/screens/WorkflowDetailScreen.kt:375`). When the label and the blocker say the same thing the row says it twice: "Waiting for Review the API · Waiting for Review the API." |
+| 9 | Workflow actions list with stale data (row 361) | With stale data and no save in progress, each row of the list is off with "Wait for the current save to finish." (`ui/screens/WorkflowDetailScreen.kt:120` and `:259`: stale data and a running save use the same sentence). The person waits for a save that does not exist; the true step is Retry on the stale banner. The design draws the Android sentence as it is (board `action-menu`, state "frozen: a save is in progress") |
 
 ## 8. New API asks
 
@@ -281,8 +282,10 @@ Row 388 (workflow link) needs no route: it is link handling in the two apps.
    the review and decide sheets. The shared action sheet (board `action-sheet`) and the save notice (board
    `unclear-save`) are one component each: every action uses them.
 2. Take every state label, blocker, warning and reason from the server answer. Do not write a table of them in the app.
-3. The app's own sentences are in `domain/WorkflowLogic.kt:128-176` (`ACTION_MESSAGES`) on Android. Use the same
-   sentences, word for word.
+3. The app's own sentences are in `domain/WorkflowLogic.kt` on Android: `:112-126` (`writeReason`: why a person
+   cannot change workflows), `:128-176` (`ACTION_MESSAGES`), and `:178-199` (`GENERIC_UNAVAILABLE`, "Choose a
+   current human member of this project to make this change." and "Restore this hidden workflow before making
+   changes."). Use the same sentences, word for word.
 4. One idempotency key for each open action sheet, used again for each retry (Android: `"android-" + UUID`; iPhone: `"ios-" + UUID`).
 5. An action sheet must refuse to close while a save runs or is unclear (`interactiveDismissDisabled`), and show
    "Still saving — keep this sheet open." on a swipe-down try.
@@ -319,9 +322,10 @@ Row 388 (workflow link) needs no route: it is link handling in the two apps.
 
 ## 11. Self-check before hand-off
 
-The page has 342 state rows on 35 boards. 340 of them were looked at picture by picture (8 helper passes); each
-state was compared with its note. The 2 states added after that pass (`activity` "loading: the earlier page",
-`task-evidence` "pending set") and each state changed by a fix were looked at again by Dana.
+The page has 343 state rows on 35 boards. 340 of them were looked at picture by picture (8 helper passes); each
+state was compared with its note. The 3 states added after that pass (`activity` "loading: the earlier page",
+`task-evidence` "pending set", `list` "owner decision tag: three texts") and each state changed by a fix were
+looked at again by Dana.
 
 Fault kinds looked for: cut text, overlap, wrong layout, a note that differs from the picture, a wrong off or on
 form, dark-mode faults, stub text. No stub text and no dark-mode fault was found.
@@ -342,9 +346,12 @@ The faults found were fixed:
 - The filter chips count one fewer after a hide (board `hidden`).
 - The card "What this action will do" lists only the ticked tasks of the last check (board `start`).
 - An off control keeps readable text: no control is dimmed below 4.5:1.
+- After the row check of the lead: the owner decision tag of a card is drawn with its three texts (board
+  `list`); the loading picture of a workflow that opens from a task or from a link has the bar title only, as
+  board `page` (boards `task-controls`, `workflow-link`).
 
-Audit tool result at the final commit (`audit.py`, every frame of the 35 boards, no page error): 2892 notes, all of
-kinds that section 10 accepts. tiny 2220: the five tab bar labels at 10.5 px (system tab bar). fold 288 and
+Audit tool result at the final commit (`audit.py`, every frame of the 35 boards, no page error): 2916 notes, all of
+kinds that section 10 accepts. tiny 2240: the five tab bar labels at 10.5 px (system tab bar). fold 292 and
 scrollcut 68: lists and pill rows that scroll. ellipsis 236: bar titles cut with "…". textcut 50 and tap 24: the
 route graph (pan and zoom). contrast 6: the red danger button of the system alert and menu in light mode
 (3.55:1, system colour).
