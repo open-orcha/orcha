@@ -3,7 +3,7 @@ import Observation
 
 /// Per-card reachability + glance counts for the Containers home (flow 04 H1).
 struct ContainerHealth: Equatable {
-    var state: String            // live | polling | unreachable | probing
+    var state: String            // live | polling | unreachable | signin | probing
     var agents: Int = 0
     /// GH sidebar/iOS count mismatch: open (non-terminal) task count — was
     /// `snap.tasks.count`, the length of the capped/priority-ordered snapshot array
@@ -54,6 +54,8 @@ final class AppModel {
     /// Quality (QA) read state: loads only while a Quality view is on screen (README R4).
     @ObservationIgnored private(set) lazy var qa = QaModel(api: api)
     private let webAuth = WebAuthSession()
+    /// Test seam: the browser round-trip of a GitHub sign-in. Nil in production.
+    @ObservationIgnored var webAuthOverride: ((URL) async throws -> URL)?
     private var pollTask: Task<Void, Never>?
     /// Issue 3 — the live run-log collector; cancelled on leaving RunDetailScreen.
     private var runStreamTask: Task<Void, Never>?
@@ -449,23 +451,8 @@ final class AppModel {
             deviceAuth.handle(.retryFailed("The pairing address went missing — close this and scan the portal's QR again."))
             return false
         }
-        let callbackURL: URL
-        do {
-            callbackURL = try await webAuth.authenticate(startURL: startURL)
-        } catch {
-            // The user closed the browser sheet — or the server showed its own
-            // error page and never redirected, which ends the session the same
-            // way. Either way: back to the options, no banner.
-            deviceAuth.handle(.cancelled)
-            return false
-        }
-        guard let callback = DeviceAuth.parseCallback(callbackURL),
-              DeviceAuth.callback(callback, matchesBase: base) else {
-            deviceAuth.handle(.invalidCallback)
-            return false
-        }
-        deviceAuth.handle(.callbackReceived)
-        if await connect(draft, accessToken: callback.token) {
+        guard let token = await deviceToken(base: base, startURL: startURL) else { return false }
+        if await connect(draft, accessToken: token) {
             deviceAuth.handle(.retrySucceeded)
             return true
         }
@@ -473,6 +460,73 @@ final class AppModel {
             ? "GitHub signed you in, but the minted device token wasn't accepted. Try again, or paste an access token instead."
             : (error ?? "Signed in, but the connection then failed. Check the deployment and try again.")))
         return false
+    }
+
+    /// The browser round-trip of a sign-in: the per-device token, or nil when the person
+    /// closed the browser or the answer was not usable (`deviceAuth` says which).
+    private func deviceToken(base: String, startURL: URL) async -> String? {
+        let callbackURL: URL
+        do {
+            if let webAuthOverride {
+                callbackURL = try await webAuthOverride(startURL)
+            } else {
+                callbackURL = try await webAuth.authenticate(startURL: startURL)
+            }
+        } catch {
+            // The user closed the browser sheet — or the server showed its own
+            // error page and never redirected, which ends the session the same
+            // way. Either way: back to the options, no banner.
+            deviceAuth.handle(.cancelled)
+            return nil
+        }
+        guard let callback = DeviceAuth.parseCallback(callbackURL),
+              DeviceAuth.callback(callback, matchesBase: base) else {
+            deviceAuth.handle(.invalidCallback)
+            return nil
+        }
+        deviceAuth.handle(.callbackReceived)
+        return callback.token
+    }
+
+    enum SignInAgainResult: Equatable {
+        case signedIn
+        /// The person closed the browser: nothing changed and nothing to report.
+        case cancelled
+        case failed(String)
+    }
+
+    /// Settings › Access token › Sign in again: a fresh device token for a server that is
+    /// already paired. The token is checked first, then saved for every project on that
+    /// server. The pairing and the open project stay as they are.
+    func signInAgain(_ id: String) async -> SignInAgainResult {
+        deviceAuth = DeviceAuthFlow()
+        deviceAuth.handle(.signInTapped)
+        guard let base = containers.first(where: { $0.id == id })?.baseUrl,
+              let startURL = DeviceAuth.startURL(forBase: base) else {
+            deviceAuth.handle(.cancelled)
+            return .cancelled
+        }
+        guard let token = await deviceToken(base: base, startURL: startURL) else {
+            if case let .failed(message) = deviceAuth.phase { return .failed(message) }
+            return .cancelled
+        }
+        do {
+            _ = try await OrchaApiClient(bearerToken: token).listContainers(base)
+        } catch {
+            let message = error is OrchaAuthRequiredError
+                ? "That sign-in wasn't accepted. Try again, or use an access token instead."
+                : friendly(error)
+            deviceAuth.handle(.retryFailed(message))
+            return .failed(message)
+        }
+        setAccessToken(id, to: token)
+        deviceAuth.handle(.retrySucceeded)
+        probeContainers()
+        if selectedContainer?.baseUrl == base {
+            Task { await syncPrefs() }
+            await refresh()
+        }
+        return .signedIn
     }
 
     /// Settings: set/rotate the team access token for a connection (applies to every
@@ -605,7 +659,7 @@ final class AppModel {
                     icon: snap.container.icon
                 )
             } catch {
-                containerHealth[stored.id] = ContainerHealth(state: "unreachable")
+                containerHealth[stored.id] = .failed(error, icon: containerHealth[stored.id]?.icon)
             }
         }
     }

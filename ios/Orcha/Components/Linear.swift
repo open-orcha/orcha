@@ -262,14 +262,17 @@ struct LRow<Leading: View, Trailing: View>: View {
     @Environment(\.palette) private var p
     let title: String
     var subtitle: String?
+    /// A subtitle that asks the person to do something: warning colour, and it wraps.
+    var subtitleWarns = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
-    init(title: String, subtitle: String? = nil,
+    init(title: String, subtitle: String? = nil, subtitleWarns: Bool = false,
          @ViewBuilder leading: () -> Leading,
          @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
+        self.subtitleWarns = subtitleWarns
         self.leading = leading()
         self.trailing = trailing()
     }
@@ -289,8 +292,8 @@ struct LRow<Leading: View, Trailing: View>: View {
                     // subtitle is a short label and the row itself opens the full item.
                     Text(subtitle)
                         .ltype(.meta)
-                        .foregroundStyle(p.muted)
-                        .lineLimit(1)
+                        .foregroundStyle(subtitleWarns ? p.warn : p.muted)
+                        .lineLimit(subtitleWarns ? nil : 1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
