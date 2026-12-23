@@ -37,6 +37,10 @@ struct TaskDetailScreen: View {
 
     private var task: TaskDto? { model.snapshot?.tasks.first { $0.id == taskId } }
 
+    /// A workflow's task is reviewed, stopped and reassigned from the workflow. The page has none of
+    /// those controls for it, and none while it is not known if the task is in a workflow.
+    private var inNoWorkflow: Bool { model.workflows.membership(of: taskId) == .none }
+
     private var closable: Bool {
         guard let task else { return false }
         return !task.isRoot && task.status != "completed" && task.status != "cancelled"
@@ -81,13 +85,17 @@ struct TaskDetailScreen: View {
                         Label("Open full thread", systemImage: "bubble.left.and.bubble.right")
                     }
                     if let task, !task.isRoot {
-                        Button("Reassign…", systemImage: "person.crop.circle.badge.arrow.forward") { reassignSheetTask = task }
-                            .disabled(!model.access.canWrite || !ReassignUx.canReassign(task))
+                        if inNoWorkflow {
+                            Button("Reassign…", systemImage: "person.crop.circle.badge.arrow.forward") { reassignSheetTask = task }
+                                .disabled(!model.access.canWrite || !ReassignUx.canReassign(task))
+                        }
                         Button("Make recurring…", systemImage: "clock.arrow.circlepath") { recurringSheetTask = task }
                             .disabled(!model.access.canManage(Grant.manageAgents))
                     }
-                    Button("Close task…", systemImage: "xmark.circle", role: .destructive) { prepareClose() }
-                        .disabled(!closable || loadingImpact)
+                    if inNoWorkflow {
+                        Button("Close task…", systemImage: "xmark.circle", role: .destructive) { prepareClose() }
+                            .disabled(!closable || loadingImpact)
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -116,15 +124,18 @@ struct TaskDetailScreen: View {
         .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         .portalLinkNavigation($portalRoute)
         .task { await model.loadTaskDetail(taskId) }
+        .task(id: model.selectedContainer?.baseUrl) { await model.workflows.check(taskId, in: model.selectedContainer) }
         .refreshable {
             await model.refresh()
             await model.loadTaskDetail(taskId)
+            await model.workflows.check(taskId, in: model.selectedContainer)
         }
     }
 
     private func openPortal(_ link: PortalLink) {
         switch model.portalDestination(link) {
         case let .route(route): portalRoute = route
+        case let .workflows(place): model.openWorkflows(at: place)
         case let .browser(url): openURL(url)
         case .none: break
         }
@@ -134,8 +145,10 @@ struct TaskDetailScreen: View {
     private func detail(_ task: TaskDto) -> some View {
         let agents = model.snapshot?.agents ?? []
         TaskGoalChainBar(taskId: task.id)
+        TaskWorkflowCrumb(taskId: task.id)
         TaskDetailHeader(task: task, projectName: model.snapshot?.container.name, agents: agents)
-        if task.status == "needs_verification" {
+        TaskWorkflowSection(taskId: task.id)
+        if task.status == "needs_verification", inNoWorkflow {
             VerificationCard(
                 task: task,
                 canWrite: model.access.canWrite,
@@ -1022,6 +1035,7 @@ struct TaskThreadScreen: View {
     private func openPortal(_ link: PortalLink) {
         switch model.portalDestination(link) {
         case let .route(route): portalRoute = route
+        case let .workflows(place): model.openWorkflows(at: place)
         case let .browser(url): openURL(url)
         case .none: break
         }

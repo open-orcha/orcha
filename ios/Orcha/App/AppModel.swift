@@ -55,7 +55,7 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var qa = QaModel(api: api)
     /// The Workflows tab: the list of the open project and its filters.
     @ObservationIgnored private(set) lazy var workflows = WorkflowsModel(api: api, store: store)
-    func workflowPage(_ id: String) -> WorkflowPageModel { WorkflowPageModel(id: id, api: api, flows: workflows) }
+    func workflowPage(_ place: WorkflowPlace) -> WorkflowPageModel { WorkflowPageModel(place, api: api, flows: workflows) }
     private let webAuth = WebAuthSession()
     /// Test seam: the browser round-trip of a GitHub sign-in. Nil in production.
     @ObservationIgnored var webAuthOverride: ((URL) async throws -> URL)?
@@ -79,6 +79,7 @@ final class AppModel {
     var homePath: [WorkspaceRoute] = []
     /// The pages on the Workflows tab. A card, a task page and a link in a message push here.
     var workflowsPath: [WorkspaceRoute] = []
+    @ObservationIgnored var workflowVisits = 0
     /// "Catch me up": the digest from the human's LAST look + how long ago,
     /// captured once per workspace session when the gap is meaningful. The
     /// Home card narrates the delta against the live snapshot, on-device.

@@ -898,6 +898,7 @@ struct ConversationScreen: View {
     private func openPortal(_ link: PortalLink) {
         switch model.portalDestination(link) {
         case let .route(route): portalRoute = route
+        case let .workflows(place): model.openWorkflows(at: place)
         case let .browser(url): openURL(url)
         case .none: break
         }

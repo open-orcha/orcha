@@ -413,7 +413,8 @@ struct RequestDetailScreen: View {
     private func portalLinks(_ req: RequestDto, human: InboxRequestText.Human) -> [PortalLink] {
         var links = PortalLinks.links(
             in: [human.question, req.response, req.rejectionReason].compactMap { $0 },
-            baseURL: portalBase
+            baseURL: portalBase,
+            workflows: model.workflows.links
         )
         if let thread = human.threadLink, let link = PortalLinks.parse(thread),
            !links.contains(where: { $0.path == link.path }) {
@@ -439,6 +440,7 @@ struct RequestDetailScreen: View {
         case let .githubPull(n): portalRoute = .githubPull(n)
         case let .githubIssue(n): portalRoute = .githubIssue(n)
         case let .qa(link): portalRoute = .qa(link.route)
+        case let .workflows(place): model.openWorkflows(at: place)
         case .web:
             if let url = link.absoluteURL(base: portalBase) { openURL(url) }
         }

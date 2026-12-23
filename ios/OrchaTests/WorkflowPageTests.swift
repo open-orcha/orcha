@@ -210,7 +210,7 @@ import Testing
 
     private func page() -> WorkflowPageModel {
         let (api, flows) = parts()
-        return WorkflowPageModel(id: "w1", api: api, flows: flows)
+        return WorkflowPageModel(WorkflowPlace(id: "w1"), api: api, flows: flows)
     }
 
     private func project(_ base: String) -> StoredContainer {
@@ -231,7 +231,7 @@ import Testing
         }
         let (api, flows) = parts()
         await flows.bind(project(server.base))
-        let page = WorkflowPageModel(id: "w1", api: api, flows: flows)
+        let page = WorkflowPageModel(WorkflowPlace(id: "w1"), api: api, flows: flows)
         #expect(page.detail?.title == "Old title")
         await page.open(in: project(server.base))
         #expect(page.detail?.title == "Ship comments" && !page.stale && page.error == nil)
@@ -314,7 +314,7 @@ import Testing
         defer { defaults.removePersistentDomain(forName: name) }
         let model = AppModel(store: ContainerStore(defaults: defaults))
         defer { model.closeWorkspace() }
-        model.workflowsPath = [.workflow("w1")]
+        model.workflowsPath = [.workflow(WorkflowPlace(id: "w1"))]
         // The address form of the pairing code, as the app reads it from a camera.
         let base = server.base.replacingOccurrences(of: "127.0.0.1", with: "0.0.0.0")
         #expect(await model.connect(#"{"kind":"orcha-pair","v":1,"baseUrl":"\#(base)","containerId":"b","humanAgentId":"h1"}"#))

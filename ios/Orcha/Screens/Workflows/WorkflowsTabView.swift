@@ -8,8 +8,6 @@ struct WorkflowsTabView: View {
     @Binding var showCreateTask: Bool
     @Binding var showSettings: Bool
 
-    private struct Scope: Equatable { let project: String?; let human: String?; let address: String? }
-
     var body: some View {
         let flows = model.workflows
         Group {
@@ -19,10 +17,6 @@ struct WorkflowsTabView: View {
             }
         }
         .background(p.bg)
-        .task(id: Scope(project: model.selectedContainer?.id, human: model.humanId,
-                        address: model.selectedContainer?.baseUrl)) {
-            await flows.bind(model.selectedContainer)
-        }
     }
 }
 
@@ -137,7 +131,7 @@ private struct WorkflowListView: View {
 
     private func cards(_ rows: [WorkflowDto]) -> some View {
         ForEach(rows) { workflow in
-            Button { model.workflowsPath.append(.workflow(workflow.id)) } label: {
+            Button { model.workflowsPath.append(.workflow(WorkflowPlace(id: workflow.id))) } label: {
                 WorkflowCard(workflow: workflow, ownerName: name(workflow.ownerHumanId))
             }
             .buttonStyle(.plain)

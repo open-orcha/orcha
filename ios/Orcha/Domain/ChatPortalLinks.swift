@@ -7,15 +7,16 @@ extension ChatMarkdown {
 
     /// Inline markdown → portal links rewritten to in-app chips → bare task ids linked.
     /// Portal links go first so a task id inside `/tasks?task=…` stays part of its chip.
-    static func inline(_ text: String, tasks: [TaskDto], portalBase: String?) -> AttributedString {
-        linkifyTaskRefs(rewritePortalLinks(inline(text), portalBase: portalBase, tasks: tasks), tasks: tasks)
+    static func inline(_ text: String, tasks: [TaskDto], portalBase: String?, workflows: WorkflowLinks? = nil) -> AttributedString {
+        linkifyTaskRefs(rewritePortalLinks(inline(text), portalBase: portalBase, tasks: tasks, workflows: workflows), tasks: tasks)
     }
 
     /// - markdown links whose target is a portal path (or a URL on the paired portal) keep
     ///   their label but point at the in-app scheme;
     /// - bare portal paths / portal URLs in plain text become "↗ Open task · …" link runs.
     /// Inline-code runs are never touched.
-    static func rewritePortalLinks(_ attr: AttributedString, portalBase: String?, tasks: [TaskDto]) -> AttributedString {
+    static func rewritePortalLinks(_ attr: AttributedString, portalBase: String?, tasks: [TaskDto],
+                                   workflows: WorkflowLinks? = nil) -> AttributedString {
         var result = attr
 
         // 1. existing link runs → in-app when they point at the portal (attributes only,
@@ -24,7 +25,7 @@ extension ChatMarkdown {
         let linkRuns = result.runs.compactMap { run in run.link.map { (run.range, $0) } }
         var relabel: [(offset: Int, length: Int, link: PortalLink)] = []
         for (range, url) in linkRuns {
-            guard let link = portalLink(for: url, portalBase: portalBase), let inApp = PortalLinks.linkURL(link) else { continue }
+            guard let link = portalLink(for: url, portalBase: portalBase, workflows: workflows), let inApp = PortalLinks.linkURL(link) else { continue }
             result[range].link = inApp
             let label = String(result.characters[range])
             if label == url.absoluteString || label == link.path {
@@ -37,14 +38,14 @@ extension ChatMarkdown {
         for r in relabel.reversed() {
             let a = result.characters.index(result.startIndex, offsetBy: r.offset)
             let b = result.characters.index(a, offsetBy: r.length)
-            var run = AttributedString("↗ " + r.link.label(tasks: tasks))
+            var run = AttributedString("↗ " + r.link.label(tasks: tasks, workflows: workflows))
             run.link = PortalLinks.linkURL(r.link)
             result.replaceSubrange(a..<b, with: run)
         }
 
         // 2. plain-text portal links. Offsets are in Characters of the parsed text.
         let plain = String(result.characters)
-        let found = PortalLinks.matches(in: plain, baseURL: portalBase)
+        let found = PortalLinks.matches(in: plain, baseURL: portalBase, workflows: workflows)
         guard !found.isEmpty else { return result }
 
         var protected: [Range<Int>] = []
@@ -71,7 +72,7 @@ extension ChatMarkdown {
             guard span.range.upperBound <= chars.count else { continue }
             let a = chars.index(chars.startIndex, offsetBy: span.range.lowerBound)
             let b = chars.index(chars.startIndex, offsetBy: span.range.upperBound)
-            var run = AttributedString("↗ " + span.link.label(tasks: tasks))
+            var run = AttributedString("↗ " + span.link.label(tasks: tasks, workflows: workflows))
             run.link = PortalLinks.linkURL(span.link)
             result.replaceSubrange(a..<b, with: run)
         }
@@ -80,9 +81,9 @@ extension ChatMarkdown {
 
     /// A markdown link target that is a portal path (`/tasks?task=…`) or a URL on the
     /// paired portal — the whole target, never a prefix.
-    static func portalLink(for url: URL, portalBase: String?) -> PortalLink? {
+    static func portalLink(for url: URL, portalBase: String?, workflows: WorkflowLinks? = nil) -> PortalLink? {
         let s = url.absoluteString
-        guard let m = PortalLinks.matches(in: s, baseURL: portalBase).first,
+        guard let m = PortalLinks.matches(in: s, baseURL: portalBase, workflows: workflows).first,
               m.range.location == 0, m.range.length == (s as NSString).length else { return nil }
         return m.link
     }
@@ -92,6 +93,8 @@ extension ChatMarkdown {
 enum PortalLinkRouting {
     enum Destination: Equatable {
         case route(WorkspaceRoute)
+        /// The Workflows tab: its list, or a place in it.
+        case workflows(WorkflowPlace?)
         case browser(URL)
         case none
     }
@@ -116,6 +119,7 @@ enum PortalLinkRouting {
         case let .githubPull(n): return .route(.githubPull(n))
         case let .githubIssue(n): return .route(.githubIssue(n))
         case let .qa(link): return .route(.qa(link.route))
+        case let .workflows(place): return .workflows(place)
         case .web: return web
         }
     }
