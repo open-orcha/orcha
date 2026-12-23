@@ -66,7 +66,8 @@ App open on a project ─► every waiting item of that project counts as seen
    foreground. The items of the open project are seen by rule 7 (difference 19).
 6. **Tap.** The project of the alert opens (the app switches project when another one is open), Home is selected,
    the task or request is pushed. Back goes to Home. If the project is no longer on this phone, the app opens
-   where it was and nothing else happens.
+   where it was and nothing else happens (rule 11 removes the alerts of a removed project, so this is only for
+   a tap at the same moment).
 7. **Seen.** Each time the open project loads, all its waiting items count as seen: their alerts leave the list.
    Alerts of other projects stay.
 8. **Again.** An item that was resolved and later waits again (a new plan, a reopened request) alerts again.
@@ -107,7 +108,8 @@ The words are the iPhone words. Only the system name changes ("iOS" reads "Andro
 
 Words on the landing screens (board `open`) and on Home (board `seen`). All but one are in both apps today, on the
 Quality link landing (`domain/QualityState.kt`, `ios/Orcha/Screens/Quality/QaComponents.swift`); the alert landing
-reuses them as written. The first four states of the table are new on the way in from an alert (difference 17).
+reuses them as written. Four states of the table are new on the way in from an alert (difference 17): "While it
+opens", "Item removed" (with its button), "Sign-in ended" and "Laptop not reachable".
 
 | Where | Words | Status |
 |---|---|---|
@@ -166,6 +168,9 @@ The system words are Android's own and are not ours to change: "Allow Embodent t
   and the words "It shows even while the app is open" need a heads-up, and the app cannot raise the importance
   after the channel exists.
 - The switch row is one control (`toggleable` row, role Switch). The help text is its description.
+- The help text of the switch and the status line of the test show in full, on as many lines as they need (as
+  on the iPhone). `LRow` limits its subtitle to one line (`ui/components/Linear.kt:219-227`), so these two rows
+  need the full-text form: same `muted` colour and text style, no line limit, no "Show more".
 - The test alert goes through the same channel and the same tap path as a real alert. It may show while the app is
   in the foreground; real alerts are not posted while the app is in the foreground.
 - A check that runs while the app is in the foreground (the first run normally starts just after turn-on, with
