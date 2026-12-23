@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import io.openorcha.mobile.MainActivity
@@ -18,6 +19,7 @@ import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.domain.PairedPerson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import java.io.Serializable
 
 /**
  * "Needs you" alerts, made on the phone: no server push. [AlertCheckWorker] asks every paired
@@ -30,6 +32,7 @@ internal class NeedsYouAlerts(
     private val fetch: suspend (baseUrl: String, container: StoredContainer) -> ContainerSnapshot = ::fetchForAlerts,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private val testWait = Handler(Looper.getMainLooper())
 
     /** Android shows nothing from this app: no permission, or the app's or the channel's switch is off. */
     fun blocked(): Boolean {
@@ -92,12 +95,17 @@ internal class NeedsYouAlerts(
         clear(::known)
     }
 
-    /** Projects that are no longer paired: their alerts have nothing to open. */
+    /**
+     * Projects that are no longer paired: their alerts have nothing to open. The app also calls this
+     * when a project is added or only moves in the list, so the test alert is matched with its own project.
+     */
     fun forgetAllExcept(containers: List<StoredContainer>) = synchronized(LOCK) {
         val paired = containers.map { projectPrefix(it.id) }
         fun gone(key: String) = paired.none(key::startsWith)
         store.saveSeenAlerts(store.loadSeenAlerts().filterNot(::gone).toSet())
-        clear(::gone)
+        val testedProject = manager.activeNotifications.firstOrNull { it.tag == TEST_TAG }
+            ?.notification?.extras?.getString(EXTRA_CONTAINER)
+        clear { key -> if (key == TEST_TAG) testedProject != null && gone(projectPrefix(testedProject)) else gone(key) }
     }
 
     private suspend fun snapshotOf(stored: StoredContainer): ContainerSnapshot? =
@@ -133,12 +141,16 @@ internal class NeedsYouAlerts(
     /**
      * Settings, "Send test alert": a real alert for the first item that waits in the open project,
      * so a tap runs the whole path. It comes after [TEST_DELAY_MS], also while the app is open.
-     * It is not in the group and not in the seen list: the checks leave it alone.
+     * It is not in the group and not in the seen list: the checks leave it alone. A second tap
+     * starts the wait again, so only one alert comes.
      */
     fun sendTest(
         snap: ContainerSnapshot?,
         stored: StoredContainer?,
-        later: (() -> Unit) -> Unit = { Handler(Looper.getMainLooper()).postDelayed(it, TEST_DELAY_MS) },
+        later: (() -> Unit) -> Unit = {
+            testWait.removeCallbacksAndMessages(null)
+            testWait.postDelayed(it, TEST_DELAY_MS)
+        },
     ): TestAlertResult {
         if (blocked()) return TestAlertResult.Blocked
         return try {
@@ -147,9 +159,12 @@ internal class NeedsYouAlerts(
                 item?.title ?: "Embodent — test",
                 item?.body ?: "Notifications are working. Nothing needs you right now.",
                 item?.let { openIntent(context, it) } ?: launchIntent(),
-            ).build()
-            // Turned off in these 3 seconds: "off" leaves no alert behind.
-            later { if (store.loadAlertsEnabled()) manager.notify(TEST_TAG, ID, alert) }
+            ).addExtras(Bundle().apply { putString(EXTRA_CONTAINER, stored?.id) }).build()
+            later {
+                // Alerts turned off or the project removed in these 3 seconds: no alert stays behind.
+                val paired = stored == null || store.load().any { it.id == stored.id }
+                if (paired && store.loadAlertsEnabled()) manager.notify(TEST_TAG, ID, alert)
+            }
             if (item != null) TestAlertResult.SentItem else TestAlertResult.Sent
         } catch (e: Exception) {
             TestAlertResult.Failed(e.message ?: e.javaClass.simpleName)
@@ -223,7 +238,7 @@ internal class NeedsYouAlerts(
 }
 
 /** What Settings says after a tap on "Send test alert". */
-internal sealed class TestAlertResult(val text: String, val error: Boolean = false) {
+internal sealed class TestAlertResult(val text: String, val error: Boolean = false) : Serializable {
     data object SentItem : TestAlertResult(
         "Arriving in 3 seconds — tap it to jump straight to that item. It shows even while the app is open.",
     )

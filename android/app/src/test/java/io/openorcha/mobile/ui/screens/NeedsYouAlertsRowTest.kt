@@ -18,13 +18,17 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.alerts.TestAlertResult
+import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Rule
 import org.junit.Test
@@ -74,6 +78,32 @@ class NeedsYouAlertsRowTest {
 
         next = TestAlertResult.Blocked
         rule.onNodeWithText("Send test alert").performClick()
+        rule.onNodeWithText(TestAlertResult.Blocked.text).assertExists()
+        rule.onNodeWithContentDescription("Error").assertExists()
+    }
+
+    @Test fun theTestButtonShowsOnlyWhileAlertsAreOn() {
+        rule.setContent {
+            OrchaTheme {
+                SettingsScreen(
+                    OrchaUiState(alertsEnabled = enabled), {}, {}, {}, {}, {}, {}, onTestAlert = { TestAlertResult.Sent },
+                )
+            }
+        }
+        val list = rule.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("System notification settings"))
+        rule.onNodeWithText("Send test alert").assertDoesNotExist()
+        enabled = true
+        rule.waitForIdle()
+        list.performScrollToNode(hasText("Send test alert"))
+        rule.onNodeWithText("Send test alert").assertExists()
+    }
+
+    @Test fun theResultStaysWhenThePhoneTurns() {
+        val turn = StateRestorationTester(rule)
+        turn.setContent { OrchaTheme { TestAlertRow { TestAlertResult.Blocked } } }
+        rule.onNodeWithText("Send test alert").performClick()
+        turn.emulateSavedInstanceStateRestore()
         rule.onNodeWithText(TestAlertResult.Blocked.text).assertExists()
         rule.onNodeWithContentDescription("Error").assertExists()
     }

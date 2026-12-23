@@ -99,7 +99,7 @@ internal fun NeedsYouAlertsRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 internal fun TestAlertRow(onTest: () -> TestAlertResult) {
     val p = Orcha.palette
-    var result by remember { mutableStateOf<TestAlertResult?>(null) }
+    var result by rememberSaveable { mutableStateOf<TestAlertResult?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = LSpace.m + ROW_TEXT_INSET, end = LSpace.m, top = LSpace.xs, bottom = LSpace.m)) {
         LButton("Send test alert", { result = onTest() }, icon = OrchaIcons.Bell)
         Row(
