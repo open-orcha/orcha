@@ -10,6 +10,7 @@ MAP = {  # Compose property name -> (lucide file, autoMirror)
     "Remove": ("minus", False),
     "Check": ("check", False),
     "Checklist": ("list-checks", False),
+    "Bell": ("bell", False),
     "ChevronRight": ("chevron-right", False),
     "Circle": ("circle", False),
     "Close": ("x", False),
