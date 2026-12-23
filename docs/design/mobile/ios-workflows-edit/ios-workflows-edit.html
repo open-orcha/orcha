@@ -887,6 +887,9 @@ function e1_group(g = {}) {
     + `<div class="fr">${btn("Remove repeat group", "gh")}</div></div>`;
 }
 const e1_G = { name: "Build and review", members: [e1_T[1], e1_T[2]], review: e1_T[2], exits: ["Pass", "Changes requested"], exit: "Pass" };
+/* page 3 (row 353) */
+const e1_SUM = ln("Review the draft to check it with the server before saving.", "t2") + ln("4 steps · 2 objectives · repeat group \"Build and review\"", "q");
+const e1_READY = (starts) => `<div class="card e1-c e1-rd"><div style="font-weight:650">Ready to save</div>${ln("Dark mode for the task page · 4 steps", "t2")}${ln(starts ? "Saving will start work." : "Saving does not start work. Tasks start after you review Start.", "q")}${ln("Each agent gets up to 40 turns by default.", "q")}</div>`;
 /*KIT-MORE*/
 
 /* ---------- boards ---------- */
@@ -936,6 +939,32 @@ const BOARDS = [
     "content: group set": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group(e1_G), { scroll: p.ax ? ".e1-gr" : ".e1-g" }), "Build the dark theme and Review the theme are in the group. Review the theme is the review step; the group ends when it reports Pass."],
     "rounds, owner, early stop": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group({ ...e1_G, rounds: 3, owner: "Maya" }), { scroll: p.ax ? ".e1-go" : ".e1-ge" }), "The second half of the card. Most rounds is 3 here; the two buttons change it by one, from 1 to 20. Escalation owner lists Workflow owner and each person of the project. The tick turns the early stop on and off."],
     "review step has no outcome": [(p) => e1_page(2, e1_count(4) + e1_addStep + e1_group({ ...e1_G, review: e1_T[1], exits: [] }), { scroll: ".e1-gr" }), "The chosen review step reports no outcome: the line says what to do first."],
+  } },
+{ id: "create-review", title: "New workflow, page 3: review the draft and save", rows: "353. Create workflow: review draft and save",
+  src: "<code>ui/screens/WorkflowCreateScreen.kt:127-160</code> (Review draft, Save workflow), <code>:397-420</code> (page); <code>ui/WorkflowCreateDraft.kt:66-104</code> (what is sent), <code>:110-112</code> (when Save shows); <code>ui/WorkflowsController.kt:414-435</code> (send, saved); <code>ui/screens/WorkflowsTab.kt:128</code> (after the save).",
+  api: "<code>POST /api/containers/{cid}/workflows/preview</code> (Review draft), then <code>POST /api/containers/{cid}/workflows</code> with <code>idempotency_key</code> and the <code>preview_digest</code> of the review (Save workflow). No other call.",
+  a11y: "The answer of the review is announced when it comes: the red banner, or the card \"Ready to save\". While a call runs the main button is off and reads \"Reviewing…\" or keeps its label with the dimmed trait. The notice of a save is announced.",
+  notes: "Page 3 first shows one sentence and the counts of the draft. Review draft sends the draft to the server for a check; nothing is saved. A draft that the server refuses, or a server that is not reached, gives a red banner over the page and the button stays Review draft. A clean review shows the card \"Ready to save\" and the main button becomes Save workflow. A change to the draft after the review makes the review void: the page is as before the review. Save workflow is off while a save is sent and when the phone has no chosen person; no line gives the reason (README, faults that both apps have). After the save the screen closes, the page of the new workflow opens and the notice \"Workflow saved\" shows. Saving does not start work.",
+  states: {
+    "not reviewed": [(p) => e1_page(3, e1_SUM, { main: "Review draft" }), "The first visit of page 3, and each visit after a change to the draft: one sentence, then the counts (steps, objectives and the name of the repeat group)."],
+    "loading: reviewing": [(p) => e1_page(3, e1_SUM, { main: "Reviewing…", off: true }), "The check is sent. The button reads \"Reviewing…\" and is off. The page does not change."],
+    "offline: cannot reach": [(p) => e1_page(3, banner("da", b4_NET) + e1_SUM, { main: "Review draft" }), "The server was not reached. The red banner has the error text; a tap on Review draft tries again. The draft is kept."],
+    "ready to save": [(p) => e1_page(3, e1_READY(), { main: "Save workflow" }), "The review was clean. The card names the workflow and its steps and says that saving does not start work. The main button is now Save workflow."],
+    "save is sent": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true, busy: true, notice: opNotice("sending", "Save workflow") }), "The save is sent. A notice says to keep the screen open. Save workflow, Discard draft… and Back are off, and the back button of the bar is dimmed."],
+    "no reply": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true, busy: true, notice: opNotice("unclear"), scroll: p.ax ? ".bn + .fr" : "" }), "No reply came. The notice offers Check saved result and Retry same request; both use the same request key, so a second workflow is not made. The other buttons stay off until the answer is known."],
+    "saved": [(p) => b4_saved("Workflow saved", "Dark mode for the task page"), "The screen closed and the page of the new workflow opened. The notice reads \"Workflow saved\". The draft is cleared."],
+    "read-only: no person chosen": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true }), "The phone has no chosen person for this project: Save workflow is off. No line gives the reason, as on Android."],
+  } },
+{ id: "create-draft", title: "New workflow: the draft is kept; discard", rows: "354. Create workflow: keep and discard draft",
+  src: "<code>ui/screens/WorkflowCreateScreen.kt:84-90</code> (back), <code>:104</code> (draft line), <code>:123</code> (Discard draft…), <code>:168-177</code> (question); <code>ui/WorkflowsController.kt:131-138</code> (where the draft lives); <code>ui/screens/WorkflowsTab.kt:120-131</code>.",
+  api: "None. The draft is in the memory of the app only.",
+  a11y: "The question is a system alert: title, one sentence, \"Keep draft\" and \"Discard\" (destructive). The notice \"Still saving — keep this screen open.\" is announced.",
+  notes: "The draft stays while the app is open: the person can leave the screen, use the app and come back with the plus button. It opens on the page where the person left it. There is one draft for each project and person. Closing the app removes it; nothing is on the server before Save workflow. Discard draft… asks one question; Discard clears the draft and goes back to the list with no notice. While a save is sent the draft cannot be left or discarded.",
+  states: {
+    "left with back: the list": [(p) => wfTab(wfTop() + wfCard(WF.ship) + wfCard(WF.bill)), "The back button \"Workflows\" went back to the list. The draft is kept; nothing on the list shows it. The plus button opens the draft again."],
+    "opened again": [(p) => e1_page(2, e1_count(4) + e1_step(1, e1_S1) + e1_step(2, e1_S2)), "The plus button opened the kept draft on the page where the person left it, here page 2, with all its text."],
+    "discard question": [(p) => e1_page(1, e1_goal(e1_FULL), { overlay: alertBox("Discard this draft?", "The steps, routes and repeat group you set here are removed. Nothing was saved to the server.", [["Keep draft"], ["Discard", "de"]]) }), "A tap on Discard draft… asks first. Keep draft closes the question. Discard clears the draft and goes back to the list."],
+    "back while a save is sent": [(p) => e1_page(3, e1_READY(), { main: "Save workflow", off: true, busy: true, notice: opNotice("sending", "Save workflow"), overlay: toast("Still saving — keep this screen open.").replace("toast ios", "toast ios c4-low") }), "A tap on the dimmed back button, or the back swipe, does not leave the screen. The notice says why."],
   } },
 /*E1*/
 /* ===== edit from the workflow actions list (rows 376, 377, 378, 381) ===== */
