@@ -86,6 +86,9 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
         _uiState.update { it.copy(alertsEnabled = on) }
     }
 
+    /** Settings, "Send test alert". */
+    fun sendTestAlert() = alerts.sendTest(_uiState.value.snapshot, _uiState.value.selectedContainer)
+
     init {
         // Device-token auth: re-seed the in-memory bearer registry every stored
         // container's token rides on -- the Ktor request seam in

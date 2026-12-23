@@ -2,9 +2,13 @@ package io.openorcha.mobile.alerts
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
@@ -21,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -199,6 +204,73 @@ class NeedsYouAlertsTest {
         whileAsking = { alerts.markSeen(snap("a", emptyList()), a, current = true) }
         check()
         assertEquals(emptySet(), shown())
+    }
+
+    private fun testAlert() = manager.activeNotifications.single { it.tag == "test" }.notification
+    private fun wait3s() = shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+
+    @Test fun theTestAlertComesAfter3SecondsWhileTheAppIsOpenAndOpensTheFirstItem() {
+        AppScreen.shown()
+        assertEquals(TestAlertResult.SentItem, alerts.sendTest(snap("a", listOf("1", "2")), a))
+        shadowOf(Looper.getMainLooper()).idleFor(2_900, TimeUnit.MILLISECONDS)
+        assertEquals(emptySet(), shown())
+        wait3s()
+        assertEquals("Request for you — Alpha", testAlert().extras.getString(Notification.EXTRA_TITLE))
+        val target = NeedsYouAlerts.targetOf(shadowOf(testAlert().contentIntent).savedIntent)
+        assertEquals(AlertTarget("a", AlertTarget.Kind.Request, "1"), target)
+        assertEquals(emptySet(), store.loadSeenAlerts())
+    }
+
+    @Test fun theTestAlertWithNothingWaitingOnlyOpensTheApp() {
+        assertEquals(TestAlertResult.Sent, alerts.sendTest(snap("a", emptyList()), a))
+        wait3s()
+        assertEquals("Embodent — test", testAlert().extras.getString(Notification.EXTRA_TITLE))
+        assertNull(NeedsYouAlerts.targetOf(shadowOf(testAlert().contentIntent).savedIntent))
+        assertEquals(TestAlertResult.Sent, alerts.sendTest(null, null)) // no project is open
+    }
+
+    @Test fun aBlockedTestAlertSaysSoAndPostsNothing() {
+        manager.createNotificationChannel(NotificationChannel("needs_you", "Needs you", NotificationManager.IMPORTANCE_NONE))
+        assertEquals(TestAlertResult.Blocked, alerts.sendTest(null, null))
+        shadowOf(manager).setNotificationsEnabled(false)
+        assertEquals(TestAlertResult.Blocked, alerts.sendTest(null, null))
+        wait3s()
+        assertEquals(emptySet(), shown())
+    }
+
+    @Test fun aTestAlertThatCannotStartSaysWhy() {
+        val result = alerts.sendTest(null, null) { throw IllegalStateException("no room") }
+        assertEquals("Couldn't schedule the alert: no room", result.text)
+        assertTrue(result.error)
+    }
+
+    @Test fun turningAlertsOffTakesTheTestAlertToo() {
+        WorkManager.initialize(app, Configuration.Builder().build()) // "off" stops the checks
+        alerts.sendTest(null, null)
+        wait3s()
+        assertEquals(setOf("test"), shown())
+        alerts.sendTest(null, null)
+        alerts.setEnabled(false)
+        wait3s()
+        assertEquals(emptySet(), shown())
+    }
+
+    /** The test alert is no waiting item: a check keeps it, and it does not hold the group open. */
+    @Test fun theTestAlertStaysOutOfTheGroup() {
+        check()
+        alerts.sendTest(null, null)
+        wait3s()
+        assertNull(testAlert().group)
+        servers["http://a"] = emptyList()
+        servers["http://b"] = emptyList()
+        check()
+        assertEquals(setOf("test"), shown())
+        assertNull(group())
+    }
+
+    @Test fun alertsMarkTheAppIcon() {
+        check()
+        assertTrue(manager.notificationChannels.single().canShowBadge())
     }
 
     @Test fun aDisconnectedProjectLosesItsAlerts() {

@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import io.openorcha.mobile.MainActivity
 import io.openorcha.mobile.R
 import io.openorcha.mobile.data.ContainerSnapshot
@@ -112,48 +114,69 @@ internal class NeedsYouAlerts(
     private fun clear(which: (String) -> Boolean) {
         val (gone, left) = manager.activeNotifications.mapNotNull { it.tag }.partition(which)
         gone.forEach { manager.cancel(it, ID) }
-        if (left.isEmpty()) manager.cancel(GROUP_ID)
+        if (left.all { it == TEST_TAG }) manager.cancel(GROUP_ID)
     }
 
     /**
      * The alerts are one group. Without this, Android makes its own group, and a tap on that one
      * removes every alert in it. A tap on this one opens the app and keeps the alerts.
      */
-    private fun postGroup() {
-        val open = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            .setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        manager.notify(
-            GROUP_ID,
-            Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_alert)
-                .setGroup(CHANNEL)
-                .setGroupSummary(true)
-                .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
-                .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
-                .build(),
-        )
+    private fun postGroup() = manager.notify(
+        GROUP_ID,
+        base(launchIntent())
+            .setGroup(CHANNEL)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .build(),
+    )
+
+    /**
+     * Settings, "Send test alert": a real alert for the first item that waits in the open project,
+     * so a tap runs the whole path. It comes after [TEST_DELAY_MS], also while the app is open.
+     * It is not in the group and not in the seen list: the checks leave it alone.
+     */
+    fun sendTest(
+        snap: ContainerSnapshot?,
+        stored: StoredContainer?,
+        later: (() -> Unit) -> Unit = { Handler(Looper.getMainLooper()).postDelayed(it, TEST_DELAY_MS) },
+    ): TestAlertResult {
+        if (blocked()) return TestAlertResult.Blocked
+        return try {
+            val item = if (snap != null && stored != null) alertItems(snap, stored).firstOrNull() else null
+            val alert = alert(
+                item?.title ?: "Embodent — test",
+                item?.body ?: "Notifications are working. Nothing needs you right now.",
+                item?.let { openIntent(context, it) } ?: launchIntent(),
+            ).build()
+            // Turned off in these 3 seconds: "off" leaves no alert behind.
+            later { if (store.loadAlertsEnabled()) manager.notify(TEST_TAG, ID, alert) }
+            if (item != null) TestAlertResult.SentItem else TestAlertResult.Sent
+        } catch (e: Exception) {
+            TestAlertResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
     }
 
-    private fun post(item: AlertItem) {
-        val open = PendingIntent.getActivity(
-            context, 0, openIntent(context, item),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    private fun post(item: AlertItem) =
+        manager.notify(item.key, ID, alert(item.title, item.body, openIntent(context, item)).setGroup(CHANNEL).build())
+
+    private fun alert(title: String, body: String, open: Intent) = base(open)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(Notification.BigTextStyle().bigText(body))
+        .setCategory(Notification.CATEGORY_REMINDER)
+        .setAutoCancel(true)
+
+    private fun base(open: Intent) = Notification.Builder(context, CHANNEL)
+        .setSmallIcon(R.drawable.ic_alert)
+        .setColor(BRAND)
+        .setContentIntent(
+            PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         )
-        manager.notify(
-            item.key, ID,
-            Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_alert)
-                .setContentTitle(item.title)
-                .setContentText(item.body)
-                .setStyle(Notification.BigTextStyle().bigText(item.body))
-                .setCategory(Notification.CATEGORY_REMINDER)
-                .setGroup(CHANNEL)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build(),
-        )
-    }
+
+    /** The same as a tap on the app icon. */
+    private fun launchIntent() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        .setClass(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun createChannel() = manager.createNotificationChannel(
         NotificationChannel(CHANNEL, "Needs you", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -165,6 +188,9 @@ internal class NeedsYouAlerts(
         private const val CHANNEL = "needs_you"
         private const val ID = 1
         private const val GROUP_ID = 2
+        private const val TEST_TAG = "test"
+        private const val BRAND = 0xFF5E6AD2.toInt()
+        internal const val TEST_DELAY_MS = 3_000L
         private const val ACTION_OPEN = "io.openorcha.mobile.OPEN_ALERT"
         private const val EXTRA_CONTAINER = "cid"
         private const val EXTRA_KIND = "kind"
@@ -194,6 +220,19 @@ internal class NeedsYouAlerts(
             )
         }
     }
+}
+
+/** What Settings says after a tap on "Send test alert". */
+internal sealed class TestAlertResult(val text: String, val error: Boolean = false) {
+    data object SentItem : TestAlertResult(
+        "Arriving in 3 seconds — tap it to jump straight to that item. It shows even while the app is open.",
+    )
+    data object Sent : TestAlertResult("Arriving in 3 seconds — it shows even while the app is open.")
+    data object Blocked : TestAlertResult(
+        "Android has notifications blocked for Embodent — allow them in Settings → Apps → Embodent → Notifications, then retry.",
+        error = true,
+    )
+    data class Failed(val reason: String) : TestAlertResult("Couldn't schedule the alert: $reason", error = true)
 }
 
 /** Needs-attention rows come first from the server, so a check does not load a whole large project. */

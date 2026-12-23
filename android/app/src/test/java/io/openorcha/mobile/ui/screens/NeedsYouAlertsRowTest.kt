@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import io.openorcha.mobile.alerts.TestAlertResult
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +61,21 @@ class NeedsYouAlertsRowTest {
         rule.onNodeWithText(ALERTS_BLOCKED).assertDoesNotExist()
         flip()
         assertEquals(listOf(true, false), calls)
+    }
+
+    @Test fun theTestButtonSaysWhatHappenedAndMarksAnError() {
+        var next: TestAlertResult = TestAlertResult.Sent
+        rule.setContent { OrchaTheme { TestAlertRow { next } } }
+        rule.onNodeWithText("Arrives in about 3 seconds").assertExists()
+        rule.onNodeWithText("Send test alert").assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithText(TestAlertResult.Sent.text)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        rule.onNodeWithContentDescription("Error").assertDoesNotExist()
+
+        next = TestAlertResult.Blocked
+        rule.onNodeWithText("Send test alert").performClick()
+        rule.onNodeWithText(TestAlertResult.Blocked.text).assertExists()
+        rule.onNodeWithContentDescription("Error").assertExists()
     }
 
     @Test fun blockedStaysOffAndSaysWhy() {

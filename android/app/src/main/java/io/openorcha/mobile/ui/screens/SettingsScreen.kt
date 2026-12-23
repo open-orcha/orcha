@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import io.openorcha.mobile.alerts.TestAlertResult
 import io.openorcha.mobile.data.InboxApi
 import io.openorcha.mobile.data.InboxMembersResponse
 import kotlinx.coroutines.launch
@@ -110,7 +111,7 @@ internal fun groupByServer(containers: List<StoredContainer>): List<ServerGroup>
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     state: OrchaUiState,
     onBack: () -> Unit,
     onTheme: (ThemeMode) -> Unit,
@@ -134,6 +135,8 @@ fun SettingsScreen(
     onTaskDefaultsChanged: () -> Unit = {},
     // The "Needs-you alerts" switch; called with true only when Android lets the app alert.
     onAlerts: (Boolean) -> Unit = {},
+    // "Send test alert"; null = no test row.
+    onTestAlert: (() -> TestAlertResult)? = null,
 ) {
     val p = Orcha.palette
     val context = LocalContext.current
@@ -395,6 +398,10 @@ fun SettingsScreen(
                     RowsCard {
                         NeedsYouAlertsRow(state.alertsEnabled, onAlerts)
                         LDivider()
+                        if (state.alertsEnabled && onTestAlert != null) {
+                            TestAlertRow(onTestAlert)
+                            LDivider()
+                        }
                         if (selected != null) {
                             LRow(
                                 title = "Notification settings",
@@ -538,7 +545,7 @@ private fun RowsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun RowIcon(icon: ImageVector, tint: Color? = null) {
+internal fun RowIcon(icon: ImageVector, tint: Color? = null) {
     val p = Orcha.palette
     Box(
         Modifier

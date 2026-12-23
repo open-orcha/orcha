@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
                         onIconChanged = { viewModel.refreshSelected(); viewModel.probeContainers() },
                         onTaskDefaultsChanged = viewModel::refreshSelected,
                         onAlerts = viewModel::setAlertsEnabled,
+                        onTestAlert = viewModel::sendTestAlert,
                     )
 
                     // Keep the workspace's saved UI state (tab filters, request lens, scroll) while a
