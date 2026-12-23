@@ -135,6 +135,8 @@ final class AppModel {
     /// The run that ended while its page was open, with its final status. The page itself holds
     /// the row it was opened with, which still says "running".
     private(set) var endedRun: RunDto?
+    /// The run whose page is on screen.
+    private var openRunId: String?
     var models: [ModelDto] = []
     var conversation: ConversationDto?
     var turns: [TurnDto] = []
@@ -779,6 +781,7 @@ final class AppModel {
     /// (never a buffered one-shot that would time out); a finished run keeps the one-shot fetch.
     func startRunLog(_ run: RunDto) {
         stopRunLogStream()
+        openRunId = run.runId
         lastRunSeq = -1
         runFeed = []
         runStreamNote = nil
@@ -802,12 +805,21 @@ final class AppModel {
         endedRun = ended
     }
 
+    /// The page of this run left the screen.
+    func closeRunLog(_ run: RunDto) {
+        guard openRunId == run.runId else { return }
+        openRunId = nil
+        stopRunLogStream()
+    }
+
     /// Cancel the live collector (leaving RunDetailScreen, or before a one-shot refresh).
-    func stopRunLogStream() {
+    private func stopRunLogStream() {
         runStreamTask?.cancel()
         runStreamTask = nil
         runLogStreaming = false
     }
+
+    private static let reconnecting = "Log stream interrupted — reconnecting…"
 
     private func streamRunLog(_ run: RunDto) {
         guard let sel = selectedContainer, let aid = run.agentId else { return }
@@ -850,7 +862,7 @@ final class AppModel {
                         return
                     }
                     attempt = min(attempt + 1, 5)
-                    runStreamNote = "Log stream interrupted — reconnecting…"
+                    runStreamNote = Self.reconnecting
                 }
                 if Task.isCancelled { return }
                 try? await Task.sleep(for: .seconds(attempt == 0 ? 0.3 : Double(attempt)))
@@ -870,9 +882,17 @@ final class AppModel {
     private func pollRunLogFallback(_ run: RunDto) async {
         while !Task.isCancelled {
             await loadRunLog(run)
-            let status = await latestStatus(of: run)
-            if let status, status != "running" { noteEnded(run, status: status) }
-            guard status == "running", !Task.isCancelled else { break }
+            do {
+                let status = try await latestStatus(of: run)
+                runStreamNote = nil
+                if let status, status != "running" { noteEnded(run, status: status) }
+                guard status == "running" else { break }
+            } catch {
+                // One lost answer is not the end of the run: ask again, as the stream does.
+                if Task.isCancelled { return }
+                runStreamNote = Self.reconnecting
+            }
+            if Task.isCancelled { return }
             try? await Task.sleep(for: .seconds(3))
         }
         runLogStreaming = false
@@ -881,17 +901,22 @@ final class AppModel {
 
     /// A fresh look at one run's own status, straight off the list endpoint that owns
     /// it (task-scoped or agent-scoped) — not the cached `taskRuns`/`agentRuns`, which
-    /// only update when their own detail screen loads.
-    private func latestStatus(of run: RunDto) async -> String? {
+    /// only update when their own detail screen loads. Nil when no list has the run; throws
+    /// when a list did not answer, so the run may still be there.
+    private func latestStatus(of run: RunDto) async throws -> String? {
         guard let sel = selectedContainer else { return nil }
-        if let taskId = run.taskId,
-           let refreshed = try? await api.taskRuns(sel.baseUrl, taskId).runs.first(where: { $0.runId == run.runId }) {
-            return refreshed.status
+        var failure: Error?
+        if let taskId = run.taskId {
+            do {
+                if let row = try await api.taskRuns(sel.baseUrl, taskId).runs.first(where: { $0.runId == run.runId }) { return row.status }
+            } catch { failure = error }
         }
-        if let aid = run.agentId,
-           let refreshed = try? await api.agentRuns(sel.baseUrl, aid).runs.first(where: { $0.runId == run.runId }) {
-            return refreshed.status
+        if let aid = run.agentId {
+            do {
+                if let row = try await api.agentRuns(sel.baseUrl, aid).runs.first(where: { $0.runId == run.runId }) { return row.status }
+            } catch { failure = error }
         }
+        if let failure { throw failure }
         return nil
     }
 
@@ -1271,8 +1296,9 @@ final class AppModel {
         await humanAction("Stop requested") { base, actor in
             try await api.stopRun(base, run.runId, actor: actor)
             // The server only records the stop; the worker ends some seconds later. The live
-            // collector stays: it brings the last lines and then the final status.
-            if !runLogStreaming { startRunLog(currentRun(run)) }
+            // collector stays: it brings the last lines and then the final status. The person
+            // can leave the page before the server answers: then there is no log to start.
+            if openRunId == run.runId, !runLogStreaming { startRunLog(currentRun(run)) }
         }
     }
 

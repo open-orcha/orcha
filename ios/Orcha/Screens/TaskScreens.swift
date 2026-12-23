@@ -1183,7 +1183,7 @@ struct RunDetailScreen: View {
         // Issue 3: a running run streams live over SSE; a finished run keeps the one-shot fetch.
         // The collector is cancelled when the screen goes away.
         .task { model.startRunLog(run) }
-        .onDisappear { model.stopRunLogStream() }
+        .onDisappear { model.closeRunLog(opened) }
     }
 
     private var header: some View {
