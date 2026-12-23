@@ -68,11 +68,12 @@ internal class NeedsYouAlerts(
             val paired = store.load().map { it.id }.toSet()
             val current = answers.filter { it.containerId in paired }
             val changes = compareAlerts(current, seenBefore)
-            changes.fresh.forEach(::post)
-            store.saveSeenAlerts(changes.seen)
             // Only a project that answered says which of its items are finished.
             val answered = current.filter { it.items != null }.map { projectPrefix(it.containerId) }
             clear { key -> key !in changes.seen && answered.any(key::startsWith) }
+            changes.fresh.forEach(::post)
+            if (changes.fresh.isNotEmpty()) postGroup()
+            store.saveSeenAlerts(changes.seen)
         }
     }
 
@@ -104,7 +105,29 @@ internal class NeedsYouAlerts(
         }
 
     private fun clear(which: (String) -> Boolean) {
-        manager.activeNotifications.mapNotNull { it.tag }.filter(which).forEach { manager.cancel(it, ID) }
+        val (gone, left) = manager.activeNotifications.mapNotNull { it.tag }.partition(which)
+        gone.forEach { manager.cancel(it, ID) }
+        if (left.isEmpty()) manager.cancel(GROUP_ID)
+    }
+
+    /**
+     * The alerts are one group. Without this, Android makes its own group, and a tap on that one
+     * removes every alert in it. A tap on this one opens the app and keeps the alerts.
+     */
+    private fun postGroup() {
+        val open = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClass(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        manager.notify(
+            GROUP_ID,
+            Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_alert)
+                .setGroup(CHANNEL)
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+                .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
+                .build(),
+        )
     }
 
     private fun post(item: AlertItem) {
@@ -120,6 +143,7 @@ internal class NeedsYouAlerts(
                 .setContentText(item.body)
                 .setStyle(Notification.BigTextStyle().bigText(item.body))
                 .setCategory(Notification.CATEGORY_REMINDER)
+                .setGroup(CHANNEL)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),
@@ -135,6 +159,7 @@ internal class NeedsYouAlerts(
     companion object {
         private const val CHANNEL = "needs_you"
         private const val ID = 1
+        private const val GROUP_ID = 2
         private const val ACTION_OPEN = "io.openorcha.mobile.OPEN_ALERT"
         private const val EXTRA_CONTAINER = "cid"
         private const val EXTRA_KIND = "kind"
