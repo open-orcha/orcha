@@ -234,6 +234,7 @@ enum BannerKind {
 /// leading glyph, neutral text (no tinted band), optional trailing action.
 struct Banner: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let kind: BannerKind
     let text: String
     var action: String?
@@ -259,7 +260,11 @@ struct Banner: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: p.radiusCard, style: .continuous)
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        // At the accessibility text sizes the action goes under the text, so neither is squeezed.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        layout {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(tint.color)
@@ -269,12 +274,16 @@ struct Banner: View {
                 .foregroundStyle(p.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let action, let onAction {
-                Button(action) { onAction() }
-                    .buttonStyle(.plain)
-                    .font(p.uiFont(13, .semibold))
-                    .foregroundStyle(p.accent)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
+                // 44 pt to tap, 32 pt in the layout.
+                Button { onAction() } label: {
+                    Text(action)
+                        .font(p.uiFont(13, .semibold))
+                        .foregroundStyle(p.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -6)
             }
         }
         .padding(.horizontal, 12)

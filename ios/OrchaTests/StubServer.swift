@@ -4,7 +4,13 @@ import Network
 /// A small HTTP server on this machine for tests that need a real answer from "the laptop":
 /// the app's own client, its sign-in check and its error mapping all run for real.
 final class StubServer: @unchecked Sendable {
-    struct Request { let method: String; let path: String; let bearer: String? }
+    struct Request {
+        let method: String; let path: String; let bearer: String?
+        var head: [String] = []
+        func header(_ name: String) -> String? {
+            head.first { $0.lowercased().hasPrefix(name.lowercased() + ": ") }.map { String($0.dropFirst(name.count + 2)) }
+        }
+    }
     struct Response { var status = 200; var json = "{}" }
 
     private let listener: NWListener
@@ -45,7 +51,7 @@ final class StubServer: @unchecked Sendable {
             guard first.count >= 2 else { return connection.cancel() }
             let bearer = lines.first { $0.lowercased().hasPrefix("authorization: bearer ") }
                 .map { String($0.dropFirst("authorization: bearer ".count)) }
-            let request = Request(method: first[0], path: first[1], bearer: bearer)
+            let request = Request(method: first[0], path: first[1], bearer: bearer, head: lines)
             self.lock.withLock { self.log.append(request) }
             let response = self.answer(request)
             let body = Data(response.json.utf8)

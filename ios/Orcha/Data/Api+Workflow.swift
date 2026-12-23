@@ -1,0 +1,74 @@
+import Foundation
+
+/// A workflow call that did not succeed. `uncertain` means a WRITE may or may not have been saved
+/// (no reply, a 5xx or 408, or an unreadable reply): the caller must check the saved result
+/// before it offers to send the same change again.
+struct WorkflowApiError: LocalizedError, Equatable {
+    let message: String
+    var status = 0
+    var code = ""
+    var uncertain = false
+
+    var errorDescription: String? { message }
+
+    static let connection = "Could not reach Orcha. Check your connection and try again."
+    static let signIn = "Sign in again to reach this project."
+    static let unreadable = "Orcha returned an unreadable response. Check the saved result before trying again."
+
+    /// Reads the server's `detail` (a string, `{code, message}` or a validation list) into one message.
+    static func from(status: Int, body: Data, mutation: Bool) -> WorkflowApiError {
+        var message = "Orcha could not complete this request."
+        var code = ""
+        switch (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["detail"] {
+        case let text as String: message = text
+        case let detail as [String: Any]:
+            if let text = detail["message"] as? String { message = text }
+            if let value = detail["code"] as? String { code = value }
+        case is [Any]: message = "Check the highlighted fields and review again. Nothing was saved."
+        default: break
+        }
+        return WorkflowApiError(message: message, status: status, code: code,
+                                uncertain: mutation && (status >= 500 || status == 408))
+    }
+}
+
+/// Workflow routes, checked against `/openapi.json`. Every call names the paired person in
+/// `X-Orcha-Local-Actor`, the same claim the web and Android send. The server checks it again.
+extension OrchaApiClient {
+    static let workflowActorHeader = "X-Orcha-Local-Actor"
+    static let workflowTimeout: TimeInterval = 15
+
+    func workflowCapability(_ base: String, _ cid: String, actor: String?) async throws -> WorkflowCapabilityDto {
+        try await workflowGet(base, "/api/containers/\(cid)/workflows/capability", actor: actor)
+    }
+
+    func workflows(_ base: String, _ cid: String, actor: String?, status: String?, cursor: String?,
+                   limit: Int = 50) async throws -> WorkflowListDto {
+        try await workflowGet(base, "/api/containers/\(cid)/workflows" + query([
+            "status": status, "cursor": cursor, "limit": String(limit),
+        ]), actor: actor)
+    }
+
+    /// Maps every failure to `WorkflowApiError`. A cancelled call stays a cancellation.
+    func workflowGet<T: Decodable>(_ base: String, _ path: String, actor: String?) async throws -> T {
+        var headers: [String: String] = [:]
+        if let actor, !actor.isEmpty { headers[Self.workflowActorHeader] = actor }
+        let data: Data, status: Int
+        do {
+            (data, status) = try await exchange(base, path, headers: headers, timeout: Self.workflowTimeout)
+        } catch is OrchaAuthRequiredError {
+            throw WorkflowApiError(message: WorkflowApiError.signIn, status: 401, code: "auth_required")
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw WorkflowApiError(message: WorkflowApiError.connection, code: "connection")
+        }
+        guard (200..<300).contains(status) else {
+            throw WorkflowApiError.from(status: status, body: data, mutation: false)
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw WorkflowApiError(message: WorkflowApiError.unreadable, code: "invalid_response")
+        }
+    }
+}

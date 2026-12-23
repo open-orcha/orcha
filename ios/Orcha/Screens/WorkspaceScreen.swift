@@ -87,8 +87,8 @@ struct WorkspaceScreen: View {
             }
             .badge(needsYouCount)
 
-            Tab("Tasks", systemImage: "circle.dashed.inset.filled", value: WorkspaceTab.tasks) {
-                workspaceTab { TasksTabView(showCreateTask: $showCreateTask) }
+            Tab("Workflows", systemImage: WorkflowUx.symbol, value: WorkspaceTab.workflows) {
+                workspaceTab { WorkflowsTabView(showCreateTask: $showCreateTask, showSettings: $showSettings) }
             }
 
             Tab("Requests", systemImage: "tray", value: WorkspaceTab.requests) {
@@ -114,9 +114,9 @@ struct WorkspaceScreen: View {
                 .badge(needsYouCount)
                 .tag(WorkspaceTab.home)
 
-            workspaceTab { TasksTabView(showCreateTask: $showCreateTask) }
-                .tabItem { Label("Tasks", systemImage: "circle.dashed.inset.filled") }
-                .tag(WorkspaceTab.tasks)
+            workspaceTab { WorkflowsTabView(showCreateTask: $showCreateTask, showSettings: $showSettings) }
+                .tabItem { Label("Workflows", systemImage: WorkflowUx.symbol) }
+                .tag(WorkspaceTab.workflows)
 
             workspaceTab { RequestsTabView(groups: requestGroups) }
                 .tabItem { Label("Requests", systemImage: "tray") }
