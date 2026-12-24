@@ -87,7 +87,7 @@ def test_a_workflow_resume_starts_the_qa_that_waited_after_its_commit(setup_work
     w = prepare_and_start(setup_workflow, create(setup_workflow, mode="parallel", count=2))
     seen = []
 
-    def started(tid):
+    def started(tid, finished=False):
         with db_cursor(readonly=True) as (_, cur):
             cur.execute("SELECT paused_at FROM tasks WHERE id=%s", (tid,))
             seen.append((tid, cur.fetchone()["paused_at"]))

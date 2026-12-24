@@ -14,7 +14,8 @@ ones that outlived their worker. Resuming wakes each assigned agent with a
 A pause holds only its own task: a QA run or a helper task that already started goes on,
 and a person can pause it separately. No new QA run and no new helper starts for a paused
 task, and a QA pass waits. ``resume_task`` finishes the task then, and starts the QA that waited
-once the resume is committed.
+once the resume is committed. Finished work that would complete the task by itself without QA
+waits the same way (``pause_completion``).
 
 Pausing a workflow pauses every open task in it (``paused_via_workflow``); resuming the
 workflow lifts only those pauses, so a task a person paused on its own stays paused.
@@ -170,7 +171,7 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
         return {"resumed": False, "not_paused": True, "woken": []}
     if via_workflow and not task.get("paused_via_workflow"):
         return {"resumed": False, "not_paused": False, "woken": []}
-    from portal_backend import hands_free
+    from portal_backend import hands_free, pause_completion
 
     asks = hands_free.waiting_asks(cur, tid)
     cur.execute(
@@ -184,8 +185,9 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
     cid = str(task["container_id"])
     woken = []
     hands_free.give_time_back(cur, asks, task["paused_at"])
+    finish = pause_completion.resumed(cur, tid, task["paused_at"])
     status = hands_free.resumed(cur, tid) or task["status"]
-    if status not in ("completed", "cancelled"):
+    if status not in ("completed", "cancelled") and finish != pause_completion.ACCEPT_STEP:
         cur.execute(
             """SELECT at.agent_id FROM agent_tasks at JOIN agents a ON a.id = at.agent_id
                WHERE at.task_id=%s AND a.kind='ai'
@@ -204,12 +206,14 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
         cur, cid, "human", str(actor_id), "task", tid, "task_resumed",
         {"via_workflow": bool(via_workflow), "woken": woken},
     )
-    after_commit(lambda: _start_waiting_qa(tid))
+    after_commit(lambda: _after_resume(tid, finish))
     return {"resumed": True, "not_paused": False, "woken": woken}
 
 
-def _start_waiting_qa(tid: str) -> None:
-    from portal_backend import hands_free, qa_handoff
+def _after_resume(tid: str, finish: str | None) -> None:
+    """After the commit: accept the workflow step whose finish waited, then start the QA that waited."""
+    from portal_backend import hands_free, pause_completion, qa_handoff
 
+    finished = finish == pause_completion.COMPLETED or (finish == pause_completion.ACCEPT_STEP and pause_completion.accept_step(tid))
     hands_free.after_resume(tid)
-    qa_handoff.after_resume(tid)
+    qa_handoff.after_resume(tid, finished=finished)

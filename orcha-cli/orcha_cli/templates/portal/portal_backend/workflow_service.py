@@ -2694,6 +2694,8 @@ class WorkflowService:
         t = self.task(w["id"], tid, b["expected_work_revision"])
         if t["status"] != "needs_verification":
             conflict("not_awaiting_review", "This task is not awaiting review.")
+        if p["kind"] != "human" and t["paused_at"] is not None:
+            conflict("task_paused", "A person paused this task. It completes when it is resumed.")
         from portal_backend.workflow_review_handoff import require_clean, acceptance_turn
         h = require_clean(self, t)
         # `qa_final_decision` never comes from a client: AcceptTask forbids extra fields, and only
