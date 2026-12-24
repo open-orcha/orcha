@@ -1681,6 +1681,8 @@ class WorkflowService:
                     "A person must bring existing tasks into a workflow.",
                     status=403,
                 )
+            if any(workflow_steps.runs_command(t.get("step")) for t in body.get("tasks", [])):
+                workflow_steps.require_command_owner(p)  # the draft is saved in the person's name
             drafter, p = p, self.draft_owner(
                 cid, p, body.get("for_human_id"), actor.run_id
             )
@@ -1879,6 +1881,8 @@ class WorkflowService:
                 else s
                 for s in specs
             ]
+        if not w.get("dry_run") and any(workflow_steps.runs_command(s.get("step")) for s in specs):
+            workflow_steps.require_command_owner(p)
         if p["kind"] == "human":
             self.owner(w, actor)
         else:
@@ -2222,6 +2226,8 @@ class WorkflowService:
             self.no_turn(tid)
             if "start" in holds:
                 self.owner(w, actor)
+                if not w.get("dry_run") and workflow_steps.runs_command(workflow_steps.spec_of(t)):
+                    workflow_steps.require_command_owner(p)
                 if not start and not w["launch_enabled"] and t["start_hold"]:
                     # §14.1: Start performs the first release of start holds.
                     conflict(

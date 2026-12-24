@@ -173,6 +173,9 @@ def compile_template(cid: str, key: str, body: CompileBody, request: Request):
         except HTTPException:
             pass
         compiled = _compile(cur, cid, t, body, owner)
+        if owner and not body.dry_run and any(steps.runs_command(x.get("step")) for x in compiled["draft"]["tasks"]):
+            if not steps.may_run_commands(service.WorkflowService(cur, HOOKS).one("SELECT * FROM agents WHERE id=%s", (owner,))):
+                compiled["problems"].append({"code": "command_owner_required", "message": steps.COMMAND_OWNER})
         compiled["template"] = templates.summary(t, source)
         compiled["people"] = _people(cur, cid)
         compiled["ready"] = not compiled["problems"]
@@ -200,6 +203,8 @@ def save_template(cid: str, body: SaveTemplateBody, request: Request):
         if body.name:
             t["name"] = body.name
         templates.validate_template(t)
+        if steps.template_runs_command(t):
+            steps.require_command_owner(service.WorkflowService(cur, HOOKS).actor(actor, cid))
         if any(b["key"] == t["key"] for b in templates.builtins(cur, cid)):
             conflict("template_key_taken", "Pick a key that isn't a built-in template's.", status=422)
         cur.execute("SELECT id, version FROM workflow_templates WHERE container_id=%s AND key=%s", (cid, t["key"]))
@@ -332,13 +337,19 @@ def decide_step(wid: str, tid: str, body: DecideBody, request: Request):
 def check_now(wid: str, tid: str, request: Request):
     """Read a watch step's outside status now, instead of waiting for its next reading."""
     service.require_capability()
-    with db_cursor() as (_, cur):
-        svc, w, actor = _step_context(cur, request, wid, tid)
-        p = svc.actor(actor, w["container_id"])
+    seen = {}
+
+    def allow(svc, w, task):
+        _, _, seen["actor"] = _step_context(svc.cur, request, wid, tid)
+        p = svc.actor(seen["actor"], w["container_id"])
         if p["kind"] != "human":
             conflict("human_required", "A person asks for a reading.", status=403)
-        out = steps.check_watch(svc, w, tid)
-        return {"reading": out["reading"], "outcome": out["outcome"], "workflow": svc.detail(wid, actor)}
+        steps.require_step_person(w, task, p)
+
+    out = steps.take_reading(wid, tid, allow=allow)  # opens its own cursors: the read is slow
+    with db_cursor(readonly=True) as (_, cur):
+        detail = service.WorkflowService(cur, HOOKS).detail(wid, seen["actor"])
+    return {"reading": out["reading"], "outcome": out["outcome"], "workflow": detail}
 
 
 @app.post("/api/workflows/{wid}/steps/{tid}/resolve", tags=["workflow steps"])
@@ -351,6 +362,7 @@ def resolve_watch(wid: str, tid: str, body: ResolveBody, request: Request):
         if p["kind"] != "human":
             conflict("human_required", "A person resolves a watch by hand.", status=403)
         t = svc.task(wid, tid)
+        steps.require_step_person(w, t, p)
         if not steps.watch_outcome(steps.spec_of(t) or {}, body.state):
             conflict("watch_state_unknown", "That state doesn't settle this step.", status=422,
                      states=sorted(((steps.spec_of(t) or {}).get("watch") or {}).get("state_map", {})))
@@ -494,7 +506,8 @@ def template_inventory(cid: str, key: str, request: Request, refresh: bool = Fal
     cached = _INVENTORY.get((cid, key))
     if cached and not refresh and now - cached[0] < INVENTORY_TTL_S:
         return {**cached[1], "cached": True}
-    reading = steps.run_adapter({"command": command}, os.environ.get("ORCHA_LOCAL_REPO_DIR"))
+    secrets = {n for s in templates.all_steps(template) for n in s.get("secrets") or []}
+    reading = steps.run_adapter({"command": command}, os.environ.get("ORCHA_LOCAL_REPO_DIR"), secrets)
     out = {"state": reading.get("state"), "summary": reading.get("summary"), "error": reading.get("error"),
            "data": steps._redact_obj(reading.get("data") or {}), "command": command,
            "read_at": sql.utcnow().isoformat(), "cached": False}
@@ -549,6 +562,8 @@ def board(cid: str, request: Request, include_finished: bool = False):
                 if (person or word == "asking" or t.get("awaiting_owner_decision")) and w["status"] == "active":
                     if not me or str(spec.get("person_id") or w["owner_human_id"]) == me or str(w["owner_human_id"]) == me:
                         waiting += 1
+                elif word == "review" and w["status"] == "active" and (not me or str(w["owner_human_id"]) == me):
+                    waiting += 1  # an agent finished it; the run goes on when the owner accepts it
                 if not stage and word in {"ready", "running", "review", "asking"}:
                     stage = spec.get("stage_title") or None
                 thread.append({"id": t["id"], "title": t["title"], "kind": kind, "state": word,

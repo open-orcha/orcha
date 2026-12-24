@@ -998,7 +998,9 @@
           "irreversible": false,
           "outward": null,
           "scope": null,
-          "secrets": [],
+          "secrets": [
+            "ASC_KEY"
+          ],
           "watch": {
             "adapter": {
               "command": "{asc_status_command} --what build --version {version} --build {build}"
@@ -1317,7 +1319,9 @@
           "irreversible": false,
           "outward": null,
           "scope": null,
-          "secrets": [],
+          "secrets": [
+            "ASC_KEY"
+          ],
           "watch": {
             "adapter": {
               "command": "{asc_status_command} --what review --version {version}"
@@ -1397,7 +1401,9 @@
           "irreversible": false,
           "outward": null,
           "scope": null,
-          "secrets": [],
+          "secrets": [
+            "PLAY_SERVICE_ACCOUNT"
+          ],
           "watch": {
             "adapter": {
               "command": "{play_status_command} --track production --version-code {android_version_code}"
@@ -1552,7 +1558,9 @@
           "irreversible": false,
           "outward": null,
           "scope": null,
-          "secrets": [],
+          "secrets": [
+            "ASC_KEY"
+          ],
           "watch": {
             "adapter": {
               "command": "{asc_status_command} --what build --version {version}"
@@ -1756,7 +1764,9 @@
           "irreversible": false,
           "outward": null,
           "scope": null,
-          "secrets": [],
+          "secrets": [
+            "ASC_KEY"
+          ],
           "watch": {
             "adapter": {
               "command": "{asc_status_command} --what review --version {version}"
@@ -1867,7 +1877,9 @@
           "irreversible": false,
           "outward": null,
           "scope": null,
-          "secrets": [],
+          "secrets": [
+            "ASC_KEY"
+          ],
           "keep_after": [
             "review_ios",
             "review_resubmit_ios"

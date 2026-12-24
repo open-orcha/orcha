@@ -4,7 +4,7 @@ Branch `feat/mobile-release-template` (from `origin/main` 1ad8ce3b). Template ve
 `docs/embodent/mobile-release-template-brief.md`. Rule kept throughout: **the workflow engine's logic is
 unchanged**. Templates compile to an ordinary `WorkflowCreate` (semantics v2), and the new step kinds finish
 through the engine's own outside-result path, so routes, loops, history, acceptance and the finish check behave
-exactly as before. Migration 102 / SQLite 032 is additive only.
+exactly as before. Migration 105 / SQLite 035 is additive only.
 
 ## Round 2: the nyumba-connect dry-run findings (2026-11-22)
 Findings file: nyumba-connect `docs/embodent/dry-run-findings-2026-11-22.md`. Template version 2.
@@ -93,10 +93,14 @@ coverage_threshold, dry_run?: {outcomes[], note}, secrets[]}`. A step without `s
 - **irreversible** steps need a gate upstream (create and preview refuse otherwise: 422 `irreversible_without_gate`). They can't start until that gate was accepted in the **current** work revision (blocker `gate_required`). A send-back reopens the gate, so a go never carries over.
 
 ## Watch steps (§4.2)
-- The adapter is `watch.adapter.command` (run with `shlex.split`, no shell, cwd = project root, 120 s timeout, the portal's environment, so secret *names* resolve there) or `watch.adapter.http` (GET).
+- The adapter is `watch.adapter.command` (run with `shlex.split`, no shell, cwd = project root, 120 s timeout) or `watch.adapter.http` (GET, http and https only).
+- The command runs on the computer that runs Orcha, as the portal. So only a **project owner** saves or starts a workflow or a template that holds one (403 `command_owner_required`); an agent's draft can't bring one. A dry run runs no command, so any member can rehearse.
+- The command sees the portal's environment without the `ORCHA_*` settings and without any variable named like a secret (key, token, password...), except the names in the step's `secrets`: `ASC_KEY` also covers `ASC_KEY_ID`.
+- A reading runs with no database transaction open. A step that was settled in the meantime keeps its answer. A paused project or workflow is not read.
+- Only the step's person or the workflow owner asks for a reading or settles the step by hand.
 - stdout is the §4.2 JSON; the last `{…}` in stdout is read: `{"state", "terminal", "summary", "detail_url", "observed_at", "data"}`.
-- `state_map` turns a state into an outcome; any other state keeps watching. `unknown`, a failure or a non-zero exit is recorded honestly as `unknown` with the error.
-- The schedule is `interval_s × backoff^(n-1)`, capped at `max_interval_s`. After `timeout_h` with no mapped state, readings stop and the person resolves it.
+- `state_map` turns a state into an outcome; any other state keeps watching. A failed reading (a crash, no JSON, or its own `error`) is recorded as `error` with the reason and is read again; it never becomes an outcome.
+- The schedule is `interval_s × backoff^(n-1)`, capped at `max_interval_s`. After `timeout_h` with no mapped state, or with nothing but failed readings, readings stop and the person resolves it. Each loop round has its own time limit.
 - Every reading is kept in `workflow_watch_observations` and shown as a timeline. Readings never hold an agent or a device.
 - Nyumbani: the template's commands are `{asc_status_command} --what build|review --version {version} [--build {build}]` and `{play_status_command} --track production --version-code {build}`. The defaults are `python3 scripts/release-adapters/asc_status.py` and `…/play_status.py`; both are parameters (advanced, in the editor).
 - A background thread in the portal runs the readings: `workflow_steps.start_driver`, every 2 s. Turn it off with `ORCHA_WORKFLOW_DRIVER=0`.

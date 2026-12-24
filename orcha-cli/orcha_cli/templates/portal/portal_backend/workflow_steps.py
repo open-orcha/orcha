@@ -33,6 +33,8 @@ NO_WORKER = frozenset({"person", "gate", "watch"})
 STALL_DAYS = float(os.environ.get("ORCHA_WORKFLOW_STALL_DAYS", "3") or 3)
 DRY_RUN_DELAY_S = float(os.environ.get("ORCHA_DRY_RUN_DELAY_S", "4") or 4)
 ADAPTER_TIMEOUT_S = 120
+COMMAND_OWNER = ("This workflow runs a status command on the computer that runs Orcha. "
+                 "Only a project owner can save or start it.")
 
 
 # ---- reading a step ---------------------------------------------------------
@@ -120,6 +122,8 @@ def check_draft(tasks: list[dict]) -> None:
             adapter = watch.get("adapter") or {}
             if not (adapter.get("command") or adapter.get("http")):
                 conflict("watch_adapter", "A watch step needs a status command or URL.", status=422, task_id=key)
+            if adapter.get("http") and not web_address(adapter["http"]):
+                conflict("watch_url", "A status URL starts with http:// or https://.", status=422, task_id=key)
             unknown = sorted(
                 {v for v in (watch.get("state_map") or {}).values()}
                 - {o["name"] for o in t.get("outcomes") or []}
@@ -145,6 +149,39 @@ def check_draft(tasks: list[dict]) -> None:
                     status=422,
                     task_id=key,
                 )
+
+
+# ---- status commands: a project owner's to give --------------------------------
+
+
+def web_address(url) -> bool:
+    return str(url or "").strip().lower().startswith(("http://", "https://"))
+
+
+def runs_command(spec) -> bool:
+    """This step runs a command on the portal's own computer."""
+    watch = (spec or {}).get("watch") or {}
+    return bool(str((watch.get("adapter") or {}).get("command") or "").strip())
+
+
+def template_runs_command(template) -> bool:
+    """A template whose watch steps, or whose release inventory, run a command."""
+    return any(
+        runs_command(s) for st in template.get("stages") or [] for s in st.get("steps") or []
+    ) or any(
+        p.get("key") == "inventory_command" and str(p.get("default") or "").strip()
+        for p in template.get("parameters") or []
+    )
+
+
+def may_run_commands(person) -> bool:
+    return person["kind"] == "human" and person.get("member_role") == "owner"
+
+
+def require_command_owner(person) -> None:
+    """A status command runs as the portal, so only a project owner saves or starts one."""
+    if not may_run_commands(person):
+        conflict("command_owner_required", COMMAND_OWNER, status=403)
 
 
 # ---- eligibility (called by workflow_scheduling) ------------------------------
@@ -259,6 +296,13 @@ def finish(svc, w, tid, actor, *, outcome: str | None, narrative: str, note: str
 GATE_OUTCOME = {"go": "go", "no_go": "no_go"}
 
 
+def require_step_person(w, task, person) -> None:
+    """Only the step's own person or the workflow owner settles a person, gate or watch step."""
+    owner_id = str(w["owner_human_id"])
+    if str(person["id"]) not in {owner_id, str((spec_of(task) or {}).get("person_id") or owner_id)}:
+        conflict("person_step_owner", "This step belongs to someone else.", status=403)
+
+
 def decide(svc, w, tid, actor, body) -> dict:
     """A person decides their step: a gate's Go / No-go / Send back, or a person step's outcome.
     No agent can: the actor is a verified person, and only the step's person or the workflow
@@ -274,8 +318,7 @@ def decide(svc, w, tid, actor, body) -> dict:
         conflict("not_a_person_step", "This step is not decided by a person.", status=422)
     spec = spec_of(t) or {}
     owner_id = str(w["owner_human_id"])
-    if str(p["id"]) not in {owner_id, str(spec.get("person_id") or owner_id)}:
-        conflict("person_step_owner", "This step belongs to someone else.", status=403)
+    require_step_person(w, t, p)
     reason = (body.get("reason") or "").strip()
     choice = body.get("choice")
     if kind == "gate":
@@ -367,7 +410,7 @@ def history_by_task(cur, wid) -> dict[str, list[dict]]:
 
 def watch_view(cur, task) -> dict:
     cur.execute(
-        "SELECT state, terminal, summary, detail_url, data, source, error, observed_at, created_at "
+        "SELECT work_revision, state, terminal, summary, detail_url, data, source, error, observed_at, created_at "
         "FROM workflow_watch_observations WHERE task_id=%s ORDER BY created_at DESC LIMIT 30",
         (task["id"],),
     )
@@ -379,7 +422,11 @@ def watch_view(cur, task) -> dict:
     state = cur.fetchone()
     spec = spec_of(task) or {}
     latest = rows[0] if rows else None
-    last_good = next((r for r in rows if r["state"] != "error"), None)
+    # What it asks a person is about this round's readings only, never an earlier round's.
+    current = [r for r in rows if r["work_revision"] == task["work_revision"]]
+    asking = next((r for r in current if r["state"] != "error"), None)
+    if task["status"] == "ready" and state and state["work_revision"] == task["work_revision"] and _timed_out(spec, state["started_at"]):
+        asking = {**(asking or (current[0] if current else {"state": "error"})), "timed_out": True}
     return {
         "latest": latest,
         "observations": list(reversed(rows)),
@@ -387,12 +434,18 @@ def watch_view(cur, task) -> dict:
         "attempts": state["attempts"] if state else 0,
         # The adapter itself failed (crash, bad output, its own "error"): not a store state.
         "error": latest["error"] or latest["summary"] if latest and latest["state"] == "error" else None,
-        "needs_owner": owner_reason(spec, last_good, task) if last_good and last_good["source"] != "manual" else None,
+        "needs_owner": owner_reason(spec, asking) if asking and asking.get("source") != "manual" else None,
         "outcomes": sorted({v for v in ((spec.get("watch") or {}).get("state_map") or {}).values()}),
     }
 
 
-def owner_reason(spec: dict, reading: dict | None, task: dict | None = None) -> str | None:
+def _timed_out(spec: dict, started) -> bool:
+    limit = float((spec.get("watch") or {}).get("timeout_h") or 72) * 3600
+    since = _ts(started)
+    return bool(since) and (sql.utcnow() - since).total_seconds() > limit
+
+
+def owner_reason(spec: dict, reading: dict | None) -> str | None:
     """Why a watch stopped reading and asks a person instead: a state only a person can settle
     (Play's "unknown"), a final state the step doesn't route on, or a watch that timed out."""
     if not reading:
@@ -430,17 +483,33 @@ def _error(summary: str, detail: str) -> dict:
     return {"state": "error", "terminal": False, "summary": summary, "error": redact(detail)[:600]}
 
 
-def run_adapter(adapter: dict, cwd: str | None) -> dict:
+_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|(^|_)PAT($|_)", re.I)
+
+
+def adapter_env(secrets=()) -> dict[str, str]:
+    """What a status command sees of the portal's environment: no Orcha setting, and no variable
+    that is named like a secret unless the step names it in `secrets` (ASC_KEY covers ASC_KEY_ID)."""
+    named = tuple(f"{name}_" for name in secrets or ())
+    return {
+        k: v for k, v in os.environ.items()
+        if not k.startswith("ORCHA_") and (f"{k}_".startswith(named) or not _SECRET_NAME.search(k))
+    }
+
+
+def run_adapter(adapter: dict, cwd: str | None, secrets=()) -> dict:
     """Run a status adapter once and return its §4.2 JSON. Never raises: a failure is a
-    reading with state `unknown` and the error."""
+    reading with state `error` and the reason. It can take two minutes, so never call it with
+    a database cursor open: SQLite has one writer."""
     try:
         if adapter.get("http"):
+            if not web_address(adapter["http"]):
+                raise ValueError("a status URL starts with http:// or https://")
             with urllib.request.urlopen(adapter["http"], timeout=30) as resp:  # noqa: S310 - project-configured
                 text = resp.read(1_000_000).decode("utf-8", "replace")
         else:
             proc = subprocess.run(
                 shlex.split(adapter["command"]), cwd=cwd or None, capture_output=True,
-                text=True, timeout=ADAPTER_TIMEOUT_S,
+                text=True, timeout=ADAPTER_TIMEOUT_S, env=adapter_env(secrets),
             )
             text = proc.stdout or ""
             if proc.returncode != 0 and not text.strip():
@@ -458,6 +527,13 @@ def run_adapter(adapter: dict, cwd: str | None) -> dict:
         return _error("Couldn't read the status.", f"{type(error).__name__}: {error}")
 
 
+def _data_json(data) -> str:
+    """The reading's data as JSON. Cut text is not JSON (Postgres refuses it), so data that is
+    too large is left out and says so."""
+    text = json.dumps(_redact_obj(data or {}))
+    return text if len(text) <= 20_000 else json.dumps({"truncated": True, "characters": len(text)})
+
+
 def record_reading(cur, w, task, reading: dict, source: str) -> None:
     cur.execute(
         "INSERT INTO workflow_watch_observations(id,workflow_id,task_id,work_revision,state,terminal,summary,detail_url,data,source,error,observed_at) "
@@ -466,8 +542,8 @@ def record_reading(cur, w, task, reading: dict, source: str) -> None:
             str(uuid4()), w["id"], task["id"], task["work_revision"],
             str(reading.get("state") or "unknown")[:60], bool(reading.get("terminal")),
             redact(str(reading.get("summary") or ""))[:500],
-            (str(reading["detail_url"])[:1000] if reading.get("detail_url") else None),
-            json.dumps(_redact_obj(reading.get("data") or {}))[:20_000],
+            (str(reading["detail_url"])[:1000] if web_address(reading.get("detail_url")) else None),
+            _data_json(reading.get("data")),
             source, reading.get("error"),
             sql.ts(_ts(reading.get("observed_at")) or sql.utcnow()),
         ),
@@ -482,34 +558,89 @@ def watch_outcome(spec: dict, state: str) -> str | None:
 def _schedule(cur, task, spec, attempts, last_state, *, dry=False):
     watch = spec.get("watch") or {}
     base = float(watch.get("interval_s") or 300)
-    delay = min(base * (float(watch.get("backoff") or 1) ** max(attempts - 1, 0)),
+    # The power is capped: 4.0 ** 600 is an overflow, and a watch can take that many readings.
+    delay = min(base * (float(watch.get("backoff") or 1) ** min(max(attempts - 1, 0), 60)),
                 float(watch.get("max_interval_s") or 3600))
     if dry:  # dry-run readings come a few seconds apart, not minutes
         delay = DRY_RUN_DELAY_S * 0.75
+    _next_check(cur, task, delay, attempts, last_state)
+
+
+def _next_check(cur, task, delay, attempts, last_state) -> None:
+    """The time limit counts from the first reading of this round (work revision)."""
     nxt = sql.ts(sql.from_now(delay))
     cur.execute(
         "INSERT INTO workflow_watch_state(task_id,work_revision,next_check_at,attempts,started_at,last_state) "
-        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (task_id) DO UPDATE SET work_revision=excluded.work_revision,"
+        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (task_id) DO UPDATE SET "
+        "started_at=CASE WHEN workflow_watch_state.work_revision=excluded.work_revision "
+        "THEN workflow_watch_state.started_at ELSE excluded.started_at END,work_revision=excluded.work_revision,"
         "next_check_at=excluded.next_check_at,attempts=excluded.attempts,last_state=excluded.last_state",
         (task["id"], task["work_revision"], nxt, attempts, sql.ts(sql.utcnow()), last_state),
     )
 
 
-def check_watch(svc, w, tid, *, manual_state: str | None = None, by=None) -> dict:
-    """Take one reading of a ready watch step and, when it settles, finish the step with the
-    mapped outcome. `manual_state` is a person resolving it by hand ("I see it's live")."""
-    from portal_backend.workflow_service import WorkflowActor
-
+def _watching(svc, w, tid):
+    """The ready watch step, its spec, its schedule row and the number of its next reading."""
     t = svc.task(w["id"], tid)
-    spec = spec_of(t) or {}
     if kind_of(t) != "watch":
         conflict("not_a_watch_step", "This step does not watch an outside status.", status=422)
     if t["status"] != "ready":
         conflict("step_not_waiting", "This step is not watching yet.")
+    svc.cur.execute("SELECT * FROM workflow_watch_state WHERE task_id=%s", (tid,))
+    row = svc.cur.fetchone()
+    row = dict(row) if row and row["work_revision"] == t["work_revision"] else None
+    return t, spec_of(t) or {}, row, (row["attempts"] if row else 0) + 1
+
+
+def take_reading(wid: str, tid: str, *, allow=None) -> dict:
+    """One reading of a live watch step: claim it, read the outside status with NO cursor open
+    (it can take two minutes), then record it and settle the step. A step that moved on in the
+    meantime keeps what happened to it. `allow(svc, w, task)` checks the caller first."""
+    from portal_backend.database import db_cursor
+    from portal_backend.workflow_integration import IntegratedWorkflowHooks
+    from portal_backend.workflow_service import WorkflowService
+
+    with db_cursor() as (_, cur):
+        svc = WorkflowService(cur, IntegratedWorkflowHooks())
+        w = svc.workflow(wid)
+        if allow:
+            allow(svc, w, svc.task(wid, tid))
+        t, spec, row, attempts = _watching(svc, w, tid)
+        svc.active(w)
+        if w.get("dry_run"):
+            return check_watch(svc, w, tid)
+        # Held for longer than a reading can take, so the driver never starts a second one.
+        _next_check(cur, t, ADAPTER_TIMEOUT_S + 30, attempts - 1, row["last_state"] if row else None)
+    adapter = (spec.get("watch") or {}).get("adapter") or {}
+    reading = run_adapter(adapter, os.environ.get("ORCHA_LOCAL_REPO_DIR"), spec.get("secrets"))
+
+    def settle(finishes: bool) -> dict:
+        with db_cursor() as (_, cur):
+            svc = WorkflowService(cur, IntegratedWorkflowHooks())
+            w = svc.workflow(wid)
+            now = svc.task(wid, tid)
+            if now["status"] != "ready" or now["work_revision"] != t["work_revision"] or w["status"] != "active":
+                return {"reading": reading, "outcome": None}
+            return check_watch(svc, w, tid, reading=reading, finishes=finishes)
+
+    try:
+        return settle(True)
+    except HTTPException:
+        # The step could not finish (its workflow is blocked). Keep the reading and its normal
+        # schedule, so the next one comes after the interval and not at once.
+        settle(False)
+        raise
+
+
+def check_watch(svc, w, tid, *, manual_state: str | None = None, by=None, reading: dict | None = None,
+                finishes: bool = True) -> dict:
+    """Record one reading of a ready watch step and, when it settles, finish the step with the
+    mapped outcome. The reading is a person's (`manual_state`, "I see it's live"), a dry run's
+    script, or what `take_reading` read outside."""
+    from portal_backend.workflow_service import WorkflowActor
+
     cur = svc.cur
-    cur.execute("SELECT * FROM workflow_watch_state WHERE task_id=%s", (tid,))
-    row = cur.fetchone()
-    attempts = (row["attempts"] if row and row["work_revision"] == t["work_revision"] else 0) + 1
+    t, spec, row, attempts = _watching(svc, w, tid)
     if manual_state:
         if watch_outcome(spec, manual_state) is None:
             conflict("state_not_routed", "That state doesn't lead anywhere from this step.", status=422,
@@ -525,17 +656,16 @@ def check_watch(svc, w, tid, *, manual_state: str | None = None, by=None) -> dic
                    "summary": f"Dry run: the store reports {state.replace('_', ' ')}."}
         source = "dry_run"
     else:
-        reading = run_adapter((spec.get("watch") or {}).get("adapter") or {}, os.environ.get("ORCHA_LOCAL_REPO_DIR"))
+        if reading is None:
+            raise ValueError("a live watch step is read by take_reading")
         source = "adapter"
     record_reading(cur, w, t, reading, source)
     outcome = watch_outcome(spec, reading.get("state"))
-    started = _ts(row["started_at"]) if row and row["work_revision"] == t["work_revision"] else sql.utcnow()
-    timeout_h = float((spec.get("watch") or {}).get("timeout_h") or 72)
-    timed_out = (sql.utcnow() - (started or sql.utcnow())).total_seconds() > timeout_h * 3600
     _schedule(cur, t, spec, attempts, reading.get("state"), dry=bool(w.get("dry_run")))
-    if timed_out and not outcome:
+    if not outcome and row and _timed_out(spec, row["started_at"]):
         reading["timed_out"] = True
-    asks = None if outcome or reading.get("state") == "error" else owner_reason(spec, reading)
+    failed = reading.get("state") == "error" and not reading.get("timed_out")
+    asks = None if outcome or failed else owner_reason(spec, reading)
     if asks:
         # Stop reading: only a person can settle this (finding 5, 6). The card asks them.
         cur.execute(
@@ -550,12 +680,12 @@ def check_watch(svc, w, tid, *, manual_state: str | None = None, by=None) -> dic
     if asks:
         publish_event(cur, w["container_id"], str(w["owner_human_id"]), "workflow_watch_needs_owner",
                       {"workflow_id": w["id"], "task_id": tid, "state": reading.get("state"), "why": asks})
-    if outcome:
+    if outcome and finishes:
         owner = WorkflowActor(str(w["owner_human_id"]), True)
         finish(svc, w, tid, owner, outcome=outcome,
                narrative=f"Watched {t['title']}: {reading.get('state')}. {reading.get('summary') or ''}".strip(),
                note=str(reading.get("summary") or ""), produced_by=f"watch:{source}")
-    return {"reading": reading, "outcome": outcome}
+    return {"reading": reading, "outcome": outcome if finishes else None}
 
 
 # ---- secrets (§4.8) -------------------------------------------------------------
@@ -635,7 +765,7 @@ def tick_workflow(wid: str) -> None:
     from portal_backend.workflow_integration import IntegratedWorkflowHooks
     from portal_backend.workflow_service import WorkflowActor, WorkflowService
 
-    with db_cursor() as (_, cur):
+    with db_cursor(readonly=True) as (_, cur):
         svc = WorkflowService(cur, IntegratedWorkflowHooks())
         w = svc.workflow(wid)
         if w["status"] != "active" or not w["launch_enabled"]:
@@ -650,7 +780,7 @@ def tick_workflow(wid: str) -> None:
         if kind in PEOPLE:
             continue
         if kind == "watch":
-            with db_cursor() as (_, cur):
+            with db_cursor(readonly=True) as (_, cur):
                 cur.execute("SELECT next_check_at, work_revision FROM workflow_watch_state WHERE task_id=%s", (t["id"],))
                 row = cur.fetchone()
             due = (
@@ -663,9 +793,7 @@ def tick_workflow(wid: str) -> None:
             if not due:
                 continue
             try:
-                with db_cursor() as (_, cur):
-                    svc = WorkflowService(cur, IntegratedWorkflowHooks())
-                    check_watch(svc, svc.workflow(wid), t["id"])
+                take_reading(wid, t["id"])
             except HTTPException as error:
                 logger.info("watch %s: %s", t["id"], error.detail)
             continue
@@ -718,9 +846,11 @@ def driver_pass() -> None:
 
     with db_cursor(readonly=True) as (_, cur):
         cur.execute(
+            # step_spec is JSONB on Postgres, which has no LIKE of its own.
             "SELECT DISTINCT w.id FROM workflows w JOIN tasks t ON t.workflow_id=w.id "
-            "WHERE w.status='active' AND w.launch_enabled AND t.status='ready' "
-            "AND (w.dry_run OR t.step_spec LIKE %s)",
+            "JOIN containers c ON c.id=w.container_id "
+            "WHERE w.status='active' AND c.status='active' AND w.launch_enabled AND t.status='ready' "
+            "AND (w.dry_run OR CAST(t.step_spec AS TEXT) LIKE %s)",
             ('%"kind": "watch"%',),
         )
         ids = [str(r["id"]) for r in cur.fetchall()]
