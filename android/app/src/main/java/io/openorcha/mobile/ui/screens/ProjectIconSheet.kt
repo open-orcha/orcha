@@ -50,9 +50,12 @@ import io.openorcha.mobile.data.ProjectApi
 import io.openorcha.mobile.data.ProjectIconApi
 import io.openorcha.mobile.data.ProjectMembersResponse
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.ProjectAuthority
 import io.openorcha.mobile.domain.ProjectIconValue
 import io.openorcha.mobile.domain.ProjectIcons
+import io.openorcha.mobile.ui.LocalAccess
+import io.openorcha.mobile.ui.NO_PERSON
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LSearchField
@@ -95,8 +98,10 @@ fun ProjectIconSheet(
         members = runCatching { ProjectApi.members(container.baseUrl, container.id) }.getOrNull()
         membersLoaded = true
     }
-    // Until the roster answers the server decides (a refusal is shown), like the portal's pending gate.
-    val canEdit = !membersLoaded || ProjectAuthority.can(members, container.humanAgentId)
+    val access = LocalAccess.current
+    // Without sign-in the server decides until the roster answers (a refusal is shown), like the portal's pending gate.
+    val canEdit = (!access.trusted && !membersLoaded) ||
+        ProjectAuthority.can(access, members, container.humanAgentId, Grant.MANAGE_AUTONOMY)
 
     fun save(next: ProjectIconValue?, close: Boolean) {
         if (!canEdit || busy) return
@@ -134,7 +139,10 @@ fun ProjectIconSheet(
             error?.let { Text(it, style = ltype(LType.Meta), color = p.danger) }
             if (!canEdit) {
                 Text(
-                    "Only the project owner or someone allowed to manage autonomy can change the icon.",
+                    ProjectAuthority.denial(
+                        access, Grant.MANAGE_AUTONOMY, "Changing the project icon",
+                        withoutSignIn = "Only the project owner or someone allowed to manage autonomy can change the icon.",
+                    ) ?: NO_PERSON,
                     style = ltype(LType.Body), color = p.text2,
                 )
                 return@Column

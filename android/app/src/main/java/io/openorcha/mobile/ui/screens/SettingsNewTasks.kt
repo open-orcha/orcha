@@ -38,6 +38,7 @@ import io.openorcha.mobile.data.WorkflowApiException
 import io.openorcha.mobile.data.getTaskDefaults
 import io.openorcha.mobile.data.putTaskDefaults
 import io.openorcha.mobile.domain.TaskDefaultsUx
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.TaskDefaultsController
 import io.openorcha.mobile.ui.TaskDefaultsQuestion
 import io.openorcha.mobile.ui.TaskDefaultsState
@@ -73,6 +74,8 @@ internal fun rememberTaskDefaults(container: StoredContainer?, onSaved: () -> Un
             onSaved = { saved() },
         )
     }
+    val access = LocalAccess.current
+    LaunchedEffect(controller, access) { controller.actingAs(access) }
     LaunchedEffect(controller) { controller.load() }
     return controller
 }
@@ -100,8 +103,8 @@ internal fun NewTasksSection(state: TaskDefaultsState, controller: TaskDefaultsC
             }
         }
         state.error?.let { Banner(BannerKind.Danger, it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        if (!state.canEdit) {
-            Text(TaskDefaultsUx.READ_ONLY, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        state.denial?.let {
+            Text(it, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }

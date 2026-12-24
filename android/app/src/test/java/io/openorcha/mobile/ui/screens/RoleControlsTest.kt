@@ -2,6 +2,10 @@ package io.openorcha.mobile.ui.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
@@ -16,9 +20,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import io.openorcha.mobile.SmallServer
 import io.openorcha.mobile.data.ActingIdentityDto
 import io.openorcha.mobile.data.AgentBudgetDto
 import io.openorcha.mobile.data.AgentDto
+import io.openorcha.mobile.data.ContainerDto
+import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.InboxApi
 import io.openorcha.mobile.data.ProjectApi
 import io.openorcha.mobile.data.StoredContainer
@@ -40,9 +47,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.net.InetAddress
-import java.net.ServerSocket
-import kotlin.concurrent.thread
 
 /** Settings and agent controls for an owner, a member, a member with a permission, a viewer and a non-member. */
 @RunWith(RobolectricTestRunner::class)
@@ -64,27 +68,9 @@ class RoleControlsTest {
 
     private fun acting(role: String, vararg grants: String) = Access(ActingIdentityDto("me", "me", role, grants.toList()), trusted = true)
 
-    /** A small local server: an answer per path end, else 403. */
-    private val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val server = ServerSocket(0, 50, InetAddress.getByName("::1")).also { socket ->
-        thread(isDaemon = true) {
-            while (true) {
-                val call = runCatching { socket.accept() }.getOrNull() ?: break
-                call.use {
-                    val reader = it.getInputStream().bufferedReader()
-                    val path = reader.readLine()?.split(" ")?.getOrNull(1)?.substringBefore("?").orEmpty()
-                    while (!reader.readLine().isNullOrEmpty()) Unit
-                    val body = answers.entries.firstOrNull { a -> path.endsWith(a.key) }?.value
-                    val bytes = (body ?: "{}").toByteArray()
-                    val head = "HTTP/1.1 ${if (body == null) "403 Forbidden" else "200 OK"}\r\nContent-Type: application/json\r\n" +
-                        "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
-                    it.getOutputStream().apply { write(head.toByteArray()); write(bytes); flush() }
-                }
-            }
-        }
-    }
-    /** The app refuses "localhost" and "127.0.0.1" (on a phone they are the phone), so this is the long form. */
-    private val base = "http://[0:0:0:0:0:0:0:1]:${server.localPort}"
+    private val server = SmallServer()
+    private val answers = server.answers
+    private val base = server.base
     private val project = StoredContainer("c", "House", base, humanAgentId = "me")
     /** The first call builds the client, which is slow: do it before the test clock runs. */
     @Before fun warmUp() = runBlocking {
@@ -244,7 +230,7 @@ class RoleControlsTest {
 
     // row 138: the agent limit has its own permission
 
-    private fun budgets(access: Access) {
+    private fun budgets(access: Access, project: StoredContainer = this.project) {
         answers["/limits"] = """{"max_auto_agents":12,"auto_agents_in_use":3}"""
         answers["/budgets"] = """{"period":"2026-12"}"""
         show(access) { ProjectBudgetsScreen(project, worktrees = false, onBack = {}) }
@@ -275,5 +261,129 @@ class RoleControlsTest {
         rule.onNodeWithText("Save limit").assertDoesNotExist()
         rule.onNodeWithText("Save budget").assertDoesNotExist()
         assertEquals(2, rule.onAllNodesWithText(memberReason).fetchSemanticsNodes().size)
+    }
+
+    @Test fun anOwnerWithNoPersonYetDoesNotReadThatTheOwnerRoleIsMissing() {
+        budgets(owner, project.copy(humanAgentId = null))
+        rule.onNodeWithText("Save limit").assertDoesNotExist()
+        rule.onNodeWithText("Save budget").assertDoesNotExist()
+        rule.onNodeWithText("needs the owner role", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun theWorktreePageGivesThePersonsOwnReason() {
+        answers["/agent-worktrees"] = "{}"
+        val general = "Only the project owner or someone allowed to manage autonomy can change worktree clean-up."
+        answers["/members"] = memberRoster
+        eachRole { ProjectBudgetsScreen(project, worktrees = true, onBack = {}) }
+        waitFor(general)
+        become(member, "Changing worktree clean-up needs the owner role or the 'manage autonomy' permission.")
+        become(viewer, viewerReason)
+        become(nonMember, memberReason)
+        rule.onNodeWithText(general).assertDoesNotExist()
+        listOf(owner, autonomyMember).forEach {
+            become(it)
+            listOf(viewerReason, memberReason, general, "Changing worktree clean-up needs").forEach { text ->
+                rule.onNodeWithText(text, substring = true).assertDoesNotExist()
+            }
+        }
+    }
+
+    // The objective, the project icon and "New tasks". The member list does not load here unless a test gives it.
+
+    private val memberRoster = """{"members":[{"agent_id":"me","member_role":"member"}]}"""
+    private var acting by mutableStateOf(Access())
+
+    /** Starts without sign-in, so the member list has answered before the first signed-in role. */
+    private fun eachRole(content: @Composable () -> Unit) = rule.setContent {
+        CompositionLocalProvider(LocalAccess provides acting) { OrchaTheme { content() } }
+    }
+    private fun become(access: Access, reason: String? = null) {
+        rule.runOnIdle { acting = access }
+        rule.waitForIdle()
+        if (reason != null) waitFor(reason)
+    }
+
+    @Test fun onlyAnOwnerOrManageAutonomyEditsTheObjective() {
+        eachRole { HomeObjectiveEditor(OrchaUiState(selectedContainer = project)) }
+        waitFor("Add an objective…")
+        listOf(member, agentsMember, viewer, nonMember).forEach {
+            become(it)
+            rule.onNodeWithText("Add an objective…").assertDoesNotExist()
+        }
+        listOf(owner, autonomyMember).forEach {
+            become(it)
+            rule.onNodeWithText("Add an objective…").assertHasClickAction()
+        }
+    }
+
+    @Test fun onlyAnOwnerOrManageAutonomyChangesTheIcon() {
+        eachRole { ProjectIconSheet(project, "House", icon = null, onDismiss = {}, onSaved = {}) }
+        waitFor("Use emoji")
+        listOf(
+            member to "Changing the project icon needs the owner role or the 'manage autonomy' permission.",
+            viewer to viewerReason, nonMember to memberReason,
+        ).forEach { (access, reason) ->
+            become(access, reason)
+            rule.onNodeWithText("Use emoji").assertDoesNotExist()
+        }
+        listOf(owner, autonomyMember).forEach {
+            become(it)
+            rule.onNodeWithText("Use emoji").assertExists()
+        }
+    }
+
+    @Test fun newTasksFollowsTheRoleAlsoWhenItArrivesLate() {
+        answers["/task-defaults"] = """{"autonomy":"off","send_to_qa":"off"}"""
+        eachRole {
+            val c = rememberTaskDefaults(project) {}
+            val s by c.state.collectAsState()
+            if (s.visible) NewTasksSection(s, c)
+        }
+        waitFor("Autonomy")
+        rule.onNodeWithContentDescription("Autonomy").assertIsEnabled()
+        listOf(
+            member to "Changing these settings needs the owner role or the 'manage autonomy' permission.",
+            viewer to viewerReason, nonMember to memberReason,
+        ).forEach { (access, reason) ->
+            become(access, reason)
+            rule.onNodeWithContentDescription("Autonomy").assertIsNotEnabled()
+        }
+        listOf(owner, autonomyMember).forEach {
+            become(it)
+            rule.onNodeWithContentDescription("Autonomy").assertIsEnabled()
+        }
+    }
+
+    @Test fun withoutSignInTheMemberListStillLocksTheSettings() {
+        answers["/members"] = memberRoster
+        eachRole {
+            ProjectIconSheet(project, "House", icon = null, onDismiss = {}, onSaved = {})
+            HomeObjectiveEditor(OrchaUiState(selectedContainer = project))
+        }
+        waitFor("Only the project owner or someone allowed to manage autonomy can change the icon.")
+        rule.onNodeWithText("Use emoji").assertDoesNotExist()
+        rule.onNodeWithText("Add an objective…").assertDoesNotExist()
+    }
+
+    @Test fun aFailedRoleAnswerKeepsTheLastOne() = runBlocking {
+        val client = AgentSliceStore.api
+        answers["/api/me"] = """{"trusted":true,"identity":{"agent_id":"me","member_role":"viewer"}}"""
+        AgentSliceStore.refreshMe(client, base, "kept")
+        answers.remove("/api/me")
+        AgentSliceStore.refreshMe(client, base, "kept")
+        assertEquals("viewer", AgentSliceStore.me.value["kept"]?.identity?.memberRole)
+    }
+
+    @Test fun theWakesRowInSettingsGivesTheReason() {
+        val snapshot = ContainerSnapshot(ContainerDto("c", "House", status = "active", wakesEnabled = true))
+        show(viewer) {
+            SettingsScreen(
+                OrchaUiState(selectedContainer = project, snapshot = snapshot), {}, {}, {}, {}, {}, {}, onSetWakes = { wakes = it },
+            )
+        }
+        waitFor("New tasks") // it comes later than the page and moves the rows below it
+        rule.onNodeWithText("Agent wakes").performClick()
+        waitFor(viewerReason)
+        rule.onNodeWithText("Paused").assertIsNotEnabled()
     }
 }
