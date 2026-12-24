@@ -119,9 +119,11 @@ final class WorkflowSaves {
     }
 
     /// The copy to show for a read that was asked when `asked` saves had come back: a save that came
-    /// back after that is newer than the read.
+    /// back after that is newer than the read, unless the read has a later revision: then another
+    /// person changed the workflow after the save.
     func newest(_ read: WorkflowDto, asked: Int) -> WorkflowDto {
-        guard let answer = answers[read.id], answer.number > asked else { return read }
+        guard let answer = answers[read.id], answer.number > asked,
+              answer.workflow.revision >= read.revision else { return read }
         return answer.workflow
     }
 

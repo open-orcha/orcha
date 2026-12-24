@@ -10,13 +10,19 @@ final class WorkflowActionModel {
     let action: WorkflowUx.MenuAction
     let page: WorkflowPageModel
 
-    var reason = "" { didSet { if reason.count > Self.textLimit { reason = String(reason.prefix(Self.textLimit)) } } }
+    var reason = "" {
+        didSet {
+            let scalars = reason.unicodeScalars
+            if scalars.count > Self.textLimit { reason = String(scalars.prefix(Self.textLimit)) }
+        }
+    }
     private(set) var checking = false
     private(set) var checkError: String?
     private var passed: (revision: Int, outdated: Int)?
 
     @ObservationIgnored private let key = WorkflowWrite.newKey()
 
+    /// The server counts code points: one flag or family emoji is more than one.
     static let textLimit = 4000
 
     init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel) {
