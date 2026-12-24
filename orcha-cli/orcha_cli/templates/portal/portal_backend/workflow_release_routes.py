@@ -24,7 +24,7 @@ from portal_backend.database import db_cursor
 from portal_backend.identity_routes import require_member_read
 from portal_backend.schemas import workflows as model
 from portal_backend.workflow_graph import conflict
-from portal_backend.workflow_routes import HOOKS, _workflow_action, resolve_actor, resolve_human_actor
+from portal_backend.workflow_routes import HOOKS, _workflow_action, resolve_actor
 
 
 class _In(BaseModel):
@@ -169,7 +169,7 @@ def compile_template(cid: str, key: str, body: CompileBody, request: Request):
         t, source = _find(cur, cid, key)
         owner = None
         try:
-            owner = resolve_human_actor(cur, request, cid).id
+            owner = resolve_actor(cur, request, cid).id
         except HTTPException:
             pass
         compiled = _compile(cur, cid, t, body, owner)
@@ -186,7 +186,7 @@ def compile_template(cid: str, key: str, body: CompileBody, request: Request):
 def save_template(cid: str, body: SaveTemplateBody, request: Request):
     """Import a template JSON, or save a customised copy of one for this project."""
     with db_cursor() as (_, cur):
-        actor = resolve_human_actor(cur, request, cid)
+        actor = resolve_actor(cur, request, cid)
         if body.template:
             t = dict(body.template)
             t.pop("source", None)
@@ -274,7 +274,7 @@ def _bake(src: dict, body: SaveTemplateBody) -> dict:
 @app.delete("/api/containers/{cid}/workflow-templates/{key}", tags=["workflow templates"])
 def delete_template(cid: str, key: str, request: Request):
     with db_cursor() as (_, cur):
-        resolve_human_actor(cur, request, cid)
+        resolve_actor(cur, request, cid)
         cur.execute("DELETE FROM workflow_templates WHERE container_id=%s AND key=%s", (cid, key))
         return {"deleted": key}
 
@@ -285,7 +285,7 @@ def create_from_template(cid: str, body: FromTemplateBody, request: Request):
     problems: the editor shows them inline before this is ever enabled."""
     service.require_capability()
     with db_cursor() as (_, cur):
-        actor = resolve_human_actor(cur, request, cid)
+        actor = resolve_actor(cur, request, cid)
         t, _ = _find(cur, cid, body.key)
         roles = {**(t.get("default_roles") or {}), **body.roles}
         compiled = _compile(cur, cid, t, CompileBody(params=body.params, removed=body.removed, added=body.added,
@@ -386,7 +386,7 @@ def snooze(wid: str, body: SnoozeBody, request: Request):
     with db_cursor() as (_, cur):
         svc = service.WorkflowService(cur, HOOKS)
         w = svc.workflow(wid)
-        actor = resolve_human_actor(cur, request, w["container_id"])
+        actor = resolve_actor(cur, request, w["container_id"])
         svc.owner(w, actor, project_owner=True)
         cur.execute("UPDATE workflows SET stall_snoozed_until=%s WHERE id=%s",
                     (sql.ts(sql.from_now(body.days * 86400)), wid))
@@ -401,7 +401,7 @@ def close_release(wid: str, body: CloseBody, request: Request):
     with db_cursor() as (_, cur):
         svc = service.WorkflowService(cur, HOOKS)
         w = svc.workflow(wid)
-        actor = resolve_human_actor(cur, request, w["container_id"])
+        actor = resolve_actor(cur, request, w["container_id"])
         s = svc.snapshot(wid)
         done = [t for t in s["tasks"].values() if t["status"] == "completed"]
         narrative = (body.note.strip() or f"{w['title']}: every step that ran is done.") + "\n" + "\n".join(
@@ -496,7 +496,7 @@ def template_inventory(cid: str, key: str, request: Request, refresh: bool = Fal
 
     with db_cursor(readonly=True) as (_, cur):
         require_member_read(cur, request, cid)
-        resolve_human_actor(cur, request, cid)
+        resolve_actor(cur, request, cid)
         template, _source = _find(cur, cid, key)
     param = next((p for p in template.get("parameters", []) if p["key"] == "inventory_command"), None)
     command = str((param or {}).get("default") or "").strip()
@@ -537,7 +537,7 @@ def board(cid: str, request: Request, include_finished: bool = False):
         svc = service.WorkflowService(cur, HOOKS)
         me = None
         try:
-            me = resolve_human_actor(cur, request, cid).id
+            me = resolve_actor(cur, request, cid).id
         except HTTPException:
             pass
         rows = svc.rows(

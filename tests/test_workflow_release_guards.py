@@ -470,3 +470,31 @@ async def test_no_ordinary_task_action_passes_a_gate(client):
     after = by_key(await p.call("GET", f"/api/workflows/{wid}"))
     assert after["go"]["awaiting_loop_decision"] == "missing_outcome"  # accepted is not "go": the owner still chooses
     assert not after["ship"]["can_start"]
+
+
+@pytest.mark.asyncio
+async def test_a_workers_run_cannot_name_a_person_to_act_as_one(client):
+    p = Project(client)
+    run("INSERT INTO embodiment_tokens(run_token,agent_id,lane,kind) VALUES (%s,%s,'work','headless')", token := uid(), p.eng)
+    library, flows = f"/api/containers/{p.cid}/workflow-templates", f"/api/containers/{p.cid}/workflows"
+    plain = {"key": "plain", "name": "Plain", "stages": [{"key": "a", "title": "A", "steps": [
+        {"client_key": "s", "title": "S", "definition_of_done": "d", "kind": "person"}]}]}
+    await p.call("POST", library, {"template": plain})
+    w = await p.call("POST", flows, {"title": "Go", "goal": "Go", "idempotency_key": uid(), "semantics_version": 2, "tasks": [GATE]}, 201)
+    w = await p.call("POST", f"/api/workflows/{w['id']}/launch", mutation(w))
+    step = f"/api/workflows/{w['id']}/steps/{w['tasks'][0]['id']}"
+    both = {**p.headers, "X-Orcha-Run-Token": token}
+    for method, url, body in (
+        ("POST", library, {"template": {**plain, "name": "Changed"}}),
+        ("POST", f"{flows}/from-template", {"key": "plain", "idempotency_key": uid()}),
+        ("DELETE", f"{library}/plain", None),
+        ("GET", f"{library}/mobile_app_release/inventory", None),
+        ("POST", f"/api/workflows/{w['id']}/snooze", {"days": 1}),
+        ("POST", f"/api/workflows/{w['id']}/close", {}),
+        ("POST", f"{step}/decide", {"choice": "go"}),
+        ("POST", f"{step}/check-now", None),
+        ("POST", f"{step}/resolve", {"state": "live"}),
+    ):
+        r = await client.request(method, url, json=body, headers=both)
+        assert r.status_code == 403, (method, url, r.text)
+    assert (await p.call("GET", library))["templates"][-1]["name"] == "Plain"
