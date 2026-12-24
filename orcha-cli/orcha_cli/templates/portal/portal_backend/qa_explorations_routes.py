@@ -26,6 +26,7 @@ from portal_backend import qa_conditions
 from portal_backend.qa_conditions import Conditions
 from portal_backend import qa_handoff, qa_run_tasks
 from portal_backend import qa_scenarios, qa_store as qs
+from portal_backend import task_pause
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -241,6 +242,7 @@ def continue_qa_session(sid: str, body: ContinueBody, request: Request):
         task = dict(cur.fetchone())
         if task["workflow_id"] or task["status"] in ("completed", "cancelled"):
             raise HTTPException(409, "Continue needs an open QA task outside a workflow.")
+        task_pause.refuse_if_paused(task, qa_handoff.PAUSED_QA_TASK)
         if req:
             cur.execute("SELECT id FROM qa_requests WHERE qa_task_id=%s ORDER BY created_at DESC LIMIT 1", (tid,))
             newest_request = cur.fetchone()

@@ -14,9 +14,11 @@ The way through:
   QA needs longer  the author's estimate is given again, up to 3 times; then stopped.
   stopped          one notice. The task is an ordinary needs_verification task for a person, and a
                    person's reply starts it again with a new count.
+  paused           (GH #343) no new QA run and no new helper. A run that already started goes on, and
+                   its pass waits (`passed` in the hold) until a person resumes the task.
 
 `qa_hold` is JSON: {state: waiting|retry|fixing|stopped, request_id, previous_id, failed, tries,
-reason, at}. `request_id` is the QA request this hold started: only its result counts. A held task
+reason, passed, at}. `request_id` is the QA request this hold started: only its result counts. A held task
 never completes on a missing or failed QA result, or on the result of any other request.
 
 A task that runs by itself always carries a person's words (`origin_of`): the task an agent works on,
@@ -32,7 +34,7 @@ from fastapi import HTTPException
 
 from portal_backend import project_defaults as pd
 from portal_backend import qa_store as qs
-from portal_backend import sql, task_intents, task_waits
+from portal_backend import sql, task_intents, task_pause, task_waits
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.database import db_cursor
 from portal_backend.events import publish_event
@@ -145,6 +147,33 @@ def asked_helpers(cur, tid: str) -> list[dict]:
     return [{"request_id": str(r["id"]), "title": (r["payload"] or "")[:120], "status": "requested"} for r in cur.fetchall()]
 
 
+def waits_for_resume(cur, req: dict) -> bool:
+    """An open helper ask of a paused task: accepting it is refused, so it wakes nobody until the resume."""
+    if req["type"] != "task" or req["status"] != "open" or not req.get("originating_task_id"):
+        return False
+    task = _task(cur, str(req["originating_task_id"]))
+    return task_pause.holds(task) and is_hands_free(task)
+
+
+def waiting_asks(cur, tid: str) -> list[dict]:
+    """The open helper asks of a paused task, locked. Read them before the task's own row is locked:
+    accepting an ask locks the ask and then the task, and the other way round the two could wait
+    for each other."""
+    if not is_hands_free(_task(cur, tid)):
+        return []
+    cur.execute("""SELECT id, created_at, expires_at FROM requests WHERE originating_task_id=%s AND type='task'
+                      AND status='open' AND expires_at IS NOT NULL ORDER BY id""" + sql.for_update(), (tid,))
+    return [dict(r) for r in cur.fetchall()]
+
+
+def give_time_back(cur, asks: list[dict], paused_at: Any) -> None:
+    """The time a task was paused does not count for its asks: nobody could accept them then."""
+    now = qs.now()
+    for ask in asks:
+        waited = now - max(_when(paused_at), _when(ask["created_at"]))
+        cur.execute("UPDATE requests SET expires_at=%s WHERE id=%s", (_when(ask["expires_at"]) + waited, str(ask["id"])))
+
+
 def can_give_up(cur, req: dict) -> bool:
     """An open task request that a task that runs by itself waits for: its agent may close it."""
     return bool(req["type"] == "task" and req["status"] == "open" and req.get("originating_task_id")
@@ -204,6 +233,7 @@ def _said_after(cur, task: dict) -> list[dict]:
 
 def _helps(cur, task: dict) -> dict:
     task = _task(cur, str(task["id"]), lock=True) or task
+    task_pause.refuse_if_paused(task, "A person paused your task, so it gets no new helper. Stop here: you are woken when it is resumed.")
     if task["status"] != "in_progress":
         raise HTTPException(409, {"code": "task_not_in_progress",
                                   "message": f"Your task is '{task['status']}', so it cannot get a helper. If a person's message changes the work, take it back first."})
@@ -421,10 +451,16 @@ def own_request(cur, task: dict) -> Optional[dict]:
 
 
 def bind_request(cur, tid: str, rid: str) -> None:
-    """Only this request's result counts for the held task from now on."""
+    """Only this request's result counts for the held task from now on. One at a time: a second
+    hand-off that raced the first is refused."""
+    from portal_backend import qa_handoff
+
     task = _task(cur, tid, lock=True)
     if not is_hands_free(task) or not waits_for_qa(task) or task["status"] != "needs_verification":
         raise HTTPException(409, "This task does not wait for QA any more.")
+    task_pause.refuse_if_paused(task, "A person paused this task. QA starts when it is resumed.")
+    if (own_request(cur, task) or {}).get("status") in qa_handoff.OPEN:
+        raise HTTPException(409, "QA already has this task.")
     hold = hold_of(task)
     _set_hold(cur, tid, {**hold, "request_id": rid, "previous_id": _last_request(hold)})
 
@@ -454,9 +490,12 @@ def _cancel_open_qa(cur, tid: str, why: str) -> None:
 
 
 def next_qa(cur, task: dict, agent_id: Optional[str]) -> Any:
-    """What sends this held task to QA: a callable, or None when its own request is still open."""
+    """What sends this held task to QA: a callable, or None when its own request is still open or a
+    person paused the task (`after_resume` sends it then)."""
     from portal_backend import qa_handoff
 
+    if task_pause.holds(task):
+        return None
     own_req = own_request(cur, task)
     if own_req and own_req["status"] in qa_handoff.OPEN:
         if own_req.get("qa_task_id"):
@@ -497,6 +536,8 @@ def _send(cid: str, who: dict, spec: dict, tid: str, latest: Optional[dict]) -> 
     try:
         qa_handoff.hand_off(cid, who, spec, source_task_id=tid, origin="reopen" if latest else "trigger", previous=latest)
     except HTTPException as e:
+        if task_pause.is_paused_refusal(e):
+            return  # paused a moment ago: the resume sends it
         said = e.detail.get("message") if isinstance(e.detail, dict) else str(e.detail)
         with db_cursor(readonly=True) as (_, cur):
             task = _task(cur, tid)
@@ -547,6 +588,8 @@ def requested_by_task(cur, req: dict) -> dict:
     if req.get("originating_task_id"):
         task = _task(cur, str(req["originating_task_id"]), lock=True)
         if is_hands_free(task):
+            task_pause.refuse_if_paused(task, "A person paused the task that asked for this. Leave the request open: you are woken for it "
+                                              "when the task is resumed.")
             if task["status"] != "in_progress":
                 raise HTTPException(409, {"code": "task_not_in_progress",
                                           "message": f"The task that asked for this is '{task['status']}' and no longer waits for it. Reject this request."})
@@ -625,9 +668,10 @@ def check_qa_task_done(cur, tid: str) -> None:
 def overdue(cur, cid: str) -> list[str]:
     """QA runs without a device session, by the time their worker really ran: past the estimate they get
     the next extension, one for each check; past the last one the request ends as blocked. Time with no
-    worker does not count. Returns the ended requests."""
+    worker does not count, and a paused QA task is not looked at. Returns the ended requests."""
     cur.execute("""SELECT q.* FROM qa_requests q WHERE q.container_id=%s AND q.time_plan IS NOT NULL AND q.status IN ('requested','running')
-                     AND q.qa_task_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM qa_sessions s WHERE s.request_id=q.id)""", (cid,))
+                     AND q.qa_task_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM qa_sessions s WHERE s.request_id=q.id)
+                     AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=q.qa_task_id AND t.paused_at IS NOT NULL)""", (cid,))
     ended = []
     for req in map(dict, cur.fetchall()):
         cur.execute("""SELECT started_at, ended_at FROM worker_runs WHERE task_id=%s
@@ -708,11 +752,59 @@ def qa_result(cur, req: dict, source: Optional[dict], result: dict) -> Optional[
             return {"retry": True, "why": why}
         stop(cur, source, f"QA could not check this work: {why}", failed=failed)
         return {"stopped": True}
+    if task_pause.holds(_task(cur, tid, lock=True)):
+        # GH #343: the pass is kept and looked at again on the resume, with what changed since.
+        _set_hold(cur, tid, {**hold, "state": WAITING, "passed": True})
+        _say(cur, source, "[Paused] QA passed. This task finishes when a person resumes it.")
+        return {"held": True}
     if task_intents.open_ones(cur, tid):
         _set_hold(cur, tid, {"state": FIXING, "failed": failed, "tries": 0, "previous_id": str(req["id"])})
         return {"reopen": True, "message": True}
     _complete(cur, source, req)
     return {"completed": True}
+
+
+def resumed(cur, tid: str) -> Optional[str]:
+    """A person resumed this task: a QA pass that waited is judged now, as if it came in now. In the
+    transaction of the resume. Returns the task's status after it."""
+    from portal_backend import qa_handoff
+
+    task = _task(cur, tid, lock=True)
+    if not task:
+        return None
+    req = own_request(cur, task) if hold_of(task).get("passed") else None
+    if req is None or not waits_for_qa(task) or not is_hands_free(task) or task["status"] != "needs_verification":
+        return task["status"]
+    hold = {k: v for k, v in hold_of(task).items() if k != "passed"}
+    _set_hold(cur, tid, hold)
+    task["qa_hold"] = hold
+    out = qa_result(cur, req, task, qs._json(req.get("result"), None) or {}) or {}
+    if out.get("reopen"):
+        qa_handoff._reopen(cur, req, task, "A person wrote on this task while it was paused.")
+    elif out.get("completed"):
+        qa_handoff.tell_people(cur, req, task)
+    after = _task(cur, tid)
+    return after["status"] if after else None
+
+
+def after_resume(tid: str) -> None:
+    """After the commit of a resume: QA that could not start while the task was paused. Never raises."""
+    from portal_backend import qa_handoff
+
+    try:
+        with db_cursor() as (conn, cur):
+            task = _task(cur, tid, lock=True)
+            if (not is_hands_free(task) or task_pause.holds(task) or not waits_for_qa(task)
+                    or task["status"] != "needs_verification"):
+                return
+            if (own_request(cur, task) or {}).get("status") in qa_handoff.OPEN:
+                return  # sent before the pause, maybe a moment ago; `recover` finds one that never got its QA task
+            _set_hold(cur, tid, {**hold_of(task), "state": RETRY})
+            conn.commit()
+    except Exception:  # noqa: BLE001 - the resume already happened; `recover` picks the task up
+        logger.exception("QA after the resume failed for task %s", tid)
+        return
+    follow_up(tid)
 
 
 def _not_proven(cur, req: dict, source: dict, result: dict) -> Optional[str]:
@@ -836,7 +928,7 @@ def follow_up(tid: str) -> None:
                 _set_hold(cur, tid, {**hold_of(task), "told": True})
                 conn.commit()
                 call = lambda: _tell(str(task["container_id"]), tid)  # noqa: E731
-            elif state == RETRY and is_hands_free(task):
+            elif state == RETRY and is_hands_free(task) and not task_pause.holds(task):
                 _set_hold(cur, tid, {**hold_of(task), "state": WAITING})
                 call = next_qa(cur, task, _submitter(cur, task)) or (lambda: None)
                 conn.commit()
@@ -954,7 +1046,7 @@ def verified(cur, task: dict, person_id: str, approve: bool, feedback: Optional[
 
 def sweep(cur, cid: Optional[str] = None) -> list[str]:
     """Held tasks with no QA request of their own on the way (the server stopped between two steps), and
-    stopped tasks whose people did not get their notice yet."""
+    stopped tasks whose people did not get their notice yet. A paused task starts no QA."""
     q = """SELECT t.* FROM tasks t WHERE t.qa_hold IS NOT NULL AND t.status='needs_verification'
              AND t.autonomy='on' AND t.autonomy_source IN ('project','person')"""
     args: tuple = ()
@@ -967,7 +1059,7 @@ def sweep(cur, cid: Optional[str] = None) -> list[str]:
         if hold.get("state") == STOPPED:
             if not hold.get("told"):
                 out.append(str(task["id"]))
-        else:
+        elif not task_pause.holds(task):
             own = own_request(cur, task) or {}
             if own.get("status") not in ("requested", "running") or not own.get("qa_task_id"):
                 out.append(str(task["id"]))

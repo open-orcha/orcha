@@ -74,7 +74,8 @@ def test_migration_042_exists_and_is_next_sequential():
     # 104 widens the conversation and task overrides with the three reply lengths.
     # 105 is reserved by open PR #486; 106 adds the project defaults for new tasks,
     # 107 the question mark on a thread post.
-    assert numbers[-1] == 107, f"107 must be the latest migration, saw {numbers[-1]:03d}"
+    # 108 lets a person pause one task or a whole workflow (tasks.paused_*, GH #343).
+    assert numbers[-1] == 108, f"108 must be the latest migration, saw {numbers[-1]:03d}"
 
 
 def test_agents_git_email_column_applied(db):

@@ -211,7 +211,7 @@ object WorkflowLogic {
     /** W22 mode change rule (web WorkflowSettings): a started workflow changes how work runs only while paused. */
     fun modeChangeReason(latest: WorkflowDetailDto, mode: String): String? =
         if (latest.launchEnabled && latest.status != "paused" && latest.executionMode != mode) {
-            "Pause new starts and wait for current turns before changing how work runs."
+            "Pause the workflow and wait for current turns before changing how work runs."
         } else null
 
     /** W22 field rule (web WorkflowSettings); turn allowance only on loop-capable (semantics v2) workflows. */
@@ -230,7 +230,7 @@ object WorkflowLogic {
 
     enum class MenuAction(val key: String, val label: String, val danger: Boolean = false) {
         Start("start", "Review start"),
-        Pause("pause", "Pause new starts"),
+        Pause("pause", "Pause workflow"),
         Resume("resume", "Resume workflow"),
         AddTasks("add_tasks", "Add new tasks…"),
         Import("import", "Add existing tasks…"),
