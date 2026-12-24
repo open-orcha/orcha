@@ -1424,16 +1424,16 @@ def after_resume(tid: str) -> None:
             stopped = bool(task["workflow_id"]) and cur.fetchone() is None
             conn.commit()
         decide: Optional[bool] = True
-        if task["status"] == "needs_verification":
+        if task["status"] not in hands_free.CLOSED:
             for one in waiting:
                 if one.get("triage_request_id"):
                     with db_cursor(readonly=True) as (_, cur):
                         req = load(cur, one["triage_request_id"])
                         conf = settings(cur, str(req["container_id"]))
                     _auto_triage(req, conf)
-            done = [one for one in waiting if one.get("agent_id")]
-            if done:  # finished more than once while paused: the last one counts
-                decide = _after_done(tid, done[-1]["agent_id"])
+        done = [one for one in waiting if one.get("agent_id")]
+        if done and task["status"] == "needs_verification":  # not sent back since; the last finish counts
+            decide = _after_done(tid, done[-1]["agent_id"])
         if decide is not False:
             _later(functools.partial(qa_run_tasks.consider, stopped=stopped), tid)
     except Exception:  # noqa: BLE001 - the resume already happened

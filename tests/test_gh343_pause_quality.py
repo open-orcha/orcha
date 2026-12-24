@@ -10,13 +10,15 @@ from fastapi.testclient import TestClient
 import main
 from orcha_cli import notifier_checkpoint, notifier_workflow
 from orcha_cli.llm_catalog import RETIRED_MODEL_IDS
-from portal_backend import sql
+from portal_backend import qa_handoff, sql
+from portal_backend.database import db_cursor
 from test_gh343_task_pause import pause, resume
 from test_qa_handoff_triage import finding
 from test_qa_run_tasks import (  # noqa: F401 (fixtures)
     done, finish, hand, inline, proved, qa_of, read, session, setting, task, team,
 )
 from test_qa_time_limits import timeout
+from test_workflows import create, prepare_and_start, setup_workflow  # noqa: F401 (fixture)
 
 
 async def paused(team, tid):
@@ -57,8 +59,6 @@ async def test_the_trigger_waits_for_the_resume_and_starts_once(team, db):
 
 
 async def test_ui_changes_wait_too(team, db, monkeypatch):
-    from portal_backend import qa_handoff
-
     monkeypatch.setattr(qa_handoff, "ui_touched", lambda cur, tid: True)
     await settings(team, trigger="ui_changes")
     tid = await task(team)
@@ -82,6 +82,23 @@ async def test_work_that_a_person_sent_back_while_paused_starts_nothing(team, db
     assert len(runs(db, tid)) == 1
 
 
+def test_a_workflow_resume_starts_the_qa_that_waited_after_its_commit(setup_workflow, monkeypatch):
+    cid, actor, worker, other_human, hooks, execute = setup_workflow
+    w = prepare_and_start(setup_workflow, create(setup_workflow, mode="parallel", count=2))
+    seen = []
+
+    def started(tid):
+        with db_cursor(readonly=True) as (_, cur):
+            cur.execute("SELECT paused_at FROM tasks WHERE id=%s", (tid,))
+            seen.append((tid, cur.fetchone()["paused_at"]))
+
+    monkeypatch.setattr(qa_handoff, "after_resume", started)
+    execute("pause", {}, w["id"])
+    assert seen == []
+    execute("resume", {}, w["id"])
+    assert sorted(seen) == sorted((t["id"], None) for t in w["tasks"])
+
+
 async def test_a_paused_task_cannot_be_sent_to_qa(team, db):
     tid = await task(team)
     await done(team, tid, team["dev"])
@@ -101,7 +118,6 @@ async def test_automatic_triage_waits_for_the_resume(team, db):
     await paused(team, tid)
     await finish(team, s)
     assert [r["kind"] for r in runs(db, tid)] == ["explore"]
-    db.execute("UPDATE tasks SET status='needs_verification' WHERE id=%s", (tid,))
     await resumed(team, tid)
     assert [r["kind"] for r in runs(db, tid)] == ["explore", "triage"]
 
