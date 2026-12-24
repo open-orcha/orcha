@@ -144,7 +144,10 @@ private struct WorkflowActionForm: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(sheet.title)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button("Close") { sheet.close() }.disabled(sheet.locked) }
+            ToolbarItem(placement: .topBarLeading) {
+                Button { sheet.close() } label: { Text("Close").foregroundStyle(sheet.locked ? p.muted : p.accent) }
+                    .disabled(sheet.locked)
+            }
         }
         .sheetStays(while: sheet.locked) { sheet.page.saves.say(WorkflowSaves.stillSaving) }
         .onChange(of: sheet.checkError ?? sheet.checkedNote) { _, text in

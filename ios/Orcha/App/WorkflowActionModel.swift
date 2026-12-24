@@ -13,9 +13,7 @@ final class WorkflowActionModel {
     var reason = "" { didSet { if reason.count > Self.textLimit { reason = String(reason.prefix(Self.textLimit)) } } }
     private(set) var checking = false
     private(set) var checkError: String?
-    /// The revision for which the last check passed. The change names it, so the server refuses the
-    /// change when the workflow is newer than what the person checked.
-    private(set) var checkedRevision: Int?
+    private var passed: (revision: Int, outdated: Int)?
 
     @ObservationIgnored private let key = WorkflowWrite.newKey()
 
@@ -41,6 +39,9 @@ final class WorkflowActionModel {
         return serverReason
     }
 
+    /// The revision for which the last check passed. The change names it, so the server refuses the
+    /// change when the workflow is newer than what the person checked. Then a new check is needed.
+    var checkedRevision: Int? { passed.flatMap { $0.outdated == saves.outdated ? $0.revision : nil } }
     var checked: Bool { checkedRevision != nil }
     var checkedNote: String? { checkedRevision.map { "Checked against revision \($0)." } }
 
@@ -53,12 +54,12 @@ final class WorkflowActionModel {
         guard canCheck else { return }
         checking = true
         checkError = nil
-        checkedRevision = nil
+        passed = nil
         await Task {
             do {
                 try await page.readForCheck()
                 checkError = serverReason
-                if checkError == nil { checkedRevision = page.detail?.revision }
+                if checkError == nil, let now = page.detail { passed = (now.revision, saves.outdated) }
             } catch {
                 checkError = WorkflowPageModel.message(error)
             }

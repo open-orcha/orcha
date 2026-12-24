@@ -23,6 +23,10 @@ final class WorkflowSaves {
     /// A short text over the page: what was saved, or why the sheet stays open.
     private(set) var notice: Notice?
 
+    /// How many changes the server refused because the workflow is newer than what the person
+    /// checked. A check from before such a refusal does not count any more.
+    private(set) var outdated = 0
+
     /// A save is on its way or unclear: nothing else can change.
     var busy: Bool {
         switch operation {
@@ -74,7 +78,7 @@ final class WorkflowSaves {
             do {
                 return .saved(try await api.sendWorkflowWrite(project.baseUrl, write, actor: actor), text)
             } catch let error as WorkflowApiError where !error.uncertain {
-                return .open(.refused(error.message))
+                return .refused(error)
             } catch {
                 // First the app looks for the saved result itself.
                 if let result = await receipt(write) { return .saved(result, text) }
@@ -123,6 +127,7 @@ final class WorkflowSaves {
 
     private enum Outcome {
         case saved(WorkflowDto, String)
+        case refused(WorkflowApiError)
         case open(Operation)
     }
 
@@ -134,6 +139,9 @@ final class WorkflowSaves {
             guard mine == session else { return }
             switch outcome {
             case let .open(next): operation = next
+            case let .refused(error):
+                operation = .refused(error.message)
+                if error.code == "revision_changed" { outdated += 1 }
             case let .saved(workflow, text):
                 count += 1
                 answers[workflow.id] = (count, workflow)
