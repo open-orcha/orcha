@@ -264,7 +264,7 @@ def _facts_for(row: Proc, fresh=False):
             if entry.startswith(prefix):
                 owner = entry[len(prefix):]
                 break
-        skip = _has_marker(argv) or _is_orcha_service(argv) or _is_android_device_tool(argv)
+        skip = _has_marker(argv) or _is_orcha_service(argv) or _is_shared_device_tool(argv)
     if owner is None and cached is not None:
         owner = cached[0]
     _facts[key] = (owner, skip, now)
@@ -286,10 +286,12 @@ def _is_orcha_service(argv):
     return False
 
 
-def _is_android_device_tool(argv):
-    """The ``adb`` server, an Android emulator or its network helper. All agents on this
-    computer share them, whoever started them first. Other ``adb`` commands (``adb logcat``)
-    are the worker's own."""
+def _is_shared_device_tool(argv):
+    """The ``adb`` server, an Android emulator with its network helper and crash reporters
+    (these detach from it), or the one ``idb_companion`` per iPhone simulator that every
+    ``idb`` user connects to. All agents on this computer share them, whoever started them
+    first. Other ``adb`` commands (``adb logcat``) and the ``idb_companion --grpc-port`` of a
+    QA session are the worker's own."""
     if not argv:
         return False
     name = os.path.basename(argv[0])
@@ -297,6 +299,10 @@ def _is_android_device_tool(argv):
         return "fork-server" in argv or "nodaemon" in argv
     if name == "emulator":
         return any(arg == "-avd" or arg.startswith("@") for arg in argv[1:])
+    if name == "crashpad_handler":
+        return os.path.basename(os.path.dirname(argv[0])) == "emulator"
+    if name == "idb_companion":
+        return "--grpc-domain-sock" in argv
     return name.startswith("qemu-system-") or name == "netsimd"
 
 
@@ -634,6 +640,22 @@ def cleanup(own, found, **kwargs):
     return acted, still_running
 
 
+def _end_runtime(own, grace_secs=3.0, kill_secs=3.0, poll_secs=0.05):
+    """Stop the agent CLI that outlived its parent process (``runtime``) before anything is
+    listed, so the helpers it keeps alive (MCP servers) can end with it."""
+    for sig, secs in ((signal.SIGTERM, grace_secs), (signal.SIGKILL, kill_secs)):
+        left = [(pid, start) for pid, start in own.runtime
+                if _signal_verified(pid, start, sig, own)]
+        deadline = time.monotonic() + secs
+        while left and time.monotonic() < deadline:
+            time.sleep(poll_secs)
+            rows = {pid: process(pid) for pid, _start in left}
+            left = [(pid, start) for pid, start in left
+                    if rows[pid] and not rows[pid].zombie and rows[pid].start == start]
+        if not left:
+            return
+
+
 def sweep(own, settle_secs=2.0, **kwargs):
     """Find what outlived the worker, stop it, and say what really happened.
 
@@ -644,6 +666,7 @@ def sweep(own, settle_secs=2.0, **kwargs):
     still shutting down (for example MCP servers) are not reported."""
     if own is None:
         return [], []
+    _end_runtime(own.refresh())
     found = own.refresh().live()
     if found and settle_secs:
         time.sleep(settle_secs)
@@ -721,17 +744,29 @@ def retain_history(api_base, worker, services, status, exit_code, diff, kill_rea
     return True
 
 
-def _retain_note(api_base, services, task_id, body, key, waking=False):
+def _retain_note(api_base, services, task_id, body, key, waking=False, window=None):
     now = time.time()
     _outbox[("note", key)] = {
         "kind": "note", "api_base": api_base, "services": services, "created": now,
         "url": f"{api_base}/api/tasks/{task_id}/messages", "body": body,
-        "task_id": str(task_id), "waking": bool(waking),
+        "task_id": str(task_id), "waking": bool(waking), "window": window,
     }
 
 
 def _acknowledged(response):
     return bool(response and (response.get("message_id") or response.get("suppressed")))
+
+
+def _woke_nobody(response):
+    """True only when the server says so (a task that waits for a check, or has no agent). A
+    repeated or older reply does not carry the count, and then the wake may have happened."""
+    return bool(response) and response.get("notified") == 0
+
+
+def _close_window(task_id, opened):
+    """Give the task its wake back, unless a different note opened the window meanwhile."""
+    if opened is not None and _last_wake.get(task_id) == opened:
+        del _last_wake[task_id]
 
 
 def flush(services, now=None):
@@ -753,7 +788,9 @@ def flush(services, now=None):
             else:
                 response = services._post_json(item["url"], item["body"])
                 done = _acknowledged(response)
-                if done and item.get("waking") and response.get("message_id"):
+                if done and item.get("waking") and _woke_nobody(response):
+                    _close_window(item["task_id"], item.get("window"))
+                elif done and item.get("waking") and response.get("message_id"):
                     # Review round 14: a late delivery may have woken the task just now, so
                     # the wake window runs from here (never shorter than one already open).
                     task = item["task_id"]
@@ -860,7 +897,7 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
     a command is ``still_running``, no managed record fences it, so the note never tells
     anyone to start it again: the next worker must first confirm it has ended. Repeats inside
     ``WAKE_WINDOW_SECS`` are quiet system notices, so a worker that keeps doing this cannot
-    wake itself in a loop. Returns True when the note was a waking one."""
+    wake itself in a loop. Returns True when the note woke the task."""
     task_id = (worker.get("respawn_ctx") or {}).get("task_id")
     if not (task_id and found):
         return False
@@ -921,13 +958,18 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
         _last_wake[str(task_id)] = now
     response = services._post_json(f"{api_base}/api/tasks/{task_id}/messages", body)
     acknowledged = _acknowledged(response)
+    if waking and _woke_nobody(response):
+        # Review round 16: nobody was woken, so the next note may still wake the task.
+        _close_window(str(task_id), now)
     if not acknowledged:
         # Review round 13: an undelivered note goes to the outbox, which retries the same
         # note (same body, same key) after this worker is retired or replaced, and
         # whether or not run history was saved meanwhile.
-        _retain_note(api_base, services, task_id, body, key, waking=waking)
+        _retain_note(api_base, services, task_id, body, key, waking=waking,
+                     window=now if waking else None)
     # Review round 12/13: commands count as reported once the server acknowledged the note
     # (or deliberately suppressed it on a closed task), or once the outbox owns its retry.
     worker["bg_reported_pids"] = sorted(
         set(worker.get("bg_reported_pids") or ()) | _pid_set(found))
-    return bool(waking and response and response.get("message_id"))
+    return bool(waking and response and response.get("message_id")
+                and not _woke_nobody(response))

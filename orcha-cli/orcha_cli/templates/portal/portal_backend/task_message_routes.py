@@ -271,6 +271,7 @@ def post_message(tid: str, body: TaskMessage, request: Request):
         "message_id": mid,
         "task_id": tid,
         "plan_auto_approved": plan_auto_approved,
+        "notified": notified,
     }
 
 

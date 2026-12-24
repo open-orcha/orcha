@@ -1844,6 +1844,23 @@ async def test_waking_note_never_starts_an_agent_on_handed_over_work(
     assert _messages_and_wakes(db, tid, aid) == (1, wakes)
 
 
+@pytest.mark.parametrize("mode", ["ok", "before"])
+async def test_a_note_that_wakes_nobody_does_not_use_the_wake(make_agent, make_task, db, mode):
+    """Review round 16 (3): a note on a handed-over task wakes nobody. When a person sends the
+    task back, the next note must still wake it, also when the first came from the outbox."""
+    aid, tid = await _assigned_task(make_agent, make_task)
+    db.execute("UPDATE tasks SET status='needs_verification', result=%s WHERE id=%s",
+               (json.dumps({"by_agent_id": aid, "result": "done"}), tid))
+    transport = _ApiTransport(mode)
+    assert not bg.report("http://test", _run(tid), [{"pid": 500, "name": "sleep"}], transport)
+    bg.flush(transport)
+    assert _messages_and_wakes(db, tid, aid) == (1, 0)
+    db.execute("UPDATE tasks SET status='in_progress' WHERE id=%s", (tid,))
+    assert bg.report("http://test", _run(tid), [{"pid": 501, "name": "pytest"}], transport)
+    bg.report("http://test", _run(tid), [{"pid": 502, "name": "pytest"}], transport)
+    assert _messages_and_wakes(db, tid, aid) == (3, 1)
+
+
 # ---- risks from newer main: shared device tools, Orcha's own services, Gemini workers -------
 
 @pytest.mark.parametrize("argv,shared", [
@@ -1855,6 +1872,11 @@ async def test_waking_note_never_starts_an_agent_on_handed_over_work(
     (["./emulator", "rom.bin"], False),
     (["/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless", "-avd", "Pixel_7"], True),
     (["/sdk/emulator/netsimd", "--host-dns=192.0.2.1"], True),
+    (["/sdk/emulator/crashpad_handler", "--no-rate-limit"], True),
+    (["/app/Frameworks/crashpad_handler", "--no-rate-limit"], False),
+    (["/opt/homebrew/bin/idb_companion", "--udid", "U", "--grpc-domain-sock",
+      "/tmp/idb/U_companion.sock"], True),
+    (["idb_companion", "--udid", "U", "--grpc-port", "10882"], False),
     (["python3", "-m", "orcha_cli", "serve", "--project-dir", "/p"], True),
     (["python3", "/bin/orcha", "notifier", "--quiet"], True),
     (["python3", "/bin/orcha", "terminal-bridge", "--quiet"], True),
@@ -1943,6 +1965,58 @@ def test_gemini_cli_child_is_the_worker_not_a_background_command(tmp_path, with_
         assert _wait_gone(child) and (not command or _wait_gone(command))
     finally:
         for pid in (child, command):
+            if pid:
+                _kill(pid)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@pytest.mark.parametrize("ending", ["forced", "forced_ignores_sigterm", "bridge_dies"])
+def test_helper_of_an_orphaned_gemini_cli_is_not_a_background_command(tmp_path, ending):
+    """Review round 16 (2): an MCP server ends when its client closes the pipe. The CLI that
+    lost its parent is therefore stopped first, and its helper is not reported."""
+    from orcha_cli import agy_bridge
+    from orcha_cli import notifier_reaper_completion as completion
+    from orcha_cli.notifier_process import _kill_worker
+    pids, cli_file = tmp_path / "pids", tmp_path / "agy"
+    ignore = "signal.signal(signal.SIGTERM, signal.SIG_IGN)" if "ignores" in ending else ""
+    cli_file.write_text(
+        f"#!{sys.executable}\n"
+        "import os,pathlib,signal,subprocess,sys,time\n"
+        f"{ignore}\n"
+        "h = subprocess.Popen([sys.executable,'-c','import sys; sys.stdin.read()'],"
+        " stdin=subprocess.PIPE).pid\n"
+        f"t = pathlib.Path({str(pids)!r} + '.new')\n"
+        "t.write_text(f'{os.getpid()} {h}')\n"
+        f"t.rename({str(pids)!r})\n"
+        "time.sleep(60)\n")
+    cli_file.chmod(0o755)
+    owner = bg.new_owner_value()
+    argv = [sys.executable, "-I", agy_bridge.__file__, "--", str(cli_file), "-p",
+            "Fix the thing now", "--output-format", "stream-json"]
+    proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, start_new_session=True,
+                            env={**os.environ, bg.OWNER_ENV: owner})
+    proc._orcha_bg_owner = owner
+    child = helper = None
+    try:
+        deadline = time.time() + 10
+        while not pids.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        child, helper = (int(x) for x in pids.read_text().split())
+        bg._facts.clear()
+        own = bg.track({"proc": proc}, max_age=0)
+        assert child in own.owned and helper in own.owned
+        if ending == "bridge_dies":
+            proc.kill()
+            proc.wait()
+            result = completion._stray_background(proc, known=own)
+        else:
+            result = _kill_worker(proc, graceful=True, grace_secs=0.5)
+        assert tuple(result) == ([], [])
+        assert _wait_gone(child) and _wait_gone(helper)
+    finally:
+        for pid in (child, helper):
             if pid:
                 _kill(pid)
         if proc.poll() is None:
