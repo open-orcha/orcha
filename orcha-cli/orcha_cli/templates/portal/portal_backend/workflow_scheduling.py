@@ -254,7 +254,11 @@ def _base_blockers(
     )
     if gate:
         add("gate_required", gate)
-    if source_kind == "worker":
+    own_way = workflow_steps.turn_free_reason(task, workflow)
+    if source_kind == "worker" and own_way:
+        # Never a worker's turn, also when an agent was put on the step by an older path.
+        add("no_worker_step", own_way)
+    elif source_kind == "worker":
         gate = availability.get(
             task["id"],
             {"available": False, "reason": "Worker availability has not been checked."},
@@ -356,6 +360,8 @@ def task_display(
     true when any attempt of this task was released without stop
     confirmation, which keeps the inspector warning permanently.
     """
+    from portal_backend import workflow_steps
+
     names = names or {}
     now = _time(now) or datetime.now(timezone.utc)
     gate_labels = {
@@ -381,7 +387,9 @@ def task_display(
                 if waiting_on
                 else "Waiting for prerequisites"
             ),
-            "ready": "Waiting for its turn",
+            "ready": workflow_steps.WAITING_LABEL.get(
+                workflow_steps.kind_of(task), "Waiting for its turn"
+            ),
             "in_progress": "Running",
             "needs_verification": "Awaiting review",
         }.get(task["status"], "Draft"),

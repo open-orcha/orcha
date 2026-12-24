@@ -857,6 +857,11 @@ class WorkflowService:
                     "open",
                     first(
                         (bool(handoff_review) and not human, "human_approval_required"),
+                        (
+                            workflow_steps.no_worker(task)
+                            and not (human and workflow_steps.settles(w, task, me)),
+                            "workflow_owner_required",
+                        ),
                         (task["status"] != "needs_verification", "not_awaiting_review"),
                         (
                             not verification_turn
@@ -2729,8 +2734,10 @@ class WorkflowService:
         # `qa_final_decision` never comes from a client: AcceptTask forbids extra fields, and only
         # qa_run_tasks sends it. What needs a person's own eyes stays with a person under it too.
         decided = b.get("qa_final_decision")
-        if p["kind"] != "human" and workflow_steps.no_worker(t):
-            conflict("person_step", "Only a person completes this step.", status=403)
+        if workflow_steps.no_worker(t):
+            if p["kind"] != "human":
+                conflict("person_step", "Only a person completes this step.", status=403)
+            workflow_steps.require_step_person(w, t, p)
         if h and (p['kind'] != 'human' or decided):
             conflict('human_approval_required', 'A person verifies the finished review loop.', status=403)
         e = self.live_turn(tid, lock=True) or acceptance_turn(self, t)
@@ -2814,6 +2821,8 @@ class WorkflowService:
         # `qa_rollup` never comes from a client: OutcomeReport forbids extra fields, and only
         # qa_handoff calls this with it. A QA step's outcome is what its verdicts say.
         rollup = b.get("qa_rollup") is True
+        if p["kind"] == "human" and workflow_steps.no_worker(t):
+            workflow_steps.require_step_person(w, t, p)
         if p["kind"] != "human" and not rollup:
             if routing.qa_spec(t):
                 conflict(

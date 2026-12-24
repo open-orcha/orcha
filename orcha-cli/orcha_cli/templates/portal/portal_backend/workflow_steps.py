@@ -192,6 +192,25 @@ def turn_free(task, workflow) -> bool:
     return no_worker(task) or bool(workflow.get("dry_run"))
 
 
+WAITING_LABEL = {
+    "person": "Waiting for a person",
+    "gate": "Waiting for a go or no-go",
+    "watch": "Watching an outside status",
+}
+
+
+def turn_free_reason(task, workflow) -> str | None:
+    """Why no worker takes this step, in words for every screen, or None for a worker's step."""
+    kind = kind_of(task)
+    if kind in WAITING_LABEL:
+        return {
+            "person": "A person does this step.",
+            "gate": "A person gives the go or no-go for this step.",
+            "watch": "This step watches an outside status.",
+        }[kind]
+    return "No agent works in a dry run." if workflow.get("dry_run") else None
+
+
 def irreversible_blocker(task, tasks, dependencies, accepted) -> str | None:
     """§4.8: an irreversible step starts only after a gate of THIS run said go. A gate's
     acceptance is per work revision, so a send-back or a new round never carries one over."""
@@ -296,10 +315,15 @@ def finish(svc, w, tid, actor, *, outcome: str | None, narrative: str, note: str
 GATE_OUTCOME = {"go": "go", "no_go": "no_go"}
 
 
+def settles(w, task, person_id) -> bool:
+    """The step's own person or the workflow owner."""
+    owner_id = str(w["owner_human_id"])
+    return str(person_id) in {owner_id, str((spec_of(task) or {}).get("person_id") or owner_id)}
+
+
 def require_step_person(w, task, person) -> None:
     """Only the step's own person or the workflow owner settles a person, gate or watch step."""
-    owner_id = str(w["owner_human_id"])
-    if str(person["id"]) not in {owner_id, str((spec_of(task) or {}).get("person_id") or owner_id)}:
+    if not settles(w, task, person["id"]):
         conflict("person_step_owner", "This step belongs to someone else.", status=403)
 
 

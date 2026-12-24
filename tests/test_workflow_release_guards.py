@@ -420,3 +420,53 @@ async def test_a_person_step_is_prepared_without_an_agent(client):
     run("UPDATE tasks SET preparation_state='draft' WHERE id=%s", task["id"])
     out = await p.call("POST", f"/api/tasks/{task['id']}/prepare", mutation(w, expected_work_revision=task["work_revision"]))
     assert out["tasks"][0]["preparation_state"] == "prepared"
+
+
+SHIP = {"client_key": "ship", "title": "Ship it", "definition_of_done": "Shipped", "depends_on": ["go"],
+        "step": {"kind": "agent", "irreversible": True}}
+
+
+@pytest.mark.asyncio
+async def test_no_ordinary_task_action_passes_a_gate(client):
+    """The phone apps and the task page have assign, outside result and accept, not the gate's own decision."""
+    from portal_backend.workflow_integration import IntegratedWorkflowHooks
+    from portal_backend.workflow_service import WorkflowActor, WorkflowService
+
+    p = Project(client)
+    _, member = person(p, "member")
+    w = await p.call("POST", f"/api/containers/{p.cid}/workflows", {
+        "title": "Go", "goal": "Go", "idempotency_key": uid(), "semantics_version": 2,
+        "tasks": [GATE, {**SHIP, "assignee_id": p.eng}]}, 201)
+    w = await p.call("POST", f"/api/workflows/{w['id']}/launch", mutation(w))
+    wid, go = w["id"], by_key(w)["go"]
+    assert go["display_state"]["label"] == "Waiting for a go or no-go"
+    assert [b["code"] for b in go["blockers"]] == ["no_worker_step"]  # not "Choose an available assignee."
+
+    await p.call("POST", f"/api/tasks/{go['id']}/assign", {"agent_id": p.eng, "actor_agent_id": p.owner}, 422)
+    run("INSERT INTO agent_tasks(agent_id,task_id,assignment_status) VALUES (%s,%s,'assigned')", p.eng, go["id"])
+    assert not by_key(await p.call("GET", f"/api/workflows/{wid}"))["go"]["can_start"]  # no turn, however it got there
+
+    await p.call("POST", f"/api/tasks/{go['id']}/external-result", mutation(
+        w, expected_work_revision=go["work_revision"],
+        evidence={"narrative": "Looks fine", "task_revisions": {}, "evidence_sets": []}))
+    with db_cursor() as (_, cur):
+        WorkflowService(cur, IntegratedWorkflowHooks()).reserve_turn(go["id"], WorkflowActor(p.owner, True))
+
+    async def accept(headers, expect):
+        w = await p.call("GET", f"/api/workflows/{wid}", headers=headers)
+        task = by_key(w)["go"]
+        may = next(a for a in task["available_actions"] if a["action"] == "accept")
+        with db_cursor() as (_, cur):
+            sid = one("SELECT current_evidence_set_id AS id FROM workflow_executions WHERE task_id=%s", go["id"])["id"]
+            items = steps._evidence_items(cur, str(sid))
+        await p.call("POST", f"/api/tasks/{go['id']}/accept", mutation(
+            w, expected_work_revision=task["work_revision"],
+            evidence={"evidence_set_id": str(sid), "items": items}), expect, headers)
+        return may
+
+    may = await accept(member, 403)
+    assert not may["enabled"] and may["reason"] == "workflow_owner_required"
+    assert (await accept(p.headers, 200))["enabled"]
+    after = by_key(await p.call("GET", f"/api/workflows/{wid}"))
+    assert after["go"]["awaiting_loop_decision"] == "missing_outcome"  # accepted is not "go": the owner still chooses
+    assert not after["ship"]["can_start"]
