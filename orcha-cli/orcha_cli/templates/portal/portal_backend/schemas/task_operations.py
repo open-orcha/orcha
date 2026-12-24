@@ -12,6 +12,7 @@ from portal_backend.limits import MAX_FEEDBACK_LEN, MAX_PAYLOAD_LEN
 class TaskMessage(BaseModel):
     system_notice: bool = Field(default=False, description="Non-waking, deduplicated system status; anonymous daemon only.")
     system_notice_key: Optional[UUID] = Field(default=None, description="Stable task-scoped retry key for an anonymous system notice; never authorizes a plan or action.")
+    wake_notice_key: Optional[UUID] = Field(default=None, description="Stable task-scoped retry key for an anonymous daemon note that wakes assignees: a retry with the same key and content returns the first message and wakes nobody again; never authorizes a plan or action.")
     author_agent_id: Optional[str] = None
     body: str = Field(..., max_length=MAX_PAYLOAD_LEN)
     asks_person: Optional[bool] = Field(
@@ -151,3 +152,44 @@ class TaskCancel(BaseModel):
         description="UUID of the actor (human or AI orchestrator may cancel any non-root task)",
     )
     reason: Optional[str] = Field(default=None, max_length=MAX_FEEDBACK_LEN)
+
+
+class TaskPauseUpdate(BaseModel):
+    """A person pauses or resumes one task (GH #343). Agents cannot."""
+
+    actor_agent_id: Optional[str] = Field(
+        default=None,
+        description="Human UUID fallback when verified proxy identity is unavailable",
+    )
+    reason: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Why the task is paused; shown on the badge. Ignored on resume.",
+    )
+
+
+class TaskPauseState(BaseModel):
+    """Whether a person has paused a task. Status is unchanged while paused."""
+
+    task_id: str
+    paused: bool
+    paused_at: Optional[datetime] = None
+    paused_by: Optional[str] = None
+    paused_by_alias: Optional[str] = None
+    reason: Optional[str] = None
+    via_workflow: bool = Field(
+        default=False,
+        description="True when the pause came from pausing the task's workflow",
+    )
+
+
+class TaskPauseResult(TaskPauseState):
+    changed: bool
+    stopped_runs: list[str] = Field(
+        default_factory=list,
+        description="Runs on this task asked to stop and save their work (pause only)",
+    )
+    woken_agent_ids: list[str] = Field(
+        default_factory=list,
+        description="Assigned agents woken to pick the task back up (resume only)",
+    )

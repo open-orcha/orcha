@@ -136,6 +136,8 @@ def execution_refusal(cur, run, task, job, monitor):
         return 'unsupported_continuation'
     if run['stop_requested_at']:
         return 'explicit_stop'
+    if task.get('paused_at') is not None:
+        return 'task_paused'  # GH #343
     if (task_completion_blockers(task) or task.get('human_hold_by') or task.get('awaiting_loop_decision')
             or task['work_revision'] != monitor['work_revision']):
         return 'task_unavailable'
@@ -251,7 +253,8 @@ def completion_eligible(cur, aid, reason, *, locked=False):
     if (not task or not job or not monitor or str(job['task_id']) != str(task['id'])
             or str(monitor['agent_id']) != str(aid) or monitor['suppress_wake']
             or task['work_revision'] != reason.work_revision or monitor['work_revision'] != reason.work_revision
-            or task_completion_blockers(task) or task.get('human_hold_by') or task.get('awaiting_loop_decision')):
+            or task_completion_blockers(task) or task.get('human_hold_by') or task.get('awaiting_loop_decision')
+            or task.get('paused_at')):
         return False
     source = one(cur, 'SELECT stop_requested_at FROM worker_runs WHERE run_id=%s', (monitor['launch_run_id'],))
     policy = one(cur, '''SELECT a.terminated_at,c.status,c.wakes_enabled,r.wake_enabled
@@ -334,7 +337,7 @@ the attempt spent.
 
 def select_completion(cur, aid):
     from portal_backend.schemas.job_monitors import CompletionReason
-    cur.execute('''SELECT j.task_id,m.*,o.revision,o.attempts FROM managed_job_monitors m
+    cur.execute('''SELECT j.task_id,m.*,o.revision,o.attempts,o.state AS outcome_state FROM managed_job_monitors m
         JOIN managed_jobs j ON j.job_id=m.job_id JOIN managed_job_outcomes o
         ON o.job_id=m.job_id AND o.revision=m.outcome_revision WHERE m.agent_id=%s
         AND m.suppress_wake=false AND o.handled_at IS NULL AND o.attempts<3
@@ -342,7 +345,8 @@ def select_completion(cur, aid):
     for row in cur.fetchall():
         reason = CompletionReason(task_id=row['task_id'], agent_id=aid, work_revision=row['work_revision'],
             job_id=row['job_id'], outcome_revision=row['revision'],
-            operation_id=uuid5(UUID(str(row['job_id'])), f"completion:{row['revision']}:{row['attempts']}"))
+            operation_id=uuid5(UUID(str(row['job_id'])), f"completion:{row['revision']}:{row['attempts']}"),
+            outcome_state=row['outcome_state'], outcome_attempt=(row['attempts'] or 0) + 1)
         if completion_eligible(cur, aid, reason):
             return reason
     return None

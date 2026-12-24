@@ -11,7 +11,7 @@ extension WorkflowUx {
         var label: String {
             switch self {
             case .start: "Review start"
-            case .pause: "Pause new starts"
+            case .pause: "Pause workflow"
             case .resume: "Resume workflow"
             case .hide: "Hide workflow"
             case .restore: "Restore workflow"
@@ -33,8 +33,8 @@ extension WorkflowUx {
         var about: String {
             switch self {
             case .start: "Review start releases the prepared tasks below. Dependencies, holds and task autonomy still apply; nothing else starts."
-            case .pause: "No new tasks start while paused. Running work continues and is not stopped."
-            case .resume: "New starts are allowed again. Holds, dependencies and owner decisions stay in place."
+            case .pause: "Every task in this workflow is paused. A running task is asked to stop and save its work, and no task starts or continues until you resume."
+            case .resume: "Tasks paused with this workflow go on. A task that someone paused on its own stays paused. Holds, dependencies and owner decisions stay in place."
             case .hide: "Hidden workflows leave the main list. Nothing is deleted; you can restore it from Hidden workflows."
             case .restore: "Restore puts this workflow back in the main list."
             case .cancel: "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone."

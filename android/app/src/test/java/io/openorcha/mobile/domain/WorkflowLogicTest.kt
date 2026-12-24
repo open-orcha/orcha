@@ -90,7 +90,7 @@ class WorkflowLogicTest {
     @Test fun modeChangeNeedsPauseOnceStarted() {
         val running = WorkflowDetailDto(launchEnabled = true, status = "active", executionMode = "serial")
         assertEquals(
-            "Pause new starts and wait for current turns before changing how work runs.",
+            "Pause the workflow and wait for current turns before changing how work runs.",
             WorkflowLogic.modeChangeReason(running, "parallel"),
         )
         assertNull(WorkflowLogic.modeChangeReason(running, "serial"))

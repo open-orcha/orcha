@@ -46,6 +46,7 @@ User arguments: `$ARGUMENTS`
      -d '{"agent_id": "<agent_id>", "result": "<result>"}'
    ```
    Response: `{"task_id": "...", "status": "needs_verification"}`
+   With `"waits_for": "resume"` a person paused this task: your result is saved, and the task completes by itself when it is resumed. Stop here.
 
    **A task that runs by itself** (your instructions carry the section "This task runs by itself"): also send `"qa_minutes": <n>` and `"qa_minutes_why": "<time to start it + time for each line + time for the evidence>"`. The response then says `"waits_for": "qa"`: QA tests the work next, and no person has to verify it. A **409** names what is still open: `helpers_open` (stop, you are woken when a helper ends), `person_message_open` (handle each message first), `qa_estimate_required`, or `qa_time_extended` (a QA task that got more time: go on with the lines that have no verdict).
 
