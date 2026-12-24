@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException, Request
 
+from portal_backend import workflow_steps
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -61,6 +62,12 @@ def assign_task(tid: str, body: AssignTask, request: Request):
             raise HTTPException(
                 409, "the root task cannot be assigned — only the human verifies it"
             )
+        if t["workflow_id"]:
+            cur.execute("SELECT step_spec FROM tasks WHERE id=%s", (tid,))
+            if workflow_steps.no_worker(cur.fetchone()):
+                raise HTTPException(
+                    422, "a person, gate or watch step of a workflow takes no agent"
+                )
         # Terminal states — including 'cancelled' (cancel_task sets it; verify_task refuses it).
         # Assignment must NOT resurrect a finished/cancelled task back to ready/pending. [review P1]
         if t["status"] in ("completed", "needs_verification", "cancelled"):
