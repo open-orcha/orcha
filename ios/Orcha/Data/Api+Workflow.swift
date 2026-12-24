@@ -42,10 +42,11 @@ extension OrchaApiClient {
         try await workflowGet(base, "/api/containers/\(cid)/workflows/capability", actor: actor)
     }
 
+    /// `visibility` "hidden" gives the hidden workflows; without it the server leaves them out.
     func workflows(_ base: String, _ cid: String, actor: String?, status: String?, cursor: String?,
-                   limit: Int = 50) async throws -> WorkflowListDto {
+                   visibility: String? = nil, limit: Int = 50) async throws -> WorkflowListDto {
         try await workflowGet(base, "/api/containers/\(cid)/workflows" + query([
-            "status": status, "cursor": cursor, "limit": String(limit),
+            "status": status, "cursor": cursor, "visibility": visibility, "limit": String(limit),
         ]), actor: actor)
     }
 
@@ -77,6 +78,18 @@ extension OrchaApiClient {
         let found: WorkflowTaskSearchDto = try await workflowGet(
             base, "/api/containers/\(cid)/workflow-task-search" + query(["query": "", "selected": tid, "limit": "5"]), actor: actor)
         return found.selected.first { $0.id == tid }?.workflowId
+    }
+
+    /// `check` is "start-check" or "cancellation-check". Without `tasks` the server takes every prepared task.
+    func workflowImpact(_ base: String, _ wid: String, _ check: String, tasks: [String] = [],
+                        actor: String?) async throws -> WorkflowImpactAnswerDto {
+        let ids = tasks.map { query(["task_ids": $0]).dropFirst() }
+        return try await workflowGet(base, "/api/workflows/\(wid)/\(check)"
+            + (ids.isEmpty ? "" : "?" + ids.joined(separator: "&")), actor: actor)
+    }
+
+    func workflowVisibility(_ base: String, _ wid: String, actor: String?) async throws -> WorkflowVisibilityDto {
+        try await workflowGet(base, "/api/workflows/\(wid)/visibility-check", actor: actor)
     }
 
     /// Sends one change; the server answers with the whole workflow after it.

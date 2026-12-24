@@ -1,13 +1,12 @@
 import Foundation
 import Observation
 
-/// One open action sheet (Android: `WorkflowActionSheet` and `WorkflowMenuSheet`). The person
-/// checks the action against the newest workflow, then confirms it. Every try of one sheet has the
-/// same key, so the server saves the change only one time.
+/// One open action sheet (Android: `WorkflowActionSheet`). The person checks the action against the
+/// newest workflow, then confirms it. Every try of one sheet has the same key, so the server saves
+/// the change only one time. Each kind of action says what it checks and what it sends.
 @MainActor
 @Observable
-final class WorkflowActionModel {
-    let action: WorkflowUx.MenuAction
+class WorkflowActionModel {
     let page: WorkflowPageModel
 
     var reason = "" {
@@ -18,19 +17,43 @@ final class WorkflowActionModel {
     }
     private(set) var checking = false
     private(set) var checkError: String?
-    private var passed: (revision: Int, outdated: Int)?
+    /// What the last check passed for. The change names its revision, so the server refuses the change
+    /// when the workflow is newer than what the person checked. Then a new check is needed.
+    private var passed: (revision: Int, inputs: Set<String>?, outdated: Int)?
 
     @ObservationIgnored private let key = WorkflowWrite.newKey()
 
     /// The server counts code points: one flag or family emoji is more than one.
     static let textLimit = 4000
 
-    init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel) {
-        self.action = action
-        self.page = page
-    }
+    init(page: WorkflowPageModel) { self.page = page }
 
-    var title: String { action.label }
+    // MARK: what each action says
+
+    var title: String { "" }
+    var about: String { "" }
+    /// It asks a second time before it sends the change.
+    var danger: Bool { false }
+    /// The name of the reason field, or nil when the action has none.
+    var reasonLabel: String? { nil }
+    /// What the check depends on: another choice needs a new check.
+    var inputs: Set<String>? { nil }
+    /// Why the server does not allow the action now, or nil.
+    var serverReason: String? { nil }
+    /// Why the fields are not complete, or nil.
+    var fieldsHint: String? { nil }
+    /// The check: why the action is not possible, and the revision that the answer is for.
+    func ask() async throws -> (problem: String?, revision: Int) { (nil, 0) }
+    func write(revision: Int, key: String) -> WorkflowWrite? { nil }
+    var notice: WorkflowSaves.Message { .init("\(title) saved") }
+    /// The page closes too after the save.
+    var closesPage: Bool { false }
+
+    static let fillIn = "Fill in the fields above, then check again."
+
+    // MARK: check, then confirm
+
+    var hasReason: Bool { !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var saves: WorkflowSaves { page.saves }
 
     /// The sheet stays open while its save is on its way or unclear.
@@ -42,30 +65,23 @@ final class WorkflowActionModel {
     var hint: String? {
         if page.stale { return "Refresh the workflow before making changes." }
         if !checked { return "Run the check first." }
-        return serverReason
+        return serverReason ?? fieldsHint
     }
 
-    /// The revision for which the last check passed. The change names it, so the server refuses the
-    /// change when the workflow is newer than what the person checked. Then a new check is needed.
-    var checkedRevision: Int? { passed.flatMap { $0.outdated == saves.outdated ? $0.revision : nil } }
-    var checked: Bool { checkedRevision != nil }
-    var checkedNote: String? { checkedRevision.map { "Checked against revision \($0)." } }
+    var checked: Bool { passed.map { $0.inputs == inputs && $0.outdated == saves.outdated } ?? false }
+    var checkedNote: String? { checked ? passed.map { "Checked against revision \($0.revision)." } : nil }
 
-    private var serverReason: String? {
-        page.detail.flatMap { WorkflowUx.menuReason($0, action, hasHuman: page.hasHuman) }
-    }
-
-    /// Reads the workflow again and asks if the action is still possible.
     func check() async {
         guard canCheck else { return }
         checking = true
         checkError = nil
         passed = nil
+        let asked = inputs
         await Task {
             do {
-                try await page.readForCheck()
-                checkError = serverReason
-                if checkError == nil, let now = page.detail { passed = (now.revision, saves.outdated) }
+                let answer = try await ask()
+                checkError = answer.problem
+                if answer.problem == nil { passed = (answer.revision, asked, saves.outdated) }
             } catch {
                 checkError = WorkflowPageModel.message(error)
             }
@@ -73,11 +89,115 @@ final class WorkflowActionModel {
         checking = false
     }
 
-    func confirm() {
-        guard canConfirm, let revision = checkedRevision else { return }
-        saves.send(.workflow(page.id, action.rawValue, revision: revision, key: key, reason: reason),
-                   label: title, notice: "\(title) saved") { [self] in close() }
+    /// `leave` closes the page, for an action that takes the workflow out of the list.
+    func confirm(leave: @escaping @MainActor () -> Void = {}) {
+        guard canConfirm, let passed, let write = write(revision: passed.revision, key: key) else { return }
+        saves.send(write, label: title, notice: notice) { [self] in
+            close()
+            if closesPage { leave() }
+        }
     }
 
     func close() { page.sheet = nil }
+}
+
+/// An action of the workflow (Android: `WorkflowMenuSheet`).
+@MainActor
+@Observable
+final class WorkflowMenuActionModel: WorkflowActionModel {
+    let action: WorkflowUx.MenuAction
+    /// Review start and Cancel workflow: what the last check said that the action will do.
+    private(set) var impact: WorkflowImpactDto?
+    /// Hide and Restore: what the last check said.
+    private(set) var visibility: WorkflowVisibilityDto?
+    /// Review start: the tasks that the person ticked, or nil for the server's choice.
+    private var picked: Set<String>?
+
+    init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel) {
+        self.action = action
+        super.init(page: page)
+    }
+
+    override var title: String { action.label }
+    override var about: String { action.about }
+    override var danger: Bool { action.danger }
+    override var closesPage: Bool { action == .hide }
+    override var inputs: Set<String>? { picked }
+
+    override var reasonLabel: String? {
+        switch action {
+        case .start, .pause, .resume: "Reason (optional)"
+        case .cancel: "Reason"
+        case .hide, .restore: nil
+        }
+    }
+
+    override var serverReason: String? {
+        page.detail.flatMap { WorkflowUx.menuReason($0, action, hasHuman: page.hasHuman) }
+    }
+
+    override var fieldsHint: String? {
+        switch action {
+        case .start:
+            if !unavailable.isEmpty { return "Remove unavailable selections first." }
+            return released.isEmpty ? Self.fillIn : nil
+        case .cancel: return hasReason ? nil : Self.fillIn
+        case .pause, .resume, .hide, .restore: return nil
+        }
+    }
+
+    override var notice: WorkflowSaves.Message {
+        switch action {
+        case .hide: .init("Workflow hidden", restore: page.id)
+        case .restore: .init("Workflow restored.")
+        case .start, .pause, .resume, .cancel: super.notice
+        }
+    }
+
+    override func ask() async throws -> (problem: String?, revision: Int) {
+        switch action {
+        case .pause, .resume:
+            let fresh = try await page.readForCheck()
+            return (serverReason, fresh.revision)
+        case .start:
+            let answer = try await page.readImpact("start-check", tasks: picked?.sorted() ?? [])
+            impact = answer.impact
+            let canStart = answer.impact.tasks.contains { $0.selected && $0.canStart }
+            return (canStart ? nil : "No selected task can start right now.", answer.revision)
+        case .cancel:
+            let answer = try await page.readImpact("cancellation-check")
+            impact = answer.impact
+            return (nil, answer.revision)
+        case .hide, .restore:
+            let answer = try await page.readVisibility()
+            visibility = answer
+            if action == .hide ? answer.canHide : answer.canRestore { return (nil, answer.revision) }
+            let blockers = answer.blockers.map(\.message).joined(separator: "\n")
+            return (blockers.isEmpty ? "Not available right now." : blockers, answer.revision)
+        }
+    }
+
+    override func write(revision: Int, key: String) -> WorkflowWrite? {
+        guard action == .start else {
+            return .workflow(page.id, action.rawValue, revision: revision, key: key, reason: reason)
+        }
+        let tasks = Set(released.map(\.id))
+        return .start(page.id, tasks: impact?.taskRevisions.filter { tasks.contains($0.key) } ?? [:],
+                      revision: revision, key: key, reason: reason)
+    }
+
+    // MARK: the tick rows of Review start
+
+    private var selection: Set<String> {
+        picked ?? Set((impact?.tasks ?? []).filter(\.selected).map(\.id))
+    }
+
+    /// The ticked tasks: the confirm button is on only when each of them can start.
+    private var released: [WorkflowImpactTaskDto] { (impact?.tasks ?? []).filter { isPicked($0) } }
+    /// The ticked tasks that cannot start now.
+    var unavailable: [WorkflowImpactTaskDto] { released.filter { !WorkflowUx.canTick($0) } }
+
+    func isPicked(_ task: WorkflowImpactTaskDto) -> Bool { selection.contains(task.id) }
+    func toggle(_ task: WorkflowImpactTaskDto) { picked = selection.symmetricDifference([task.id]) }
+    func removeUnavailable() { picked = selection.subtracting(unavailable.map(\.id)) }
 }

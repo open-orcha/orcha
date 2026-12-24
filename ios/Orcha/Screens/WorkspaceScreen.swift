@@ -14,6 +14,7 @@ enum WorkspaceRoute: Hashable {
     case githubIssue(Int)
     /// One workflow.
     case workflow(WorkflowPlace)
+    case hiddenWorkflows
     /// Quality and its detail screens (push on the Home tab's stack).
     case qa(QaRoute)
 }
@@ -209,6 +210,7 @@ struct WorkspaceScreen: View {
                     case let .githubIssue(number): GitHubIssueDetailScreen(number: number)
                     case let .qa(route): QaRouteView(route: route)
                     case let .workflow(place): WorkflowPageView(page: model.workflowPage(place)).id(place)
+                    case .hiddenWorkflows: WorkflowsHiddenView()
                     }
                 }
             }

@@ -13,10 +13,17 @@ struct WorkflowWrite: Equatable, Sendable {
     /// One key for each open action sheet.
     static func newKey() -> String { "ios-\(UUID().uuidString.lowercased())" }
 
-    /// pause, resume: the routes that take the `Mutation` body.
+    /// pause, resume, cancel, hide, restore: the routes that take the `Mutation` body.
     static func workflow(_ id: String, _ action: String, revision: Int, key: String, reason: String) -> WorkflowWrite {
         WorkflowWrite(path: "/api/workflows/\(id)/\(action)", operation: action, key: key,
                       Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason)))
+    }
+
+    /// Review start releases these tasks, at the work revisions that the check gave.
+    static func start(_ id: String, tasks: [String: Int], revision: Int, key: String, reason: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/workflows/\(id)/start", operation: "start", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason),
+                           taskIds: tasks.keys.sorted(), taskRevisions: tasks))
     }
 
     /// The fields of every write body. One that is nil is left out.
@@ -24,11 +31,15 @@ struct WorkflowWrite: Equatable, Sendable {
         let expectedRevision: Int
         let idempotencyKey: String
         var reason: String?
+        var taskIds: [String]?
+        var taskRevisions: [String: Int]?
 
         enum CodingKeys: String, CodingKey {
             case reason
             case expectedRevision = "expected_revision"
             case idempotencyKey = "idempotency_key"
+            case taskIds = "task_ids"
+            case taskRevisions = "task_revisions"
         }
     }
 

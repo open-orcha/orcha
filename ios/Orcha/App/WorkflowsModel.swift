@@ -26,6 +26,11 @@ final class WorkflowsModel {
     /// A refresh failed after rows were shown: the rows stay, under the Retry banner.
     private(set) var stale = false
     private(set) var filter: WorkflowUx.Filter = .open
+    /// "Hidden workflows": what the server said when the screen opened.
+    private(set) var hidden: [WorkflowDto] = []
+    private(set) var hiddenLoading = false
+    /// Restore reads the workflow before it sends the change.
+    private(set) var restoring = false
     var query = ""
     var ownerId: String?
 
@@ -36,6 +41,7 @@ final class WorkflowsModel {
     /// The number of the newest check of each task; an older answer is dropped.
     @ObservationIgnored private var checks: [String: Int] = [:]
 
+    @ObservationIgnored private var hiddenReads = 0
     /// Goes up with each new first-page load. An answer asked for before that is dropped, so a slow
     /// answer of another project or another chip never shows.
     @ObservationIgnored private var generation = 0
@@ -88,6 +94,10 @@ final class WorkflowsModel {
         loaded = []
         nextCursor = nil
         filter = .open
+        hidden = []
+        hiddenLoading = false
+        hiddenReads += 1
+        restoring = false
         query = ""
         ownerId = nil
         staleIds = []
@@ -137,9 +147,15 @@ final class WorkflowsModel {
     var canLoadMore: Bool { nextCursor != nil && !loadingMore && !loading }
 
     /// The workflow page read a newer copy: the card of the list and the task page show it too.
+    /// A hidden workflow has no card.
     func replace(_ fresh: WorkflowDto) {
         staleIds.remove(fresh.id)
-        if let i = loaded.firstIndex(where: { $0.id == fresh.id }) { loaded[i] = fresh }
+        if fresh.hidden {
+            loaded.removeAll { $0.id == fresh.id }
+        } else {
+            hidden.removeAll { $0.id == fresh.id }
+            if let i = loaded.firstIndex(where: { $0.id == fresh.id }) { loaded[i] = fresh }
+        }
         renewMemberships(from: [fresh])
     }
 
@@ -152,6 +168,41 @@ final class WorkflowsModel {
         for page in pages.allObjects where page.id == fresh.id { page.show(fresh) }
         replace(fresh)
         if !fresh.hidden, !loaded.contains(where: { $0.id == fresh.id }) { loaded.insert(fresh, at: 0) }
+    }
+
+    // MARK: hidden workflows
+
+    /// Each time the screen opens. When it cannot be read, the rows of before stay.
+    func loadHidden(in selected: StoredContainer?) async {
+        follow(selected)
+        await load { [self] in
+            guard let sel = container else { return }
+            hiddenReads += 1
+            let mine = hiddenReads, asked = saves.count
+            hiddenLoading = true
+            let page = try? await api.workflows(sel.baseUrl, sel.id, actor: sel.humanAgentId,
+                                                status: nil, cursor: nil, visibility: "hidden")
+            guard mine == hiddenReads else { return }
+            hiddenLoading = false
+            if let page { hidden = page.workflows.map { saves.newest($0, asked: asked) }.filter(\.hidden) }
+        }
+    }
+
+    /// Restore on a hidden card and in the notice after a hide: at once, with no sheet. When the
+    /// workflow cannot be read, nothing changes (as on Android).
+    func restore(_ id: String) async {
+        await load { [self] in
+            guard let sel = container, !restoring, !saves.busy else { return }
+            restoring = true
+            let fresh = try? await read(id, sel)
+            guard isOpen(sel) else { return }
+            restoring = false
+            guard let fresh else { return }
+            saves.send(.workflow(id, "restore", revision: fresh.revision, key: WorkflowWrite.newKey(), reason: ""),
+                       label: "Restore workflow", notice: .init("Workflow restored")) { [self] in
+                Task { await refresh() }
+            }
+        }
     }
 
     /// The known tasks of these workflows get the newer copy. For a task that is not in its workflow
@@ -244,6 +295,15 @@ final class WorkflowsModel {
         return saves.newest(try await api.workflow(sel.baseUrl, id, actor: sel.humanAgentId), asked: asked)
     }
 
+    /// The answer of a check: the workflow, and what the action would do. The revision is the one of
+    /// this answer, also when a save that came back later gives a newer workflow.
+    func readImpact(_ id: String, _ check: String, tasks: [String],
+                    _ sel: StoredContainer) async throws -> (WorkflowDto, (WorkflowImpactDto, Int)) {
+        let asked = saves.count
+        let answer = try await api.workflowImpact(sel.baseUrl, id, check, tasks: tasks, actor: sel.humanAgentId)
+        return (saves.newest(answer.workflow, asked: asked), (answer.impact, answer.workflow.revision))
+    }
+
     /// The answer stays when the list loads other rows, for example for another chip.
     private func keep(_ fresh: WorkflowDto, for task: String) {
         memberships[task] = nil
@@ -266,15 +326,17 @@ final class WorkflowsModel {
 
     private func loadNextPage() async {
         guard let sel = container, let cursor = nextCursor, canLoadMore else { return }
-        let mine = generation
+        let mine = generation, asked = saves.count
         loadingMore = true
         do {
             let page = try await api.workflows(sel.baseUrl, sel.id, actor: sel.humanAgentId,
                                                status: filter.serverStatus, cursor: cursor)
             guard mine == generation else { return }
             let known = Set(loaded.map(\.id))
-            loaded += page.workflows.filter { !known.contains($0.id) }
-            renewMemberships(from: page.workflows)
+            // A workflow that was hidden while this page was on its way is not in the list any more.
+            let rows = page.workflows.map { saves.newest($0, asked: asked) }.filter { !$0.hidden }
+            loaded += rows.filter { !known.contains($0.id) }
+            renewMemberships(from: rows)
             nextCursor = page.nextCursor
             capability = page.capability
             stale = false
@@ -295,7 +357,7 @@ final class WorkflowsModel {
             let page = try await api.workflows(sel.baseUrl, sel.id, actor: sel.humanAgentId,
                                                status: filter.serverStatus, cursor: nil)
             guard mine == generation else { return }
-            loaded = page.workflows.map { saves.newest($0, asked: asked) }
+            loaded = page.workflows.map { saves.newest($0, asked: asked) }.filter { !$0.hidden }
             renewMemberships(from: loaded)
             nextCursor = page.nextCursor
             capability = page.capability

@@ -41,9 +41,9 @@ import Testing
     @Test func theMainButtonIsNotInTheListToo() throws {
         let running = try workflow(active), stopped = try workflow(paused)
         #expect(WorkflowUx.mainAction(running, hasHuman: true) == nil)
-        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.pause, .resume]])
+        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.start, .pause, .resume], [.hide, .cancel]])
         #expect(WorkflowUx.mainAction(stopped, hasHuman: true) == .resume)
-        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.pause]])
+        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.start, .pause], [.hide, .cancel]])
         #expect(WorkflowUx.mainAction(stopped, hasHuman: false) == nil)
     }
 
@@ -59,12 +59,12 @@ import Testing
     }
 }
 
-/// A laptop with one workflow that a person can pause and resume.
-private final class Laptop: @unchecked Sendable {
+/// A laptop with one workflow, "Ship". It has the tasks t1 and t2; both are prepared, t2 has a hold.
+final class Laptop: @unchecked Sendable {
     enum Reply { case normal, refuse, outdated, fault, faultButSaved }
 
     private let lock = NSLock()
-    private var state = (paused: false, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true, lost: false)
+    private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true, lost: false, held: true)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -89,8 +89,17 @@ private final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.lost = newValue } }
     }
 
+    /// Task t2 is on hold.
+    var held: Bool {
+        get { lock.withLock { state.held } }
+        set { lock.withLock { state.held = newValue } }
+    }
+
     /// Another person made this change.
-    func set(paused: Bool) { lock.withLock { state.paused = paused; state.revision += 1 } }
+    func set(paused: Bool) { set(status: paused ? "paused" : "active") }
+    func set(status: String, hidden: Bool = false, workers: Int = 0) {
+        lock.withLock { state.status = status; state.hidden = hidden; state.workers = workers; state.revision += 1 }
+    }
 
     /// The next `calls` answers for this method and path are made now, but go out only after `open`.
     @discardableResult
@@ -108,10 +117,44 @@ private final class Laptop: @unchecked Sendable {
 
     private var workflow: String {
         """
-        {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.paused ? "paused" : "active")","launch_enabled":true,
-         "revision":\(state.revision),"capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build"}],
-         "available_actions":[{"action":"pause","enabled":\(!state.paused),"reason":"workflow_not_active"},
-                              {"action":"resume","enabled":\(state.paused),"reason":"workflow_not_paused"}]}
+        {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
+         "revision":\(state.revision),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
+         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build"}],
+         "available_actions":[\(actions)]\(impact)}
+        """
+    }
+
+    private var ended: Bool { ["completed", "cancelled"].contains(state.status) }
+
+    private var actions: String {
+        [("start", state.status == "draft", "already_started"), ("pause", state.status == "active", "workflow_not_active"),
+         ("resume", state.status == "paused", "workflow_not_paused"), ("cancel", !ended, "workflow_terminal"),
+         state.hidden ? ("restore", true, "") : ("hide", ended, "workflow_not_finished")]
+            .map { #"{"action":"\#($0)","enabled":\#($1),"reason":"\#($2)"}"# }.joined(separator: ",")
+    }
+
+    /// The tasks that the check in work asked for, or nil for each other call.
+    private var asked: [String]?
+    private var impact: String {
+        guard let asked else { return "" }
+        let tasks = ["t1", "t2"].map { id in
+            // As the server: a task that is not in the check keeps the hold of the start.
+            let mine = asked.isEmpty || asked.contains(id)
+            let blockers = [mine ? nil : #"{"code":"start_hold","message":"The owner has not released this task."}"#,
+                            id == "t2" && state.held ? #"{"code":"human_hold","message":"This task is on hold."}"# : nil].compactMap { $0 }
+            return #"{"task_id":"\#(id)","title":"Task \#(id)","selected":\#(mine),"can_start":\#(blockers.isEmpty),"#
+                + #""resulting_status":"\#(blockers.isEmpty ? "ready" : "blocked")","blockers":[\#(blockers.joined(separator: ","))]}"#
+        }
+        return #","impact":{"task_revisions":{"t1":3,"t2":5},"tasks":[\#(tasks.joined(separator: ","))]}"#
+    }
+
+    private var visibility: String {
+        let lines = [ended ? nil : "Finish or cancel the workflow first.", state.workers > 0 ? "A worker is still running." : nil,
+                     state.hidden ? "This workflow is already hidden." : nil]
+        let blockers = lines.compactMap { $0.map { #"{"code":"x","message":"\#($0)"}"# } }
+        return """
+        {"workflow_id":"w1","revision":\(state.revision),"task_count":2,"live_turns":\(state.workers),"can_hide":\(blockers.isEmpty),
+         "can_restore":\(state.hidden),"blockers":[\(blockers.joined(separator: ","))]}
         """
     }
 
@@ -133,14 +176,30 @@ private final class Laptop: @unchecked Sendable {
         if path.contains("/workflow-operations/") {
             return .init(json: state.receipt.map { #"{"status":"saved","result":\#($0)}"# } ?? #"{"status":"not_found"}"#)
         }
-        if path.hasSuffix("/workflows") { return .init(json: #"{"workflows":[\#(state.listed ? workflow : "")],"next_cursor":null}"#) }
+        if path.hasSuffix("/workflows") {
+            let row = state.hidden == request.path.contains("visibility=hidden") && (state.listed || request.path.contains("cursor="))
+            let more = state.listed || request.path.contains("cursor=") ? "null" : #""next""#
+            return .init(json: #"{"workflows":[\#(row ? workflow : "")],"next_cursor":\#(more)}"#)
+        }
+        if path.hasSuffix("/visibility-check") { return .init(json: visibility) }
+        if path.hasSuffix("-check") {
+            asked = request.path.components(separatedBy: "task_ids=").dropFirst().map { String($0.prefix(2)) }
+            defer { asked = nil }
+            return .init(json: workflow)
+        }
         guard request.method == "POST" else { return .init(json: workflow) }
         if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
         if state.reply == .outdated {
             return .init(status: 409, json: #"{"detail":{"code":"revision_changed","message":"The workflow changed. Refresh and try again."}}"#)
         }
         if state.reply == .fault { return .init(status: 503) }
-        state.paused = path.hasSuffix("/pause")
+        switch path.components(separatedBy: "/").last {
+        case "pause": state.status = "paused"
+        case "cancel": state.status = "cancelled"
+        case "hide": state.hidden = true
+        case "restore": state.hidden = false
+        default: state.status = "active"
+        }
         state.revision += 1
         state.receipt = workflow
         return state.reply == .faultButSaved ? .init(status: 500) : .init(json: workflow)
@@ -148,12 +207,12 @@ private final class Laptop: @unchecked Sendable {
 }
 
 @MainActor @Suite struct WorkflowSaveTests {
-    private func project(_ base: String, id: String = "p1", human: String? = "h1") -> StoredContainer {
+    func project(_ base: String, id: String = "p1", human: String? = "h1") -> StoredContainer {
         StoredContainer(id: id, displayName: "P", baseUrl: base, humanAgentId: human, humanAlias: nil,
                         pairingToken: nil, remoteBaseUrl: nil)
     }
 
-    private func open(_ laptop: Laptop, human: String? = "h1") async -> (WorkflowsModel, WorkflowPageModel) {
+    func open(_ laptop: Laptop, human: String? = "h1") async -> (WorkflowsModel, WorkflowPageModel) {
         let api = OrchaApiClient()
         let defaults = UserDefaults(suiteName: "workflow-saves-\(UUID().uuidString)")!
         let flows = WorkflowsModel(api: api, store: ContainerStore(defaults: defaults))
@@ -164,7 +223,7 @@ private final class Laptop: @unchecked Sendable {
     }
 
     /// The open action sheet after a check that passed.
-    private func checked(_ page: WorkflowPageModel, _ action: WorkflowUx.MenuAction = .pause) async throws -> WorkflowActionModel {
+    func checked(_ page: WorkflowPageModel, _ action: WorkflowUx.MenuAction = .pause) async throws -> WorkflowActionModel {
         page.choose(action)
         guard case let .action(sheet)? = page.sheet else { throw CancellationError() }
         await sheet.check()
@@ -172,7 +231,7 @@ private final class Laptop: @unchecked Sendable {
         return sheet
     }
 
-    private func wait(_ done: () -> Bool) async throws {
+    func wait(_ done: () -> Bool) async throws {
         for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
         #expect(done())
     }
@@ -331,7 +390,7 @@ private final class Laptop: @unchecked Sendable {
         try await wait { unclear(WorkflowSaves.noReply) }
         #expect(flows.saves.busy && sheet.locked && page.frozen && page.sheet != nil)
         // Nothing else goes out, and only a refusal can be dismissed.
-        flows.saves.send(.workflow("w1", "resume", revision: 12, key: "other", reason: ""), label: "Resume", notice: "")
+        flows.saves.send(.workflow("w1", "resume", revision: 12, key: "other", reason: ""), label: "Resume", notice: .init(""))
         flows.saves.dismiss()
         #expect(laptop.calls("POST").count == 1 && unclear(WorkflowSaves.noReply))
 
@@ -546,7 +605,7 @@ private final class Laptop: @unchecked Sendable {
     @Test func withoutAPersonNothingIsSent() async throws {
         let laptop = try await Laptop()
         let (flows, page) = await open(laptop, human: nil)
-        flows.saves.send(.workflow("w1", "pause", revision: 12, key: "k", reason: ""), label: "Pause", notice: "")
+        flows.saves.send(.workflow("w1", "pause", revision: 12, key: "k", reason: ""), label: "Pause", notice: .init(""))
         #expect(flows.saves.operation == .refused(WorkflowSaves.noHuman) && laptop.calls("POST").isEmpty)
         page.choose(.pause)
         guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }

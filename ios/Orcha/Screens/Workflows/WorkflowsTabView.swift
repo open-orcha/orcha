@@ -17,6 +17,9 @@ struct WorkflowsTabView: View {
             }
         }
         .background(p.bg)
+        .workflowNotice(flows.saves, shown: model.workflowsPath.isEmpty)
+        // The notice of a hide has no timer. It goes when the person leaves the tab.
+        .onChange(of: model.selectedTab) { if let notice = flows.saves.notice { flows.saves.clear(notice) } }
     }
 }
 
@@ -147,6 +150,9 @@ private struct WorkflowListView: View {
                         LChip("\(filter.label) \(WorkflowUx.count(filter, in: flows.loaded))",
                               selected: flows.filter == filter) { Task { await flows.select(filter) } }
                             .id(filter)
+                    }
+                    if flows.capability != nil {
+                        LChip("Hidden workflows") { model.workflowsPath.append(.hiddenWorkflows) }
                     }
                 }
                 .padding(.horizontal, LSpace.l)
