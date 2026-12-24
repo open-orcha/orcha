@@ -61,7 +61,7 @@ import Testing
 
 /// A laptop with one workflow that a person can pause and resume.
 private final class Laptop: @unchecked Sendable {
-    enum Reply { case normal, refuse, fault, faultButSaved }
+    enum Reply { case normal, refuse, outdated, fault, faultButSaved }
 
     private let lock = NSLock()
     private var state = (paused: false, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true)
@@ -129,6 +129,9 @@ private final class Laptop: @unchecked Sendable {
         if path.hasSuffix("/workflows") { return .init(json: #"{"workflows":[\#(state.listed ? workflow : "")],"next_cursor":null}"#) }
         guard request.method == "POST" else { return .init(json: workflow) }
         if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
+        if state.reply == .outdated {
+            return .init(status: 409, json: #"{"detail":{"code":"revision_changed","message":"The workflow changed. Refresh and try again."}}"#)
+        }
         if state.reply == .fault { return .init(status: 503) }
         state.paused = path.hasSuffix("/pause")
         state.revision += 1
@@ -260,6 +263,40 @@ private final class Laptop: @unchecked Sendable {
         let posts = laptop.calls("POST")
         #expect(posts.count == 2 && posts[0].body == posts[1].body && page.detail?.status == "paused")
         #expect(laptop.calls("GET").allSatisfy { !$0.path.contains("/workflow-operations/") })
+    }
+
+    @Test func aChangeThatIsOlderThanTheWorkflowNeedsANewCheck() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        sheet.reason = "Release is frozen"
+        let refused = WorkflowSaves.Operation.refused("The workflow changed. Refresh and try again.")
+        laptop.reply = .outdated
+        sheet.confirm()
+        try await wait { flows.saves.operation == refused }
+        func needsACheck() -> Bool { !sheet.canConfirm && sheet.hint == "Run the check first." && sheet.checkedNote == nil && sheet.canCheck }
+        #expect(needsACheck() && sheet.reason == "Release is frozen")
+        flows.saves.dismiss()
+        #expect(needsACheck())
+        // No reply first, then the same refusal for the same request.
+        await sheet.check()
+        #expect(sheet.canConfirm)
+        laptop.reply = .fault
+        sheet.confirm()
+        try await wait { if case .unclear? = flows.saves.operation { true } else { false } }
+        #expect(sheet.checked)
+        laptop.reply = .outdated
+        flows.saves.retrySame()
+        try await wait { flows.saves.operation == refused }
+        #expect(needsACheck())
+        // A new check names the new revision.
+        laptop.set(paused: false)
+        await sheet.check()
+        #expect(sheet.canConfirm && sheet.checkedNote == "Checked against revision 13.")
+        laptop.reply = .normal
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        #expect(laptop.calls("POST").last?.body.contains(#""expected_revision":13"#) == true && page.detail?.status == "paused")
     }
 
     @Test func aLostReplyIsLookedUpBeforeThePersonIsAsked() async throws {

@@ -17,7 +17,7 @@ struct WorkflowSaveNotice: View {
                     Banner(kind: .warn, text: message)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: LSpace.s) { choices(wide: false) }
-                        VStack(spacing: LSpace.xs) { choices(wide: true) }
+                        VStack(spacing: LSpace.s) { choices(wide: true) }
                     }
                 }
             }
