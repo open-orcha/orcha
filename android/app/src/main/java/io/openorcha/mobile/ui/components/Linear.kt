@@ -187,6 +187,8 @@ fun LRow(
     trailing: (@Composable () -> Unit)? = null,
     /** The subtitle quotes a message (not a short label), so it gets Show more even in a tappable row. */
     expandSubtitle: Boolean = false,
+    /** The subtitle says why the row is locked, so it wraps and is never cut off. */
+    fullSubtitle: Boolean = false,
 ) {
     val p = Orcha.palette
     val interaction = remember { MutableInteractionSource() }
@@ -219,7 +221,9 @@ fun LRow(
             if (hasSub) {
                 // A tappable row's subtitle is usually a short label and the row opens the full item, so it gets
                 // no Show more (GH #378 QA round 1); a quoted message ([expandSubtitle]) still does.
-                if (onClick != null && !expandSubtitle) {
+                if (fullSubtitle) {
+                    Text(subtitle!!, style = ltype(LType.Meta), color = p.muted)
+                } else if (onClick != null && !expandSubtitle) {
                     Text(subtitle!!, style = ltype(LType.Meta), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     ExpandableText(subtitle!!, style = ltype(LType.Meta), color = p.muted, collapsedLines = 1)

@@ -2,6 +2,8 @@ package io.openorcha.mobile.ui.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,6 +14,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import io.openorcha.mobile.data.ActingIdentityDto
 import io.openorcha.mobile.data.AgentBudgetDto
 import io.openorcha.mobile.data.AgentDto
@@ -25,8 +29,10 @@ import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,8 +48,10 @@ import kotlin.concurrent.thread
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h2400dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
 class RoleControlsTest {
-    @get:Rule val rule = createComposeRule()
+    /** This dispatcher keeps a server answer for the test thread; the default one would change the page on the network thread. */
+    @get:Rule val rule = createComposeRule(StandardTestDispatcher())
 
     private val owner = acting("owner")
     private val member = acting("member")
@@ -160,6 +168,17 @@ class RoleControlsTest {
         rule.onNodeWithText("Grant override").assertDoesNotExist()
         rule.onNodeWithText("Set budget").assertDoesNotExist()
         menu(rename = false)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h2400dp")
+    fun theReasonOfALockedRowIsNeverCutOff() {
+        agentPage(member)
+        listOf("Needs the 'manage agents' permission", "Needs the 'manage autonomy' permission").forEach { reason ->
+            val lines = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(reason).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+            assertFalse(reason, lines.single().hasVisualOverflow)
+        }
+        rule.onNodeWithText("Show more").assertDoesNotExist()
     }
 
     @Test fun manageAgentsOpensModelRenameAndRetireOnly() {
