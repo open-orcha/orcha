@@ -1,5 +1,7 @@
 package io.openorcha.mobile.ui.screens
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -15,10 +17,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TurnDto
+import io.openorcha.mobile.ui.components.LinkifiedText
 import io.openorcha.mobile.ui.components.LocalPortalLinkHandler
 import io.openorcha.mobile.ui.components.MarkdownText
 import io.openorcha.mobile.ui.components.PORTAL_CHIP_PREFIX
@@ -129,6 +133,31 @@ class ChatMessagesTest {
         node.openFirstLink()
         assertEquals(listOf(task.id), openedTasks)
         assertEquals(emptyList(), openedPages)
+    }
+
+    /** Each link in the text with this start, and whether it has a line under it. */
+    private fun underlined(start: String): List<Boolean> {
+        val text = rule.onNodeWithText(start, substring = true).fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        return text.getLinkAnnotations(0, text.length).map { it.item.styles?.style?.textDecoration == TextDecoration.Underline }
+    }
+
+    /** Colour is not the only sign of a link: web, portal and task links have a line under them. */
+    @Test
+    fun linksInAReplyAreUnderlined() {
+        show { MarkdownText("Links: [web](https://example.com), [the paint](/tasks?task=872fcdc4), 872fcdc4", tasks = listOf(task), onOpenTask = { openedTasks += it }) }
+        assertEquals(listOf(true, true, true), underlined("Links:"))
+    }
+
+    @Test
+    fun linksInYourMessagesAndInTaskTextAreUnderlined() {
+        show {
+            Column {
+                LinkifiedText("Mine: 872fcdc4", listOf(task), onOpenTask = { openedTasks += it })
+                Text(inlineMarkdown("Task: [web](https://example.com)"))
+            }
+        }
+        assertEquals(listOf(true), underlined("Mine:"))
+        assertEquals(listOf(true), underlined("Task:"))
     }
 
     @Test

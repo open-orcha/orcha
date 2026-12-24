@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -167,7 +166,7 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
             val portalLink = s.link?.let { PortalLinks.find(it, handler?.baseUrl, tasks).singleOrNull()?.takeIf { m -> m.range.first == 0 && m.range.last == it.length - 1 } }
             when {
                 portalLink != null -> withLink(
-                    LinkAnnotation.Clickable("md-portal-$length", TextLinkStyles(SpanStyle(color = p.accent))) {
+                    LinkAnnotation.Clickable("md-portal-$length", textLinkStyles(p.accent)) {
                         openPortalTarget(portalLink.target, portalLink.path, handler, onOpenTask, uri)
                     },
                 ) { withStyle(s.linkStyle()) { append(s.text) } }
@@ -176,7 +175,7 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
                 s.link != null -> withLink(
                     LinkAnnotation.Url(
                         s.link,
-                        TextLinkStyles(style = SpanStyle(color = p.accent)),
+                        textLinkStyles(p.accent),
                     ),
                 ) { withStyle(s.linkStyle()) { append(s.text) } }
                 s.code -> withStyle(
@@ -213,7 +212,7 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
                 addLink(
                     LinkAnnotation.Clickable(
                         "task-${m.task.id}",
-                        TextLinkStyles(SpanStyle(color = p.accent, fontWeight = FontWeight.Medium)),
+                        textLinkStyles(p.accent, FontWeight.Medium),
                     ) { l.onOpenTask(m.task.id) },
                     m.range.first, m.range.last + 1,
                 )

@@ -78,7 +78,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -124,6 +123,7 @@ import io.openorcha.mobile.ui.components.lPrimaryFill
 import io.openorcha.mobile.ui.components.lPrimaryText
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.components.priorityLabel
+import io.openorcha.mobile.ui.components.textLinkStyles
 import io.openorcha.mobile.ui.components.ExpandableText
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
@@ -803,7 +803,7 @@ internal fun inlineMarkdown(text: String): AnnotatedString {
         spans.forEach { s ->
             when {
                 s.link != null && !s.link.startsWith("/") -> withLink(
-                    LinkAnnotation.Url(s.link, TextLinkStyles(style = SpanStyle(color = p.accent))),
+                    LinkAnnotation.Url(s.link, textLinkStyles(p.accent)),
                 ) { append(s.text) }
                 s.code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = p.text, background = p.surface2)) { append(s.text) }
                 else -> withStyle(

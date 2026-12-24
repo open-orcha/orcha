@@ -105,6 +105,10 @@ internal fun openPortalTarget(
 internal fun portalChipStyles(accent: Color, fill: Color): TextLinkStyles =
     TextLinkStyles(SpanStyle(color = accent, fontWeight = FontWeight.Medium, background = fill))
 
+/** A link inside running text: accent and underline, so colour is not the only sign (iOS). */
+internal fun textLinkStyles(accent: Color, weight: FontWeight? = null): TextLinkStyles =
+    TextLinkStyles(SpanStyle(color = accent, fontWeight = weight, textDecoration = TextDecoration.Underline))
+
 internal const val PORTAL_CHIP_PREFIX = "↗ "
 
 /** GH #140: renders [body] as plain text, except any substring resolving to a known task
@@ -136,7 +140,7 @@ fun LinkifiedText(
     }
     val p = Orcha.palette
     val uri = LocalUriHandler.current
-    val linkStyle = TextLinkStyles(SpanStyle(color = p.accent, fontWeight = FontWeight.Medium))
+    val linkStyle = textLinkStyles(p.accent, FontWeight.Medium)
     val chipStyle = portalChipStyles(p.accent, p.surface2)
     val annotated = buildAnnotatedString {
         var cursor = 0
