@@ -43,8 +43,8 @@ import io.openorcha.mobile.ui.theme.Orcha
 
 private val MENU_DESCRIPTIONS = mapOf(
     MenuAction.Start to "Review start releases the prepared tasks below. Dependencies, holds and task autonomy still apply; nothing else starts.",
-    MenuAction.Pause to "No new tasks start while paused. Running work continues and is not stopped.",
-    MenuAction.Resume to "New starts are allowed again. Holds, dependencies and owner decisions stay in place.",
+    MenuAction.Pause to "Every task in this workflow is paused. A running task is asked to stop and save its work, and no task starts or continues until you resume.",
+    MenuAction.Resume to "Tasks paused with this workflow go on. A task that someone paused on its own stays paused. Holds, dependencies and owner decisions stay in place.",
     MenuAction.Cancel to "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone.",
     MenuAction.Finish to "Finishing closes the workflow once every required task and the goal are accepted.",
     MenuAction.Hide to "Hidden workflows leave the main list. Nothing is deleted; you can restore it from Hidden workflows.",
