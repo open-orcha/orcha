@@ -1,17 +1,20 @@
 package io.openorcha.mobile.ui.screens
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import io.openorcha.mobile.SmallServer
 import io.openorcha.mobile.data.ActingIdentityDto
 import io.openorcha.mobile.data.AgentBudgetDto
@@ -34,6 +38,7 @@ import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.ui.AgentSliceStore
 import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
+import io.openorcha.mobile.ui.components.LRow
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -385,5 +390,19 @@ class RoleControlsTest {
         rule.onNodeWithText("Agent wakes").performClick()
         waitFor(viewerReason)
         rule.onNodeWithText("Paused").assertIsNotEnabled()
+    }
+
+    @Test fun inLargeTextTheValueOfALockedRowGoesBelowTheReason() {
+        var scale by mutableStateOf(1f)
+        val reason = "Needs the 'manage agents' permission"
+        show(member) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                LRow("Model", subtitle = reason, fullSubtitle = true, trailing = { Text("claude-opus") })
+            }
+        }
+        fun valueIsBelow() = rule.onNodeWithText("claude-opus").getBoundsInRoot().top >= rule.onNodeWithText(reason).getBoundsInRoot().bottom
+        assertFalse(valueIsBelow())
+        rule.runOnIdle { scale = 2f }
+        rule.waitUntil(5_000) { valueIsBelow() }
     }
 }

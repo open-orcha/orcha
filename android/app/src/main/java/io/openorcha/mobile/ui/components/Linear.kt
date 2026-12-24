@@ -176,6 +176,9 @@ fun LSection(
     }
 }
 
+/** From this font scale a locked row puts its value below the reason. */
+private const val LARGE_TEXT = 1.5f
+
 /** List row: leading glyph · title + one muted subtitle line · trailing meta. 52dp min height. */
 @Composable
 fun LRow(
@@ -187,7 +190,10 @@ fun LRow(
     trailing: (@Composable () -> Unit)? = null,
     /** The subtitle quotes a message (not a short label), so it gets Show more even in a tappable row. */
     expandSubtitle: Boolean = false,
-    /** The subtitle says why the row is locked, so it wraps and is never cut off. */
+    /**
+     * The subtitle says why the row is locked, so it wraps and is never cut off. In large text [trailing]
+     * goes below it: next to a long value the reason has no space and breaks inside a word.
+     */
     fullSubtitle: Boolean = false,
 ) {
     val p = Orcha.palette
@@ -199,6 +205,13 @@ fun LRow(
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
     } else Modifier
     val hasSub = !subtitle.isNullOrEmpty()
+    val trailingBelow = fullSubtitle && LocalDensity.current.fontScale >= LARGE_TEXT
+    val trailingSlot: @Composable () -> Unit = {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides p.muted,
+            androidx.compose.material3.LocalTextStyle provides ltype(LType.Meta),
+        ) { trailing?.invoke() }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -229,14 +242,10 @@ fun LRow(
                     ExpandableText(subtitle!!, style = ltype(LType.Meta), color = p.muted, collapsedLines = 1)
                 }
             }
+            if (trailing != null && trailingBelow) trailingSlot()
         }
-        if (trailing != null) {
-            Box(Modifier.align(Alignment.CenterVertically)) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.material3.LocalContentColor provides p.muted,
-                    androidx.compose.material3.LocalTextStyle provides ltype(LType.Meta),
-                ) { trailing() }
-            }
+        if (trailing != null && !trailingBelow) {
+            Box(Modifier.align(Alignment.CenterVertically)) { trailingSlot() }
         }
     }
 }
