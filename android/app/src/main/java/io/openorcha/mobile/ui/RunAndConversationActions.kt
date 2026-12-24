@@ -219,9 +219,11 @@ private suspend fun refreshConversationInternal(quiet: Boolean) {
         .onSuccess { response ->
             _uiState.update {
                 if (!it.showsThisChat()) return@update it.copy(loading = false)
+                // Two loads can cross: the older answer does not take a newer message away.
+                val turns = if (it.conversation?.id == response.conversation?.id) Paging.appendTurns(response.turns, it.turns) else response.turns
                 it.copy(
-                    conversation = response.conversation, turns = response.turns, loading = false, conversationLoaded = true,
-                    sendFlow = it.sendFlow.observe(response.turns, it.selectedContainer?.humanAgentId),
+                    conversation = response.conversation, turns = turns, loading = false, conversationLoaded = true,
+                    sendFlow = it.sendFlow.observe(turns, it.selectedContainer?.humanAgentId),
                 )
             }
         }.onFailure { err ->

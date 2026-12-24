@@ -47,7 +47,11 @@ fun sendConversationTurn(content: String) {
             _uiState.update { if (it.selectedAgent?.id == agent.id && it.conversation == null) it.copy(conversation = conversation) else it }
             api.sendConversationTurn(selected.baseUrl, conversationId, actor, trimmed)
         }.onSuccess {
-            if (!_uiState.value.showsThisSend()) return@onSuccess
+            if (!_uiState.value.showsThisSend()) {
+                // The same chat, opened again: it was loaded without this message.
+                if (_uiState.value.selectedAgent?.id == agent.id) refreshConversationQuiet(agent.id)
+                return@onSuccess
+            }
             _uiState.update { it.copy(sendFlow = it.sendFlow.postSucceeded()) }
             startReplyWatch(agent.id)
         }.onFailure { err ->

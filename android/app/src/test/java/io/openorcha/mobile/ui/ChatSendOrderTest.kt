@@ -24,6 +24,12 @@ class ChatSendOrderTest {
     private val posts = Collections.synchronizedList(mutableListOf<String>())
     private val adaPosted = CountDownLatch(1)
     private val adaAnswers = CountDownLatch(1)
+    /** Ada's chat on the server. Null: she has no conversation yet. */
+    @Volatile private var adaTurns: List<String>? = null
+    /** The next load of Ada's chat is read at once, but its answer waits for this. */
+    @Volatile private var slowLoad: CountDownLatch? = null
+
+    private fun turn(seq: Int, words: String) = """{"id":"t$seq","seq":$seq,"role":"human","author_agent_id":"me","content":"$words"}"""
 
     /** The first POST to [held] waits for [adaAnswers], and then gets a 500 when [fails]. */
     private fun chats(held: String, fails: Boolean, block: suspend (ChatActions) -> Unit) {
@@ -44,14 +50,19 @@ class ChatSendOrderTest {
                                 posts += path
                                 if (path == held && adaPosted.count > 0) {
                                     adaPosted.countDown(); adaAnswers.await(20, TimeUnit.SECONDS); ok = !fails
+                                    if (ok) adaTurns = adaTurns?.plus(turn(2, "Second"))
                                 } else if (path == "/api/conversations/c-ada/turns") Thread.sleep(3_000) // no refresh yet that hides a wrong chat
                             }
                             val agent = path.split("/")[3]
                             val body = when {
                                 method == "POST" && path.startsWith("/api/agents/") -> """{"conversation":{"id":"c-$agent","agent_id":"$agent"},"turns":[]}"""
+                                path == "/api/conversations/c-ada/turns" && method == "GET" -> """{"turns":[${adaTurns.orEmpty().drop(1).joinToString()}]}"""
+                                path == "/api/agents/ada/conversation" && adaTurns != null ->
+                                    """{"conversation":{"id":"c-ada","agent_id":"ada"},"turns":[${adaTurns.orEmpty().joinToString()}]}"""
                                 method == "GET" -> """{"conversation":null,"turns":[]}"""
                                 else -> """{"turn":{"id":"t1","seq":1,"role":"human","author_agent_id":"me","content":"x"}}"""
                             }.toByteArray()
+                            if (path == "/api/agents/ada/conversation") slowLoad?.let { l -> slowLoad = null; l.await(20, TimeUnit.SECONDS) }
                             it.getOutputStream().write(
                                 "HTTP/1.1 ${if (ok) "200 OK" else "500 Error"}\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray() + body,
                             )
@@ -101,6 +112,33 @@ class ChatSendOrderTest {
         assertEquals(1, posts.count { it == "/api/conversations/c-ada/turns" })
         delay(2_500) // the message for Ada is accepted now: it changes nothing here
         assertEquals("For Ben", vm._uiState.value.sendFlow.content)
+    }
+
+    private suspend fun ChatActions.shows(vararg words: String) = _uiState.first { ui -> ui.turns.map { it.content } == words.toList() }
+
+    @Test fun aMessageShowsWhenItsChatWasOpenedAgainBeforeTheAnswer() {
+        adaTurns = listOf(turn(1, "First"))
+        chats("/api/conversations/c-ada/turns", fails = false) { vm ->
+            vm.open("ada"); vm.sendConversationTurn("Second"); adaPosted.await(10, TimeUnit.SECONDS)
+            vm.open("ben"); vm.open("ada"); vm.shows("First")
+            lateAnswer()
+            vm.shows("First", "Second")
+        }
+    }
+
+    @Test fun anOlderLoadDoesNotTakeTheMessageAway() {
+        adaTurns = listOf(turn(1, "First"))
+        chats("/api/conversations/c-ada/turns", fails = false) { vm ->
+            vm.open("ada"); vm.sendConversationTurn("Second"); adaPosted.await(10, TimeUnit.SECONDS)
+            val load = CountDownLatch(1)
+            slowLoad = load
+            vm.openConversation("ada")
+            while (slowLoad != null) delay(20) // the server read the chat before it had the message
+            adaAnswers.countDown()
+            vm.shows("First", "Second")
+            load.countDown(); delay(700)
+            assertEquals(listOf("First", "Second"), vm._uiState.value.turns.map { it.content })
+        }
     }
 
     @Test fun aFailureShowsInItsOwnChat() = chats("/api/conversations/c-ada/turns", fails = true) { vm ->

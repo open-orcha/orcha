@@ -73,7 +73,9 @@ internal class ChatLiveReplyState {
     var text by mutableStateOf("")
     var rows by mutableStateOf<List<RunFeedRow>>(emptyList())
     var endStatus by mutableStateOf<String?>(null)
-    private var lastSeq = 0
+    /** The last line read: a stream that is opened again goes on after it. */
+    var lastSeq = 0
+        private set
     private var lastDelta = false // Gemini text arrives in chunks: join consecutive ones
 
     /** A live (or just-finished) run is on screen: the plain "Waking…" line hides. */
@@ -91,7 +93,7 @@ internal class ChatLiveReplyState {
     }
 
     fun line(seq: Int, line: String) {
-        if (seq <= lastSeq) return // a reopened stream starts again from the first line
+        if (seq <= lastSeq) return // sent twice
         lastSeq = seq
         val new = RunFeed.classifyLine(line)
         new.forEach { row ->
@@ -176,7 +178,7 @@ internal fun rememberChatLiveReply(
             coroutineScope {
                 val stream = launch {
                     runCatching {
-                        api.streamRun(baseUrl, agentId, run.runId).collect { ev ->
+                        api.streamRun(baseUrl, agentId, run.runId, afterSeq = state.lastSeq).collect { ev ->
                             when (ev) {
                                 is RunStreamEvent.Line -> state.line(ev.seq, ev.line)
                                 is RunStreamEvent.Done -> done = ev
