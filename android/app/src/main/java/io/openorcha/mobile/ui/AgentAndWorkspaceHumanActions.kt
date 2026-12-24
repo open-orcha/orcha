@@ -184,12 +184,8 @@ fun removeContainerConnection(id: String): List<StoredContainer> = store.removeC
 
 fun forgetContainer(id: String) {
     val current = _uiState.value
-    val base = current.containers.firstOrNull { it.id == id }?.baseUrl
-        ?: current.selectedContainer?.takeIf { it.id == id }?.baseUrl
-    val removedSelected = current.selectedContainer?.let { sel ->
-        sel.id == id || (base != null && sel.baseUrl == base)
-    } ?: false
     val containers = removeContainerConnection(id)
+    val removedSelected = current.selectedContainer?.let { sel -> containers.none { it.id == sel.id } } ?: false
     io.openorcha.mobile.data.BearerTokens.seed(containers)
     if (removedSelected) {
         pollingJob?.cancel()

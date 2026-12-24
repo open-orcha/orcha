@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -56,19 +58,15 @@ fun ManualConnectScreen(
     // Device-token auth (cloud unification):
     onSignIn: () -> Unit = {},
     onConnectWithToken: (String, String) -> Unit = { _, _ -> },
+    // The can't-reach checklist:
+    onRetry: () -> Unit = {},
+    onDismissFailure: () -> Unit = {},
 ) {
     val p = Orcha.palette
     var address by remember { mutableStateOf(state.connectDraft.orEmpty()) }
     var token by remember { mutableStateOf("") }
-    // The probe's outcome only reaches this screen through `state.error`; only a
-    // reachability failure renders the checklist. `dismissedFailure` lets "Back"
-    // leave the checklist without the stale error re-triggering it.
-    var dismissedFailure by remember { mutableStateOf(false) }
-    val failed = !state.connectNeedsToken && !dismissedFailure &&
-        state.error != null && state.error.contains("reach", ignoreCase = true)
 
     fun connect() {
-        dismissedFailure = false
         if (token.isBlank()) onConnect(address) else onConnectWithToken(address, token)
     }
 
@@ -104,11 +102,12 @@ fun ManualConnectScreen(
             )
             return@Scaffold
         }
-        if (failed) {
+        state.connectFailure?.let { failure ->
             StateLayout(
                 title = "Can't reach this Embodent",
-                sub = "${address.ifBlank { "That address" }} didn't answer. Your work is safe — the phone just can't see it right now.",
-                modifier = Modifier.padding(padding),
+                sub = "${failure.address} didn't answer. Your work is safe — the phone just can't see it right now.",
+                // Large text makes this taller than the screen.
+                modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
                 danger = true,
                 glyph = { Icon(OrchaIcons.WifiOff, null, tint = p.danger, modifier = Modifier.size(28.dp)) },
             ) {
@@ -119,13 +118,17 @@ fun ManualConnectScreen(
                 }
                 LButton(
                     if (state.connecting) "Connecting…" else "Try again",
-                    { connect() },
+                    onRetry,
                     modifier = Modifier.fillMaxWidth(),
                     icon = OrchaIcons.Refresh,
                     kind = LButtonKind.Primary,
                     enabled = !state.connecting,
                 )
-                LButton("Back", { dismissedFailure = true }, icon = OrchaIcons.ArrowBack, kind = LButtonKind.Ghost)
+                LButton("Back", {
+                    // After a scan the field is empty: put the scanned code there.
+                    if (address.isBlank()) address = failure.draft
+                    onDismissFailure()
+                }, icon = OrchaIcons.ArrowBack, kind = LButtonKind.Ghost)
             }
             return@Scaffold
         }

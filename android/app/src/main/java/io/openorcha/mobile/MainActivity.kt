@@ -156,6 +156,8 @@ class MainActivity : ComponentActivity() {
                         onConnect = { viewModel.connectManual(it) },
                         onSignIn = { viewModel.signInWithGitHub(this@MainActivity) },
                         onConnectWithToken = { rawBaseUrl, token -> viewModel.connectWithAccessToken(rawBaseUrl, token) },
+                        onRetry = viewModel::retryConnect,
+                        onDismissFailure = viewModel::dismissConnectFailure,
                     )
 
                     AppRoute.Settings -> SettingsScreen(

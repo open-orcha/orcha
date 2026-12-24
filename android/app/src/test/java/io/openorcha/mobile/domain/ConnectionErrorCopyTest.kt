@@ -111,4 +111,24 @@ class ConnectionErrorCopyTest {
             ConnectionErrorCopy.friendly(RuntimeException(longMessage)),
         )
     }
+
+    @Test
+    fun `only a bad address or code and an unreadable reply are known reasons`() {
+        assertEquals("That pairing code could not be read.", ConnectionErrorCopy.knownReason(IllegalArgumentException("That pairing code could not be read.")))
+        assertEquals(true, ConnectionErrorCopy.knownReason(FakeSerializationException("Unexpected token"))?.startsWith("This app version"))
+        // The real one is also an IllegalArgumentException, with a technical text.
+        assertEquals(
+            true,
+            ConnectionErrorCopy.knownReason(kotlinx.serialization.SerializationException("Unexpected JSON token at offset 0"))?.startsWith("This app version"),
+        )
+        val noAnswer = listOf(
+            null,
+            java.net.ConnectException("Failed to connect to /10.0.2.2:18999"),
+            java.net.UnknownHostException("Unable to resolve host"),
+            RuntimeException("Connect timeout has expired [url=http://10.255.255.1:8001/api/containers]"),
+            RuntimeException("500 Internal Server Error"),
+            RuntimeException("403 Forbidden"),
+        )
+        for (err in noAnswer) assertEquals(null, ConnectionErrorCopy.knownReason(err), "$err")
+    }
 }
