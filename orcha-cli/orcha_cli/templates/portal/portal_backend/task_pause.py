@@ -170,6 +170,9 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
         return {"resumed": False, "not_paused": True, "woken": []}
     if via_workflow and not task.get("paused_via_workflow"):
         return {"resumed": False, "not_paused": False, "woken": []}
+    from portal_backend import hands_free
+
+    asks = hands_free.waiting_asks(cur, tid)
     cur.execute(
         """UPDATE tasks SET paused_at=NULL, paused_by=NULL, paused_reason=NULL,
                   paused_via_workflow=%s
@@ -180,8 +183,7 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
         return {"resumed": False, "not_paused": True, "woken": []}
     cid = str(task["container_id"])
     woken = []
-    from portal_backend import hands_free
-
+    hands_free.give_time_back(cur, asks, task["paused_at"])
     status = hands_free.resumed(cur, tid) or task["status"]
     if status not in ("completed", "cancelled"):
         cur.execute(

@@ -6,15 +6,16 @@ import { HealthChip } from "../../components/primitives/HealthChip";
 import { relTime } from "../../lib/format";
 import type { Task } from "../../types";
 
-export type PauseFields = Pick<Task, "paused_at" | "paused_by_alias" | "paused_reason" | "paused_via_workflow">;
+export type PauseFields = Partial<Pick<Task, "status">> & Pick<Task, "paused_at" | "paused_by_alias" | "paused_reason" | "paused_via_workflow">;
 
+/** A finished task is not paused, also when it was cancelled or approved during a pause. */
 export function isTaskPaused(t: PauseFields | null | undefined): boolean {
-  return Boolean(t && t.paused_at);
+  return Boolean(t && t.paused_at && t.status !== "completed" && t.status !== "cancelled");
 }
 
 /** "Paused by Kedar · 5m" — null when the task is not paused. */
 export function pauseLabel(t: PauseFields): string | null {
-  if (!t.paused_at) return null;
+  if (!t.paused_at || !isTaskPaused(t)) return null;
   const who = t.paused_by_alias || "a person";
   return "Paused by " + who + " · " + relTime(t.paused_at);
 }

@@ -25,6 +25,14 @@ it("shows who paused the task, and why on hover; nothing when not paused", () =>
   expect(empty.container.textContent).toBe("");
 });
 
+it("shows no paused chip on a task that was cancelled or approved during a pause", () => {
+  for (const status of ["completed", "cancelled"] as const) {
+    const done = render(<TaskPausedChip t={task({ ...paused, status })} />);
+    expect(done.container.textContent).toBe("");
+    cleanup();
+  }
+});
+
 it("pauses an open task as the acting person and reports a stopped run", async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify({ paused: true, changed: true, stopped_runs: ["r1"] })));
   vi.stubGlobal("fetch", fetch);

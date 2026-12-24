@@ -155,6 +155,25 @@ def waits_for_resume(cur, req: dict) -> bool:
     return task_pause.holds(task) and is_hands_free(task)
 
 
+def waiting_asks(cur, tid: str) -> list[dict]:
+    """The open helper asks of a paused task, locked. Read them before the task's own row is locked:
+    accepting an ask locks the ask and then the task, and the other way round the two could wait
+    for each other."""
+    if not is_hands_free(_task(cur, tid)):
+        return []
+    cur.execute("""SELECT id, created_at, expires_at FROM requests WHERE originating_task_id=%s AND type='task'
+                      AND status='open' AND expires_at IS NOT NULL ORDER BY id""" + sql.for_update(), (tid,))
+    return [dict(r) for r in cur.fetchall()]
+
+
+def give_time_back(cur, asks: list[dict], paused_at: Any) -> None:
+    """The time a task was paused does not count for its asks: nobody could accept them then."""
+    now = qs.now()
+    for ask in asks:
+        waited = now - max(_when(paused_at), _when(ask["created_at"]))
+        cur.execute("UPDATE requests SET expires_at=%s WHERE id=%s", (_when(ask["expires_at"]) + waited, str(ask["id"])))
+
+
 def can_give_up(cur, req: dict) -> bool:
     """An open task request that a task that runs by itself waits for: its agent may close it."""
     return bool(req["type"] == "task" and req["status"] == "open" and req.get("originating_task_id")
@@ -432,11 +451,16 @@ def own_request(cur, task: dict) -> Optional[dict]:
 
 
 def bind_request(cur, tid: str, rid: str) -> None:
-    """Only this request's result counts for the held task from now on."""
+    """Only this request's result counts for the held task from now on. One at a time: a second
+    hand-off that raced the first is refused."""
+    from portal_backend import qa_handoff
+
     task = _task(cur, tid, lock=True)
     if not is_hands_free(task) or not waits_for_qa(task) or task["status"] != "needs_verification":
         raise HTTPException(409, "This task does not wait for QA any more.")
     task_pause.refuse_if_paused(task, "A person paused this task. QA starts when it is resumed.")
+    if (own_request(cur, task) or {}).get("status") in qa_handoff.OPEN:
+        raise HTTPException(409, "QA already has this task.")
     hold = hold_of(task)
     _set_hold(cur, tid, {**hold, "request_id": rid, "previous_id": _last_request(hold)})
 
@@ -765,15 +789,16 @@ def resumed(cur, tid: str) -> Optional[str]:
 
 def after_resume(tid: str) -> None:
     """After the commit of a resume: QA that could not start while the task was paused. Never raises."""
+    from portal_backend import qa_handoff
+
     try:
         with db_cursor() as (conn, cur):
             task = _task(cur, tid, lock=True)
             if (not is_hands_free(task) or task_pause.holds(task) or not waits_for_qa(task)
                     or task["status"] != "needs_verification"):
                 return
-            own = own_request(cur, task) or {}
-            if own.get("status") in ("requested", "running") and own.get("qa_task_id"):
-                return
+            if (own_request(cur, task) or {}).get("status") in qa_handoff.OPEN:
+                return  # sent before the pause, maybe a moment ago; `recover` finds one that never got its QA task
             _set_hold(cur, tid, {**hold_of(task), "state": RETRY})
             conn.commit()
     except Exception:  # noqa: BLE001 - the resume already happened; `recover` picks the task up
