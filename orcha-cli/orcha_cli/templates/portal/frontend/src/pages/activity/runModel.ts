@@ -44,8 +44,14 @@ export function runId(r: Pick<Run, "run_id" | "id">): string {
 export function killCause(kr: string | null | undefined): string {
   if (!kr) return "";
   try {
-    const v = JSON.parse(kr) as { cause?: unknown } | null;
-    return v && typeof v.cause === "string" ? v.cause : "";
+    const v = JSON.parse(kr) as { cause?: unknown; background_commands_still_running?: unknown } | null;
+    if (!v || typeof v.cause !== "string") return "";
+    // GH #421: a failed cleanup must never read as a successful stop.
+    const left = v.background_commands_still_running;
+    if (v.cause === "background_command_stopped_with_worker" && Array.isArray(left) && left.length > 0) {
+      return "background_command_still_running";
+    }
+    return v.cause;
   } catch {
     return "";
   }
@@ -58,6 +64,11 @@ const CAUSE_TEXT: Record<string, string> = {
   sandbox_oom: "sandbox ran out of memory",
   sandbox_container_vanished: "sandbox container disappeared",
   host_process_missing_after_notifier_restart: "worker process lost after a notifier restart",
+  // GH #421: ordinary exits that still need a word in run history.
+  waiting_for_command: "waiting for a supervised command; the task wakes when it ends",
+  background_command_stopped_with_worker: "background command stopped with worker (not supervised, no result saved)",
+  background_command_still_running: "background command still running after the worker ended; Orcha could not stop it (not supervised, no result saved)",
+  managed_authority_lost: "worker authority ended (run limit or lease); supervised commands keep running",
 };
 export function causeText(cause: string): string {
   return CAUSE_TEXT[cause] || cause.replace(/_/g, " ");
@@ -82,7 +93,8 @@ export function runOutcome(r: Pick<Run, "status" | "exit_code" | "kill_reason" |
       return { bucket: "running", label: "Running", dot: "working", reason: null };
     case "exited":
       if (exit != null && exit !== 0) return { bucket: "failed", label: "Exited · exit " + exit, dot: "failed", reason: r.failure_reason || "non-zero exit code " + exit };
-      return { bucket: "finished", label: exit != null ? "Exited · exit " + exit : "Exited", dot: "completed", reason: null };
+      if (cause === "waiting_for_command") return { bucket: "finished", label: "Exited · waiting for command", dot: "completed", reason: causeText(cause) };
+      return { bucket: "finished", label: exit != null ? "Exited · exit " + exit : "Exited", dot: "completed", reason: cause ? causeText(cause) : null };
     case "killed":
       if (cause === "human_stop") return { bucket: "failed", label: "Stopped", dot: "cancelled", reason: causeText(cause) };
       return { bucket: "failed", label: "Killed", dot: "failed", reason: cause ? causeText(cause) : "killed (no reason recorded)" };
@@ -170,7 +182,8 @@ export function mergeRuns(lists: WorkerRun[][]): WorkerRun[] {
  */
 export function reasonTone(r: Pick<Run, "status" | "kill_reason">): "muted" | "warn" | "danger" {
   if (r.status === "killed" && killCause(r.kill_reason) === "human_stop") return "muted";
-  if (r.status === "rate_limited") return "warn";
+  if (r.status === "exited" && killCause(r.kill_reason) === "waiting_for_command") return "muted";
+  if (r.status === "rate_limited" || r.status === "exited") return "warn";
   return "danger";
 }
 

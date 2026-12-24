@@ -334,7 +334,7 @@ the attempt spent.
 
 def select_completion(cur, aid):
     from portal_backend.schemas.job_monitors import CompletionReason
-    cur.execute('''SELECT j.task_id,m.*,o.revision,o.attempts FROM managed_job_monitors m
+    cur.execute('''SELECT j.task_id,m.*,o.revision,o.attempts,o.state AS outcome_state FROM managed_job_monitors m
         JOIN managed_jobs j ON j.job_id=m.job_id JOIN managed_job_outcomes o
         ON o.job_id=m.job_id AND o.revision=m.outcome_revision WHERE m.agent_id=%s
         AND m.suppress_wake=false AND o.handled_at IS NULL AND o.attempts<3
@@ -342,7 +342,8 @@ def select_completion(cur, aid):
     for row in cur.fetchall():
         reason = CompletionReason(task_id=row['task_id'], agent_id=aid, work_revision=row['work_revision'],
             job_id=row['job_id'], outcome_revision=row['revision'],
-            operation_id=uuid5(UUID(str(row['job_id'])), f"completion:{row['revision']}:{row['attempts']}"))
+            operation_id=uuid5(UUID(str(row['job_id'])), f"completion:{row['revision']}:{row['attempts']}"),
+            outcome_state=row['outcome_state'], outcome_attempt=(row['attempts'] or 0) + 1)
         if completion_eligible(cur, aid, reason):
             return reason
     return None
