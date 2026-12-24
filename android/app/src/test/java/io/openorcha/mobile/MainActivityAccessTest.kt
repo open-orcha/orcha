@@ -47,13 +47,6 @@ class MainActivityAccessTest {
     private val server = SmallServer()
     private val project = ContainerDto(id, "House", status = "active", wakesEnabled = true)
 
-    /**
-     * AndroidX keeps the first test's Application for every later view model, so that view model would
-     * read the saved projects of an earlier test. Emptied before and after each test.
-     */
-    private fun forgetTheFirstApplication() =
-        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance").run { isAccessible = true; set(null, null) }
-
     init {
         forgetTheFirstApplication()
         server.answers["/api/containers"] = Json.encodeToString(ContainersResponse(listOf(project)))

@@ -50,6 +50,11 @@ class FollowAlertsTest {
     private fun shown() = manager.activeNotifications.mapNotNull { it.tag }.map { it.substringAfterLast("|") }.toSet()
     private fun show(snapshot: ContainerSnapshot) = vm._uiState.update { it.copy(snapshot = snapshot) }
 
+    private fun openApp() {
+        AppScreen.shown()
+        AppScreen.ready()
+    }
+
     private fun following(test: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) {
         backgroundScope.launch { vm.followAlerts(alerts) }
         test()
@@ -58,14 +63,14 @@ class FollowAlertsTest {
     @After fun tearDown() = AppScreen.left()
 
     @Test fun openingTheAppWithOldDataKeepsTheNewAlert() = following {
-        AppScreen.shown()
+        openApp()
         show(AppScreen.ask { server })
         AppScreen.left()
         server = snap("1", "9")
         alerts.check()
         assertEquals(setOf("9"), shown())
 
-        AppScreen.shown() // from the app icon: the data is from before item 9
+        openApp() // from the app icon: the data is from before item 9
         assertEquals(setOf("9"), shown())
         AppScreen.left()
         manager.cancelAll()
@@ -75,12 +80,12 @@ class FollowAlertsTest {
 
     @Test fun anAnswerAskedForBeforeTheAppOpenedIsOldData() = following {
         val late = CompletableDeferred<ContainerSnapshot>()
-        AppScreen.shown()
+        openApp()
         backgroundScope.launch { show(AppScreen.ask { late.await() }) }
         AppScreen.left()
         server = snap("1", "9")
         alerts.check()
-        AppScreen.shown()
+        openApp()
         late.complete(snap("1"))
         assertEquals(setOf("9"), shown())
     }
@@ -88,7 +93,7 @@ class FollowAlertsTest {
     @Test fun anAnswerWhileTheAppIsOpenClearsFinishedItems() = following {
         server = snap("1", "9")
         alerts.check()
-        AppScreen.shown()
+        openApp()
         show(AppScreen.ask { snap("1") })
         assertEquals(emptySet(), shown())
         assertEquals(setOf("a|request|1"), store.loadSeenAlerts())
@@ -113,24 +118,24 @@ class FollowAlertsTest {
     }
 
     @Test fun aPersonWhoLeftTheAppIsNotPulledIntoTheItemLater() = following {
-        AppScreen.shown()
+        openApp()
         show(snap("1"))
         vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
         assertNotNull(vm._uiState.value.pendingAlert)
         AppScreen.left()
         SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + ALERT_WAIT_MS + 1)
-        AppScreen.shown() // hours later, from the app icon
+        openApp() // hours later, from the app icon
         assertNull(vm._uiState.value.pendingAlert)
         show(AppScreen.ask { snap("1", "9") })
         assertEquals(AppRoute.Workspace, vm._uiState.value.route)
     }
 
     @Test fun anUnlockThatStopsTheAppOnceStillOpensTheItem() = following {
-        AppScreen.shown()
+        openApp()
         show(snap("1"))
         vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
         AppScreen.left() // the phone unlocks after a tap on the lock screen
-        AppScreen.shown()
+        openApp()
         show(AppScreen.ask { snap("1", "9") })
         assertEquals("9", vm._uiState.value.selectedRequest?.id)
     }

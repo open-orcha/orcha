@@ -69,11 +69,12 @@ fun settleAlert() {
 /**
  * Keeps the alerts in step with the app, until the app ends. Project data counts as seen only while
  * the app is on the screen: the 30-second refresh can also run for a while after the person left,
- * and those items must still alert.
+ * and those items must still alert. It also waits for [AppScreen.inUse]: a tapped alert of another
+ * project must not clear the alerts of the project that was open.
  */
 suspend fun followAlerts(alerts: NeedsYouAlerts): Unit = coroutineScope {
     launch {
-        combine(_uiState.map { it.snapshot }.distinctUntilChanged { a, b -> a === b }, AppScreen.visit, ::Pair)
+        combine(_uiState.map { it.snapshot }.distinctUntilChanged { a, b -> a === b }, AppScreen.inUse, ::Pair)
             .collect { (snapshot, visit) ->
                 val selected = _uiState.value.selectedContainer
                 if (visit != null && snapshot != null && snapshot.container.id == selected?.id) {

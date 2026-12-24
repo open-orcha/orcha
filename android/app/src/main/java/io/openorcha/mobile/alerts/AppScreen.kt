@@ -15,10 +15,21 @@ internal object AppScreen {
     val visit = MutableStateFlow<ScreenVisit?>(null)
     val open: Boolean get() = visit.value != null
 
+    /**
+     * The visit, from the moment the person can use the screen. Android starts the screen first and
+     * hands over a tapped alert or link after that: until then the app still has the project from before the tap.
+     */
+    val inUse = MutableStateFlow<ScreenVisit?>(null)
+
     /** A rotation starts the activity again in the same visit. */
     fun shown() = visit.update { it ?: ScreenVisit() }
 
-    fun left() { visit.value = null }
+    fun ready() { inUse.value = visit.value }
+
+    fun left() {
+        inUse.value = null
+        visit.value = null
+    }
 
     /** Loads project data for the screen. An answer to a question from before this visit can be old, so it does not count. */
     suspend fun ask(fetch: suspend () -> ContainerSnapshot): ContainerSnapshot {
