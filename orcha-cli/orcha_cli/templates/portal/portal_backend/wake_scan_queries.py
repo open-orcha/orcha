@@ -1,6 +1,7 @@
 """Read wake state and pending work without deciding whether to wake."""
 
 from portal_backend import sql
+from portal_backend.hands_free import waits_for_resume
 from portal_backend.stranded_runs import last_activity_expr, turn_owned_expr
 
 
@@ -119,13 +120,14 @@ def newest_answer_task_id(cur, aid: str, delivered_ts):
 
 
 def ready_task_ids(cur, aid: str, cid: str):
-    """Return assigned ready tasks in claim order."""
+    """Return assigned ready tasks in claim order. A task a person paused is never one."""
     cur.execute(
         """SELECT t.id FROM tasks t
            JOIN agent_tasks at ON at.task_id = t.id AND at.agent_id = %s
            WHERE t.container_id = %s AND t.status = 'ready'
              AND at.assignment_status <> 'done'
              AND t.is_root = false
+             AND t.paused_at IS NULL
            ORDER BY t.priority, t.created_at""",
         (aid, cid),
     )
@@ -141,6 +143,10 @@ class WorkflowParking:
     whose stopped worker can continue its live turn is not parked: the continue route
     re-checks every gate. Uses the same eligibility the reserve route checks, so nothing
     the reserve would admit is parked. Snapshots are cached per Workflow for one scan.
+
+    Any open task a person paused (GH #343, task_pause.py) is parked too, in or out of a
+    Workflow and even with a turn it could continue: its wakes, messages, answers and
+    self-wakes wait, unacknowledged, until it is resumed.
     """
 
     def __init__(self, cur, aid: str):
@@ -172,10 +178,14 @@ class WorkflowParking:
         return self._parked[tid]
 
     def _compute(self, tid: str) -> bool:
-        self.cur.execute("SELECT workflow_id, status FROM tasks WHERE id=%s", (tid,))
+        self.cur.execute("SELECT workflow_id, status, paused_at FROM tasks WHERE id=%s", (tid,))
         task = self.cur.fetchone()
         # Completed/cancelled tasks keep their existing drain rules; only live work parks.
-        if not task or not task["workflow_id"] or task["status"] in ("completed", "cancelled"):
+        if not task or task["status"] in ("completed", "cancelled"):
+            return False
+        if task["paused_at"] is not None:
+            return True
+        if not task["workflow_id"]:
             return False
         choice = self._choice(str(task["workflow_id"]), tid)
         if choice is None or (choice["can_start"] and choice["source_kind"] == "worker"):
@@ -202,16 +212,39 @@ def continuable_run_id(cur, task_id, aid: str):
     return str(row["run_id"]) if row else None
 
 
-def has_pending_task_request(cur, aid: str) -> bool:
-    """Return whether the agent owes an accept or reject decision."""
+def asks_of_paused_tasks(cur, aid: str) -> set[str]:
+    """Open helper asks to this agent from a task that a person paused (GH #343). Accepting one is
+    refused until the task is resumed, so until then it is no work and no reason to wake."""
     cur.execute(
-        """SELECT EXISTS (
-             SELECT 1 FROM requests
-             WHERE target_id=%s AND type='task' AND status='open'
-           ) AS h""",
+        """SELECT r.id, r.type, r.status, r.originating_task_id
+             FROM requests r JOIN tasks t ON t.id = r.originating_task_id
+            WHERE r.target_id=%s AND r.type='task' AND r.status='open'
+              AND t.paused_at IS NOT NULL""",
         (aid,),
     )
-    return bool(cur.fetchone()["h"])
+    return {str(r["id"]) for r in cur.fetchall() if waits_for_resume(cur, r)}
+
+
+def ask_event_ids(cur, aid: str, delivered_ts, request_ids: set[str]) -> set:
+    """The pending events that brought these asks. They stay unacknowledged until the resume."""
+    if not request_ids:
+        return set()
+    cur.execute(
+        """SELECT id, payload FROM agent_events
+            WHERE event_key=%s AND ts > %s AND event_name='request_created'""",
+        (aid, delivered_ts),
+    )
+    return {e["id"] for e in cur.fetchall()
+            if str((e["payload"] or {}).get("request_id")) in request_ids}
+
+
+def has_pending_task_request(cur, aid: str, *, waiting: set[str] = frozenset()) -> bool:
+    """Return whether the agent owes an accept or reject decision, the `waiting` asks left out."""
+    cur.execute(
+        "SELECT id FROM requests WHERE target_id=%s AND type='task' AND status='open'",
+        (aid,),
+    )
+    return any(str(r["id"]) not in waiting for r in cur.fetchall())
 
 
 def request_answer(cur, latest: str | None, latest_payload: dict | None):

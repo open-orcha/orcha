@@ -25,7 +25,7 @@ import Testing
         let old = try decode(WorkflowDto.self, #"{"id":"w1","capability":{"workflow_human_write":true}}"#)
         #expect(WorkflowUx.menuReason(old, .hide, hasHuman: true) == "Hiding workflows is not available on this server.")
         #expect(WorkflowUx.MenuAction.allCases.map(\.listLabel)
-            == ["Review start", "Pause new starts", "Resume workflow", "Record review outcome…", "Hide workflow…", "Restore workflow…", "Cancel workflow…",
+            == ["Review start", "Pause workflow", "Resume workflow", "Record review outcome…", "Hide workflow…", "Restore workflow…", "Cancel workflow…",
                 "Finish checklist"])
         #expect(WorkflowUx.MenuAction.allCases.filter(\.danger) == [.cancel])
     }

@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import Header, HTTPException, Request
 
-from portal_backend import hands_free
+from portal_backend import hands_free, pause_completion
 from portal_backend.agent_status import bump_agent, log_event, recompute_agent_status
 from portal_backend.application import app
 from portal_backend.database import db_cursor
@@ -222,6 +222,38 @@ def _mark_done(tid: str, body: TaskDone, request: Request, x_orcha_run_token: Op
                 "task_id": tid,
                 "status": "needs_verification",
                 "waits_for": "qa",
+                "review": None,
+            }
+        if level == "on" and pause_completion.is_held(cur, tid):
+            # GH #343: a paused task does not complete, and nothing after it starts. The resume does both.
+            cur.execute(
+                "UPDATE tasks SET status='needs_verification', result=%s WHERE id=%s",
+                (result_json, tid),
+            )
+            cur.execute("DELETE FROM agent_self_wake WHERE task_id=%s", (tid,))
+            bump_agent(cur, body.agent_id)
+            recompute_agent_status(cur, body.agent_id)
+            log_event(
+                cur,
+                t["container_id"],
+                "ai",
+                body.agent_id,
+                "task",
+                tid,
+                "status_changed",
+                {
+                    "to": "needs_verification",
+                    "task_autonomy": "on",
+                    "autonomy_revision": t["autonomy_revision"],
+                    "waits_for": "resume",
+                },
+            )
+            pause_completion.wait(cur, t, body.agent_id)
+            conn.commit()
+            return {
+                "task_id": tid,
+                "status": "needs_verification",
+                "waits_for": "resume",
                 "review": None,
             }
         if level == "on":
