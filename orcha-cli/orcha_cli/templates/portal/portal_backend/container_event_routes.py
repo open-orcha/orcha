@@ -23,6 +23,7 @@ from portal_backend.guards import (
     require_kind,
     valid_uuid,
 )
+from portal_backend.hands_free import waits_for_resume
 from portal_backend.identity_routes import (
     enforce_grant,
     require_member_read,
@@ -106,7 +107,8 @@ async def container_events(
 def sweep_expired(cid: str, http_request: Request, actor_agent_id: str = Query(...)):
     """Escalate expired AI-held requests; remind existing human recipients at most daily.
 
-    Human-held requests stay open and assigned. Reminder timestamps are recorded in
+    Human-held requests stay open and assigned. A helper request of a paused task waits for
+    the resume: it is not escalated and not reminded. Reminder timestamps are recorded in
     request detail and published to the recipient, requester, and container event feeds.
     """
     if not valid_uuid(cid):
@@ -120,7 +122,8 @@ def sweep_expired(cid: str, http_request: Request, actor_agent_id: str = Query(.
         actor_agent_id = trusted_actor(cur, http_request, cid, actor_agent_id)
         require_kind(cur, actor_agent_id, ("human",))
         cur.execute(
-            """SELECT r.id, r.target_id, r.requester_id, r.expires_at, a.kind FROM requests r
+            """SELECT r.id, r.type, r.status, r.target_id, r.requester_id, r.expires_at,
+                      r.originating_task_id, a.kind FROM requests r
                JOIN agents a ON a.id = r.target_id
                WHERE r.container_id=%s AND r.status='open'
                  AND r.expires_at IS NOT NULL AND r.expires_at < now()
@@ -136,6 +139,9 @@ def sweep_expired(cid: str, http_request: Request, actor_agent_id: str = Query(.
         reminded_ids = []
         for request in expired:
             request_id = str(request["id"])
+            # GH #343: nobody can accept a helper ask of a paused task. It gets its time back on the resume.
+            if waits_for_resume(cur, request):
+                continue
             if request["kind"] == "human":
                 if _remind_overdue(cur, cid, request):
                     reminded_ids.append(request_id)
@@ -152,9 +158,12 @@ def sweep_expired(cid: str, http_request: Request, actor_agent_id: str = Query(.
                     fallback_human = pick_human(cur, cid)
                 human_id = fallback_human
             cur.execute(
-                "UPDATE requests SET target_id=%s WHERE id=%s",
-                (human_id, request["id"]),
+                """UPDATE requests SET target_id=%s
+                   WHERE id=%s AND status='open' AND target_id=%s AND expires_at < now()""",
+                (human_id, request["id"], request["target_id"]),
             )
+            if not cur.rowcount:
+                continue  # answered, or its deadline moved, since it was read
             stamp_routing(cur, request_id, org_routing)
             _ack_events_handled(
                 cur, str(request["target_id"]), "request_created", "request_id", request_id

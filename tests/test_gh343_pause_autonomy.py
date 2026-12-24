@@ -148,6 +148,58 @@ async def test_a_pause_between_the_check_and_the_hand_off_is_not_a_stop(team, db
     assert len(requests_of(db, tid)) == 1
 
 
+def switch(tid, person, *moves):
+    """Pause or resume in the middle of something else, as another request would."""
+    from portal_backend import task_pause
+    from portal_backend.database import db_cursor
+
+    for move in moves:
+        with db_cursor() as (conn, cur):
+            cur.execute("SELECT * FROM tasks WHERE id=%s", (tid,))
+            getattr(task_pause, move)(cur, dict(cur.fetchone()), person)
+            conn.commit()
+
+
+@pytest.mark.parametrize("where", ["the QA task is made", "the request is written"])
+async def test_a_pause_and_resume_during_a_hand_off_start_one_qa_run(team, db, monkeypatch, where):
+    from portal_backend import task_creation_routes
+
+    await both_on(team)
+    tid = await make(team)
+    place, name = (task_creation_routes, "create_task") if where == "the QA task is made" else (qa_handoff, "hand_off")
+    real, calls = getattr(place, name), []
+
+    def slow(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            switch(tid, team["human"], "pause_task", "resume_task")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(place, name, slow)
+    await done(team, tid)
+    sent = requests_of(db, tid)
+    assert [r["status"] for r in sent] == ["requested"] and sent[0]["qa_task_id"]
+    assert row(db, tid)["status"] == "needs_verification" and hands_free.hold_of(row(db, tid))["request_id"] == str(sent[0]["id"])
+    monkeypatch.undo()
+    await judge(team, db, tid)
+    assert row(db, tid)["status"] == "completed"
+
+
+async def test_a_request_that_never_got_its_qa_task_is_sent_again_after_the_resume(team, db):
+    await both_on(team)
+    tid = await make(team)
+    await done(team, tid)
+    db.execute("UPDATE qa_requests SET qa_task_id=NULL WHERE id=%s", (str(newest(db, tid)["id"]),))  # the server stopped here
+    await paused(team, tid)
+    make_old(db, tid)
+    await scan(team)
+    assert len(requests_of(db, tid)) == 1
+    await resumed(team, tid)
+    make_old(db, tid)
+    hands_free.recover(team["cid"])
+    assert [r["status"] for r in requests_of(db, tid)] == ["cancelled", "requested"] and newest(db, tid)["qa_task_id"]
+
+
 async def test_a_stop_of_a_paused_task_still_tells_its_people(team, db):
     await both_on(team, max_failed_qa_rounds=1)
     tid = await make(team)
@@ -220,6 +272,99 @@ async def test_an_open_ask_for_a_helper_waits_for_the_resume(team, db, client):
     again = await candidate(client, team["cid"], team["other"])
     assert again["should_wake"] and again["has_pending_task_request"]
     assert str(row(db, await accept(team, rid))["helper_parent_task_id"]) == tid
+
+
+async def sweep(team):
+    r = await team["client"].post(f"/api/containers/{team['cid']}/sweep?actor_agent_id={team['human']}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def ago(minutes):
+    return qa_handoff.qs.now() - dt.timedelta(minutes=minutes)
+
+
+async def test_an_ask_keeps_its_time_during_a_pause_that_is_longer_than_its_deadline(team, db, client):
+    await both_on(team)
+    tid = await make(team)
+    rid = await ask(team, headers=await run_on(team, db, team["dev"], tid))
+    await paused(team, tid)
+    # asked 200 minutes ago, paused 20 minutes later, with 40 of its 60 minutes left
+    db.execute("UPDATE requests SET created_at=%s, expires_at=%s WHERE id=%s", (ago(200), ago(140), rid))
+    db.execute("UPDATE tasks SET paused_at=%s WHERE id=%s", (ago(180), tid))
+    assert (await sweep(team))["escalated_count"] == 0
+    await resumed(team, tid)
+    after = db.execute("SELECT target_id, expires_at FROM requests WHERE id=%s", (rid,))[0]
+    left = (hands_free._when(after["expires_at"]) - qa_handoff.qs.now()).total_seconds() / 60
+    assert str(after["target_id"]) == team["other"] and 39 < left <= 40
+    assert (await sweep(team))["escalated_count"] == 0  # the sweep just after the resume
+    assert (await candidate(client, team["cid"], team["other"]))["should_wake"]
+    assert str(row(db, await accept(team, rid))["helper_parent_task_id"]) == tid
+
+
+async def test_an_ask_of_a_resumed_task_still_goes_to_a_person_at_its_deadline(team, db):
+    await both_on(team)
+    tid = await make(team)
+    rid = await ask(team, headers=await run_on(team, db, team["dev"], tid))
+    await paused(team, tid)
+    await resumed(team, tid)
+    db.execute("UPDATE requests SET expires_at=%s WHERE id=%s", (ago(1), rid))
+    assert (await sweep(team))["escalated_count"] == 1
+    assert str(db.execute("SELECT target_id FROM requests WHERE id=%s", (rid,))[0]["target_id"]) == team["human"]
+
+
+async def test_a_waiting_ask_to_a_person_brings_no_reminder_during_the_pause(team, db):
+    await both_on(team)
+    tid = await make(team)
+    rid = await ask(team, headers=await run_on(team, db, team["dev"], tid))
+    db.execute("UPDATE requests SET target_id=%s, expires_at=%s WHERE id=%s", (team["human"], ago(1), rid))
+    await paused(team, tid)
+    assert (await sweep(team))["reminded_count"] == 0
+    await resumed(team, tid)
+
+
+async def test_the_sweep_leaves_an_ask_whose_deadline_moved_since_it_was_read(team, db, monkeypatch):
+    """On PostgreSQL a resume can commit between the sweep's read and its write."""
+    from portal_backend import container_event_routes
+
+    await both_on(team)
+    tid = await make(team)
+    rid = await ask(team, headers=await run_on(team, db, team["dev"], tid))
+    db.execute("UPDATE requests SET expires_at=%s WHERE id=%s", (ago(1), rid))
+    real = container_event_routes.route_via_manager
+
+    def resumed_now(cur, *args, **kwargs):
+        cur.execute("UPDATE requests SET expires_at=%s WHERE id=%s", (qa_handoff.qs.now() + dt.timedelta(minutes=40), rid))
+        return real(cur, *args, **kwargs)
+
+    monkeypatch.setattr(container_event_routes, "route_via_manager", resumed_now)
+    assert (await sweep(team))["escalated_count"] == 0
+    assert str(db.execute("SELECT target_id FROM requests WHERE id=%s", (rid,))[0]["target_id"]) == team["other"]
+
+
+async def test_a_resume_locks_the_asks_before_the_task(team, db, monkeypatch):
+    """Accepting an ask locks the ask, then the task that asked. A resume in the other order would
+    wait in a circle with it on PostgreSQL."""
+    from portal_backend import database, sql
+
+    await both_on(team)
+    tid = await make(team)
+    await ask(team, headers=await run_on(team, db, team["dev"], tid))
+    await paused(team, tid)
+    seen, real = [], database.Cursor.execute
+
+    def execute(self, query, params=None):
+        words = query.split()
+        if "/*row lock*/" in query:
+            seen.append(words[words.index("FROM") + 1])
+        elif words[0] == "UPDATE":
+            seen.append(words[1])
+        return real(self, query, params)
+
+    monkeypatch.setattr(sql, "for_update", lambda **_: " /*row lock*/")
+    monkeypatch.setattr(database.Cursor, "execute", execute)
+    await resumed(team, tid)
+    assert seen.index("requests") < seen.index("tasks"), seen
 
 
 async def test_other_work_still_wakes_the_agent_with_a_waiting_ask(team, db, client):
