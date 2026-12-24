@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
@@ -119,6 +120,7 @@ fun ConversationScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
     val sendFlow = state.sendFlow
+    val denial = LocalAccess.current.writeDenialReason
     val listState = rememberLazyListState()
     // issue 4: the web's client-side reveal (conversation.js REVEAL) — render the newest
     // 10 turns, "Load earlier" reveals +20 (the fetch already holds up to 80).
@@ -215,7 +217,8 @@ fun ConversationScreen(
                             message = "Send a message to wake ${agent?.alias ?: "the agent"}.",
                         )
                     }
-                    item {
+                    // The hints fill the message box, so they go with it.
+                    if (denial == null) item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(LSpace.s), verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
                             listOf("What are you working on?", "Any blockers?", "Status update, please").forEach { hint ->
                                 LChip(hint, onClick = { draft = hint })
@@ -270,7 +273,7 @@ fun ConversationScreen(
                 if (!sendFlow.isFailed) state.error?.let { item { Banner(BannerKind.Danger, it) } }
             }
             LDivider()
-            ChatComposer(
+            if (denial != null) ChatReadOnlyNote(denial) else ChatComposer(
                 draft = draft,
                 onDraft = { draft = it },
                 placeholder = "Message ${agent?.alias ?: "the agent"}…",
@@ -299,6 +302,12 @@ fun ConversationScreen(
             containerColor = p.raised,
         )
     }
+}
+
+/** In place of the message box for a viewer or a non-member: why they cannot write (iOS chat banner). */
+@Composable
+private fun ChatReadOnlyNote(reason: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LSpace.m, vertical = LSpace.s)) { Banner(BannerKind.Info, reason) }
 }
 
 /** Composer: one rounded surface field with mic + circular send inside (web / iOS chat). */

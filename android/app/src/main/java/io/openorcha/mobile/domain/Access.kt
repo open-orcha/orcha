@@ -36,6 +36,9 @@ data class Access(
      */
     val readsOnly: Boolean get() = !canWrite || (!trusted && pairedRole?.lowercase() == "viewer")
 
+    /** The acting person's role; a non-member counts as a viewer. Null when the server does not say. */
+    val actingRole: String? get() = if (trusted) identity?.memberRole ?: "viewer" else pairedRole
+
     /** Why writes are locked; null when they are allowed. */
     val writeDenialReason: String?
         get() = when {
