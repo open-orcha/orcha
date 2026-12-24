@@ -34,7 +34,7 @@ struct HomeTabView: View {
             PlanApprovalSheet(task: task)
         }
         .sheet(item: $verifySheetTask) { task in
-            VerifySheet(task: task)
+            VerifyTaskSheet(task: task)
         }
         .sheet(isPresented: $showRepoConnect) {
             ConnectRepoSheet()
@@ -177,7 +177,8 @@ struct HomeTabView: View {
             async let snapshot: Void = model.refresh()
             async let plan: Void = model.planUsage.refresh(bases: pairedBases)
             async let quality: Void = refreshQuality()
-            _ = await (snapshot, plan, quality)
+            async let workflows: Void = model.workflows.refreshForHome()
+            _ = await (snapshot, plan, quality, workflows)
         }
     }
 
@@ -216,13 +217,24 @@ struct HomeTabView: View {
         case let .verify(task):
             // Collab v1: a verify assigned to someone else's review is dimmed + tagged (web
             // renderQueue parity).
-            Button { verifySheetTask = task } label: {
+            Button { if !model.reviewInWorkflow(task) { verifySheetTask = task } } label: {
                 NeedsYouRow(task: task, kind: "Verify", tint: p.ok, reviewTag: MobileUx.reviewTag(for: task, identity: model.identity))
             }
             .buttonStyle(.lRow)
         case let .request(req):
             NavigationLink(value: WorkspaceRoute.request(req.id)) {
                 NeedsYouRequestRow(request: req)
+            }
+            .buttonStyle(.lRow)
+        case let .decision(workflow, line):
+            Button { model.openWorkflows(at: WorkflowPlace(id: workflow.id)) } label: {
+                LRow(title: line, subtitle: workflow.title, titleLines: nil, subtitleLines: nil, stacks: true) {
+                    LStatusGlyph(status: "blocked")
+                } trailing: {
+                    LTag("Decide", tint: p.warn)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens the workflow")
             }
             .buttonStyle(.lRow)
         }
@@ -386,11 +398,12 @@ private struct NeedsYouRow: View {
     var reviewTag: String? = nil
 
     var body: some View {
-        LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }) {
+        LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }, stacks: true) {
             LStatusGlyph(status: task.displayStatus)
         } trailing: {
             HStack(spacing: LSpace.s) {
-                LTag(kind, tint: tint)
+                // At the largest text sizes the time goes to a second line, not the word of the tag.
+                LTag(kind, tint: tint).layoutPriority(1)
                 if let ago = MobileUx.agoLabel(task.planMessage?.createdAt ?? task.startedAt ?? task.createdAt) {
                     Text(ago)
                         .ltype(.meta)
@@ -409,11 +422,11 @@ private struct NeedsYouRequestRow: View {
     let request: RequestDto
 
     var body: some View {
-        LRow(title: request.payload, subtitle: "\(request.requesterAlias ?? "agent") → you") {
+        LRow(title: request.payload, subtitle: "\(request.requesterAlias ?? "agent") → you", stacks: true) {
             LAvatar(name: request.requesterAlias ?? "?", isAI: true, size: 20)
         } trailing: {
             HStack(spacing: LSpace.s) {
-                LTag("Request", tint: p.danger)
+                LTag("Request", tint: p.danger).layoutPriority(1)
                 if let ago = MobileUx.agoLabel(request.createdAt) {
                     Text(ago)
                         .ltype(.meta)

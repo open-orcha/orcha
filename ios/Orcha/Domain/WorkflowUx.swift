@@ -113,7 +113,7 @@ enum WorkflowUx {
 
     /// The owner decision of the first task that waits for one, in words.
     static func decisionTag(_ w: WorkflowDto) -> String? {
-        switch w.tasks.lazy.compactMap(\.awaitingLoopDecision).first {
+        switch w.tasks.lazy.compactMap(w.decisionWait).first {
         case nil: nil
         case "limit_reached": "Limit reached"
         case "stalled": "Stalled"

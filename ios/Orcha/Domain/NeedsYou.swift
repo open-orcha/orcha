@@ -9,6 +9,8 @@ enum NeedsYouItem: Identifiable {
     case plan(TaskDto)
     case verify(TaskDto)
     case request(RequestDto)
+    /// A loop or a step that waits for the owner of its workflow.
+    case decision(WorkflowDto, line: String)
 
     var id: String {
         switch self {
@@ -17,16 +19,19 @@ enum NeedsYouItem: Identifiable {
         case let .plan(t): "plan:\(t.id)"
         case let .verify(t): "verify:\(t.id)"
         case let .request(r): "request:\(r.id)"
+        case let .decision(w, _): "workflow:\(w.id)"
         }
     }
 }
 
 enum NeedsYou {
     /// A task held for QA is not in the list until QA stops and asks for a person.
-    /// QA rows first (as drawn on the `home` board), then plans, verifications and requests.
+    /// QA rows first (as drawn on the `home` board), then plans, verifications and requests, and the
+    /// decisions about the person's own workflows last.
     /// Until the server gives one needs-you list (G1), QA adds one row per time limit that
     /// waits for a person and one "Review N draft scenarios" row.
-    static func items(tasks: [TaskDto], requests: [RequestDto], humanId: String?, qa: QaHomeData?) -> [NeedsYouItem] {
+    static func items(tasks: [TaskDto], requests: [RequestDto], humanId: String?, qa: QaHomeData?,
+                      workflows: [WorkflowDto] = []) -> [NeedsYouItem] {
         var out: [NeedsYouItem] = []
         if let qa, qa.available {
             out += qa.waitingRequests.map(NeedsYouItem.qaTimeLimit)
@@ -35,6 +40,8 @@ enum NeedsYou {
         out += tasks.filter(\.waitsForPlanApproval).map(NeedsYouItem.plan)
         out += tasks.filter(\.waitsForVerification).map(NeedsYouItem.verify)
         out += requests.filter { $0.status == "open" && ($0.targetId == humanId || $0.targetId == nil) }.map(NeedsYouItem.request)
+        out += workflows.filter { !$0.hidden && $0.ownerHumanId == humanId }
+            .compactMap { w in WorkflowDecisionCase(w).map { .decision(w, line: $0.bar) } }
         return out
     }
 
@@ -54,7 +61,8 @@ extension AppModel {
             tasks: snapshot?.tasks ?? [],
             requests: snapshot?.requests ?? [],
             humanId: humanId,
-            qa: qa.state(cid).home.value
+            qa: qa.state(cid).home.value,
+            workflows: workflows.known
         )
     }
 }

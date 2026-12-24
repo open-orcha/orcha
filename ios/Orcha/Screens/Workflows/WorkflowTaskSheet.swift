@@ -55,16 +55,13 @@ private struct WorkflowTaskBody: View {
 
     static let send = "send"
 
-    /// Another result of the task, another address or another person: the evidence is read again.
-    private struct Work: Equatable { let revision: Int?; let evidence: String?; let address: String?; let human: String? }
-
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let task = sheet.task, let workflow = sheet.page.detail {
                     VStack(alignment: .leading, spacing: LSpace.l) {
                         WorkflowTaskHeader(task: task, nameOf: name)
-                        WorkflowTaskState(task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
+                        WorkflowTaskState(page: sheet.page, workflow: workflow, task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
                         WorkflowTaskActions(page: sheet.page, workflow: workflow, task: task)
                         WorkflowTaskPrerequisites(task: task, all: workflow.tasks) { sheet.page.openTask = $0 }
                         if let acceptance = task.acceptance {
@@ -87,8 +84,7 @@ private struct WorkflowTaskBody: View {
             .onChange(of: sheet.sendFailed) { proxy.scrollTo(Self.send, anchor: .bottom) }
         }
         .scrollDismissesKeyboard(.interactively)
-        .task(id: Work(revision: sheet.task?.workRevision, evidence: sheet.task?.currentEvidenceSetId,
-                       address: sheet.page.project?.baseUrl, human: sheet.page.project?.humanAgentId)) { await sheet.readEvidence() }
+        .task(id: sheet.evidenceKey) { await sheet.readEvidence() }
         .task(id: sheet.page.project?.baseUrl) { await sheet.readThread() }
     }
 
@@ -158,6 +154,8 @@ private struct WorkflowTaskHeader: View {
 
 private struct WorkflowTaskState: View {
     @Environment(\.palette) private var p
+    let page: WorkflowPageModel
+    let workflow: WorkflowDto
     let task: WorkflowTaskDto
     let round: WorkflowRoundContextDto.Group?
     let isOwner: Bool
@@ -173,8 +171,13 @@ private struct WorkflowTaskState: View {
             if let line = WorkflowUx.releaseLine(task) { WorkflowTaskLine(text: line, color: p.text2) }
             if let line = WorkflowUx.holdLine(task, nameOf: nameOf) { WorkflowTaskLine(text: line, color: p.text2) }
             if let round { roundLines(round) }
-            if let line = WorkflowUx.decisionLine(task, isOwner: isOwner) {
+            if let line = WorkflowUx.decisionLine(task, in: workflow, isOwner: isOwner) {
                 WorkflowTaskLine(text: line, type: .body, color: p.warn)
+                if isOwner {
+                    Button { page.decideInTask(task.id) } label: { WorkflowButtonLabel("Decide…") }
+                        .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
+                        .disabled(page.frozen)
+                }
             }
         }
     }
@@ -206,6 +209,11 @@ private struct WorkflowTaskActions: View {
         let rows = WorkflowUx.taskActions(workflow, task, hasHuman: page.hasHuman)
         let on = rows.filter { $0.reason == nil }.map(\.action), off = rows.filter { $0.reason != nil }
         WorkflowTaskPart("Actions") {
+            if WorkflowUx.canReviewResult(task) {
+                Button { page.taskAction = WorkflowResultReviewModel(task, page: page) } label: { WorkflowButtonLabel("Review result…") }
+                    .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
+                    .disabled(page.frozen)
+            }
             if !on.isEmpty {
                 let wide = typeSize.isAccessibilitySize
                 let layout = wide ? AnyLayout(VStackLayout(alignment: .leading, spacing: LSpace.s)) : AnyLayout(WrapLayout(spacing: LSpace.s))
@@ -306,7 +314,7 @@ private struct WorkflowTaskEvidence: View {
             }
             if let evidence = sheet.evidence {
                 if evidence.sets.isEmpty { WorkflowTaskLine(text: "No saved evidence yet.", color: p.muted) }
-                ForEach(evidence.sets) { card($0, current: $0.id == evidence.currentSetId) }
+                ForEach(evidence.sets) { WorkflowEvidenceCard(set: $0, current: $0.id == evidence.currentSetId) }
                 if evidence.nextBeforeRevision != nil {
                     link("Load earlier evidence") { await sheet.loadEarlierEvidence() }
                 }
@@ -321,8 +329,15 @@ private struct WorkflowTaskEvidence: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    private func card(_ set: WorkflowEvidencePageDto.EvidenceSet, current: Bool) -> some View {
+/// One saved set of evidence: which result it belongs to, its state and its files.
+struct WorkflowEvidenceCard: View {
+    @Environment(\.palette) private var p
+    let set: WorkflowEvidencePageDto.EvidenceSet
+    let current: Bool
+
+    var body: some View {
         LCard(padding: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 WrapLayout(spacing: 6) {

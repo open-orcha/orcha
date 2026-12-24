@@ -47,7 +47,7 @@ struct WorkflowPageSheet: View {
 struct WorkflowTaskActionSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
-    let sheet: WorkflowTaskActionModel
+    let sheet: WorkflowActionModel
 
     var body: some View {
         NavigationStack {
@@ -145,24 +145,27 @@ private struct WorkflowActionForm: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LSpace.m) {
+                if !sheet.titleInBar { line(sheet.title, .headline, p.text).accessibilityAddTraits(.isHeader) }
                 line(sheet.about, .body, p.text2)
                 if let menu = sheet as? WorkflowMenuActionModel {
                     WorkflowMenuFields(sheet: menu)
                 } else if let task = sheet as? WorkflowTaskActionModel {
                     WorkflowTaskFields(sheet: task)
+                } else if let review = sheet as? WorkflowResultReviewModel {
+                    WorkflowReviewFields(sheet: review)
+                } else if let decision = sheet as? WorkflowDecisionModel {
+                    WorkflowDecisionFields(sheet: decision)
+                } else if let acceptance = sheet as? WorkflowAcceptanceModel {
+                    WorkflowAcceptanceFields(sheet: acceptance)
+                } else if let round = sheet as? WorkflowReviewRoundModel {
+                    WorkflowReviewRoundFields(sheet: round)
+                } else if let label = sheet.reasonLabel {
+                    WorkflowTextField(label: label, text: $sheet.reason)
                 }
-                VStack(alignment: .leading, spacing: LSpace.xs) {
-                    Button { Task { await sheet.check() } } label: {
-                        WorkflowButtonLabel(sheet.checking ? "Checking…" : "Check")
-                    }
-                    .buttonStyle(LButtonStyle(outlineWhenOff: true))
-                    .disabled(!sheet.canCheck)
-                    if let error = sheet.checkError { Banner(kind: .danger, text: error) }
-                    if let note = sheet.checkedNote { line(note, .meta, p.muted) }
-                }
+                if sheet.checks { check }
                 WorkflowSaveNotice(saves: sheet.page.saves)
                 VStack(alignment: .leading, spacing: LSpace.xs) {
-                    Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.title) }
+                    Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.confirmLabel) }
                         .buttonStyle(LButtonStyle(kind: sheet.danger ? .danger : .primary, outlineWhenOff: true))
                         .disabled(!sheet.canConfirm)
                     if let hint = sheet.hint { line(hint, .meta, p.muted) }
@@ -171,7 +174,7 @@ private struct WorkflowActionForm: View {
             .padding(LSpace.l)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(sheet.title)
+        .navigationTitle(sheet.titleInBar ? sheet.title : "")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { sheet.close() } label: { Text("Close").foregroundStyle(sheet.locked ? p.muted : p.accent) }
@@ -184,9 +187,21 @@ private struct WorkflowActionForm: View {
         }
         .alert(sheet.title, isPresented: $asksAgain) {
             Button("Keep", role: .cancel) {}
-            Button(sheet.title, role: .destructive) { confirm() }
+            Button(sheet.confirmLabel, role: .destructive) { confirm() }
         } message: {
             Text("This cannot be undone from the phone. \(sheet.about)")
+        }
+    }
+
+    private var check: some View {
+        VStack(alignment: .leading, spacing: LSpace.xs) {
+            Button { Task { await sheet.check() } } label: {
+                WorkflowButtonLabel(sheet.checking ? "Checking…" : sheet.checkLabel)
+            }
+            .buttonStyle(LButtonStyle(outlineWhenOff: true))
+            .disabled(!sheet.canCheck)
+            if let error = sheet.checkError { Banner(kind: .danger, text: error) }
+            if let note = sheet.checkedNote { line(note, .meta, p.muted) }
         }
     }
 
@@ -197,19 +212,32 @@ private struct WorkflowActionForm: View {
     }
 }
 
-/// A field of more lines under its name.
+/// The name over a field. VoiceOver says it with the field.
+struct WorkflowFieldLabel: View {
+    @Environment(\.palette) private var p
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).ltype(.meta).fontWeight(.semibold).foregroundStyle(p.text2).accessibilityHidden(true)
+    }
+}
+
+/// A field under its name. The text wraps, and the field grows with it.
 struct WorkflowTextField: View {
     @Environment(\.palette) private var p
     let label: String
     @Binding var text: String
+    var lines = 2...8
     @FocusState private var focused: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).ltype(.meta).fontWeight(.semibold).foregroundStyle(p.text2).accessibilityHidden(true)
+            WorkflowFieldLabel(label)
             TextField("", text: $text, axis: .vertical)
-                .lineLimit(2...8)
+                .lineLimit(lines)
                 .ltype(.body)
                 .foregroundStyle(p.text)
                 .focused($focused)

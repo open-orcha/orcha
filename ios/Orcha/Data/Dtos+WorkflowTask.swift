@@ -5,6 +5,8 @@ import Foundation
 
 /// A saved file of a task's work (`AcceptedEvidenceItem` and `SavedEvidenceItem` have one shape).
 struct WorkflowEvidenceItemDto: Decodable, Equatable, Sendable {
+    var itemId = ""
+    var deliverableId = ""
     var deliverableVersion = 1
     var sha256 = ""
     var kind: String?
@@ -16,6 +18,8 @@ struct WorkflowEvidenceItemDto: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case sha256, kind, source, complete
+        case itemId = "item_id"
+        case deliverableId = "deliverable_id"
         case deliverableVersion = "deliverable_version"
         case snapshotPhase = "snapshot_phase"
         case storageState = "storage_state"
@@ -24,6 +28,8 @@ struct WorkflowEvidenceItemDto: Decodable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        itemId = try c.value(.itemId, or: "")
+        deliverableId = try c.value(.deliverableId, or: "")
         deliverableVersion = try c.value(.deliverableVersion, or: 1)
         sha256 = try c.value(.sha256, or: "")
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
@@ -75,11 +81,13 @@ struct WorkflowEvidencePageDto: Decodable, Equatable, Sendable {
         var resultRevision = 0
         /// pending, saved, missing or superseded.
         var state = ""
+        /// "acceptance", or "attempt_record" for a set that nobody can accept.
+        var purpose = ""
         var missingReason: String?
         var items: [WorkflowEvidenceItemDto] = []
 
         enum CodingKeys: String, CodingKey {
-            case state, items
+            case state, purpose, items
             case id = "evidence_set_id"
             case workRevision = "work_revision"
             case resultRevision = "result_revision"
@@ -92,6 +100,7 @@ struct WorkflowEvidencePageDto: Decodable, Equatable, Sendable {
             workRevision = try c.value(.workRevision, or: 1)
             resultRevision = try c.value(.resultRevision, or: 0)
             state = try c.value(.state, or: "")
+            purpose = try c.value(.purpose, or: "")
             missingReason = try c.decodeIfPresent(String.self, forKey: .missingReason)
             items = try c.value(.items, or: [])
         }
@@ -125,6 +134,8 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
         var reviewStep: String?
         var exitOutcome = ""
         var trigger: String?
+        /// What the last round reported, and what it found.
+        var outcome: String?
         var findings: [String] = []
         var ownerNote: String?
 
@@ -139,11 +150,12 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
         private struct ThisRound: Decodable {
             struct Finding: Decodable { var text: String? }
             var trigger: String?
+            var outcome: String?
             var findings: [Finding]?
             var ownerNote: String?
 
             enum CodingKeys: String, CodingKey {
-                case trigger, findings
+                case trigger, outcome, findings
                 case ownerNote = "owner_note"
             }
         }
@@ -157,6 +169,7 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
             exitOutcome = try c.value(.exitOutcome, or: "")
             let now = try c.decodeIfPresent(ThisRound.self, forKey: .thisRound)
             trigger = now?.trigger
+            outcome = now?.outcome
             findings = now?.findings?.compactMap(\.text) ?? []
             ownerNote = now?.ownerNote
         }

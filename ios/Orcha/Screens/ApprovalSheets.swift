@@ -6,9 +6,16 @@ struct PlanApprovalSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let task: TaskDto
+    /// The page of the workflow that the plan was opened from.
+    var page: WorkflowPageModel?
+    /// Says why the answer was not saved when the sheet is closed, on a screen that does not show `model.error`.
+    var late: ((String) -> Void)?
     @State private var rejecting = false
     @State private var reason = ""
+    @State private var answer = PlanAnswerModel()
+    private static let failure = "failure"
     @State private var approvedTick = 0
     /// GH #140 — a tapped task-id link pushes onto this sheet's own `NavigationStack`.
     @State private var linkedTaskId: String?
@@ -16,53 +23,62 @@ struct PlanApprovalSheet: View {
     var body: some View {
         NavigationStack {
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: LSpace.l) {
-                        ApprovalHeader(kicker: "Plan approval", title: task.title, shortId: task.shortId)
-                        if let author = task.planMessage?.authorAlias {
-                            HStack(spacing: LSpace.s) {
-                                LAvatar(name: author, isAI: true, size: 22)
-                                Text("\(author) proposes a plan")
-                                    .ltype(.meta)
-                                    .foregroundStyle(p.text2)
-                            }
-                        }
-                        if let body = task.planMessage?.body, !body.isEmpty {
-                            PlanBriefCard(text: body)
-                        }
-                        LSection("Proposed plan") {
-                            LCard(padding: LSpace.l) {
-                                if let body = task.planMessage?.body, !body.isEmpty {
-                                    LinkedMessageText(text: body, tasks: model.snapshot?.tasks ?? [], onTapTask: { linkedTaskId = $0 })
-                                        .ltype(.body)
-                                        .foregroundStyle(p.text)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                } else {
-                                    Text("No plan text found on the thread.")
-                                        .ltype(.body)
-                                        .foregroundStyle(p.faint)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: LSpace.l) {
+                            ApprovalHeader(kicker: "Plan approval", title: task.title, shortId: task.shortId)
+                            if let author = task.planMessage?.authorAlias {
+                                HStack(spacing: LSpace.s) {
+                                    LAvatar(name: author, isAI: true, size: 22)
+                                    Text("\(author) proposes a plan")
+                                        .ltype(.meta)
+                                        .foregroundStyle(p.text2)
                                 }
                             }
+                            if let body = task.planMessage?.body, !body.isEmpty {
+                                PlanBriefCard(text: body)
+                            }
+                            LSection("Proposed plan") {
+                                LCard(padding: LSpace.l) {
+                                    if let body = task.planMessage?.body, !body.isEmpty {
+                                        LinkedMessageText(text: body, tasks: model.snapshot?.tasks ?? [], onTapTask: { linkedTaskId = $0 })
+                                            .ltype(.body)
+                                            .foregroundStyle(p.text)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    } else {
+                                        Text("No plan text found on the thread.")
+                                            .ltype(.body)
+                                            .foregroundStyle(p.faint)
+                                    }
+                                }
+                            }
+                            // Collab v1: honest gating — a viewer / trusted non-member
+                            // sees WHY the decision buttons are off (server 403s anyway).
+                            if let denial = model.access.writeDenialReason {
+                                Banner(kind: .info, text: denial)
+                            }
+                            if rejecting {
+                                FeedbackField(
+                                    prompt: "What should change?",
+                                    note: "\(task.planMessage?.authorAlias ?? "The agent") sees this on the next wake. Required.",
+                                    text: $reason
+                                )
+                            }
+                            if let error = answer.error { Banner(kind: .danger, text: error).id(Self.failure) }
                         }
-                        // Collab v1: honest gating — a viewer / trusted non-member
-                        // sees WHY the decision buttons are off (server 403s anyway).
-                        if let denial = model.access.writeDenialReason {
-                            Banner(kind: .info, text: denial)
-                        }
-                        if rejecting {
-                            FeedbackField(
-                                prompt: "What should change?",
-                                note: "\(task.planMessage?.authorAlias ?? "The agent") sees this on the next wake. Required.",
-                                text: $reason
-                            )
-                        }
+                        .padding(.horizontal, LSpace.l)
+                        .padding(.vertical, LSpace.m)
+                        .animation(.lQuick, value: rejecting)
                     }
-                    .padding(.horizontal, LSpace.l)
-                    .padding(.vertical, LSpace.m)
-                    .animation(.lQuick, value: rejecting)
+                    .background(p.surface)
+                    .safeAreaInset(edge: .bottom) { actions }
+                    .onChange(of: answer.error) { _, error in
+                        guard let error else { return }
+                        // Under a long plan the banner is out of view.
+                        withAnimation(.lQuick) { proxy.scrollTo(Self.failure, anchor: .bottom) }
+                        AccessibilityNotification.Announcement(error).post()
+                    }
                 }
-                .background(p.surface)
-                .safeAreaInset(edge: .bottom) { actions }
             }
             .navigationTitle("Review plan")
             .navigationBarTitleDisplayMode(.inline)
@@ -70,8 +86,11 @@ struct PlanApprovalSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         }
+        .onAppear { answer.closed = false }
+        .onDisappear { answer.closed = true }
         .closesForWorkflows()
-        .presentationDetents([.medium, .large])
+        // At the largest text sizes, half the screen holds only the title and the buttons.
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: approvedTick)
     }
@@ -80,28 +99,26 @@ struct PlanApprovalSheet: View {
         ApprovalActionBar {
             if rejecting {
                 LButton("Cancel", kind: .ghost) { rejecting = false }
-                LButton("Send back", kind: .danger, action: sendBack)
-                    .disabled(reason.isEmpty || model.actionInFlight || !model.access.canWrite)
+                LButton("Send back", kind: .danger, outlineWhenOff: true) { send(approve: false) }
+                    .disabled(changes.isEmpty || busy)
             } else {
-                LButton("Request changes…", kind: .secondary) { rejecting = true }
-                    .disabled(!model.access.canWrite)
-                LButton("Approve plan", icon: "checkmark", kind: .primary, action: approve)
-                    .disabled(model.actionInFlight || !model.access.canWrite)
+                LButton("Request changes…", kind: .secondary, outlineWhenOff: true) { rejecting = true }
+                    .disabled(busy)
+                LButton("Approve plan", icon: "checkmark", kind: .primary, outlineWhenOff: true) { send(approve: true) }
+                    .disabled(busy)
             }
         }
     }
 
-    private func approve() {
+    private var changes: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var busy: Bool { answer.sending || model.actionInFlight || !model.access.canWrite }
+
+    private func send(approve: Bool) {
         Task {
-            if await model.decidePlan(task, approve: true, reason: nil) {
-                approvedTick += 1
-                dismiss()
-            }
+            guard await answer.send(task, approve: approve, reason: approve ? nil : changes, on: page, in: model, late: late) else { return }
+            if approve { approvedTick += 1 }
+            dismiss()
         }
-    }
-
-    private func sendBack() {
-        Task { if await model.decidePlan(task, approve: false, reason: reason) { dismiss() } }
     }
 }
 
@@ -230,13 +247,11 @@ private struct ApprovalHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(kicker)
-                Text("·").accessibilityHidden(true)
-                Text(shortId).ltype(.mono)
-            }
-            .ltype(.meta)
-            .foregroundStyle(p.faint)
+            // One text, so that the largest sizes wrap it as a sentence.
+            Text("\(kicker) · \(Text(shortId).font(LType.mono.font(for: p)))")
+                .ltype(.meta)
+                .foregroundStyle(p.faint)
+                .fixedSize(horizontal: false, vertical: true)
             Text(title)
                 .ltype(.title)
                 .foregroundStyle(p.text)
@@ -255,7 +270,7 @@ private struct FeedbackField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(prompt, text: $text, axis: .vertical)
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(p.muted), axis: .vertical)
                 .lineLimit(3...6)
                 .ltype(.body)
                 .focused($focused)
@@ -274,17 +289,20 @@ private struct FeedbackField: View {
 /// Bottom-pinned, right-aligned action bar: one primary, the rest secondary/ghost.
 private struct ApprovalActionBar<Content: View>: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: Content
 
     var body: some View {
+        // Side by side, the largest text sizes cut the labels: one button per line.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
         VStack(spacing: 0) {
             LDivider()
-            HStack(spacing: LSpace.s) {
-                Spacer()
-                content
-            }
-            .padding(.horizontal, LSpace.l)
-            .padding(.vertical, LSpace.s)
+            layout { content }
+                .environment(\.lButtonsFillWidth, stacked)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, LSpace.l)
+                .padding(.vertical, LSpace.s)
         }
         .background(p.surface)
     }

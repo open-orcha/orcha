@@ -40,11 +40,11 @@ import Testing
 
     @Test func theMainButtonIsNotInTheListToo() throws {
         let running = try workflow(active), stopped = try workflow(paused)
-        #expect(WorkflowUx.mainAction(running, hasHuman: true) == nil)
-        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.start, .pause, .resume], [.hide, .cancel]])
+        #expect(WorkflowUx.mainAction(running, hasHuman: true) == .finish)
+        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.start, .pause, .resume], [.reviewRound], [.hide, .cancel]])
         #expect(WorkflowUx.mainAction(stopped, hasHuman: true) == .resume)
-        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.start, .pause], [.hide, .cancel]])
-        #expect(WorkflowUx.mainAction(stopped, hasHuman: false) == nil)
+        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.start, .pause], [.reviewRound], [.hide, .cancel]])
+        #expect(WorkflowUx.mainAction(stopped, hasHuman: false) == .finish)
     }
 
     @Test func aWriteNamesTheRevisionAndTheKeyAndLeavesOutAnEmptyReason() throws {
@@ -61,11 +61,12 @@ import Testing
 
 /// A laptop with one workflow, "Ship". It has the tasks t1 and t2; both are prepared, t2 has a hold.
 final class Laptop: @unchecked Sendable {
-    enum Reply { case normal, refuse, outdated, outdatedTask, fault, faultButSaved }
+    enum Reply { case normal, refuse, outdated, outdatedTask, routeApplied, fault, faultButSaved }
 
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
-                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true)
+                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2,
+                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -102,6 +103,48 @@ final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.task = newValue; state.revision += 1 } }
     }
 
+    /// The answer to a read of the saved evidence.
+    var evidence: String {
+        get { lock.withLock { state.evidence } }
+        set { lock.withLock { state.evidence = newValue } }
+    }
+
+    /// The semantics version of the workflow: 1 has no outcomes.
+    var version: Int {
+        get { lock.withLock { state.version } }
+        set { lock.withLock { state.version = newValue; state.revision += 1 } }
+    }
+
+    /// The repeat groups of the workflow.
+    var groups: String {
+        get { lock.withLock { state.groups } }
+        set { lock.withLock { state.groups = newValue; state.revision += 1 } }
+    }
+
+    /// The answer to a read of the round that a task runs in.
+    var round: String {
+        get { lock.withLock { state.round } }
+        set { lock.withLock { state.round = newValue } }
+    }
+
+    /// More fields of the workflow, each one after a comma.
+    var more: String {
+        get { lock.withLock { state.more } }
+        set { lock.withLock { state.more = newValue; state.revision += 1 } }
+    }
+
+    /// More actions that the server allows.
+    var allowed: [String] {
+        get { lock.withLock { state.allowed } }
+        set { lock.withLock { state.allowed = newValue; state.revision += 1 } }
+    }
+
+    /// The answer to the check of the Finish checklist.
+    var completion: String {
+        get { lock.withLock { state.completion } }
+        set { lock.withLock { state.completion = newValue } }
+    }
+
     /// The check of a release says that t1 cannot be released.
     var refusesRelease: Bool {
         get { lock.withLock { state.refusesRelease } }
@@ -131,9 +174,9 @@ final class Laptop: @unchecked Sendable {
     private var workflow: String {
         """
         {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
-         "revision":\(state.revision),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
-         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],
-         "available_actions":[\(actions)]\(impact)}
+         "revision":\(state.revision),"semantics_version":\(state.version),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
+         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],"repeat_groups":\(state.groups),
+         "available_actions":[\(actions)]\(impact)\(state.more)}
         """
     }
 
@@ -142,7 +185,10 @@ final class Laptop: @unchecked Sendable {
     private var actions: String {
         [("start", state.status == "draft", "already_started"), ("pause", state.status == "active", "workflow_not_active"),
          ("resume", state.status == "paused", "workflow_not_paused"), ("cancel", !ended, "workflow_terminal"),
-         state.hidden ? ("restore", true, "") : ("hide", ended, "workflow_not_finished")]
+         state.hidden ? ("restore", true, "") : ("hide", ended, "workflow_not_finished"),
+         ("accept_goal", state.allowed.contains("accept_goal"), "workflow_owner_required"),
+         ("review_round", state.allowed.contains("review_round"), "workflow_owner_required"),
+         ("finish", asker == "h1" && state.completion.contains(":true"), asker == "h1" ? "workflow_incomplete" : "workflow_owner_required")]
             .map { #"{"action":"\#($0)","enabled":\#($1),"reason":"\#($2)"}"# }.joined(separator: ",")
     }
 
@@ -186,7 +232,11 @@ final class Laptop: @unchecked Sendable {
         return made
     }
 
+    /// Who the call in work is from. The owner of the workflow is h1.
+    private var asker: String?
+
     private func make(_ request: StubServer.Request, _ path: String) -> StubServer.Response {
+        asker = request.header("X-Orcha-Local-Actor")
         if state.lost { return .init(status: 503) }
         if path.hasSuffix("/capability") { return .init(json: #"{"workflow_read":true,"workflow_human_write":true}"#) }
         if path.contains("/workflow-operations/") {
@@ -194,14 +244,22 @@ final class Laptop: @unchecked Sendable {
         }
         if path.hasSuffix("/workflows") {
             let row = state.hidden == request.path.contains("visibility=hidden") && (state.listed || request.path.contains("cursor="))
+                && (!request.path.contains("status=") || request.path.contains("status=\(state.status)"))
             let more = state.listed || request.path.contains("cursor=") ? "null" : #""next""#
             return .init(json: #"{"workflows":[\#(row ? workflow : "")],"next_cursor":\#(more)}"#)
         }
         if path.hasSuffix("/visibility-check") { return .init(json: visibility) }
+        if path.hasSuffix("/completion-check") { return .init(json: state.completion) }
         if path.hasSuffix("-check") {
             asked = request.path.components(separatedBy: "task_ids=").dropFirst().map { String($0.prefix(2)) }
             defer { asked = nil }
             return .init(json: workflow)
+        }
+        if path.hasSuffix("/round-context") { return .init(json: state.round) }
+        if path.hasSuffix("/evidence") { return .init(json: state.evidence) }
+        if path.hasSuffix("/outcome/preview") {
+            let outcome = request.body.contains("Changes needed") ? "Changes needed" : "Approved"
+            return .init(json: #"{"outcome":"\#(outcome)","message":"Leads on from \#(outcome)."}"#)
         }
         guard request.method == "POST" else { return .init(json: workflow) }
         if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
@@ -211,12 +269,20 @@ final class Laptop: @unchecked Sendable {
         if state.reply == .outdatedTask {
             return .init(status: 409, json: #"{"detail":{"code":"work_revision_changed","message":"The task changed. Refresh and try again."}}"#)
         }
+        if state.reply == .routeApplied {
+            return .init(status: 409, json: #"{"detail":{"code":"route_applied","message":"This result's next step was already applied."}}"#)
+        }
         if state.reply == .fault { return .init(status: 503) }
         switch path.components(separatedBy: "/").last {
         case "pause": state.status = "paused"
+        case "finish": state.status = "completed"
+        case "accept" where path.contains("/workflows/"):
+            let field = path.contains("/goal/") ? "goal_accepted_revision" : "accepted_revision"
+            state.more = state.more.replacingOccurrences(of: #""\#(field)":null"#, with: #""\#(field)":1"#)
         case "cancel": state.status = "cancelled"
         case "hide": state.hidden = true
         case "restore": state.hidden = false
+        case "decisions": state.task = state.task.replacingOccurrences(of: "awaiting_loop_decision", with: "decided")
         default: state.status = "active"
         }
         state.revision += 1

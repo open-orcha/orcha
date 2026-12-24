@@ -20,6 +20,8 @@ final class WorkflowsModel {
     private(set) var capability: WorkflowCapabilityDto?
 
     private(set) var loaded: [WorkflowDto] = []
+    /// The workflows that the chip of the list took out of `loaded`.
+    private var others: [WorkflowDto] = []
     private(set) var nextCursor: String?
     private(set) var loading = false
     private(set) var loadingMore = false
@@ -53,6 +55,14 @@ final class WorkflowsModel {
 
     var shown: [WorkflowDto] {
         WorkflowUx.visible(loaded, filter: filter, query: query, ownerId: ownerId)
+    }
+
+    /// Home has the workflows of every status: the chip is only for the list.
+    var known: [WorkflowDto] { loaded + rest(of: others) }
+
+    private func rest(of rows: [WorkflowDto]) -> [WorkflowDto] {
+        let listed = Set(loaded.map(\.id))
+        return rows.filter { !listed.contains($0.id) }
     }
 
     /// The part the person chose; the app remembers it for this project.
@@ -92,6 +102,7 @@ final class WorkflowsModel {
         part = store.workflowsPart(for: selected.id)
         capability = nil
         loaded = []
+        others = []
         nextCursor = nil
         filter = .open
         hidden = []
@@ -135,6 +146,24 @@ final class WorkflowsModel {
         await load(support == .supported ? loadFirstPage : readSupport)
     }
 
+    /// Pull to refresh on Home: its rows about workflows follow the server, also the rows that the chip
+    /// leaves out. A server without workflows is not asked again.
+    func refreshForHome() async {
+        guard support != .unsupported else { return }
+        await refresh()
+        if support == .supported, filter.serverStatus != nil { await load(loadOthers) }
+    }
+
+    private func loadOthers() async {
+        guard let sel = container else { return }
+        let mine = generation, asked = saves.count
+        let page = try? await api.workflows(sel.baseUrl, sel.id, actor: sel.humanAgentId, status: nil, cursor: nil)
+        guard mine == generation, let page else { return }
+        let rows = page.workflows.map { saves.newest($0, asked: asked) }
+        rows.forEach(replace)
+        others = rest(of: rows.filter { !$0.hidden })
+    }
+
     func select(_ next: WorkflowUx.Filter) async {
         let ask = next.serverStatus != filter.serverStatus
         filter = next
@@ -152,9 +181,11 @@ final class WorkflowsModel {
         staleIds.remove(fresh.id)
         if fresh.hidden {
             loaded.removeAll { $0.id == fresh.id }
+            others.removeAll { $0.id == fresh.id }
         } else {
             hidden.removeAll { $0.id == fresh.id }
             if let i = loaded.firstIndex(where: { $0.id == fresh.id }) { loaded[i] = fresh }
+            if let i = others.firstIndex(where: { $0.id == fresh.id }) { others[i] = fresh }
         }
         renewMemberships(from: [fresh])
     }
@@ -361,7 +392,9 @@ final class WorkflowsModel {
             let page = try await api.workflows(sel.baseUrl, sel.id, actor: sel.humanAgentId,
                                                status: filter.serverStatus, cursor: nil)
             guard mine == generation else { return }
+            let before = known
             loaded = page.workflows.map { saves.newest($0, asked: asked) }.filter { !$0.hidden }
+            others = filter.serverStatus == nil ? [] : rest(of: before)
             renewMemberships(from: loaded)
             nextCursor = page.nextCursor
             capability = page.capability

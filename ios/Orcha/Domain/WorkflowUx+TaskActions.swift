@@ -61,8 +61,12 @@ extension WorkflowUx {
     }
 
     static func taskReason(_ w: WorkflowDto, _ task: WorkflowTaskDto, _ action: TaskAction, hasHuman: Bool) -> String? {
+        taskReason(w, task, action.rawValue, hasHuman: hasHuman)
+    }
+
+    static func taskReason(_ w: WorkflowDto, _ task: WorkflowTaskDto, _ action: String, hasHuman: Bool) -> String? {
         if w.hidden { return restoreFirst }
-        return reason(for: action.rawValue, in: task.availableActions, capability: w.capability, hasHuman: hasHuman)
+        return reason(for: action, in: task.availableActions, capability: w.capability, hasHuman: hasHuman)
     }
 
     /// The holds that this person can release now.

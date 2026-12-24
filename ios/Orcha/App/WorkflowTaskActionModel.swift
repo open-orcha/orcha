@@ -5,7 +5,7 @@ import Observation
 /// holds, Stop, Send stop again and Release lost worker.
 @MainActor
 @Observable
-final class WorkflowTaskActionModel: WorkflowActionModel, Identifiable {
+final class WorkflowTaskActionModel: WorkflowActionModel {
     let action: WorkflowUx.TaskAction
     /// The task in the newest workflow, or as it was when the sheet opened.
     var task: WorkflowTaskDto { page.detail?.tasks.first { $0.id == opened.id } ?? opened }
@@ -111,6 +111,4 @@ final class WorkflowTaskActionModel: WorkflowActionModel, Identifiable {
             return .task(id, action, work: work, revision: revision, key: key, reason: reason)
         }
     }
-
-    override func close() { page.taskAction = nil }
 }

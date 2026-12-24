@@ -46,6 +46,10 @@ struct WorkflowMenuFields: View {
             }
         case .pause, .resume:
             reason
+        case .finish:
+            WorkflowFinishFields(sheet: sheet)
+        case .reviewRound:
+            EmptyView()
         }
     }
 
@@ -111,40 +115,80 @@ struct WorkflowTaskFields: View {
 struct WorkflowAgentPicker: View {
     @Environment(\.palette) private var p
     let label: String
+    /// The new task that this is a field of: the label is then the one of a field, and VoiceOver says the task too.
+    var task: String?
     let agents: [AgentDto]
     var keep: String?
     @Binding var chosen: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            WorkflowFormLine(label, .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
-            WorkflowFormCard {
-                if let keep { row(keep, nil) }
-                ForEach(agents) { agent in
-                    if keep != nil || agent.id != agents.first?.id { LDivider() }
-                    row(agent.alias, agent.id)
-                }
+        if let task {
+            VStack(alignment: .leading, spacing: 6) {
+                WorkflowFieldLabel(label)
+                list
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(task), \(label.lowercased())")
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                WorkflowFormLine(label, .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+                list
+            }
+        }
+    }
+
+    private var list: some View {
+        WorkflowFormCard {
+            if let keep { row(keep, nil) }
+            ForEach(agents) { agent in
+                if keep != nil || agent.id != agents.first?.id { LDivider() }
+                row(agent.alias, agent.id)
             }
         }
     }
 
     private func row(_ name: String, _ id: String?) -> some View {
-        Button { chosen = id } label: {
+        WorkflowRadioRow(title: name, on: chosen == id, inset: LSpace.m) { chosen = id }
+    }
+}
+
+/// One choice out of a list; the whole row is the button.
+struct WorkflowRadioRow: View {
+    @Environment(\.palette) private var p
+    let title: String
+    /// What VoiceOver says when it is not the title.
+    var spoken: String?
+    var note: String?
+    var danger = false
+    /// The note says why.
+    var off = false
+    let on: Bool
+    var inset: CGFloat = 0
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: chosen == id ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(chosen == id ? p.accent : p.muted)
+                Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(on ? p.accent : p.muted)
                     .ltype(.title)
-                WorkflowFormLine(name, .body, p.text).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    WorkflowFormLine(title, .body, off ? p.text2 : danger ? p.danger : p.text)
+                    if let note { WorkflowFormLine(note, .meta, p.text2) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 10)
-            .padding(.horizontal, LSpace.m)
+            .padding(.horizontal, inset)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.lRow)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(chosen == id ? [.isButton, .isSelected] : .isButton)
+        .accessibilityLabel([spoken ?? title, note].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        // Last, or VoiceOver does not say that the row is off.
+        .disabled(off)
     }
 }
 
@@ -220,6 +264,8 @@ struct WorkflowTickRow: View {
     let note: String?
     let on: Bool
     var enabled = true
+    /// What the tick waits for, or nil.
+    var waits: String?
     let toggle: () -> Void
 
     var body: some View {
@@ -228,6 +274,8 @@ struct WorkflowTickRow: View {
                 Image(systemName: on ? "checkmark.square.fill" : "square")
                     .foregroundStyle(on ? p.accent : p.muted)
                     .ltype(.title)
+                    .opacity(waits == nil ? 1 : 0)
+                    .overlay { if waits != nil { ProgressView() } }
                 VStack(alignment: .leading, spacing: 2) {
                     WorkflowFormLine(title, .body, enabled ? p.text : p.muted)
                     if let note { WorkflowFormLine(note, .meta, p.text2) }
@@ -243,7 +291,7 @@ struct WorkflowTickRow: View {
         .disabled(!enabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, note].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityValue(on ? "Ticked" : "Not ticked")
+        .accessibilityValue(waits ?? (on ? "Ticked" : "Not ticked"))
         .accessibilityAddTraits(.isButton)
     }
 }

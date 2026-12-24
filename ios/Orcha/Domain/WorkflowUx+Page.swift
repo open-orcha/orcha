@@ -33,7 +33,14 @@ extension WorkflowUx {
         "\(progress.accepted)/\(progress.total) tasks · \(progress.objectivesAccepted)/\(progress.objectivesTotal) objectives"
     }
 
-    static func goalAccepted(_ w: WorkflowDto) -> Bool { w.goalAcceptedRevision == w.goalRevision }
+    /// The accepted revision stays when the work behind the acceptance changed: the server then asks
+    /// for the goal again.
+    static func goalAccepted(_ w: WorkflowDto) -> Bool {
+        w.goalAcceptedRevision == w.goalRevision && !serverAsks(w, "goal_unaccepted")
+    }
+
+    /// The server names this as a reason why the workflow cannot finish.
+    static func serverAsks(_ w: WorkflowDto, _ code: String) -> Bool { w.completion.blockers.contains { $0.code == code } }
 
     // MARK: tasks
 

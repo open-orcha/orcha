@@ -16,8 +16,8 @@ import Testing
         }
         let draft = try workflow(["start", "cancel"]), hidden = try workflow(["restore"], hidden: true)
         #expect(WorkflowUx.mainAction(draft, hasHuman: true) == .start)
-        #expect(WorkflowUx.listedActions(draft, hasHuman: true) == [[.pause, .resume], [.hide, .cancel]])
-        #expect(WorkflowUx.listedActions(hidden, hasHuman: true) == [[.start, .pause, .resume], [.restore, .cancel]])
+        #expect(WorkflowUx.listedActions(draft, hasHuman: true) == [[.pause, .resume], [.reviewRound], [.hide, .cancel]])
+        #expect(WorkflowUx.listedActions(hidden, hasHuman: true) == [[.start, .pause, .resume], [.reviewRound], [.restore, .cancel]])
         #expect(WorkflowUx.menuReason(hidden, .restore, hasHuman: true) == nil)
         #expect(WorkflowUx.menuReason(hidden, .cancel, hasHuman: true) == "Restore this hidden workflow before making changes.")
         #expect(WorkflowUx.menuReason(try workflow(["hide"]), .hide, hasHuman: true) == nil)
@@ -25,7 +25,8 @@ import Testing
         let old = try decode(WorkflowDto.self, #"{"id":"w1","capability":{"workflow_human_write":true}}"#)
         #expect(WorkflowUx.menuReason(old, .hide, hasHuman: true) == "Hiding workflows is not available on this server.")
         #expect(WorkflowUx.MenuAction.allCases.map(\.listLabel)
-            == ["Review start", "Pause workflow", "Resume workflow", "Hide workflow…", "Restore workflow…", "Cancel workflow…"])
+            == ["Review start", "Pause workflow", "Resume workflow", "Record review outcome…", "Hide workflow…", "Restore workflow…", "Cancel workflow…",
+                "Finish checklist"])
         #expect(WorkflowUx.MenuAction.allCases.filter(\.danger) == [.cancel])
     }
 

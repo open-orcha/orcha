@@ -20,15 +20,9 @@ extension WorkflowUx {
     }
 
     /// What the task waits for, and who decides when it is another person.
-    static func decisionLine(_ t: WorkflowTaskDto, isOwner: Bool) -> String? {
-        guard let decision = t.awaitingLoopDecision else { return nil }
-        let heading = switch decision {
-        case "limit_reached": "The loop reached its round limit"
-        case "stalled": "The loop stalled: the same findings came back on unchanged work"
-        case "missing_outcome": "This step was accepted without an outcome"
-        case "ask_owner": "This step's rule asks you what happens next"
-        default: "Waiting for the owner"
-        }
+    static func decisionLine(_ t: WorkflowTaskDto, in w: WorkflowDto, isOwner: Bool) -> String? {
+        guard let decision = w.decisionWait(of: t) else { return nil }
+        let heading = WorkflowDecisionCase.heading(decision) ?? "Waiting for the owner"
         return heading + (isOwner ? "." : ". The workflow owner decides what happens next.")
     }
 
@@ -109,6 +103,8 @@ struct WorkflowPlace: Hashable, Sendable {
     let id: String
     var part: WorkflowPagePart?
     var task: String?
+    /// The task opens in the review of its finished work, not in its sheet.
+    var reviews = false
     /// Another number for each time a link or a button opens the place, so the page opens again.
     var visit = 0
 }
