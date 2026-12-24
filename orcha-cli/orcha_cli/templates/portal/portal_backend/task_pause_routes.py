@@ -97,7 +97,8 @@ def resume_one_task(tid: str, body: TaskPauseUpdate, request: Request):
     """Lift a pause and wake the assigned agent so it picks the task back up.
 
     Messages and answers that waited are delivered on that wake. QA that waited starts, and
-    a QA pass that waited finishes the task. Resuming a task that is not paused changes nothing.
+    a QA pass that waited finishes the task. Work that was finished during the pause completes a
+    task with Autonomy on. Resuming a task that is not paused changes nothing.
     """
     if not valid_uuid(tid):
         raise HTTPException(400, "task_id is not a valid UUID")

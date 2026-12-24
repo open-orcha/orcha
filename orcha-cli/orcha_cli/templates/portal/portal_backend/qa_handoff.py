@@ -1399,9 +1399,10 @@ def _unless_paused(tid: str, detail: dict, start: Callable[[], Any]) -> None:
         start()
 
 
-def after_resume(tid: str) -> None:
+def after_resume(tid: str, *, finished: bool = False) -> None:
     """After the commit of a resume: start the QA that this task's end, or a failed run of it, would have
-    started while it was paused, and take the final decision that waited. Never raises."""
+    started while it was paused, and take the final decision that waited. `finished`: the resume itself
+    completed the task, so its end still starts QA. Never raises."""
     from portal_backend import qa_run_tasks
 
     try:
@@ -1432,7 +1433,7 @@ def after_resume(tid: str) -> None:
                         conf = settings(cur, str(req["container_id"]))
                     _auto_triage(req, conf)
         done = [one for one in waiting if one.get("agent_id")]
-        if done and task["status"] == "needs_verification":  # not sent back since; the last finish counts
+        if done and (finished or task["status"] == "needs_verification"):  # not sent back since; the last finish counts
             decide = _after_done(tid, done[-1]["agent_id"])
         if decide is not False:
             _later(functools.partial(qa_run_tasks.consider, stopped=stopped), tid)
