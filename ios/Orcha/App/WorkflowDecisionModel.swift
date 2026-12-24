@@ -57,7 +57,7 @@ final class WorkflowDecisionModel: WorkflowActionModel {
     override var danger: Bool { choice == .stop }
     override var confirmLabel: String { decision.action(choice, extra: extra) }
     override var reasonLabel: String? { choice == .resume ? "Note to the worker" : "Reason (shown in Activity)" }
-    override var notice: WorkflowSaves.Message { .init("Decision recorded") }
+    override var notice: WorkflowSaves.Message? { .init("Decision recorded") }
 
     override var serverReason: String? {
         page.project?.humanAgentId == page.detail?.ownerHumanId ? nil : "The workflow owner decides what happens next."

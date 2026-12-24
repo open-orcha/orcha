@@ -70,7 +70,17 @@ final class WorkflowPageModel {
     /// Nothing can change while a save is open or the data is old.
     var frozen: Bool { stale || saves.busy }
 
-    func choose(_ action: WorkflowUx.MenuAction) { sheet = .action(WorkflowMenuActionModel(action, page: self)) }
+    func choose(_ action: WorkflowUx.MenuAction) {
+        sheet = .action(action == .reviewRound ? WorkflowReviewRoundModel(page: self) : WorkflowMenuActionModel(action, page: self))
+    }
+
+    /// Accepts an objective, or the goal when `objective` is nil. It opens from the Finish checklist.
+    func accept(objective: String?, from checklist: WorkflowMenuActionModel) {
+        sheet = .action(WorkflowAcceptanceModel(objective: objective, from: checklist))
+    }
+
+    /// Closes the open findings of a review by a decision of the owner.
+    func resolve(_ review: String) { sheet = .action(WorkflowResolveModel(review: review, page: self)) }
 
     /// The review of the finished work of a task, over the page.
     func review(_ task: String) {
@@ -95,7 +105,7 @@ final class WorkflowPageModel {
     /// Closes this sheet. Another one that opened in the meantime stays.
     func close(_ action: WorkflowActionModel) {
         if taskAction === action { taskAction = nil }
-        if case let .action(open)? = sheet, open === action { sheet = nil }
+        if case let .action(open)? = sheet, open === action { sheet = action.back.map { .action($0) } }
     }
 
     /// The state of one task's sheet.
@@ -169,6 +179,16 @@ final class WorkflowPageModel {
         try await answer { try await self.api.workflowVisibility($0.baseUrl, self.id, actor: $0.humanAgentId) }
     }
 
+    /// Can the workflow finish now.
+    func readCompletion() async throws -> WorkflowCompletionDto {
+        try await answer { try await self.api.workflowCompletion($0.baseUrl, self.id, actor: $0.humanAgentId) }
+    }
+
+    /// The saved evidence of a task now.
+    func readEvidence(of task: String) async throws -> WorkflowEvidencePageDto {
+        try await answer { try await self.api.workflowEvidence($0.baseUrl, self.id, task, actor: $0.humanAgentId) }
+    }
+
     /// The round of the loop that a task runs in, or nil.
     func readRound(of task: String) async throws -> WorkflowRoundContextDto.Group? {
         try await answer { try await self.api.workflowRoundContext($0.baseUrl, task, actor: $0.humanAgentId) }.group
@@ -234,7 +254,7 @@ final class WorkflowPageModel {
         error = nil
         stale = false
         if !showsTask { openTask = nil }
-        if case let .action(open)? = sheet, open.isOver(in: fresh) { sheet = nil }
+        if case let .action(open)? = sheet, open.isOver(in: fresh) { close(open) }
         if taskAction?.isOver(in: fresh) == true { taskAction = nil }
         openReview()
         reviewed = nil

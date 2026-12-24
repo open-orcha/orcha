@@ -37,6 +37,8 @@ class WorkflowActionModel: Identifiable {
     /// The newest workflow has nothing left that the sheet is about.
     func isOver(in fresh: WorkflowDto) -> Bool { taskId.map { id in !fresh.tasks.contains { $0.id == id } } ?? false }
     var about: String { "" }
+    /// The action that this one was opened from: Close goes back to it.
+    var back: WorkflowActionModel? { nil }
     /// It asks a second time before it sends the change.
     var danger: Bool { false }
     /// The button that sends the change, and the one that checks it.
@@ -57,7 +59,10 @@ class WorkflowActionModel: Identifiable {
     func write(revision: Int, key: String) -> WorkflowWrite? { nil }
     /// The server did not save the change; the sheet stays open with the reason.
     func refused(_ error: WorkflowApiError) {}
-    var notice: WorkflowSaves.Message { .init("\(title) saved") }
+    /// The text over the page after the save, or nil when the next sheet says it.
+    var notice: WorkflowSaves.Message? { .init("\(title) saved") }
+    /// The server saved the change.
+    func saved() { close() }
     /// The page closes too after the save.
     var closesPage: Bool { false }
 
@@ -106,7 +111,7 @@ class WorkflowActionModel: Identifiable {
         guard canConfirm, let revision = checks ? passed?.revision : page.detail?.revision,
               let write = write(revision: revision, key: key) else { return }
         saves.send(write, label: title, notice: notice, refused: { [self] in refused($0) }) { [self] in
-            close()
+            saved()
             if closesPage { leave() }
         }
     }
@@ -123,11 +128,16 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
     private(set) var impact: WorkflowImpactDto?
     /// Hide and Restore: what the last check said.
     private(set) var visibility: WorkflowVisibilityDto?
+    /// Finish checklist: what the last check said.
+    private(set) var completion: WorkflowCompletionDto?
+    /// Finish checklist: what the person accepted just now.
+    let accepted: String?
     /// Review start: the tasks that the person ticked, or nil for the server's choice.
     private var picked: Set<String>?
 
-    init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel) {
+    init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel, accepted: String? = nil) {
         self.action = action
+        self.accepted = accepted
         super.init(page: page)
     }
 
@@ -141,7 +151,7 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
         switch action {
         case .start, .pause, .resume: "Reason (optional)"
         case .cancel: "Reason"
-        case .hide, .restore: nil
+        case .hide, .restore, .finish, .reviewRound: nil
         }
     }
 
@@ -155,23 +165,31 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
             if !unavailable.isEmpty { return "Remove unavailable selections first." }
             return released.isEmpty ? Self.fillIn : nil
         case .cancel: return hasReason ? nil : Self.fillIn
-        case .pause, .resume, .hide, .restore: return nil
+        // Finish: the check passes only when the server says that the workflow can finish.
+        case .pause, .resume, .hide, .restore, .finish, .reviewRound: return nil
         }
     }
 
-    override var notice: WorkflowSaves.Message {
+    override var notice: WorkflowSaves.Message? {
         switch action {
         case .hide: .init("Workflow hidden", restore: page.id)
         case .restore: .init("Workflow restored.")
-        case .start, .pause, .resume, .cancel: super.notice
+        case .start, .pause, .resume, .cancel, .finish, .reviewRound: super.notice
         }
     }
 
     override func ask() async throws -> (problem: String?, revision: Int) {
         switch action {
-        case .pause, .resume:
+        case .pause, .resume, .reviewRound:
             let fresh = try await page.readForCheck()
             return (serverReason, fresh.revision)
+        case .finish:
+            completion = nil
+            let fresh = try await page.readForCheck()
+            let answer = try await page.readCompletion()
+            completion = answer
+            let blockers = answer.blockers.map(\.message).joined(separator: "\n")
+            return (answer.canFinish ? nil : blockers.isEmpty ? "This workflow cannot finish yet." : blockers, fresh.revision)
         case .start:
             let answer = try await page.readImpact("start-check", tasks: picked?.sorted() ?? [])
             impact = answer.impact

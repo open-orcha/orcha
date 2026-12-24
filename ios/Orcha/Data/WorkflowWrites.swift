@@ -13,7 +13,7 @@ struct WorkflowWrite: Equatable, Sendable {
     /// One key for each open action sheet.
     static func newKey() -> String { "ios-\(UUID().uuidString.lowercased())" }
 
-    /// pause, resume, cancel, hide, restore: the routes that take the `Mutation` body.
+    /// pause, resume, cancel, finish, hide, restore: the routes that take the `Mutation` body.
     static func workflow(_ id: String, _ action: String, revision: Int, key: String, reason: String) -> WorkflowWrite {
         WorkflowWrite(path: "/api/workflows/\(id)/\(action)", operation: action, key: key,
                       Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason)))
@@ -48,7 +48,7 @@ struct WorkflowWrite: Equatable, Sendable {
                        reason: String) -> WorkflowWrite {
         WorkflowWrite(path: "/api/tasks/\(id)/accept", operation: "accept", key: key,
                       Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason), expectedWorkRevision: work,
-                           evidence: Evidence(evidence)))
+                           evidence: .files(Evidence(evidence))))
     }
 
     /// Sends the finished work back.
@@ -74,7 +74,59 @@ struct WorkflowWrite: Equatable, Sendable {
                            note: clean(note), kind: choice.rawValue, taskId: task, newMaxRounds: maxRounds))
     }
 
+    /// Accepts an objective, or the goal when `objective` is nil: why, and the saved evidence of the
+    /// tasks that the person ticked.
+    static func accept(_ id: String, objective: String?, why: String, evidence: [(task: WorkflowTaskDto, set: WorkflowEvidencePageDto.EvidenceSet)],
+                       revision: Int, key: String) -> WorkflowWrite {
+        let path = "/api/workflows/\(id)/" + (objective.map { "objectives/\($0)/accept" } ?? "goal/accept")
+        let basis = Basis(narrative: clean(why) ?? "", task_revisions: Dictionary(evidence.map { ($0.task.id, $0.set.workRevision) }) { $1 },
+                          evidence_sets: evidence.map { Evidence($0.set) })
+        return WorkflowWrite(path: path, operation: objective == nil ? "accept_goal" : "accept_objective", key: key,
+                             Body(expectedRevision: revision, idempotencyKey: key, evidence: .basis(basis)))
+    }
+
+    /// Closes the open findings of a review without another round.
+    static func resolve(_ id: String, review: String, revision: Int, key: String, reason: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/workflows/\(id)/review-loops/\(review)/resolve", operation: "resolve_loop", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason)))
+    }
+
+    /// A task that a review outcome adds (`NewTask`).
+    struct NewTask: Encodable, Equatable {
+        let client_key: String
+        let title: String
+        let definition_of_done: String
+        let assignee_id: String?
+    }
+
+    /// Records what a review found. With `pair` it also adds a correction and the review of it.
+    static func reviewRound(_ id: String, loop: String, review: String, reviewed: String, evidence: WorkflowEvidencePageDto.EvidenceSet,
+                            outcome: String, pair: (correction: NewTask, next: NewTask)?, revision: Int, key: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/workflows/\(id)/review-rounds", operation: "review_round", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, outcome: outcome, loopKey: loop, reviewTaskId: review,
+                           reviewedTaskId: reviewed, reviewedArtifact: Evidence(evidence), correction: pair?.correction, nextReview: pair?.next))
+    }
+
     private struct Finding: Encodable { let text: String }
+
+    /// Why, and on what (`EvidenceBasis`).
+    private struct Basis: Encodable {
+        let narrative: String
+        let task_revisions: [String: Int]
+        let evidence_sets: [Evidence]
+    }
+
+    /// `evidence` is the files of one task, or a basis with the files of more tasks.
+    private enum Proof: Encodable {
+        case files(Evidence), basis(Basis)
+
+        func encode(to encoder: Encoder) throws {
+            switch self {
+            case let .files(evidence): try evidence.encode(to: encoder)
+            case let .basis(basis): try basis.encode(to: encoder)
+            }
+        }
+    }
 
     /// The exact files that the person accepts (`EvidenceReference`).
     private struct Evidence: Encodable {
@@ -107,16 +159,27 @@ struct WorkflowWrite: Equatable, Sendable {
         var expectedWorkRevision: Int?
         var definitionOfDone: String?
         var assigneeId: String?
-        var evidence: Evidence?
+        var evidence: Proof?
         var outcome: String?
         var findings: [Finding]?
         var note: String?
         var kind: String?
         var taskId: String?
         var newMaxRounds: Int?
+        var loopKey: String?
+        var reviewTaskId: String?
+        var reviewedTaskId: String?
+        var reviewedArtifact: Evidence?
+        var correction: NewTask?
+        var nextReview: NewTask?
 
         enum CodingKeys: String, CodingKey {
-            case reason, holds, evidence, outcome, findings, note, kind
+            case reason, holds, evidence, outcome, findings, note, kind, correction
+            case loopKey = "loop_key"
+            case reviewTaskId = "review_task_id"
+            case reviewedTaskId = "reviewed_task_id"
+            case reviewedArtifact = "reviewed_artifact"
+            case nextReview = "next_review"
             case taskId = "task_id"
             case newMaxRounds = "new_max_rounds"
             case expectedWorkRevision = "expected_work_revision"

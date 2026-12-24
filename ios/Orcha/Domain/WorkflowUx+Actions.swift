@@ -4,9 +4,11 @@ import Foundation
 // `WorkflowLogic.kt` and the descriptions of `WorkflowMenuSheet.kt`), word for word.
 extension WorkflowUx {
     /// The actions of the workflow page that the iPhone has, in Android's order. The others
-    /// (tasks, settings, review and finish) come with their own screens.
+    /// (tasks and settings) come with their own screens.
     enum MenuAction: String, CaseIterable, Sendable {
-        case start, pause, resume, hide, restore, cancel
+        case start, pause, resume
+        case reviewRound = "review_round"
+        case hide, restore, cancel, finish
 
         var label: String {
             switch self {
@@ -16,14 +18,16 @@ extension WorkflowUx {
             case .hide: "Hide workflow"
             case .restore: "Restore workflow"
             case .cancel: "Cancel workflow"
+            case .reviewRound: "Record review outcome"
+            case .finish: "Finish checklist"
             }
         }
 
         /// The row in the list of actions.
         var listLabel: String {
             switch self {
-            case .hide, .restore, .cancel: label + "…"
-            case .start, .pause, .resume: label
+            case .hide, .restore, .cancel, .reviewRound: label + "…"
+            case .start, .pause, .resume, .finish: label
             }
         }
 
@@ -38,24 +42,27 @@ extension WorkflowUx {
             case .hide: "Hidden workflows leave the main list. Nothing is deleted; you can restore it from Hidden workflows."
             case .restore: "Restore puts this workflow back in the main list."
             case .cancel: "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone."
+            case .reviewRound: "The review outcome records findings. Acceptance of the delivered report is a separate action. Corrections and follow-up reviews use fresh tasks."
+            case .finish: "Finishing closes the workflow once every required task and the goal are accepted."
             }
         }
     }
 
-    /// The big button of the page: the first of these that the server allows now, or nil.
-    /// (Android shows Finish checklist when there is none.)
-    static func mainAction(_ w: WorkflowDto, hasHuman: Bool) -> MenuAction? {
-        [MenuAction.start, .resume].first { menuReason(w, $0, hasHuman: hasHuman) == nil }
+    /// The big button of the page: the first of these that the server allows now, else the checklist.
+    static func mainAction(_ w: WorkflowDto, hasHuman: Bool) -> MenuAction {
+        [.start, .resume].first { menuReason(w, $0, hasHuman: hasHuman) == nil } ?? .finish
     }
 
     /// The list of actions, in groups: all but the one that is the big button.
     static func listedActions(_ w: WorkflowDto, hasHuman: Bool) -> [[MenuAction]] {
         let main = mainAction(w, hasHuman: hasHuman)
-        return [[MenuAction.start, .pause, .resume], [w.hidden ? .restore : .hide, .cancel]].map { $0.filter { $0 != main } }.filter { !$0.isEmpty }
+        return [[MenuAction.start, .pause, .resume], [.reviewRound], [w.hidden ? .restore : .hide, .cancel]].map { $0.filter { $0 != main } }.filter { !$0.isEmpty }
     }
 
     /// Why the action is off, or nil when this person can do it now.
     static func menuReason(_ w: WorkflowDto, _ action: MenuAction, hasHuman: Bool) -> String? {
+        // Everybody can read the checklist: the check says what is missing.
+        if action == .finish { return nil }
         if action == .hide || action == .restore, !w.availableActions.contains(where: { $0.action == action.rawValue }) {
             return "Hiding workflows is not available on this server."
         }

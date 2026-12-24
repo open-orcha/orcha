@@ -80,7 +80,7 @@ final class WorkflowSaves {
     }
 
     /// Sends one change. `done` runs when the server saved it at once, `refused` when it did not save it.
-    func send(_ write: WorkflowWrite, label: String, notice: Message, refused: @escaping @MainActor (WorkflowApiError) -> Void = { _ in },
+    func send(_ write: WorkflowWrite, label: String, notice: Message?, refused: @escaping @MainActor (WorkflowApiError) -> Void = { _ in },
               done: @escaping @MainActor () -> Void = {}) {
         guard !busy, let project else { return }
         guard let actor = project.humanAgentId else {
@@ -147,7 +147,7 @@ final class WorkflowSaves {
     }
 
     private enum Outcome {
-        case saved(WorkflowDto, Message)
+        case saved(WorkflowDto, Message?)
         case refused(WorkflowApiError)
         case open(Operation)
     }
@@ -170,7 +170,7 @@ final class WorkflowSaves {
                 answers[workflow.id] = (count, workflow)
                 operation = nil
                 saved(workflow)
-                say(message)
+                if let message { say(message) }
                 done()
             }
         }

@@ -155,6 +155,12 @@ private struct WorkflowActionForm: View {
                     WorkflowReviewFields(sheet: review)
                 } else if let decision = sheet as? WorkflowDecisionModel {
                     WorkflowDecisionFields(sheet: decision)
+                } else if let acceptance = sheet as? WorkflowAcceptanceModel {
+                    WorkflowAcceptanceFields(sheet: acceptance)
+                } else if let round = sheet as? WorkflowReviewRoundModel {
+                    WorkflowReviewRoundFields(sheet: round)
+                } else if let label = sheet.reasonLabel {
+                    WorkflowTextField(label: label, text: $sheet.reason)
                 }
                 if sheet.checks { check }
                 WorkflowSaveNotice(saves: sheet.page.saves)
@@ -206,19 +212,32 @@ private struct WorkflowActionForm: View {
     }
 }
 
-/// A field of more lines under its name.
+/// The name over a field. VoiceOver says it with the field.
+struct WorkflowFieldLabel: View {
+    @Environment(\.palette) private var p
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).ltype(.meta).fontWeight(.semibold).foregroundStyle(p.text2).accessibilityHidden(true)
+    }
+}
+
+/// A field under its name. The text wraps, and the field grows with it.
 struct WorkflowTextField: View {
     @Environment(\.palette) private var p
     let label: String
     @Binding var text: String
+    var lines = 2...8
     @FocusState private var focused: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).ltype(.meta).fontWeight(.semibold).foregroundStyle(p.text2).accessibilityHidden(true)
+            WorkflowFieldLabel(label)
             TextField("", text: $text, axis: .vertical)
-                .lineLimit(2...8)
+                .lineLimit(lines)
                 .ltype(.body)
                 .foregroundStyle(p.text)
                 .focused($focused)

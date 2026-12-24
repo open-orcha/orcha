@@ -343,6 +343,33 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A part of the goal with its own acceptance.
+struct WorkflowObjectiveDto: Decodable, Equatable, Identifiable, Sendable {
+    var id = ""
+    var title = ""
+    /// What done means.
+    var criteria = ""
+    var revision = 1
+    var acceptedRevision: Int?
+    var availableActions: [WorkflowAvailableActionDto] = []
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, criteria, revision
+        case acceptedRevision = "accepted_revision"
+        case availableActions = "available_actions"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.value(.id, or: "")
+        title = try c.value(.title, or: "")
+        criteria = try c.value(.criteria, or: "")
+        revision = try c.value(.revision, or: 1)
+        acceptedRevision = try c.decodeIfPresent(Int.self, forKey: .acceptedRevision)
+        availableActions = try c.value(.availableActions, or: [])
+    }
+}
+
 /// One review round and what came out of it.
 struct WorkflowReviewRoundDto: Decodable, Equatable, Identifiable, Sendable {
     struct Artifact: Decodable, Equatable, Sendable {
@@ -372,6 +399,8 @@ struct WorkflowReviewRoundDto: Decodable, Equatable, Identifiable, Sendable {
     }
 
     var id = ""
+    /// The review sequence that the round belongs to.
+    var loopKey = ""
     var roundNumber = 0
     var outcome: String?
     var reviewTaskId = ""
@@ -385,6 +414,7 @@ struct WorkflowReviewRoundDto: Decodable, Equatable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, outcome
+        case loopKey = "loop_key"
         case roundNumber = "round_number"
         case reviewTaskId = "review_task_id"
         case reviewWorkRevision = "review_work_revision"
@@ -399,6 +429,7 @@ struct WorkflowReviewRoundDto: Decodable, Equatable, Identifiable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.value(.id, or: "")
+        loopKey = try c.value(.loopKey, or: "")
         roundNumber = try c.value(.roundNumber, or: 0)
         outcome = try c.decodeIfPresent(String.self, forKey: .outcome)
         reviewTaskId = try c.value(.reviewTaskId, or: "")
@@ -511,9 +542,15 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var tasks: [WorkflowTaskDto] = []
     var repeatGroups: [WorkflowRepeatGroupDto] = []
     var reviewRounds: [WorkflowReviewRoundDto] = []
+    var objectives: [WorkflowObjectiveDto] = []
+    /// The server can give and check saved evidence; without it nothing can be accepted.
+    var hasEvidence = false
+
+    private struct Evidence: Decodable { let available: Bool? }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, goal, status, hidden, capability, revision, progress, completion, tasks
+        case id, title, goal, status, hidden, capability, revision, progress, completion, tasks, objectives
+        case hasEvidence = "evidence_capability"
         case hiddenAt = "hidden_at"
         case hiddenByHumanId = "hidden_by_human_id"
         case hiddenByAlias = "hidden_by_alias"
@@ -564,6 +601,8 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         tasks = try c.value(.tasks, or: [])
         repeatGroups = try c.value(.repeatGroups, or: [])
         reviewRounds = try c.value(.reviewRounds, or: [])
+        objectives = try c.value(.objectives, or: [])
+        hasEvidence = try c.decodeIfPresent(Evidence.self, forKey: .hasEvidence)?.available ?? false
     }
 }
 

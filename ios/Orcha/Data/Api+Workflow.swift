@@ -93,6 +93,11 @@ extension OrchaApiClient {
         try await workflowGet(base, "/api/workflows/\(wid)/visibility-check", actor: actor)
     }
 
+    /// Can the workflow finish now, and what is missing.
+    func workflowCompletion(_ base: String, _ wid: String, actor: String?) async throws -> WorkflowCompletionDto {
+        try await workflowGet(base, "/api/workflows/\(wid)/completion-check", actor: actor)
+    }
+
     /// Where an outcome of a step would lead. It saves nothing.
     func workflowOutcomePreview(_ base: String, _ tid: String, _ outcome: String, work: Int,
                                 actor: String?) async throws -> WorkflowRoutingPreviewDto {

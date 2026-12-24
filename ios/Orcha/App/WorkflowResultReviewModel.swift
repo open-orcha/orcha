@@ -132,7 +132,7 @@ final class WorkflowResultReviewModel: WorkflowActionModel {
         page.detail.flatMap { WorkflowUx.taskReason($0, task, action, hasHuman: page.hasHuman) }
     }
 
-    override var notice: WorkflowSaves.Message {
+    override var notice: WorkflowSaves.Message? {
         switch decision {
         case .accept: .init("Result accepted")
         case .reject: .init("Changes requested")

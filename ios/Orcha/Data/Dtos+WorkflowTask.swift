@@ -81,11 +81,13 @@ struct WorkflowEvidencePageDto: Decodable, Equatable, Sendable {
         var resultRevision = 0
         /// pending, saved, missing or superseded.
         var state = ""
+        /// "acceptance", or "attempt_record" for a set that nobody can accept.
+        var purpose = ""
         var missingReason: String?
         var items: [WorkflowEvidenceItemDto] = []
 
         enum CodingKeys: String, CodingKey {
-            case state, items
+            case state, purpose, items
             case id = "evidence_set_id"
             case workRevision = "work_revision"
             case resultRevision = "result_revision"
@@ -98,6 +100,7 @@ struct WorkflowEvidencePageDto: Decodable, Equatable, Sendable {
             workRevision = try c.value(.workRevision, or: 1)
             resultRevision = try c.value(.resultRevision, or: 0)
             state = try c.value(.state, or: "")
+            purpose = try c.value(.purpose, or: "")
             missingReason = try c.decodeIfPresent(String.self, forKey: .missingReason)
             items = try c.value(.items, or: [])
         }

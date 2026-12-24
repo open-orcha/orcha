@@ -52,7 +52,7 @@ struct WorkflowPageView: View {
                     switch page.part {
                     case .tasks: tasks(w)
                     case .route: WorkflowRoutePart(workflow: w, showsGraph: $showsGraph) { page.openTask = $0 }
-                    case .review: WorkflowReviewPart(workflow: w)
+                    case .review: WorkflowReviewPart(page: page, workflow: w)
                     case .activity: WorkflowActivityPart(page: page, workflow: w)
                     }
                 }
@@ -174,7 +174,13 @@ private struct WorkflowHeader: View {
                 if WorkflowUx.goalAccepted(workflow) {
                     LTag("Goal accepted", tint: p.ok, wraps: true)
                 } else {
-                    LTag("Goal needs acceptance", tint: page.frozen ? nil : p.warn, wraps: true)
+                    Button { page.choose(.finish) } label: {
+                        LTag("Goal needs acceptance", tint: page.frozen ? nil : p.warn, wraps: true)
+                            .contentShape(Rectangle().inset(by: -12))
+                    }
+                    .buttonStyle(.lRow)
+                    .disabled(page.frozen)
+                    .accessibilityHint("Opens the finish checklist")
                 }
                 if workflow.semanticsVersion >= 2 {
                     fact("Agent turns \(workflow.turnsUsed) of \(workflow.turnAllowance)")
@@ -185,11 +191,10 @@ private struct WorkflowHeader: View {
                     Text(workflow.goal).ltype(.body).foregroundStyle(p.text2)
                 }
             }
-            if let action = WorkflowUx.mainAction(workflow, hasHuman: page.hasHuman) {
-                Button { page.choose(action) } label: { WorkflowButtonLabel(action.label) }
-                    .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
-                    .disabled(page.frozen)
-            }
+            let action = WorkflowUx.mainAction(workflow, hasHuman: page.hasHuman)
+            Button { page.choose(action) } label: { WorkflowButtonLabel(action.label) }
+                .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
+                .disabled(page.frozen)
         }
     }
 
@@ -350,6 +355,8 @@ private struct WorkflowRoutePart: View {
 
 private struct WorkflowReviewPart: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let page: WorkflowPageModel
     let workflow: WorkflowDto
 
     var body: some View {
@@ -360,6 +367,16 @@ private struct WorkflowReviewPart: View {
         if workflow.limitReached {
             Banner(kind: .warn, text: "Limit reached — no new starts").workflowRow()
         }
+        VStack(alignment: .leading, spacing: LSpace.xs) {
+            let reason = WorkflowUx.menuReason(workflow, .reviewRound, hasHuman: page.hasHuman)
+            Button { page.choose(.reviewRound) } label: {
+                WorkflowButtonLabel(WorkflowUx.MenuAction.reviewRound.label, wide: typeSize.isAccessibilitySize)
+            }
+            .buttonStyle(LButtonStyle(outlineWhenOff: true))
+            .disabled(page.frozen || reason != nil)
+            if let reason { WorkflowFormLine(reason, .meta, p.muted) }
+        }
+        .workflowRow()
         if workflow.reviewRounds.isEmpty {
             LEmptyState(icon: "checkmark.seal", title: "No review rounds yet",
                         message: "Recorded review outcomes appear here, one card per round.")
@@ -370,18 +387,28 @@ private struct WorkflowReviewPart: View {
     }
 
     private func card(_ round: WorkflowReviewRoundDto) -> some View {
-        LCard {
-            VStack(alignment: .leading, spacing: 4) {
-                WrapLayout(spacing: 8) {
-                    Text("Round \(round.roundNumber)").ltype(.bodyEmph).foregroundStyle(p.text)
-                    if let outcome = round.outcome {
-                        LTag(outcome.replacingOccurrences(of: "_", with: " "), tint: outcome == "accepted" ? p.ok : p.warn, wraps: true)
-                    }
+        let resolve = WorkflowUx.resolve(round, in: workflow, hasHuman: page.hasHuman)
+        return LCard {
+            VStack(alignment: .leading, spacing: 0) {
+                facts(round)
+                if resolve != .absent {
+                    WorkflowLink("Resolve findings by owner decision…", off: page.frozen || resolve == .off) { page.resolve(round.reviewTaskId) }
                 }
-                ForEach(Array(WorkflowUx.roundLines(round, titleOf: title).enumerated()), id: \.offset) { _, line in
-                    Text(line.text).ltype(.meta).foregroundStyle(line.muted ? p.muted : p.text2)
-                        .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func facts(_ round: WorkflowReviewRoundDto) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            WrapLayout(spacing: 8) {
+                Text("Round \(round.roundNumber)").ltype(.bodyEmph).foregroundStyle(p.text)
+                if let outcome = round.outcome {
+                    LTag(outcome.replacingOccurrences(of: "_", with: " "), tint: outcome == "accepted" ? p.ok : p.warn, wraps: true)
                 }
+            }
+            ForEach(Array(WorkflowUx.roundLines(round, titleOf: title).enumerated()), id: \.offset) { _, line in
+                Text(line.text).ltype(.meta).foregroundStyle(line.muted ? p.muted : p.text2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
