@@ -13,15 +13,37 @@ import Testing
         ,"goal_revision":2,"goal_accepted_revision":1,"tasks":[
           {"id":"t1","title":"Plan","work_revision":3,"acceptance":{"work_revision":3}},
           {"id":"t2","title":"Build","work_revision":4,"acceptance":{"work_revision":3}},{"id":"t3","title":"Notes"},
-          {"id":"t4","title":"Not needed","withdrawn_at":"2026-12-24T10:00:00Z"}],
+          {"id":"t4","title":"Not needed","withdrawn_at":"2026-12-24T10:00:00Z"},{"id":"t5","title":"Other way","route_state":"not_selected"}],
          "objectives":[{"id":"o1","title":"Phone","revision":2,"accepted_revision":2},{"id":"o2","title":"Web","revision":2,"accepted_revision":1},{"id":"o3","title":"Mac"}]
         """)
         #expect(WorkflowUx.requiredTasks(w).map(\.text) == ["✓ Plan — accepted", "• Build — not accepted yet", "• Notes — not accepted yet"])
         #expect(WorkflowUx.requiredTasks(w).map(\.done) == [true, false, false])
         // An acceptance of an older text of the objective or the goal does not count.
-        #expect(w.objectives.map { WorkflowUx.objectiveLine($0).text } == ["✓ Phone — accepted", "• Web — needs acceptance", "• Mac — needs acceptance"])
+        #expect(w.objectives.map { WorkflowUx.objectiveLine($0, in: w).text } == ["✓ Phone — accepted", "• Web — needs acceptance", "• Mac — needs acceptance"])
         #expect(WorkflowUx.goalLine(w) == .init("Goal needs acceptance", done: false) && WorkflowUx.goalLine(w).text == "• Goal needs acceptance")
         #expect(WorkflowUx.goalLine(try workflow(#","goal_revision":2,"goal_accepted_revision":2"#)).text == "✓ Goal accepted")
+    }
+
+    /// The review sent the step "Build" back after a person accepted the goal and the objectives.
+    @Test func anAcceptanceOfOlderWorkIsAskedAgain() throws {
+        func open(_ asked: String..., build: String = #""work_revision":4"#, web: Int? = 1) throws -> [String] {
+            let w = try workflow("""
+            ,"goal_revision":1,"goal_accepted_revision":1,"tasks":[{"id":"t1","work_revision":3},{"id":"t2",\(build)}],
+             "completion":{"can_finish":false,"blockers":[\(asked.map { #"{"code":"\#($0)","message":"Accept it."}"# }.joined(separator: ","))]},
+             "objectives":[{"id":"o1","title":"Phone","revision":1,"accepted_revision":1,"evidence":{"narrative":"ok","task_revisions":{"t1":3}}},
+              {"id":"o2","title":"Web","revision":1,"accepted_revision":\(web.map(String.init) ?? "null"),"evidence":{"narrative":"ok","task_revisions":{"t1":3,"t2":3}}}]
+            """)
+            #expect(WorkflowUx.goalLine(w).done == WorkflowUx.goalAccepted(w))
+            return (WorkflowUx.goalAccepted(w) ? [] : ["goal"]) + w.objectives.filter { !WorkflowUx.objectiveLine($0, in: w).done }.map(\.title)
+        }
+        #expect(try open("goal_unaccepted") == ["goal"])
+        #expect(try open("objectives_unaccepted") == ["Web"])
+        #expect(try open("objectives_unaccepted", build: #""work_revision":3,"withdrawn_at":"2026-12-24T10:00:00Z""#) == ["Web"])
+        // The work is the same, so the files are gone: the server does not say of which one.
+        #expect(try open("objectives_unaccepted", build: #""work_revision":3"#) == ["Phone", "Web"])
+        #expect(try open("objectives_unaccepted", build: #""work_revision":3"#, web: nil) == ["Web"])
+        // The server asks for nothing of this.
+        #expect(try open("tasks_unaccepted") == [])
     }
 
     @Test func theCheckSaysWhatIsMissing() throws {
@@ -148,6 +170,21 @@ extension WorkflowSaveTests {
         #expect(flows.saves.notice?.text == "Finish checklist saved" && page.detail?.status == "completed")
     }
 
+    /// The check gives everybody the same answer, but only the owner can finish.
+    @Test func anotherPersonReadsTheChecklistButDoesNotFinish() async throws {
+        let laptop = try await Laptop()
+        laptop.completion = #"{"can_finish":true}"#
+        let (_, page) = await open(laptop, human: "h2")
+        page.choose(.finish)
+        let finish = try sheet(page, WorkflowMenuActionModel.self)
+        #expect(finish.canCheck && finish.hint == "Run the check first.")
+        await finish.check()
+        #expect(finish.completion?.canFinish == true && finish.checkError == nil && finish.checked)
+        #expect(!finish.canConfirm && finish.hint == "Only this workflow’s owner can make this change.")
+        finish.confirm()
+        #expect(laptop.calls("POST").isEmpty)
+    }
+
     @Test func anObjectiveIsAcceptedWithAReasonAndTheExactFiles() async throws {
         let laptop = try await Laptop()
         finishing(laptop)
@@ -176,7 +213,7 @@ extension WorkflowSaveTests {
         #expect(last(laptop).body.contains(#""evidence":{"evidence_sets":[{"evidence_set_id":"e1","items":[{"deliverable_id":"d1","deliverable_version":2,"item_id":"i-e1","sha256":"ab"}]}],"narrative":"I read the files","task_revisions":{"t1":3}}"#))
         // The checklist says it, not a notice; and it needs a new check.
         let checklist = try sheet(page, WorkflowMenuActionModel.self)
-        #expect(flows.saves.notice == nil && checklist.hint == "Run the check first." && page.detail.map { WorkflowUx.objectiveLine($0.objectives[0]).done } == true)
+        #expect(flows.saves.notice == nil && checklist.hint == "Run the check first." && page.detail.map { WorkflowUx.objectiveLine($0.objectives[0], in: $0).done } == true)
         page.accept(objective: nil, from: checklist)
         let goal = try sheet(page, WorkflowAcceptanceModel.self)
         #expect(goal.title == "Accept goal" && goal.objective == nil)

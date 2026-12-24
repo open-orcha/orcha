@@ -351,10 +351,16 @@ struct WorkflowObjectiveDto: Decodable, Equatable, Identifiable, Sendable {
     var criteria = ""
     var revision = 1
     var acceptedRevision: Int?
+    /// The work revision of each task that the acceptance was for.
+    var evidenceWork: [String: Int] = [:]
     var availableActions: [WorkflowAvailableActionDto] = []
 
+    private struct Evidence: Decodable {
+        var task_revisions: [String: Int]?
+    }
+
     enum CodingKeys: String, CodingKey {
-        case id, title, criteria, revision
+        case id, title, criteria, revision, evidence
         case acceptedRevision = "accepted_revision"
         case availableActions = "available_actions"
     }
@@ -366,6 +372,7 @@ struct WorkflowObjectiveDto: Decodable, Equatable, Identifiable, Sendable {
         criteria = try c.value(.criteria, or: "")
         revision = try c.value(.revision, or: 1)
         acceptedRevision = try c.decodeIfPresent(Int.self, forKey: .acceptedRevision)
+        evidenceWork = try c.decodeIfPresent(Evidence.self, forKey: .evidence)?.task_revisions ?? [:]
         availableActions = try c.value(.availableActions, or: [])
     }
 }

@@ -19,7 +19,7 @@ struct WorkflowFinishFields: View {
                 }
                 part("Objectives", empty: w.objectives.isEmpty ? "No objectives were added to this workflow." : nil) {
                     ForEach(w.objectives) { objective in
-                        let state = WorkflowUx.objectiveLine(objective)
+                        let state = WorkflowUx.objectiveLine(objective, in: w)
                         line(state)
                         if !state.done { accept("Accept objective…", objective, in: w) }
                     }

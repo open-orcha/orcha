@@ -21,14 +21,26 @@ extension WorkflowUx {
         }
     }
 
-    /// The tasks that must be accepted: a task that was withdrawn is not needed.
+    /// The tasks that must be accepted: not one that was withdrawn, or that no outcome selected.
     static func requiredTasks(_ w: WorkflowDto) -> [CheckLine] {
-        w.tasks.filter { $0.withdrawnAt == nil }
+        w.tasks.filter { $0.withdrawnAt == nil && $0.routeState != "not_selected" }
             .map { CheckLine($0.title, done: $0.acceptance?.workRevision == $0.workRevision, open: "not accepted yet") }
     }
 
-    static func objectiveLine(_ o: WorkflowObjectiveDto) -> CheckLine {
-        CheckLine(o.title, done: o.acceptedRevision == o.revision, open: "needs acceptance")
+    static func objectiveLine(_ o: WorkflowObjectiveDto, in w: WorkflowDto) -> CheckLine {
+        CheckLine(o.title, done: !openObjectives(w).contains(o.id), open: "needs acceptance")
+    }
+
+    /// The objectives that a person must accept. An acceptance does not count any more when a task
+    /// behind it did new work. The server then says that one is missing, but not which one.
+    private static func openObjectives(_ w: WorkflowDto) -> Set<String> {
+        let asked = serverAsks(w, "objectives_unaccepted")
+        let open = w.objectives.filter { o in
+            o.acceptedRevision != o.revision || asked && o.evidenceWork.contains { id, work in
+                w.tasks.first { $0.id == id }.map { $0.workRevision != work || $0.withdrawnAt != nil } ?? true
+            }
+        }
+        return Set((asked && open.isEmpty ? w.objectives : open).map(\.id))
     }
 
     static func goalLine(_ w: WorkflowDto) -> CheckLine {

@@ -156,7 +156,11 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
     }
 
     override var serverReason: String? {
-        page.detail.flatMap { WorkflowUx.menuReason($0, action, hasHuman: page.hasHuman) }
+        page.detail.flatMap {
+            // Everybody can read the checklist, and the check is the same for everybody.
+            action == .finish ? WorkflowUx.actionReason($0, "finish", hasHuman: page.hasHuman)
+                : WorkflowUx.menuReason($0, action, hasHuman: page.hasHuman)
+        }
     }
 
     override var fieldsHint: String? {

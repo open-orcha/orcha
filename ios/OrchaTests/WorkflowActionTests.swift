@@ -187,7 +187,8 @@ final class Laptop: @unchecked Sendable {
          ("resume", state.status == "paused", "workflow_not_paused"), ("cancel", !ended, "workflow_terminal"),
          state.hidden ? ("restore", true, "") : ("hide", ended, "workflow_not_finished"),
          ("accept_goal", state.allowed.contains("accept_goal"), "workflow_owner_required"),
-         ("review_round", state.allowed.contains("review_round"), "workflow_owner_required")]
+         ("review_round", state.allowed.contains("review_round"), "workflow_owner_required"),
+         ("finish", asker == "h1" && state.completion.contains(":true"), asker == "h1" ? "workflow_incomplete" : "workflow_owner_required")]
             .map { #"{"action":"\#($0)","enabled":\#($1),"reason":"\#($2)"}"# }.joined(separator: ",")
     }
 
@@ -231,7 +232,11 @@ final class Laptop: @unchecked Sendable {
         return made
     }
 
+    /// Who the call in work is from. The owner of the workflow is h1.
+    private var asker: String?
+
     private func make(_ request: StubServer.Request, _ path: String) -> StubServer.Response {
+        asker = request.header("X-Orcha-Local-Actor")
         if state.lost { return .init(status: 503) }
         if path.hasSuffix("/capability") { return .init(json: #"{"workflow_read":true,"workflow_human_write":true}"#) }
         if path.contains("/workflow-operations/") {
