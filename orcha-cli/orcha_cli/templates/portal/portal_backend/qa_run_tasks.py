@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
-from portal_backend import evidence_pack, project_defaults, qa_explorations as qx, qa_final_decision as fd, qa_handoff, qa_store as qs, qa_time, qa_triage, sql
+from portal_backend import evidence_pack, project_defaults, qa_explorations as qx, qa_final_decision as fd, qa_handoff, qa_store as qs, qa_time, qa_triage, sql, task_pause
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.database import db_cursor
 from portal_backend.event_acknowledgement import _ack_events_handled
@@ -86,7 +86,7 @@ def current_task(cur, cid: str, agent_id: str, run_token: Optional[str]) -> Opti
                     return hit
     cur.execute("""SELECT t.id FROM agent_tasks x JOIN tasks t ON t.id=x.task_id LEFT JOIN qa_runs q ON q.task_id=t.id
                     WHERE x.agent_id=%s AND t.container_id=%s AND t.status='in_progress' AND NOT t.is_root
-                      AND x.assignment_status<>'done'
+                      AND x.assignment_status<>'done' AND t.paused_at IS NULL
                     ORDER BY CASE WHEN q.task_id IS NULL THEN 1 ELSE 0 END, x.assigned_at DESC LIMIT 1""", (agent_id, cid))
     row = cur.fetchone()
     return str(row["id"]) if row else None
@@ -595,8 +595,8 @@ def _finish(cur, task: dict, conf: dict, person: dict, subject: str, verdict: di
 
 def _waiting(task: Optional[dict], conf: dict, stopped: bool) -> bool:
     """This task is ready for its decision. A workflow step's evidence is saved once its worker
-    stops; it comes back then."""
-    return bool(task and conf["final_decision"] == fd.QUALITY and task["status"] == "needs_verification" and not task["is_root"]
+    stops; it comes back then. A paused task comes back when it is resumed (`qa_handoff.after_resume`)."""
+    return bool(task and not task_pause.holds(task) and conf["final_decision"] == fd.QUALITY and task["status"] == "needs_verification" and not task["is_root"]
                 and (stopped or not task.get("workflow_id")))
 
 

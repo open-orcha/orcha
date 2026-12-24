@@ -72,6 +72,13 @@ def checkpoint_and_respawn(
     # (worktrees are never switched off), so no carry between checkouts happens here.
     task_worktree = bool(worker.get("task_worktree"))
     destination_cwd = worktree or base_cwd
+    if task_id and _task_paused(api_base, task_id, services):
+        # GH #343: a person paused this task while the worker ran. The old worker has
+        # saved and exited; no replacement starts. Resume wakes the agent again. Before
+        # the claim below: a claim with no worker behind it would block the agent.
+        services._revoke_or_defer(api_base, worker.get("run_token"))
+        worker["respawns"] = services.HARD_CAP_RESPAWN_MAX
+        return
     if context.get("model") in RETIRED_MODEL_IDS:
         # Re-enter ordinary admission after the exact old run has stopped. A
         # persona read while we retain its lease would only resolve a fallback,
@@ -105,11 +112,6 @@ def checkpoint_and_respawn(
                    "model_runtime": selection.get("model_runtime") or "claude",
                    "reasoning_effort": selection.get("reasoning_effort")}
     services._revoke_or_defer(api_base, worker.get("run_token"))
-    if task_id and _task_paused(api_base, task_id, services):
-        # GH #343: a person paused this task while the worker ran. The old worker has
-        # saved and exited; no replacement starts. Resume wakes the agent again.
-        worker["respawns"] = services.HARD_CAP_RESPAWN_MAX
-        return
     new_token = services._mint_embodiment_token(api_base, agent_id, "work", "headless")
     protocol_sink: dict = {}
     persona = services._build_persona(

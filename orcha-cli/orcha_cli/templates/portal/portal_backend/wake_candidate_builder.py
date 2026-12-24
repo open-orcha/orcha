@@ -24,6 +24,8 @@ from portal_backend.wake_decision import decide_wake, triage_eligible
 from portal_backend.wake_message_references import message_references
 from portal_backend.wake_scan_queries import (
     WorkflowParking,
+    ask_event_ids,
+    asks_of_paused_tasks,
     continuable_run_id,
     has_pending_task_request,
     newest_answer_task_id,
@@ -65,7 +67,9 @@ def build_wake_candidate(
     parked = set(ready) - set(auto_tasks)
     parked_rows = False
     obsolete = stale_pending_events(cur, aid, delivered_ts)
-    held_event_ids = set(obsolete) | waiting_event_ids(cur, aid, delivered_ts)
+    waiting_asks = asks_of_paused_tasks(cur, aid)
+    held_event_ids = (set(obsolete) | waiting_event_ids(cur, aid, delivered_ts)
+                      | ask_event_ids(cur, aid, delivered_ts, waiting_asks))
     if pending:
         parked_event_ids, parked_tasks, pending, newest = parked_pending_events(
             cur,
@@ -111,7 +115,7 @@ def build_wake_candidate(
     actionable_answer_ts = (
         earliest_actionable_answer_ts(cur, aid, delivered_ts) if pending else None
     )
-    pending_task_request = has_pending_task_request(cur, aid)
+    pending_task_request = has_pending_task_request(cur, aid, waiting=waiting_asks)
     selected_schedule = {}
     self_wake_due, self_wake_context, self_wake_task_id, wake_task_id = (
         select_due_self_wake(

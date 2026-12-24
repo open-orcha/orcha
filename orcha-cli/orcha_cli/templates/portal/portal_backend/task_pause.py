@@ -11,12 +11,20 @@ button, so the agent saves its work first, and revokes its managed commands, inc
 ones that outlived their worker. Resuming wakes each assigned agent with a
 ``task_assigned`` event, and the messages that waited are delivered then.
 
+A pause holds only its own task: a QA run or a helper task that already started goes on,
+and a person can pause it separately. No new QA run and no new helper starts for a paused
+task, and a QA pass waits. ``resume_task`` finishes the task then, and starts the QA that waited
+once the resume is committed.
+
 Pausing a workflow pauses every open task in it (``paused_via_workflow``); resuming the
 workflow lifts only those pauses, so a task a person paused on its own stays paused.
 """
 
+from fastapi import HTTPException
+
 from portal_backend import sql
 from portal_backend.agent_status import log_event
+from portal_backend.database import after_commit
 from portal_backend.events import publish_event
 
 # SQL fragment for a ``tasks`` alias ``t``: the task is not paused.
@@ -32,6 +40,22 @@ def is_paused(cur, task_id) -> bool:
     cur.execute("SELECT paused_at FROM tasks WHERE id=%s", (str(task_id),))
     row = cur.fetchone()
     return bool(row and row["paused_at"] is not None)
+
+
+def holds(task) -> bool:
+    """True when this task row is paused and not finished: nothing starts for it now."""
+    return bool(task and task.get("paused_at") is not None
+                and task.get("status") not in ("completed", "cancelled"))
+
+
+def refuse_if_paused(task, message: str) -> None:
+    """409 ``task_paused`` for an action that would start work for a paused task."""
+    if holds(task):
+        raise HTTPException(409, {"code": "task_paused", "message": message})
+
+
+def is_paused_refusal(exc: HTTPException) -> bool:
+    return isinstance(exc.detail, dict) and exc.detail.get("code") == "task_paused"
 
 
 def pause_state(row) -> dict | None:
@@ -138,7 +162,8 @@ def pause_task(cur, task, actor_id, reason=None, *, via_workflow=False) -> dict:
 def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
     """Lift a pause and wake each assigned agent so it picks the task back up.
 
-    With ``via_workflow`` only a pause the workflow set is lifted.
+    With ``via_workflow`` only a pause the workflow set is lifted. QA that waited for the
+    task starts after the commit.
     """
     tid = str(task["id"])
     if task["paused_at"] is None:
@@ -155,7 +180,10 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
         return {"resumed": False, "not_paused": True, "woken": []}
     cid = str(task["container_id"])
     woken = []
-    if task["status"] not in ("completed", "cancelled"):
+    from portal_backend import hands_free
+
+    status = hands_free.resumed(cur, tid) or task["status"]
+    if status not in ("completed", "cancelled"):
         cur.execute(
             """SELECT at.agent_id FROM agent_tasks at JOIN agents a ON a.id = at.agent_id
                WHERE at.task_id=%s AND a.kind='ai'
@@ -174,4 +202,12 @@ def resume_task(cur, task, actor_id, *, via_workflow=False) -> dict:
         cur, cid, "human", str(actor_id), "task", tid, "task_resumed",
         {"via_workflow": bool(via_workflow), "woken": woken},
     )
+    after_commit(lambda: _start_waiting_qa(tid))
     return {"resumed": True, "not_paused": False, "woken": woken}
+
+
+def _start_waiting_qa(tid: str) -> None:
+    from portal_backend import hands_free, qa_handoff
+
+    hands_free.after_resume(tid)
+    qa_handoff.after_resume(tid)
