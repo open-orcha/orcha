@@ -76,7 +76,7 @@ def startup_guidance(base_cwd, task_id):
         'The command\'s own --max-seconds budget (default two hours) is its only time limit; '
         'container commands still end with their container. '
         'Never start a long command in the background yourself (Claude run_in_background, a Codex '
-        'background terminal, `&`, `nohup` or `setsid`): Orcha does not supervise it, stops it when this '
+        'background terminal, a Gemini background command, `&`, `nohup` or `setsid`): Orcha does not supervise it, stops it when this '
         'worker ends, saves no result and does not wake the task. Use start instead; `start` returns at once. '
         'When a command runs and you have nothing else to do, do not keep waiting until the runtime limit '
         '(that stop looks like a kill in run history). '

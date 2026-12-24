@@ -350,8 +350,8 @@ def test_real_argv_and_owner_value_are_read_for_skips():
         time.sleep(0.3)
         facts = [bg._facts_for(bg.process(p.pid)) for p in procs]
         assert facts == [(owner, False), (owner, True), (owner, True)]
-        assert bg._is_job_cli(["/x/python", "/x/bin/orcha", "job", "--task", "t", "wait"])
-        assert not bg._is_job_cli(["/x/bin/orcha", "jobs"])
+        assert bg._is_orcha_service(["/x/python", "/x/bin/orcha", "job", "--task", "t", "wait"])
+        assert not bg._is_orcha_service(["/x/bin/orcha", "jobs"])
     finally:
         for p in procs:
             p.kill()
@@ -695,7 +695,7 @@ def test_exit_with_unstoppable_command_never_tells_the_successor_to_rerun_it(mon
     assert "Do not start it again while it runs" in quiet["body"]
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex"])
+@pytest.mark.parametrize("runtime", ["claude", "codex", "gemini"])
 def test_exit_with_stopped_command_applies_the_approved_rerun_rule(monkeypatch, runtime):
     """Review round 7: the full exit path with default settle and stop timing. Synthetic
     rows; SIGTERM ends the owned command. Stopping it does not undo what it already did, so
@@ -752,12 +752,17 @@ def test_exit_with_stopped_command_applies_the_approved_rerun_rule(monkeypatch, 
 
 @pytest.mark.parametrize("status", ["failed", "rate_limited"])
 @pytest.mark.parametrize("stoppable", [True, False])
-def test_failed_codex_exit_keeps_background_evidence_and_advice(monkeypatch, status, stoppable):
+@pytest.mark.parametrize("runtime", ["codex", "gemini"])
+def test_failed_codex_exit_keeps_background_evidence_and_advice(monkeypatch, status, stoppable,
+                                                               runtime):
     """Review round 8: a task-bound Codex exit classified failed or rate_limited returns
     through the failure drain. The real drain_task_failure keeps its own cause and cooldown,
     and the background commands cleanup found stay in run history and on the task thread,
     with the same recovery advice as an ordinary exit (stopped or still running)."""
+    from orcha_cli import notifier_gemini_events
     from orcha_cli import notifier_worker_results as results
+
+    monkeypatch.setattr(notifier_gemini_events, "exit_status", lambda log, rc: status)
 
     monkeypatch.setattr(comp.notifier_deliverables, "collect_for_worker", lambda *a, **k: None)
     rows = {500: _row(500, 1, 500, "7.0", "python3"), 600: _row(600, 1, 600, "2.0", "unrelated")}
@@ -786,7 +791,7 @@ def test_failed_codex_exit_keeps_background_evidence_and_advice(monkeypatch, sta
 
         @staticmethod
         def _normalize_runtime(r):
-            return "codex"
+            return runtime
 
         @staticmethod
         def _codex_exit_status(log_path, returncode):
@@ -808,7 +813,7 @@ def test_failed_codex_exit_keeps_background_evidence_and_advice(monkeypatch, sta
     own = bg.Ownership(proc.pid, None, root_start="1.0")
     own.owned = {500: ("7.0", "python3")}
     worker = _worker(proc)
-    worker["respawn_ctx"]["model_runtime"] = "codex"
+    worker["respawn_ctx"]["model_runtime"] = runtime
     worker["bg_owner"] = own
     services = Services()
     holds = {}
@@ -1584,7 +1589,7 @@ def test_pending_writes_outlive_a_retired_worker(monkeypatch, path, survives):
         _end(proc, child)
 
 
-@pytest.mark.parametrize("runtime", ["codex", "claude"])
+@pytest.mark.parametrize("runtime", ["codex", "claude", "gemini"])
 def test_pending_checkpoint_keeps_its_cause_on_a_codex_retry(monkeypatch, runtime):
     """Review round 13 (3): a workflow checkpoint stops a Codex worker and its history write
     fails. The next exit pass finalizes it as the checkpoint (status killed, cause
@@ -1824,3 +1829,131 @@ async def test_wake_notice_key_contract(client, make_agent, make_task, db):
     assert (await client.post(url, json={**body, "body": "Changed"})).status_code == 409
     assert (await client.post(url, json={**body, "system_notice": True})).status_code == 422
     assert (await client.post(url, json={**body, "author_agent_id": aid})).status_code == 422
+
+
+@pytest.mark.parametrize("status,wakes", [
+    ("in_progress", 1), ("needs_verification", 0), ("completed", 0), ("cancelled", 0)])
+async def test_waking_note_never_starts_an_agent_on_handed_over_work(
+        client, make_agent, make_task, db, status, wakes):
+    """Main's Send to QA holds a finished task at needs_verification while QA tests it. A note
+    about a leftover command is saved then, but it starts no agent."""
+    aid, tid = await _assigned_task(make_agent, make_task)
+    db.execute("UPDATE tasks SET status=%s, result=%s WHERE id=%s",
+               (status, json.dumps({"by_agent_id": aid, "result": "done"}), tid))
+    bg.report("http://test", _run(tid), [{"pid": 500, "name": "sleep"}], _ApiTransport())
+    assert _messages_and_wakes(db, tid, aid) == (1, wakes)
+
+
+# ---- risks from newer main: shared device tools, Orcha's own services, Gemini workers -------
+
+@pytest.mark.parametrize("argv,shared", [
+    (["adb", "-L", "tcp:5037", "fork-server", "server", "--reply-fd", "4"], True),
+    (["/sdk/platform-tools/adb", "nodaemon", "server"], True),
+    (["adb", "logcat"], False),
+    (["/sdk/emulator/emulator", "-avd", "Pixel_7"], True),
+    (["/sdk/emulator/emulator", "@Pixel_7"], True),
+    (["./emulator", "rom.bin"], False),
+    (["/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless", "-avd", "Pixel_7"], True),
+    (["/sdk/emulator/netsimd", "--host-dns=192.0.2.1"], True),
+    (["python3", "-m", "orcha_cli", "serve", "--project-dir", "/p"], True),
+    (["python3", "/bin/orcha", "notifier", "--quiet"], True),
+    (["python3", "/bin/orcha", "terminal-bridge", "--quiet"], True),
+    (["python3", "-m", "orcha_cli.qa.browser_setup", "run"], True),
+    (["python3", "-m", "orcha_cli", "portal"], False),
+    (["python3", "-m", "pytest", "tests"], False),
+    (["agy", "-p", "how do org.gradle.launcher.daemon and orcha_cli.job_supervisor work?"], False),
+    (["java", "-cp", "x.jar", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "8.9"], True),
+])
+def test_shared_programs_are_left_running(monkeypatch, argv, shared):
+    monkeypatch.setattr(bg, "_args_env", lambda pid: (argv, [f"{bg.OWNER_ENV}=abc"]))
+    bg._facts.clear()
+    assert bg._facts_for(_row(70, 1, 70, "3.0", "x")) == ("abc", shared)
+    own = bg.Ownership(10, "abc", root_start="1.0")
+    assert bool(own.refresh({70: _row(70, 1, 70, "3.0", "x")}).live()) is not shared
+
+
+def test_shared_device_service_with_its_children_survives_the_worker():
+    """Real processes: a stand-in for an emulator (by argv) that the worker started, with a
+    child of its own, lives on; the worker's plain command beside it is stopped."""
+    from orcha_cli.notifier_process import _kill_worker
+    fake = "qemu-system-aarch64-headless"
+    inner = "/bin/sleep 60 >/dev/null & echo $!; wait"
+    code = ("import subprocess,sys;"
+            f"e=subprocess.Popen([{fake!r},'-c',{inner!r}],executable='/bin/bash',"
+            "stdout=subprocess.PIPE,text=True,start_new_session=True);"
+            "c=e.stdout.readline().strip();"
+            "p=subprocess.Popen(['/bin/sleep','60'],start_new_session=True);"
+            "print(e.pid,c,p.pid,flush=True);sys.stdin.read()")
+    owner = bg.new_owner_value()
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, start_new_session=True,
+                            env={**os.environ, bg.OWNER_ENV: owner})
+    proc._orcha_bg_owner = owner
+    emulator, child, plain = (int(x) for x in proc.stdout.readline().split())
+    try:
+        bg._facts.clear()
+        bg.track({"proc": proc}, max_age=0)
+        found, still = _kill_worker(proc, graceful=True, grace_secs=2)
+        assert [r["pid"] for r in found] == [plain] and still == []
+        assert _wait_gone(plain) and _alive(emulator) and _alive(child)
+    finally:
+        for pid in (emulator, child, plain):
+            _kill(pid)
+        proc.stdin.close()
+        proc.stdout.close()
+
+
+@pytest.mark.parametrize("with_command", [False, True])
+def test_gemini_cli_child_is_the_worker_not_a_background_command(tmp_path, with_command):
+    """The agy bridge (real) starts the CLI as its child. When that child ignores the stop
+    signal, the bridge is killed first and the child is left alone: it is stopped, and only a
+    command it started itself is reported."""
+    from orcha_cli import agy_bridge
+    from orcha_cli.notifier_process import _kill_worker
+    pids = tmp_path / "pids"
+    cli_file = tmp_path / "agy"
+    cli_file.write_text(
+        f"#!{sys.executable}\n"
+        "import os,pathlib,signal,subprocess,time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"c = subprocess.Popen(['/bin/sleep','60'], start_new_session=True).pid if {with_command} else 0\n"
+        f"t = pathlib.Path({str(pids)!r} + '.new')\n"
+        "t.write_text(f'{os.getpid()} {c}')\n"
+        f"t.rename({str(pids)!r})\n"
+        "time.sleep(60)\n")
+    cli_file.chmod(0o755)
+    owner = bg.new_owner_value()
+    # the prompt names a shared daemon: that must not protect the CLI or what it started
+    argv = [sys.executable, "-I", agy_bridge.__file__, "--", str(cli_file), "-p",
+            "Fix how org.gradle.launcher.daemon starts", "--output-format", "stream-json"]
+    proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, start_new_session=True,
+                            env={**os.environ, bg.OWNER_ENV: owner})
+    proc._orcha_bg_owner = owner
+    child = command = None
+    try:
+        deadline = time.time() + 10
+        while not pids.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        child, command = (int(x) for x in pids.read_text().split())
+        bg._facts.clear()
+        own = bg.track({"proc": proc}, max_age=0)
+        assert child in own.owned and child not in [r["pid"] for r in own.live()]
+        found, still = _kill_worker(proc, graceful=True, grace_secs=0.5)
+        assert [r["pid"] for r in found] == ([command] if with_command else []) and still == []
+        assert _wait_gone(child) and (not command or _wait_gone(command))
+    finally:
+        for pid in (child, command):
+            if pid:
+                _kill(pid)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_same_cli_needs_the_workers_own_arguments():
+    root = ["node", "/bin/gemini", "-p", "a long prompt", "-o", "stream-json"]
+    again = ["node", "--max-old-space-size=8192", "/bin/gemini", *root[2:]]
+    assert bg._same_cli(root, again)
+    assert not bg._same_cli(root, ["node", "server.js", "-o", "stream-json"])
+    assert not bg._same_cli(root, ["/bin/sh", "-c", "npm test"])
+    assert not bg._same_cli(None, again)

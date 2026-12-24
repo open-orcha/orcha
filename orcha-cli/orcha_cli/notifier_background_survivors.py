@@ -32,9 +32,11 @@ only process Orcha cannot prove is a macOS platform program started after the la
 of a live worker (in its group or a new session) whose owned relatives are all gone.
 
 ``orcha job`` supervisors (and the ``orcha job`` CLI) are skipped with their subtree: Orcha
-already supervises them. Shared build daemons (Gradle, Kotlin, git fsmonitor) and their
-subtrees are skipped too, also when a child carries the owner value, and the exclusion is
-kept by identity after reparenting. Exclusion markers can change with an ``exec`` that
+already supervises them. Programs that other agents share are skipped too, also when a child
+carries the owner value, and the exclusion is kept by identity after reparenting: build
+daemons (Gradle, Kotlin, git fsmonitor), the Android connection service (``adb`` server) and
+emulators, and Orcha's own services (``orcha serve`` with its portal, notifiers and their
+workers; the QA browser download). Exclusion markers can change with an ``exec`` that
 keeps pid, start time and name, so every cached reading expires after a few seconds and
 the markers are read fresh right before every signal. Raw command lines are never posted
 (they can hold secrets); the task note names executables only.
@@ -61,6 +63,11 @@ _last_wake: dict = {}
 _SUPERVISOR_MARKERS = ("orcha_cli.job_supervisor", "orcha_cli.job_executor")
 # Shared build-tool daemons that outlive builds by design; not the worker's command.
 _TOOL_DAEMON_MARKERS = ("org.gradle.launcher.daemon", "KotlinCompileDaemon", "fsmonitor--daemon")
+# The QA browser download is shared by every project and outlives its caller by design.
+_ORCHA_SERVICE_MARKERS = ("orcha_cli.qa.browser_setup",)
+# `orcha job` is supervised already. The others are Orcha's own services: a worker that ran
+# `orcha up` is their first parent, but every agent (and other agents' workers) lives there.
+_ORCHA_SKIP_COMMANDS = ("job", "serve", "notifier", "terminal-bridge")
 
 
 def new_owner_value() -> str:
@@ -257,20 +264,54 @@ def _facts_for(row: Proc, fresh=False):
             if entry.startswith(prefix):
                 owner = entry[len(prefix):]
                 break
-        joined = " ".join(argv)
-        skip = (any(m in joined for m in _SUPERVISOR_MARKERS + _TOOL_DAEMON_MARKERS)
-                or _is_job_cli(argv))
+        skip = _has_marker(argv) or _is_orcha_service(argv) or _is_android_device_tool(argv)
     if owner is None and cached is not None:
         owner = cached[0]
     _facts[key] = (owner, skip, now)
     return owner, skip
 
 
-def _is_job_cli(argv):
+def _has_marker(argv):
+    """A marker counts only in an argument without spaces (a module, class or subcommand).
+    A Gemini worker's CLI runs as a child with the whole prompt in its arguments, and a prompt
+    that only mentions a daemon by name must not protect that child and all it started."""
+    markers = _SUPERVISOR_MARKERS + _TOOL_DAEMON_MARKERS + _ORCHA_SERVICE_MARKERS
+    return any(m in arg for arg in argv if not any(c.isspace() for c in arg) for m in markers)
+
+
+def _is_orcha_service(argv):
     for i, arg in enumerate(argv[:-1]):
-        if os.path.basename(arg) in ("orcha", "orcha_cli") and argv[i + 1] == "job":
+        if os.path.basename(arg) in ("orcha", "orcha_cli") and argv[i + 1] in _ORCHA_SKIP_COMMANDS:
             return True
     return False
+
+
+def _is_android_device_tool(argv):
+    """The ``adb`` server, an Android emulator or its network helper. All agents on this
+    computer share them, whoever started them first. Other ``adb`` commands (``adb logcat``)
+    are the worker's own."""
+    if not argv:
+        return False
+    name = os.path.basename(argv[0])
+    if name == "adb":
+        return "fork-server" in argv or "nodaemon" in argv
+    if name == "emulator":
+        return any(arg == "-avd" or arg.startswith("@") for arg in argv[1:])
+    return name.startswith("qemu-system-") or name == "netsimd"
+
+
+def _same_cli(root_argv, argv):
+    """True when a child runs the worker's own command line: the agy bridge starts ``agy`` and
+    Gemini CLI starts itself again, each with the worker's arguments (the prompt included)."""
+    if not root_argv or not argv:
+        return False
+    same = 0
+    for a, b in zip(reversed(root_argv), reversed(argv)):
+        if a != b:
+            break
+        same += 1
+    # the shared end must hold the prompt, the only argument with spaces
+    return same >= 3 and any(c.isspace() for arg in root_argv[-same:] for c in arg)
 
 
 _cache = {"at": -1.0, "rows": {}}
@@ -303,6 +344,11 @@ class Ownership:
         self.protected: set = set()
         self.groups: set = set()  # pgids with proven continuity
         self._last_rows: dict = {}  # the table of the last refresh/recheck
+        # The agent CLI itself when it runs as a child of the worker process (Gemini). It is
+        # stopped like the rest, but it is the worker, never "a background command".
+        self.runtime: set = set()  # (pid, start)
+        self._direct: set = set()  # (pid, start) seen directly under the worker process
+        self._root_argv = None
 
     def _exclude(self, pid, start):
         self.excluded[pid] = start
@@ -406,7 +452,23 @@ class Ownership:
             if rows[pid].pgid == pid:
                 groups.add(pid)
         self.groups = groups
+        self._find_runtime(rows)
         return self
+
+    def _find_runtime(self, rows):
+        if self._root_row(rows):
+            shown = _args_env(self.root)
+            if shown and shown[0]:
+                self._root_argv = shown[0]
+        owned = {(pid, start) for pid, (start, _n) in self.owned.items()}
+        self._direct = (self._direct & owned) | {
+            (pid, start) for pid, start in owned if rows[pid].ppid == self.root}
+        self.runtime = set()
+        if self._root_argv:
+            for pid, start in self._direct:
+                shown = _args_env(pid)
+                if shown and _same_cli(self._root_argv, shown[0]):
+                    self.runtime.add((pid, start))
 
     def recheck(self, rows=None):
         """Read the exclusion markers of every owned process fresh (no cache). A process that
@@ -460,7 +522,9 @@ class Ownership:
         return pgid in owned_pgids
 
     def live(self):
-        return [{"pid": pid, "name": name} for pid, (_s, name) in sorted(self.owned.items())]
+        """What the worker left running, without the agent CLI itself (``runtime``)."""
+        return [{"pid": pid, "name": name} for pid, (start, name) in sorted(self.owned.items())
+                if (pid, start) not in self.runtime]
 
 
 def track(worker, max_age=1.0):
@@ -585,7 +649,9 @@ def sweep(own, settle_secs=2.0, **kwargs):
         time.sleep(settle_secs)
         found = own.refresh().live()
     if not found:
-        return [], []
+        # Nothing to report, but an agent CLI that lost its parent process still has to end.
+        left = stop(own, **kwargs) if own.owned else []
+        return left, left
     acted, still_running = cleanup(own, found, **kwargs)
     if not acted and not still_running:
         return [], []  # every candidate was protected: nothing was stopped, nothing to say
@@ -833,7 +899,8 @@ def report(api_base, worker, found, services, *, wake=True, now=None, still_runn
         ":wake" if waking else "")))
     if waking:
         body = {
-            "body": text + " This note wakes the task one time." + advice,
+            "body": (text + " This note wakes the task one time, unless the work already "
+                     "waits for a check." + advice),
             # Review round 14: one key per run and command set, as for the quiet note. A retry
             # after a lost reply returns the first message and wakes nobody again.
             "wake_notice_key": key,

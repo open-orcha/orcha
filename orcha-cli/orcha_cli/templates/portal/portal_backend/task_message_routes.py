@@ -161,6 +161,10 @@ def post_message(tid: str, body: TaskMessage, request: Request):
         recipients = message_recipients(cur, t)
         if body.system_notice or t["status"] in ("completed", "cancelled"):
             recipients = []
+        if body.wake_notice_key and t["status"] == "needs_verification":
+            # The work is handed over and QA or a person checks it now. A leftover command of
+            # the worker that finished it must not start that agent again during the check.
+            recipients = []
         for row in recipients:
             target = str(row["agent_id"])
             if target == body.author_agent_id:
