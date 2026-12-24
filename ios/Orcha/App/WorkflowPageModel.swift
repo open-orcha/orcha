@@ -33,6 +33,7 @@ final class WorkflowPageModel {
     @ObservationIgnored private var opened = false
     /// Goes up with each read; an answer of an older read is dropped.
     @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var checks = 0
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var activityReads = 0
 
@@ -123,10 +124,14 @@ final class WorkflowPageModel {
     /// is and the sheet shows the error.
     func readForCheck() async throws {
         // A read that starts after this one is newer: the check takes its place again, with the
-        // address and the person that the page has then.
-        while let project {
+        // address and the person that the page has then. Only the newest check asks again: the check of
+        // a sheet that was closed would push out the check of the next sheet, and the other way round.
+        checks += 1
+        let mine = checks
+        while mine == checks, let project {
             if let fresh = try await read(in: project) { return flows.replace(fresh) }
         }
+        throw CancellationError()
     }
 
     /// nil when another read started after this one: that one counts.

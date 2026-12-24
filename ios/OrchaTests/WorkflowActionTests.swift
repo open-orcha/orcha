@@ -493,6 +493,34 @@ private final class Laptop: @unchecked Sendable {
         #expect(laptop.calls("GET").dropFirst(before).map { $0.header("X-Orcha-Local-Actor") } == ["h1", "h2", "h2"])
     }
 
+    @Test func theCheckOfAClosedSheetDoesNotPushOutTheNextOne() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        func sheet() throws -> WorkflowActionModel {
+            page.choose(.pause)
+            guard case let .action(sheet)? = page.sheet else { throw CancellationError() }
+            return sheet
+        }
+        let before = laptop.calls("GET").count
+        let closed = try sheet()
+        let first = laptop.hold("GET /api/workflows/w1")
+        async let old: Void = closed.check()
+        try await wait { laptop.calls("GET").count == before + 1 }
+        closed.close()
+        let next = try sheet()
+        let second = laptop.hold("GET /api/workflows/w1")
+        async let new: Void = next.check()
+        try await wait { laptop.calls("GET").count == before + 2 }
+        // The first answer is old now: the check of the closed sheet ends and does not ask again.
+        first.signal()
+        await old
+        #expect(!closed.checked)
+        second.signal()
+        await new
+        #expect(next.checkedNote == "Checked against revision 12." && next.canConfirm)
+        #expect(laptop.calls("GET").count == before + 2)
+    }
+
     @Test func aReasonHasTheLengthThatTheServerCounts() async throws {
         let laptop = try await Laptop()
         let (_, page) = await open(laptop)
