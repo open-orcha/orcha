@@ -157,7 +157,8 @@ fun openConversation(agentId: String) {
     _uiState.update {
         it.copy(
             route = AppRoute.Conversation, selectedAgent = agent, conversation = null,
-            turns = emptyList(), sendFlow = io.openorcha.mobile.domain.ChatSendFlow(), error = null,
+            turns = emptyList(), conversationLoaded = false, conversationRefreshing = false,
+            sendFlow = io.openorcha.mobile.domain.ChatSendFlow(), error = null,
         )
     }
     refreshConversation()
@@ -165,6 +166,19 @@ fun openConversation(agentId: String) {
 
 override fun refreshConversation() {
     scope.launch { refreshConversationInternal(quiet = false) }
+}
+
+/** The person pulled the chat down. */
+fun pullConversation() {
+    if (_uiState.value.conversationRefreshing) return
+    _uiState.update { it.copy(conversationRefreshing = true) }
+    scope.launch {
+        try {
+            refreshConversationInternal(quiet = false)
+        } finally {
+            _uiState.update { it.copy(conversationRefreshing = false) }
+        }
+    }
 }
 
 /** Chat send-UX: the reply watch's poll — transient errors stay silent (no banner flash)
@@ -177,23 +191,26 @@ override suspend fun refreshConversationQuiet(agentId: String) {
  * Issue 4 (web conversation.js poll): once mounted, refresh via an after_seq DELTA
  * append instead of re-fetching + replacing the whole transcript. Every successful
  * turns update runs through `sendFlow.observe` (chat send-UX: echo/reply dedupe).
+ * An answer that comes after the person opened another agent's chat is dropped.
  */
 private suspend fun refreshConversationInternal(quiet: Boolean) {
     val selected = _uiState.value.selectedContainer ?: return
     val agent = _uiState.value.selectedAgent ?: return
     val conversation = _uiState.value.conversation
     val lastSeq = _uiState.value.turns.lastOrNull()?.seq ?: 0
+    fun OrchaUiState.showsThisChat() = selectedAgent?.id == agent.id
     if (conversation != null && lastSeq > 0) {
         runCatching { api.getConversationTurns(selected.baseUrl, conversation.id, afterSeq = lastSeq) }
             .onSuccess { response ->
                 if (response.turns.isNotEmpty()) {
                     _uiState.update { st ->
+                        if (!st.showsThisChat()) return@update st
                         val turns = Paging.appendTurns(st.turns, response.turns)
                         st.copy(turns = turns, sendFlow = st.sendFlow.observe(turns, st.selectedContainer?.humanAgentId), error = null)
                     }
                 }
             }
-            .onFailure { err -> if (!quiet) _uiState.update { it.copy(error = friendlyConnectionError(err)) } }
+            .onFailure { err -> if (!quiet) _uiState.update { if (it.showsThisChat()) it.copy(error = friendlyConnectionError(err)) else it } }
         return
     }
     // initial mount fetch (web parity: one ?limit=80 load)
@@ -201,13 +218,19 @@ private suspend fun refreshConversationInternal(quiet: Boolean) {
     runCatching { api.getConversation(selected.baseUrl, agent.id) }
         .onSuccess { response ->
             _uiState.update {
+                if (!it.showsThisChat()) return@update it.copy(loading = false)
+                // Two loads can cross: the older answer does not take a newer message away.
+                val turns = if (it.conversation?.id == response.conversation?.id) Paging.appendTurns(response.turns, it.turns) else response.turns
                 it.copy(
-                    conversation = response.conversation, turns = response.turns, loading = false,
-                    sendFlow = it.sendFlow.observe(response.turns, it.selectedContainer?.humanAgentId),
+                    conversation = response.conversation, turns = turns, loading = false, conversationLoaded = true,
+                    sendFlow = it.sendFlow.observe(turns, it.selectedContainer?.humanAgentId),
                 )
             }
         }.onFailure { err ->
-            _uiState.update { it.copy(loading = false, error = if (quiet) it.error else friendlyConnectionError(err)) }
+            _uiState.update {
+                if (!it.showsThisChat()) return@update it.copy(loading = false)
+                it.copy(loading = false, conversationLoaded = true, error = if (quiet) it.error else friendlyConnectionError(err))
+            }
         }
 }
 

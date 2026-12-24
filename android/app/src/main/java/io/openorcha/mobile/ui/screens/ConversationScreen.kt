@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.openorcha.mobile.ui.LocalAccess
@@ -25,6 +25,7 @@ import io.openorcha.mobile.ui.components.LEmptyState
 import io.openorcha.mobile.ui.components.LSize
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
+import io.openorcha.mobile.ui.components.MessageField
 import io.openorcha.mobile.ui.components.ltype
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -56,10 +59,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,10 +87,10 @@ import io.openorcha.mobile.ui.components.OrchaField
 import io.openorcha.mobile.ui.components.StatusDomain
 import io.openorcha.mobile.ui.components.StatusPill
 import io.openorcha.mobile.ui.components.pulseAlpha
-import io.openorcha.mobile.ui.components.pulsing
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.MonoSmStyle
 import io.openorcha.mobile.ui.theme.Orcha
+import kotlinx.coroutines.launch
 
 /* =============================================================================
    Flow 09 — Agent detail (header, Now, Controls, persona, runs) + pickers.
@@ -104,6 +108,7 @@ fun ConversationScreen(
     onOpenRun: (RunDto) -> Unit,
     onOpenTask: (String) -> Unit,
     onRetry: () -> String? = { null },
+    onPull: () -> Unit = onRefresh,
 ) {
     val p = Orcha.palette
     val agent = state.selectedAgent
@@ -116,28 +121,36 @@ fun ConversationScreen(
     // issue 4: the web's client-side reveal (conversation.js REVEAL) — render the newest
     // 10 turns, "Load earlier" reveals +20 (the fetch already holds up to 80).
     var reveal by remember(agent?.id) { mutableStateOf(CONV_REVEAL_INITIAL) }
-    val visibleTurns = if (state.turns.size > reveal) state.turns.takeLast(reveal) else state.turns
     val imeVisible = WindowInsets.isImeVisible
     val working = agent?.status == "working"
     // iOS parity: "Worked for …" under each agent reply (time since the human turn it answers)
     val workedFor = remember(state.turns, state.selectedContainer?.humanAgentId) {
         io.openorcha.mobile.domain.AgentInsights.workedFor(state.turns, state.selectedContainer?.humanAgentId)
     }
-    // Live reply over the run SSE while a reply is in flight (turns polling stays the fallback)
+    // Live steps over the run SSE while a reply is in flight or the agent works (turns polling stays the fallback)
     val lastIsHuman = state.turns.lastOrNull()?.let { it.role == "human" || it.authorAgentId == state.selectedContainer?.humanAgentId } == true
+    val replyDue = sendFlow.showsAwaitingReply || lastIsHuman
     val liveReply = rememberChatLiveReply(
         baseUrl = state.selectedContainer?.baseUrl,
         agentId = agent?.id,
         conversationId = state.conversation?.id,
-        active = sendFlow.showsAwaitingReply || (lastIsHuman && working),
+        activeRun = agent?.activeRun,
+        active = sendFlow.showsAwaitingReply || working,
+        replyDue = replyDue,
         onRunEnded = onRefresh,
     )
-    // issue 2: keep the newest turns in view when the keyboard opens, a turn lands, or the
-    // pending bubble appears/changes (chat send-UX: a new send scrolls the composer into view).
-    LaunchedEffect(state.turns.size, imeVisible, sendFlow.showsPendingBubble, liveReply.showing) {
-        val last = listState.layoutInfo.totalItemsCount - 1
-        if (last >= 0 && (imeVisible || state.turns.isNotEmpty())) listState.animateScrollToItem(last)
+    val scroll = rememberChatScroll(
+        listState, agent?.id, newestSeq = state.turns.lastOrNull()?.seq, newestIsMine = lastIsHuman, phase = sendFlow.phase,
+        keyboardOpen = imeVisible, liveKey = if (liveReply.showing) liveReply.rows to liveReply.text else null,
+    )
+    // A reader further up keeps the oldest message they have: a new one does not push it out of the list.
+    var counted by remember(agent?.id) { mutableIntStateOf(state.turns.size) }
+    if (state.turns.size != counted) {
+        if (!scroll.atBottom && state.turns.size > counted) reveal += state.turns.size - counted
+        counted = state.turns.size
     }
+    val visibleTurns = if (state.turns.size > reveal) state.turns.takeLast(reveal) else state.turns
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = p.bg,
@@ -180,19 +193,30 @@ fun ConversationScreen(
                     color = p.muted,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = LSpace.l, vertical = LSpace.s),
                 )
+                LDivider()
             }
+            PullToRefreshBox(isRefreshing = state.conversationRefreshing, onRefresh = onPull, modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
                 contentPadding = PaddingValues(horizontal = LSpace.l, vertical = LSpace.m),
                 verticalArrangement = Arrangement.spacedBy(LSpace.l),
             ) {
-                if (state.turns.isEmpty()) {
+                if (state.turns.isEmpty() && !state.conversationLoaded) {
+                    item(key = "conv-loading") {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                Modifier.size(24.dp).semantics { contentDescription = "Loading conversation" },
+                                color = p.muted, strokeWidth = 2.dp,
+                            )
+                        }
+                    }
+                } else if (state.turns.isEmpty()) {
                     item {
                         LEmptyState(
                             icon = OrchaIcons.Forum,
                             title = "No conversation yet",
-                            message = "Send a message to wake ${agent?.alias ?: "the agent"}.",
+                            message = if (denial == null) "Send a message to wake ${agent?.alias ?: "the agent"}." else null,
                         )
                     }
                     // The hints fill the message box, so they go with it.
@@ -208,7 +232,7 @@ fun ConversationScreen(
                     item(key = "conv-load-earlier") {
                         LButton(
                             "Load earlier · showing ${visibleTurns.size} of ${state.turns.size}",
-                            { reveal += CONV_REVEAL_STEP },
+                            { reveal += CONV_REVEAL_STEP; scope.launch { scroll.revealed() } },
                             Modifier.fillMaxWidth(),
                             kind = LButtonKind.Ghost,
                             size = LSize.Small,
@@ -232,23 +256,21 @@ fun ConversationScreen(
                 // Chat send-UX (iOS `ChatSendFlow` parity): pending bubble, awaiting-reply
                 // indicator, and the overdue note — see ConversationTurnBubble.kt.
                 chatSendFlowItems(
-                    sendFlow, agentAlias = agent?.alias, onRetry = { onRetry()?.let { draft = it } },
+                    sendFlow, agentAlias = agent?.alias, onRetry = { onRetry()?.let { draft = restoredDraft(it, draft) } },
                     hideAwaiting = liveReply.showing,
                 )
                 if (liveReply.showing) {
-                    item(key = "live-reply") { ChatLiveReplyBlock(liveReply, agent?.alias ?: "agent") }
+                    item(key = "live-reply") { ChatLiveReplyBlock(liveReply, agent?.alias ?: "agent", replyDue) }
                 }
-                if (working && !sendFlow.showsAwaitingReply && !liveReply.showing) {
-                    item {
-                        Text(
-                            "${agent?.alias ?: "The agent"} is working…",
-                            style = ltype(LType.Meta),
-                            color = p.muted,
-                            modifier = Modifier.pulsing(),
-                        )
-                    }
+                if (working && !sendFlow.showsAwaitingReply && !sendFlow.showsOverdueNote && !liveReply.showing) {
+                    item(key = "working") { ChatWorkingRow(agent?.alias ?: "Agent", "Working…") }
                 }
                 if (!sendFlow.isFailed) state.error?.let { item { Banner(BannerKind.Danger, it) } }
+                item(key = "conv-end") { Spacer(Modifier.height(1.dp)) } // the end to scroll to, below a tall last message
+            }
+            if (scroll.hasUnseen) {
+                NewMessagesPill({ scope.launch { scroll.toBottom(animate = true) } }, Modifier.align(Alignment.BottomCenter).padding(bottom = LSpace.m))
+            }
             }
             LDivider()
             if (denial != null) ChatReadOnlyNote(denial) else ChatComposer(
@@ -302,14 +324,7 @@ internal fun ChatComposer(
     ) {
         Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
             if (draft.isEmpty()) Text(placeholder, style = ltype(LType.Body), color = p.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(
-                value = draft,
-                onValueChange = onDraft,
-                textStyle = ltype(LType.Body).copy(color = p.text),
-                cursorBrush = SolidColor(p.accent),
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
-            )
+            MessageField(draft, onDraft, label = placeholder)
         }
         DictationMicButton(draft, onDraft)
         IconButton(onClick = onSend, enabled = canSend) {

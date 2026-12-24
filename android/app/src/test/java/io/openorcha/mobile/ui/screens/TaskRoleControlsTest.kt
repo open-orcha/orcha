@@ -184,7 +184,7 @@ class TaskRoleControlsTest {
 
     private fun chat(access: Access) = show(access) {
         ConversationScreen(
-            state = OrchaUiState(selectedContainer = project, selectedAgent = AgentDto(id = "a1", alias = "Ada", kind = "ai")),
+            state = OrchaUiState(selectedContainer = project, selectedAgent = AgentDto(id = "a1", alias = "Ada", kind = "ai"), conversationLoaded = true),
             onBack = {}, onRefresh = {}, onSend = { sent += it }, onEnd = {}, onOpenRun = {}, onOpenTask = {},
         )
     }
@@ -194,6 +194,9 @@ class TaskRoleControlsTest {
         rule.onNodeWithText(viewerReason).assertExists()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         rule.onNodeWithText("Any blockers?").assertDoesNotExist()
+        // They cannot send, so the empty chat does not ask them to.
+        rule.onNodeWithText("No conversation yet").assertExists()
+        rule.onNodeWithText("Send a message to wake", substring = true).assertDoesNotExist()
     }
 
     @Test fun aNonMemberReadsTheInviteReasonInTheChat() {

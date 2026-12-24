@@ -10,10 +10,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import io.openorcha.mobile.ui.screens.ChatComposer
 import io.openorcha.mobile.ui.screens.TaskCommentComposer
 import io.openorcha.mobile.ui.theme.OrchaTheme
@@ -69,6 +71,8 @@ class DictationTest {
         draft = "Hello Ada, "
         speak("use blue paint")
         assertEquals("Hello Ada, use blue paint", draft)
+        rule.onNode(hasSetTextAction()).performTextInput(" today")
+        assertEquals("Hello Ada, use blue paint today", draft)
         assertEquals(emptyList(), sent)
     }
 
@@ -79,6 +83,8 @@ class DictationTest {
         draft = "Hello Ada, "
         speak("use blue paint")
         assertEquals("Hello Ada, use blue paint", draft)
+        rule.onNode(hasSetTextAction()).performTextInput(" today")
+        assertEquals("Hello Ada, use blue paint today", draft)
         assertEquals(emptyList(), sent)
     }
 

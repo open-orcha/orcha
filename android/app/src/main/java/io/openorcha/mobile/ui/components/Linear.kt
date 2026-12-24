@@ -9,6 +9,7 @@ package io.openorcha.mobile.ui.components
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -179,6 +181,27 @@ fun LSection(
 /** From this font scale a locked row puts its value below the reason. */
 private const val LARGE_TEXT = 1.5f
 
+/**
+ * The text of a locked row with its value. The value stays beside the text only when it takes half of the
+ * width or less: next to a long model name the reason has no space and breaks inside a word.
+ */
+@Composable
+private fun TextWithValue(value: @Composable () -> Unit, modifier: Modifier = Modifier, text: @Composable () -> Unit) {
+    val largeText = LocalDensity.current.fontScale >= LARGE_TEXT
+    Layout(contents = listOf(text, value), modifier = modifier) { (texts, values), constraints ->
+        val width = constraints.maxWidth
+        val v = values.single().measure(Constraints(maxWidth = width))
+        val beside = !largeText && v.width * 2 <= width
+        val t = texts.single().measure(Constraints(maxWidth = if (beside) width - v.width - LSpace.m.roundToPx() else width))
+        val top = t.height + 2.dp.roundToPx()
+        val height = if (beside) maxOf(t.height, v.height) else top + v.height
+        layout(width, height) {
+            t.placeRelative(0, 0)
+            if (beside) v.placeRelative(width - v.width, (height - v.height) / 2) else v.placeRelative(0, top)
+        }
+    }
+}
+
 /** List row: leading glyph · title + one muted subtitle line · trailing meta. 52dp min height. */
 @Composable
 fun LRow(
@@ -191,8 +214,8 @@ fun LRow(
     /** The subtitle quotes a message (not a short label), so it gets Show more even in a tappable row. */
     expandSubtitle: Boolean = false,
     /**
-     * The subtitle says why the row is locked, so it wraps and is never cut off. In large text [trailing]
-     * goes below it: next to a long value the reason has no space and breaks inside a word.
+     * The subtitle says why the row is locked, so it wraps and is never cut off. A wide
+     * [trailing] goes below it, see [TextWithValue].
      */
     fullSubtitle: Boolean = false,
 ) {
@@ -205,26 +228,14 @@ fun LRow(
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
     } else Modifier
     val hasSub = !subtitle.isNullOrEmpty()
-    val trailingBelow = fullSubtitle && LocalDensity.current.fontScale >= LARGE_TEXT
     val trailingSlot: @Composable () -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalContentColor provides p.muted,
             androidx.compose.material3.LocalTextStyle provides ltype(LType.Meta),
         ) { trailing?.invoke() }
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clickMod)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = LSpace.m, vertical = LSpace.s),
-        verticalAlignment = if (hasSub) Alignment.Top else Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LSpace.m),
-    ) {
-        if (leading != null) {
-            Box(Modifier.padding(top = if (hasSub) 3.dp else 0.dp)) { leading() }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val text: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // GH #378: cut-off text opens in place. A tappable row's title opens in full on the page it leads to.
             if (onClick != null) {
                 Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -242,10 +253,25 @@ fun LRow(
                     ExpandableText(subtitle!!, style = ltype(LType.Meta), color = p.muted, collapsedLines = 1)
                 }
             }
-            if (trailing != null && trailingBelow) trailingSlot()
         }
-        if (trailing != null && !trailingBelow) {
-            Box(Modifier.align(Alignment.CenterVertically)) { trailingSlot() }
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(clickMod)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = LSpace.m, vertical = LSpace.s),
+        verticalAlignment = if (hasSub) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LSpace.m),
+    ) {
+        if (leading != null) {
+            Box(Modifier.padding(top = if (hasSub) 3.dp else 0.dp)) { leading() }
+        }
+        if (fullSubtitle && trailing != null) {
+            TextWithValue({ Box { trailingSlot() } }, Modifier.weight(1f), text)
+        } else {
+            Box(Modifier.weight(1f)) { text() }
+            if (trailing != null) Box(Modifier.align(Alignment.CenterVertically)) { trailingSlot() }
         }
     }
 }
@@ -270,7 +296,7 @@ fun LDivider(modifier: Modifier = Modifier, inset: Dp = 0.dp) {
 fun LEmptyState(
     icon: ImageVector,
     title: String,
-    message: String,
+    message: String?,
     modifier: Modifier = Modifier,
     actionTitle: String? = null,
     onAction: (() -> Unit)? = null,
@@ -294,7 +320,7 @@ fun LEmptyState(
             verticalArrangement = Arrangement.spacedBy(LSpace.xs),
         ) {
             Text(title, style = ltype(LType.Headline), color = p.text, textAlign = TextAlign.Center)
-            Text(message, style = ltype(LType.Meta), color = p.muted, textAlign = TextAlign.Center)
+            message?.let { Text(it, style = ltype(LType.Meta), color = p.muted, textAlign = TextAlign.Center) }
         }
         if (actionTitle != null && onAction != null) {
             LButton(actionTitle, onAction, kind = LButtonKind.Secondary, size = LSize.Small)

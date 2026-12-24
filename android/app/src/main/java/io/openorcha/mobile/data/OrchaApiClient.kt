@@ -147,8 +147,8 @@ class OrchaApiClient {
      * global 10s request cap would otherwise kill a stream that never ends; no coroutine
      * withTimeout may wrap this call (that was the old getRunStreamText bug).
      */
-    fun streamRun(baseUrl: String, agentId: String, runId: String): Flow<RunStreamEvent> =
-        streamRun(client, baseUrl.endpoint(), agentId, runId)
+    fun streamRun(baseUrl: String, agentId: String, runId: String, afterSeq: Int = 0): Flow<RunStreamEvent> =
+        streamRun(client, baseUrl.endpoint(), agentId, runId, afterSeq)
 
     suspend fun stopRun(baseUrl: String, runId: String, actorId: String): GenericIdResponse =
         postJson("${baseUrl.endpoint()}/api/runs/$runId/stop", WorkerRunStopBody(actorId))
