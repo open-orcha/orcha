@@ -2162,9 +2162,12 @@ class WorkflowService:
         if b.get("assignee_id"):
             self.assign(t, b["assignee_id"])
         t = self.task(w["id"], tid)
-        if not t["definition_of_done"].strip() or not self.one(
-            "SELECT 1 AS n FROM agent_tasks WHERE task_id=%s AND assignment_status<>'done'",
-            (tid,),
+        if not t["definition_of_done"].strip() or not (
+            workflow_steps.turn_free(t, w)  # a person's step has no agent to choose
+            or self.one(
+                "SELECT 1 AS n FROM agent_tasks WHERE task_id=%s AND assignment_status<>'done'",
+                (tid,),
+            )
         ):
             conflict(
                 "task_incomplete",

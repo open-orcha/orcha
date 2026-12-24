@@ -409,3 +409,14 @@ async def test_with_autonomy_on_qa_runs_once_and_the_gate_still_waits_for_a_pers
     assert by_key(await p.detail(p.wid))["go"]["status"] == "ready"
     await p.call("POST", f"/api/workflows/{p.wid}/steps/{p.tasks['go']}/decide", {"choice": "go"})
     assert by_key(await p.detail(p.wid))["ship"]["can_start"]
+
+
+@pytest.mark.asyncio
+async def test_a_person_step_is_prepared_without_an_agent(client):
+    p = Project(client)
+    w = await p.call("POST", f"/api/containers/{p.cid}/workflows", {
+        "title": "Go", "goal": "Go", "idempotency_key": uid(), "semantics_version": 2, "tasks": [GATE]}, 201)
+    task = w["tasks"][0]
+    run("UPDATE tasks SET preparation_state='draft' WHERE id=%s", task["id"])
+    out = await p.call("POST", f"/api/tasks/{task['id']}/prepare", mutation(w, expected_work_revision=task["work_revision"]))
+    assert out["tasks"][0]["preparation_state"] == "prepared"
