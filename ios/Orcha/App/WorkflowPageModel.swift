@@ -122,11 +122,10 @@ final class WorkflowPageModel {
     /// The newest workflow for the check of an action. When it cannot be read, the page stays as it
     /// is and the sheet shows the error.
     func readForCheck() async throws {
-        guard let project else { return }
-        // A read that starts after this one is newer: the check takes its place again.
-        while true {
-            guard let fresh = try await read(in: project) else { continue }
-            return flows.replace(fresh)
+        // A read that starts after this one is newer: the check takes its place again, with the
+        // address and the person that the page has then.
+        while let project {
+            if let fresh = try await read(in: project) { return flows.replace(fresh) }
         }
     }
 

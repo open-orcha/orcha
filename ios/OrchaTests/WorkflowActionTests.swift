@@ -64,7 +64,7 @@ private final class Laptop: @unchecked Sendable {
     enum Reply { case normal, refuse, outdated, fault, faultButSaved }
 
     private let lock = NSLock()
-    private var state = (paused: false, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true)
+    private var state = (paused: false, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true, lost: false)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -81,6 +81,12 @@ private final class Laptop: @unchecked Sendable {
     var listed: Bool {
         get { lock.withLock { state.listed } }
         set { lock.withLock { state.listed = newValue } }
+    }
+
+    /// The laptop cannot be reached on this address any more.
+    var lost: Bool {
+        get { lock.withLock { state.lost } }
+        set { lock.withLock { state.lost = newValue } }
     }
 
     /// Another person made this change.
@@ -122,6 +128,7 @@ private final class Laptop: @unchecked Sendable {
     }
 
     private func make(_ request: StubServer.Request, _ path: String) -> StubServer.Response {
+        if state.lost { return .init(status: 503) }
         if path.hasSuffix("/capability") { return .init(json: #"{"workflow_read":true,"workflow_human_write":true}"#) }
         if path.contains("/workflow-operations/") {
             return .init(json: state.receipt.map { #"{"status":"saved","result":\#($0)}"# } ?? #"{"status":"not_found"}"#)
@@ -380,6 +387,31 @@ private final class Laptop: @unchecked Sendable {
         #expect(page.detail?.status == "active")
     }
 
+    @Test func aReadWithALaterRevisionIsNewerThanTheChange() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        laptop.hold("POST /api/workflows/w1/pause")
+        sheet.confirm()
+        try await wait { laptop.calls("POST").count == 1 }
+        // The laptop saved the change. Then another person resumes the workflow, and the reads that
+        // started before the reply came back already know that.
+        laptop.set(paused: false)
+        laptop.hold("GET /api/workflows/w1")
+        laptop.hold("GET /api/containers/p1/workflows")
+        let before = laptop.calls("GET").count
+        async let pageRead: Void = page.refresh()
+        async let listRead: Void = flows.refresh()
+        try await wait { laptop.calls("GET").count == before + 2 }
+        laptop.open("POST /api/workflows/w1/pause")
+        try await wait { page.detail?.status == "paused" }
+        laptop.open("GET /api/workflows/w1")
+        laptop.open("GET /api/containers/p1/workflows")
+        await pageRead; await listRead
+        #expect(page.detail?.revision == 14 && page.detail?.status == "active")
+        #expect(flows.loaded.map(\.revision) == [14])
+    }
+
     @Test func aRefreshThatIsOnItsWayDoesNotReplaceTheCheck() async throws {
         let laptop = try await Laptop()
         let (_, page) = await open(laptop)
@@ -416,6 +448,57 @@ private final class Laptop: @unchecked Sendable {
         #expect(sheet.checkError == "The workflow must be active before this action is available." && !sheet.checked)
         newer.signal()
         await refresh
+    }
+
+    @Test func aCheckGoesOverToTheOtherAddress() async throws {
+        let lost = try await Laptop(), other = try await Laptop()
+        other.set(paused: false)
+        let (_, page) = await open(lost)
+        page.choose(.pause)
+        guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }
+        lost.lost = true
+        lost.hold("GET /api/workflows/w1")
+        other.hold("GET /api/workflows/w1")
+        let before = lost.calls("GET").count
+        async let check: Void = sheet.check()
+        try await wait { lost.calls("GET").count == before + 1 }
+        async let moved: Void = page.open(in: project(other.server.base))
+        try await wait { other.calls("GET").count == 1 }
+        // The old address fails: the check asks again on the new one.
+        lost.open("GET /api/workflows/w1")
+        await check
+        #expect(sheet.checkedNote == "Checked against revision 13." && lost.calls("GET").count == before + 1)
+        other.open("GET /api/workflows/w1")
+        await moved
+        #expect(page.detail?.revision == 13 && !page.stale)
+    }
+
+    @Test func aCheckGoesOverToTheOtherPerson() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        page.choose(.pause)
+        guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }
+        let before = laptop.calls("GET").count
+        let first = laptop.hold("GET /api/workflows/w1")
+        async let check: Void = sheet.check()
+        try await wait { laptop.calls("GET").count == before + 1 }
+        let second = laptop.hold("GET /api/workflows/w1")
+        async let changed: Void = page.open(in: project(laptop.server.base, human: "h2"))
+        try await wait { laptop.calls("GET").count == before + 2 }
+        first.signal()
+        await check
+        second.signal()
+        await changed
+        #expect(sheet.checked)
+        #expect(laptop.calls("GET").dropFirst(before).map { $0.header("X-Orcha-Local-Actor") } == ["h1", "h2", "h2"])
+    }
+
+    @Test func aReasonHasTheLengthThatTheServerCounts() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        let sheet = try await checked(page)
+        sheet.reason = String(repeating: "👨‍👩‍👧‍👦", count: 1000)
+        #expect(sheet.reason.unicodeScalars.count == 4000)
     }
 
     @Test func anotherProjectOrPersonStartsWithoutTheSaveOfTheOneBefore() async throws {
