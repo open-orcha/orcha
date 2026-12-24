@@ -366,6 +366,7 @@ class WorkflowService:
                 else handoff['source_task_id'] if handoff['phase'] == 'correction' else 'waiting_for_stop')
             if handoff['phase'] == 'review':
                 w['review_handoff_prerequisite'] = handoff['source_task_id']
+        w["gate_answers"] = workflow_steps.gate_answers(self, tasks)
         eligibility = workflow_eligibility(
             w, tasks, deps, acceptances, executions, outside, availability
         )
@@ -2119,6 +2120,7 @@ class WorkflowService:
             self._save_flow(
                 w, {**outcomes, **added_outcomes}, {**routes, **added_routes}, groups
             )
+        workflow_steps.check_saved(self, w["id"], set(ids.values()))
         self.audit(
             w,
             self.actor(actor, w["container_id"]),
@@ -3137,6 +3139,7 @@ class WorkflowService:
                     changes=frozen,
                 )
         self._save_flow(w, *new)
+        workflow_steps.check_saved(self, w["id"], set(tasks))
         self.cur.execute("UPDATE tasks SET qa_step=NULL WHERE workflow_id=%s", (w["id"],))
         for x in steps:
             if x.get("qa"):
@@ -3174,6 +3177,9 @@ class WorkflowService:
             "missing_outcome": {"pick_outcome", "stop"},
             "ask_owner": {"pick_outcome", "stop"},
         }[waiting]
+        if workflow_steps.kind_of(t) == "gate":
+            # "Accept as it is" on a gate would pass a Send back on as if it were a Go.
+            allowed = allowed - {"accept_override"}
         kind = b["kind"]
         if kind not in allowed:
             conflict(
@@ -3921,6 +3927,11 @@ class WorkflowService:
         self.cur.execute(
             "UPDATE workflows SET owner_human_id=%s WHERE id=%s", (new["id"], w["id"])
         )
+        # The steps that were the old owner's to decide are the new owner's now.
+        for t in self.rows("SELECT id, step_spec FROM tasks WHERE workflow_id=%s", (w["id"],)):
+            spec = workflow_steps.spec_of(t)
+            if spec and str(spec.get("person_id") or "") == str(w["owner_human_id"]):
+                workflow_steps.save_step(self.cur, t["id"], {**spec, "person_id": new["id"]})
         self.audit(
             w,
             p,

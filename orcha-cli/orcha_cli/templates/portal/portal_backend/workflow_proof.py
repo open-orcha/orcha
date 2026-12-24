@@ -45,6 +45,24 @@ def _reported(cur, tid, revision):
     return rows
 
 
+def _tested_build(req) -> dict | None:
+    """The build QA was given to test, from its request. Not the one the release planned: the
+    person who says Go must see what was checked. None when the request names no build."""
+    given = _j(req.get("build"), {}) if req else {}
+    if not isinstance(given, dict) or not any(given.get(k) for k in ("commit", "build", "version", "branch")):
+        return None
+    return {k: str(given[k]) for k in ("type", "version", "build", "commit", "branch", "env") if given.get(k)}
+
+
+def _other_build(view) -> str | None:
+    """Why the build QA tested is not the one this release plans to send, or None."""
+    tested, planned = view["build"] if view["build_tested"] else {}, view["planned_build"] or {}
+    for key, word in (("version", "version"), ("build", "build")):
+        if tested.get(key) and planned.get(key) and str(tested[key]).lstrip("v") != str(planned[key]).lstrip("v"):
+            return f"{view['title']}: QA tested {word} {tested[key]}, but this release plans {word} {planned[key]}."
+    return None
+
+
 def _rounds(cur, tid) -> int:
     cur.execute("SELECT count(*) AS n FROM workflow_outcome_reports WHERE task_id=%s", (tid,))
     return int(cur.fetchone()["n"] or 0)
@@ -86,7 +104,8 @@ def qa_step_view(svc, w, task) -> dict:
             counts["passed"] = max(1, counts["passed"])
         elif latest["outcome_name"] in {"fail", "fix"}:
             counts["failed"] = max(1, len(failures))
-    build = spec.get("build") or (_j(req.get("build")) if req else None)
+    planned = spec.get("build")
+    tested = _tested_build(req)
     status = task["status"]
     word = (
         "not run" if task.get("route_state") == "not_selected" else
@@ -102,7 +121,7 @@ def qa_step_view(svc, w, task) -> dict:
         "scope": spec.get("scope"), "kind": qa.get("kind"), "status": status, "word": word,
         "outcome": latest["outcome_name"] if latest else None,
         "rounds": _rounds(cur, task["id"]),
-        "build": build, "counts": counts, "failures": failures[:30], "scenarios": scenarios[:80],
+        "build": tested or planned, "build_tested": bool(tested), "planned_build": planned, "counts": counts, "failures": failures[:30], "scenarios": scenarios[:80],
         "frames": frames[:12], "request_id": str(req["id"]) if req else None,
         "request_status": req["status"] if req else None,
         "summary": (_j(req["result"], {}) or {}).get("summary") if req and req.get("result") else
@@ -241,6 +260,7 @@ def build(svc, wid, gate_tid: str | None = None) -> dict:
             warnings.append(f"{p['word']} has no QA step in this release.")
         if any(v["status"] != "completed" for v in p["steps"]):
             warnings.append(f"{p['word']}: a QA step hasn't finished.")
+        warnings.extend(filter(None, map(_other_build, p["steps"])))
     if len(commits) > 1:
         warnings.append("QA ran on more than one commit: " + ", ".join(c[:10] for c in commits) + ".")
     last_go = svc.one(

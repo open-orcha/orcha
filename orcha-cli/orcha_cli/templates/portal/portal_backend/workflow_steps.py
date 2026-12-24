@@ -94,12 +94,30 @@ def _ts(value) -> _dt.datetime | None:
 # ---- validating a draft -----------------------------------------------------
 
 
-def check_draft(tasks: list[dict]) -> None:
+def check_saved(svc, wid, only) -> None:
+    """The same check for steps added to, or changed in, a saved workflow."""
+    from portal_backend import workflow_routing as routing
+
+    outcomes = routing.load_flow(svc, wid)[0]
+    deps: dict[str, list[str]] = {}
+    for r in svc.rows(
+        "SELECT d.* FROM task_dependencies d JOIN tasks t ON t.id=d.task_id WHERE t.workflow_id=%s", (wid,)
+    ):
+        deps.setdefault(r["task_id"], []).append(r["depends_on_id"])
+    check_draft([
+        {"client_key": t["id"], "title": t["title"], "step": spec_of(t),
+         "depends_on": deps.get(t["id"], []), "outcomes": outcomes.get(t["id"], [])}
+        for t in svc.rows("SELECT id, title, step_spec FROM tasks WHERE workflow_id=%s", (wid,))
+    ], only)
+
+
+def check_draft(tasks: list[dict], only=None) -> None:
     """What the engine needs of the new step kinds, for preview and create alike.
 
     - A person, gate or watch step has no agent assignee.
     - A gate declares the outcome `go`; a watch step maps at least one state to an outcome.
     - An irreversible step (submit, promote, production deploy) waits on a gate (§4.8).
+    `only`: the keys to check; the other steps are there for the order alone.
     """
     by_key = {t["client_key"]: t for t in tasks}
     deps = {t["client_key"]: list(t.get("depends_on") or []) for t in tasks}
@@ -107,6 +125,8 @@ def check_draft(tasks: list[dict]) -> None:
         spec = t.get("step") or {}
         kind = spec.get("kind") or "agent"
         key = t["client_key"]
+        if only is not None and key not in only:
+            continue
         if kind in NO_WORKER and t.get("assignee_id"):
             conflict(
                 "person_step_assignee",
@@ -211,16 +231,40 @@ def turn_free_reason(task, workflow) -> str | None:
     return "No agent works in a dry run." if workflow.get("dry_run") else None
 
 
-def irreversible_blocker(task, tasks, dependencies, accepted) -> str | None:
-    """§4.8: an irreversible step starts only after a gate of THIS run said go. A gate's
-    acceptance is per work revision, so a send-back or a new round never carries one over."""
+def gate_answers(svc, tasks) -> dict[str, str]:
+    """What each gate answered at its current work revision ("go", "no_go", ...). A send-back
+    or a new round moves the revision on, so an older answer never counts."""
+    out = {}
+    for t in tasks.values():
+        if kind_of(t) != "gate":
+            continue
+        row = svc.one(
+            "SELECT outcome_name FROM workflow_outcome_reports WHERE task_id=%s AND work_revision=%s "
+            "ORDER BY reported_at DESC LIMIT 1",
+            (t["id"], t["work_revision"]),
+        )
+        if row:
+            out[t["id"]] = row["outcome_name"].strip().casefold()
+    return out
+
+
+def irreversible_blocker(task, tasks, dependencies, accepted, answers) -> str | None:
+    """§4.8: an irreversible step starts only after every gate on this run's path said go.
+    Accepted is not enough: No-go and Send back are accepted answers too. A gate on a branch
+    the run did not take asks nobody, so it does not count, but one gate must have said go."""
     spec = spec_of(task)
     if not spec or not spec.get("irreversible"):
         return None
     gates = [a for a in ancestors(task["id"], dependencies) if a in tasks and kind_of(tasks[a]) == "gate"]
     if not gates:
         return "Nothing asked for a go before this step."
-    if not all(accepted(tasks[g]) for g in gates):
+    asked = [g for g in gates if tasks[g].get("route_state") != "not_selected"]
+    if not asked:
+        return "The path this run took has no go/no-go step, so nothing said go."
+    refused = next((g for g in asked if accepted(tasks[g]) and answers.get(g) != "go"), None)
+    if refused:
+        return f"{tasks[refused]['title']} did not say go. This step can't be undone, so it does not start."
+    if not all(accepted(tasks[g]) for g in asked):
         return "Waiting for the go-ahead in this run."
     return None
 
@@ -453,7 +497,8 @@ def watch_view(cur, task) -> dict:
         asking = {**(asking or (current[0] if current else {"state": "error"})), "timed_out": True}
     return {
         "latest": latest,
-        "observations": list(reversed(rows)),
+        # The page reads this every two seconds, so only `latest` brings its data along.
+        "observations": [{**r, "data": None} for r in reversed(rows)],
         "next_check_at": state["next_check_at"] if state else None,
         "attempts": state["attempts"] if state else 0,
         # The adapter itself failed (crash, bad output, its own "error"): not a store state.
@@ -717,19 +762,36 @@ def check_watch(svc, w, tid, *, manual_state: str | None = None, by=None, readin
 _SECRETS = [
     re.compile(r"\b\d+\|[A-Za-z0-9]{24,}\b"),  # Laravel Sanctum id|secret
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),  # JWT
-    re.compile(r"\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs])[-_][A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\b(?:sk|pk|rk|gh[opsur]|github_pat|glpat|xox[abprs])[-_][A-Za-z0-9_-]{16,}\b"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\s*[:=]\s*\S+"),
+    # The password in https://user:password@host.
+    re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"),
     # Long base64-ish runs, but not a commit SHA (all hex).
     re.compile(r"\b(?![0-9a-fA-F]+\b)[A-Za-z0-9+/]{40,}={0,2}"),
 ]
 
 
+# A name that says its value is secret: APPLE_API_KEY, client_secret, accessToken, "token".
+_SECRET_WORD = (r"[A-Za-z0-9_-]{0,60}(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
+                r"credentials?|authorization)(?:[_-]?key)?(?:[_-]?id)?")
+_NAMED_SECRET = re.compile(
+    r"(?i)(?<![A-Za-z0-9_-])(" + _SECRET_WORD + r")(\\?[\"']?\s*[:=]\s*)"
+    r"(?:\"(?:[^\"\\]|\\.)*\"|'[^']*'|(?:(?:bearer|basic|token)\s+)?[^\s,;}]+)"
+)
+_SECRET_KEY = re.compile(r"(?i)" + _SECRET_WORD)
+
+
+def _hide_named(m) -> str:
+    value = m.group(0)[len(m.group(1)) + len(m.group(2)):]
+    quote = value[0] if value[0] in "\"'" and value[-1] == value[0] else ""
+    return f"{m.group(1)}{m.group(2)}{quote}[hidden]{quote}"
+
+
 def redact(text: str) -> str:
     """Hide anything that looks like a token or key before it is stored or shown."""
-    out = str(text or "")
+    out = _NAMED_SECRET.sub(_hide_named, str(text or ""))
     for pattern in _SECRETS:
-        out = pattern.sub(lambda m: (m.group(1) + "=[hidden]") if m.groups() else "[hidden]", out)
+        out = pattern.sub("[hidden]", out)
     return out
 
 
@@ -739,7 +801,10 @@ def _redact_obj(value):
     if isinstance(value, list):
         return [_redact_obj(v) for v in value]
     if isinstance(value, dict):
-        return {k: _redact_obj(v) for k, v in value.items()}
+        return {
+            k: "[hidden]" if isinstance(v, str) and v and _SECRET_KEY.fullmatch(str(k)) else _redact_obj(v)
+            for k, v in value.items()
+        }
     return value
 
 
@@ -747,14 +812,24 @@ def _redact_obj(value):
 
 
 def stalled_view(svc, w) -> dict | None:
+    """Nothing happened for days. A store review that is still read is not a stall (its own time
+    limit asks the owner), and a paused project is meant to stand still."""
     if w["status"] != "active" or not w.get("launch_enabled"):
         return None
     row = svc.one(
         "SELECT MAX(created_at) AS at FROM workflow_history WHERE workflow_id=%s", (w["id"],)
     )
     last = _ts(row["at"] if row else None)
-    if not last:
+    if not last or (sql.utcnow() - last).total_seconds() / 86400 < STALL_DAYS:
         return None
+    project = svc.one("SELECT status FROM containers WHERE id=%s", (w["container_id"],))
+    if project and project["status"] != "active":
+        return None
+    read = svc.one(
+        "SELECT MAX(created_at) AS at FROM workflow_watch_observations WHERE workflow_id=%s AND state<>'error'",
+        (w["id"],),
+    )
+    last = max(last, _ts(read["at"] if read else None) or last)
     idle = (sql.utcnow() - last).total_seconds() / 86400
     snoozed = _ts(w.get("stall_snoozed_until"))
     if idle < STALL_DAYS or (snoozed and snoozed > sql.utcnow()):
@@ -783,7 +858,45 @@ def _dry_outcome(svc, t):
     return next((n for n in names if kinds.get(n) == "success"), names[0])
 
 
-def tick_workflow(wid: str) -> None:
+def _read_now(wid: str, tid: str) -> None:
+    try:
+        take_reading(wid, tid)
+    except HTTPException as error:
+        logger.info("watch %s: %s", tid, error.detail)
+
+
+READERS = 6
+_reading: set[str] = set()
+_reading_lock = threading.Lock()
+
+
+def _read_beside(wid: str, tid: str) -> None:
+    """Read a store in its own thread: a command can take two minutes, and the other watches and
+    the dry runs must not wait for it. One reading a step at a time, READERS at once; a step
+    that finds no free reader stays due and is taken at the next pass."""
+    with _reading_lock:
+        if tid in _reading or len(_reading) >= READERS:
+            return
+        _reading.add(tid)
+
+    def work() -> None:
+        try:
+            _read_now(wid, tid)
+        except Exception as error:  # noqa: BLE001 - one reading never stops the others
+            logger.warning("watch %s: %s: %s", tid, type(error).__name__, error)
+        finally:
+            with _reading_lock:
+                _reading.discard(tid)
+
+    try:
+        threading.Thread(target=work, name="workflow-reader", daemon=True).start()
+    except RuntimeError:
+        with _reading_lock:
+            _reading.discard(tid)
+        raise
+
+
+def tick_workflow(wid: str, read=_read_now) -> None:
     """One pass over one workflow: stub its ready dry-run steps, read its due watch steps."""
     from portal_backend.database import db_cursor
     from portal_backend.workflow_integration import IntegratedWorkflowHooks
@@ -816,10 +929,8 @@ def tick_workflow(wid: str) -> None:
                 due = due and now - first >= DRY_RUN_DELAY_S * 0.75
             if not due:
                 continue
-            try:
-                take_reading(wid, t["id"])
-            except HTTPException as error:
-                logger.info("watch %s: %s", t["id"], error.detail)
+            # A dry run's reading is a script: no command, so no thread.
+            (_read_now if w.get("dry_run") else read)(wid, t["id"])
             continue
         if not w.get("dry_run"):
             continue
@@ -865,7 +976,7 @@ def notify_stalled() -> None:
                            "actions": ["resume", "cancel", "snooze"]})
 
 
-def driver_pass() -> None:
+def driver_pass(read=_read_now) -> None:
     from portal_backend.database import db_cursor
 
     with db_cursor(readonly=True) as (_, cur):
@@ -880,7 +991,7 @@ def driver_pass() -> None:
         ids = [str(r["id"]) for r in cur.fetchall()]
     for wid in ids:
         try:
-            tick_workflow(wid)
+            tick_workflow(wid, read)
         except Exception as error:  # noqa: BLE001 - one workflow never stops the others
             logger.warning("workflow driver %s: %s: %s", wid, type(error).__name__, error)
 
@@ -897,7 +1008,7 @@ def start_driver() -> None:
         last_stall = 0.0
         while True:
             try:
-                driver_pass()
+                driver_pass(_read_beside)
                 if time.monotonic() - last_stall > 600:
                     last_stall = time.monotonic()
                     notify_stalled()

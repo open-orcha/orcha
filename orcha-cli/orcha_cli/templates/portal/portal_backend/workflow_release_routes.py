@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from portal_backend import sql
 from portal_backend import workflow_proof as proof
@@ -145,14 +145,28 @@ def _people(cur, cid) -> list[dict]:
     return [{"id": str(r["id"]), "alias": r["alias"], "kind": r["kind"], "role": r["member_role"]} for r in cur.fetchall()]
 
 
+def _default_roles(cur, cid, template) -> dict[str, str]:
+    """The agents saved with a project's copy that are still in the project."""
+    here = {p["id"] for p in _people(cur, cid)}
+    return {k: v for k, v in (template.get("default_roles") or {}).items() if isinstance(v, str) and v in here}
+
+
 def _compile(cur, cid, template, body, owner_id):
     compiled = templates.compile_template(
         template, body.params, body.removed, body.added, dry_run=body.dry_run,
-        roles={k: v for k, v in body.roles.items() if v}, owner_id=owner_id,
+        roles={k: v for k, v in {**_default_roles(cur, cid, template), **body.roles}.items() if v}, owner_id=owner_id,
     )
     if not any(p["code"] in {"parameter_required", "step_required"} for p in compiled["problems"]):
         try:
             service.WorkflowService(cur, HOOKS).preview_draft(cid, compiled["draft"])
+        except ValidationError as error:
+            for e in error.errors()[:10]:
+                at = e["loc"]
+                task = compiled["draft"]["tasks"][at[1]] if len(at) > 1 and at[0] == "tasks" else None
+                field = ".".join(str(x) for x in (at[2:] if task else at))
+                compiled["problems"].append({
+                    "code": "template_invalid", "task_id": task and task["client_key"],
+                    "message": f"{task['title'] + ': ' if task else ''}{field}: {e['msg']}"})
         except HTTPException as error:
             d = error.detail if isinstance(error.detail, dict) else {"message": str(error.detail)}
             compiled["problems"].append({"code": d.get("code", "invalid"), "message": d.get("message", ""),
@@ -178,6 +192,7 @@ def compile_template(cid: str, key: str, body: CompileBody, request: Request):
                 compiled["problems"].append({"code": "command_owner_required", "message": steps.COMMAND_OWNER})
         compiled["template"] = templates.summary(t, source)
         compiled["people"] = _people(cur, cid)
+        compiled["default_roles"] = _default_roles(cur, cid, t)
         compiled["ready"] = not compiled["problems"]
         return compiled
 
@@ -202,7 +217,7 @@ def save_template(cid: str, body: SaveTemplateBody, request: Request):
             t["key"] = body.key
         if body.name:
             t["name"] = body.name
-        templates.validate_template(t)
+        templates.check_new(t)
         if steps.template_runs_command(t):
             steps.require_command_owner(service.WorkflowService(cur, HOOKS).actor(actor, cid))
         if any(b["key"] == t["key"] for b in templates.builtins(cur, cid)):
@@ -252,11 +267,14 @@ def _bake(src: dict, body: SaveTemplateBody) -> dict:
             s["after"] = after
         stage["steps"] = [s for s in stage["steps"] if s["client_key"] not in removed]
     t["stages"] = [st for st in t["stages"] if st["steps"]]
+    if not t["stages"]:
+        conflict("template_invalid", "Keep at least one step.", status=422)
     for g in t.get("repeat_groups") or []:
         g["member_tasks"] = [m for m in g["member_tasks"] if m not in removed]
     t["repeat_groups"] = [g for g in t.get("repeat_groups") or []
                           if g["review_task"] not in removed and len(g["member_tasks"]) >= 2]
     for a in body.added:
+        templates.check_step(a)
         a = dict(a)
         anchor = a.pop("insert_after", None)
         target = next((st for st in t["stages"] if any(s["client_key"] == anchor for s in st["steps"])), t["stages"][-1])
@@ -287,9 +305,8 @@ def create_from_template(cid: str, body: FromTemplateBody, request: Request):
     with db_cursor() as (_, cur):
         actor = resolve_actor(cur, request, cid)
         t, _ = _find(cur, cid, body.key)
-        roles = {**(t.get("default_roles") or {}), **body.roles}
         compiled = _compile(cur, cid, t, CompileBody(params=body.params, removed=body.removed, added=body.added,
-                                                     roles=roles, dry_run=body.dry_run), actor.id)
+                                                     roles=body.roles, dry_run=body.dry_run), actor.id)
         if compiled["problems"]:
             conflict("template_problems", "Fix these before starting.", status=422, problems=compiled["problems"])
         draft = compiled["draft"]

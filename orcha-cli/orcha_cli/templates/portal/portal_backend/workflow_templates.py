@@ -18,6 +18,8 @@ import json
 import re
 from typing import Any
 
+from fastapi import HTTPException
+
 from portal_backend.workflow_graph import conflict
 
 TEMPLATE_SCHEMA = 1
@@ -460,9 +462,96 @@ def all_steps(template) -> list[dict]:
     return [s for stage in template.get("stages", []) for s in stage.get("steps", [])]
 
 
+def _bad(message):
+    conflict("template_invalid", message, status=422)
+
+
+def _items(holder, name, where, kind=dict, needed=(), required=False) -> list:
+    """`holder[name]` as a list whose entries are objects with the `needed` texts, or texts."""
+    value = holder.get(name)
+    if value is None and not required:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, kind) for x in value):
+        _bad(f"{where}: {name} must be a list{' of objects' if kind is dict else ' of texts'}.")
+    for x in value if kind is dict else ():
+        for field in needed:
+            if not isinstance(x.get(field), str) or not x[field].strip():
+                _bad(f"{where}: each entry in {name} needs a {field}.")
+    return value
+
+
+def check_step(s) -> None:
+    if not isinstance(s, dict):
+        _bad("A step must be an object.")
+    for field in ("client_key", "title"):
+        if not isinstance(s.get(field), str) or not s[field].strip():
+            _bad(f"Step {s.get('client_key') or s.get('title') or '?'} needs a {field}.")
+    where = f"Step {s['client_key']}"
+    for name in ("after", "keep_after", "platforms", "resources", "secrets"):
+        _items(s, name, where, str)
+    _items(s, "outcomes", where, needed=("name", "kind"))
+    _items(s, "routes", where, needed=("outcome", "destination"))
+    for name in ("when", "watch", "gate", "dry_run", "qa"):
+        if s.get(name) is not None and not isinstance(s[name], dict):
+            _bad(f"{where}: {name} must be an object.")
+    gate, watch = s.get("gate") or {}, s.get("watch") or {}
+    _items(gate, "proof_steps", where, str)
+    _items(gate, "choices", where, str)
+    _items(s.get("dry_run") or {}, "outcomes", where, str)
+    if s.get("when") and not isinstance(s["when"].get("param"), str):
+        _bad(f"{where}: when needs a param.")
+    for name in ("adapter", "state_map"):
+        if watch.get(name) is not None and not isinstance(watch[name], dict):
+            _bad(f"{where}: {name} must be an object.")
+    for name in ("command", "http"):
+        value = (watch.get("adapter") or {}).get(name)
+        if value is not None and not isinstance(value, str):
+            _bad(f"{where}: the status {name} must be text.")
+
+
+def _check_shape(template: dict) -> None:
+    """The parts of a template have the types every reader counts on, so an imported or
+    agent-written file is refused with its reason and never fails later."""
+    for field in ("name", "title", "goal", "description", "icon", "tone", "base_key"):
+        if template.get(field) is not None and not isinstance(template[field], str):
+            _bad(f"The template's {field} must be text.")
+    for field in ("version", "base_version"):
+        n = template.get(field)
+        if n is not None and (isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 1_000_000):
+            _bad(f"The template's {field} must be a whole number from 1.")
+    if not isinstance(template.get("default_roles") or {}, dict):
+        _bad("The template's default_roles must be an object.")
+    for p in _items(template, "parameters", "The template", needed=("key", "label")):
+        _items(p, "choices", f"Parameter {p['key']}", needed=("value", "label"))
+        if p["key"] == "platforms":
+            _items(p, "default", "Parameter platforms", str)
+    _items(template, "roles", "The template", needed=("key", "label"))
+    for stage in _items(template, "stages", "The template", needed=("key", "title"), required=True):
+        for s in _items(stage, "steps", f"Stage {stage['key']}", required=True):
+            check_step(s)
+    known = {s["client_key"] for s in all_steps(template)}
+    for g in _items(template, "repeat_groups", "The template", needed=("name", "review_task", "exit_outcome")):
+        members = _items(g, "member_tasks", f"Loop {g['name']}", str)
+        if len(members) < 2 or g["review_task"] not in members or not set(members) <= known:
+            _bad(f"Loop {g['name']} needs at least two steps of this template, its review step among them.")
+
+
+def check_new(template: dict) -> None:
+    """What a template needs before it is saved: its shape, and that it compiles at all. What it
+    still misses (a version, an agent) is the editor's to show."""
+    validate_template(template)
+    try:
+        compile_template(template, {})
+    except HTTPException:
+        raise
+    except Exception as error:  # noqa: BLE001 - whatever the shape check does not know yet
+        _bad(f"This template can't be read ({type(error).__name__}). Check its steps and loops.")
+
+
 def validate_template(template: dict) -> None:
     if not isinstance(template, dict):
         conflict("template_invalid", "A template is a JSON object.", status=422)
+    _check_shape(template)
     for field in ("key", "name", "stages"):
         if not template.get(field):
             conflict("template_invalid", f"A template needs {field}.", status=422)
@@ -510,6 +599,8 @@ def _label_word(label: str) -> str:
 def resolve_params(template, params) -> tuple[dict, list[dict]]:
     """Defaults filled in, and a problem for each required parameter left empty."""
     out, problems = {}, []
+    if params.get("platforms") is not None:
+        _items(params, "platforms", "The release", str)
     chosen = params.get("platforms") or next(
         (p.get("default") for p in template.get("parameters", []) if p["key"] == "platforms"), list(PLATFORMS)
     )
@@ -596,13 +687,22 @@ def compile_template(template: dict, params: dict, removed=(), added=(), *, dry_
     validate_template(template)
     values, problems = resolve_params(template, params or {})
     roles = roles or {}
+    try:
+        threshold = min(max(int(values.get("coverage_threshold") or 0), 0), 10_000)
+    except (TypeError, ValueError):
+        threshold = 0
+        problems.append({"code": "parameter_required", "param": "coverage_threshold",
+                         "message": "The coverage warning needs a whole number."})
     chosen = set(values["platforms"])
     removed = set(removed or [])
     steps = [copy.deepcopy(s) for s in all_steps(template)]
     stage_of = {s["client_key"]: st for st in template["stages"] for s in st["steps"]}
     for a in added or []:
+        check_step(a)
         a = copy.deepcopy(a)
         anchor = a.pop("insert_after", None)
+        if anchor and not any(s["client_key"] == anchor for s in steps):
+            conflict("step_anchor", "The step to add this one after isn't in this template.", status=422)
         if not a.get("client_key") or any(s["client_key"] == a["client_key"] for s in steps):
             conflict("step_key", "Each added step needs a new key.", status=422)
         if anchor:
@@ -720,7 +820,7 @@ def compile_template(template: dict, params: dict, removed=(), added=(), *, dry_
             "irreversible": bool(s.get("irreversible")), "outward": s.get("outward"),
             "resources": s.get("resources") or [], "scope": s.get("scope"),
             "secrets": s.get("secrets") or [],
-            "coverage_threshold": int(values.get("coverage_threshold") or 0) if kind == "qa" else None,
+            "coverage_threshold": threshold if kind == "qa" else None,
         }
         if s.get("watch"):
             spec["watch"] = _fill_obj(s["watch"], values)

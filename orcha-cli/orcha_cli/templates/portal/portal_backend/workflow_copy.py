@@ -5,6 +5,16 @@ from portal_backend import workflow_steps
 from portal_backend.workflow_graph import conflict
 
 
+def _step(task, source, person, people):
+    """The step as it was. What the old owner (or a person who left) decided is now for the
+    person who runs it again."""
+    spec = workflow_steps.spec_of(task)
+    who = str((spec or {}).get("person_id") or "")
+    if not who or (who != str(source["owner_human_id"]) and (people.get(who) or {}).get("kind") == "human"):
+        return spec
+    return {**spec, "person_id": str(person["id"])}
+
+
 def completed_setup(svc, source, person):
     # Completed rows retain the final setup. Definition snapshots omit descriptions,
     # objectives and limits, and older workflows have no snapshot at all.
@@ -65,7 +75,7 @@ def completed_setup(svc, source, person):
             "priority": t["priority"], "assignee_id": kept[-1] if kept else None,
             "depends_on": deps[t["id"]], "outcomes": outcomes.get(t["id"], []),
             "routes": routes.get(t["id"], []), "qa": routing.qa_spec(t), "block": routing.block_of(t),
-            "step": workflow_steps.spec_of(t),
+            "step": _step(t, source, person, people),
         })
         # Enabling autonomy is reserved to the project owner, including on a copy.
         if t["autonomy"] == "on":

@@ -250,7 +250,7 @@ def _base_blockers(
     from portal_backend import workflow_steps
 
     gate = workflow_steps.irreversible_blocker(
-        task, tasks, dependencies, lambda t: accepted(t, acceptances)
+        task, tasks, dependencies, lambda t: accepted(t, acceptances), workflow.get("gate_answers") or {}
     )
     if gate:
         add("gate_required", gate)

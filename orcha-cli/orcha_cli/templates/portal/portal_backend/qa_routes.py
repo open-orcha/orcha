@@ -996,6 +996,10 @@ def patch_qa_finding(fid: str, body: FindingPatchBody, request: Request):
                 raise HTTPException(409, "this finding was already filed as a task")
             status = "dismissed" if body.action == "dismiss" else "open"
             cur.execute("UPDATE qa_findings SET status=%s WHERE id=%s", (status, fid))
+            if body.action == "reopen":
+                # Open again: an earlier fix, or its verification, no longer counts.
+                cur.execute("UPDATE qa_findings SET lifecycle=NULL, fixed_ref=NULL, lifecycle_at=NULL, "
+                            "lifecycle_by=NULL WHERE id=%s", (fid,))
             log_event(cur, cid, "ai" if who["kind"] != "human" else "human", who["id"], "qa_finding", fid,
                       f"qa_finding_{'dismissed' if status == 'dismissed' else 'reopened'}", {})
             out = qs.public(qs.load_finding(cur, fid))

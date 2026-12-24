@@ -90,7 +90,7 @@ loop's review step can send work back. The template is built to fit those rules:
 outward, resources[], watch?, gate?, scope: subset|full, build?: {type, version, build, commit, env},
 coverage_threshold, dry_run?: {outcomes[], note}, secrets[]}`. A step without `step` is a classic step.
 - **person / gate / watch** steps take no agent: `assign()` refuses one (422 `person_step`), and an agent can never accept one (403).
-- **irreversible** steps need a gate upstream (create and preview refuse otherwise: 422 `irreversible_without_gate`). They can't start until that gate was accepted in the **current** work revision (blocker `gate_required`). A send-back reopens the gate, so a go never carries over.
+- **irreversible** steps need a gate upstream (create and preview refuse otherwise: 422 `irreversible_without_gate`). They can't start until every gate on the path the run took said **go** in its **current** work revision (blocker `gate_required`). No-go and Send back never count as a go, a gate on a branch that was not taken is left out, and at least one gate must have said go. A send-back reopens the gate, so a go never carries over. At a round limit a gate has no "Accept as it is": the owner allows one more round or stops.
 
 ## Watch steps (§4.2)
 - The adapter is `watch.adapter.command` (run with `shlex.split`, no shell, cwd = project root, 120 s timeout) or `watch.adapter.http` (GET, http and https only).
@@ -119,7 +119,7 @@ coverage_threshold, dry_run?: {outcomes[], note}, secrets[]}`. A step without `s
 | `POST /api/workflows/{wid}/steps/{tid}/resolve` `{state}` | resolve a watch by hand ("I see it's live") |
 | `GET /api/workflows/{wid}/proof[?step=<gate id>]` | the proof pack / release page read model (digest included) |
 | `GET /api/containers/{cid}/workflow-board` | the home list: thread, waiting for you, stage, stalled first |
-| `POST /api/workflows/{wid}/snooze` `{days}` / `POST /api/workflows/{wid}/close` `{note}` | quiet a stall / accept the goal and finish, as one |
+| `POST /api/workflows/{wid}/snooze` `{days}` / `POST /api/workflows/{wid}/close` `{note}` | quiet a stall / accept the goal and finish, as one (open objectives are accepted first, each on its own) |
 | `GET /api/workflows/{wid}/next-release` | "Run again": same template, build + 1, release type asked again |
 | `PATCH /api/qa/findings/{fid}` `{action: mark_fixed, fixed_ref}` / `{action: mark_verified}` | finding lifecycle beside its status |
 | existing `POST /api/workflows/{wid}/decisions` | a store `rejected` → owner decides (`pick_outcome` live, or `stop`) |
@@ -135,7 +135,7 @@ coverage_threshold, dry_run?: {outcomes[], note}, secrets[]}`. A step without `s
 - **§4.3 proof pack and release page**: done (the run page). A shareable read-only link and a PDF/zip export for the whole workflow are deferred.
 - **§4.4 QA honesty**:
   - Done:
-    - Scope (subset/full) and the build under test on QA steps, shown in the proof.
+    - Scope (subset/full) and the build under test on QA steps, shown in the proof. The proof shows the build in the QA request (`build_tested`), the planned one only until QA names it, and warns when the two differ.
     - A warning when QA ran on more than one commit.
     - Latest-round headlines in the proof.
     - The finding lifecycle API (`mark_fixed` / `mark_verified`).
@@ -147,7 +147,7 @@ coverage_threshold, dry_run?: {outcomes[], note}, secrets[]}`. A step without `s
     - Labelling ad hoc QA sessions.
 - **§4.5 template library**: done. The QA presets appear as templates. A per-step block editor inside the template is deferred.
 - **§4.6 machine scheduling**: partial. Steps declare resource classes, and the engine already runs exclusive worker turns (dependent steps take a turn alone), so builds and device QA in one release don't overlap. A host-level scheduler across workflows and device locks shown in the UI are deferred.
-- **§4.7 stalled workflows**: done. Flagged after `ORCHA_WORKFLOW_STALL_DAYS` (default 3), sorted first, with one event to the owner (`workflow_stalled`) and snooze. Resume and cancel are on the run page.
+- **§4.7 stalled workflows**: done. Flagged after `ORCHA_WORKFLOW_STALL_DAYS` (default 3), sorted first, with one event to the owner (`workflow_stalled`) and snooze. Resume and cancel are on the run page. A store review that is still read is not a stall, and a paused project gets no notice.
 - **§4.8 secrets and safety rails**: done. Secret names only, redaction of tokens (Sanctum `id|secret`, JWT, keys) in step narratives and watch readings, and irreversible steps gated per run. Redaction of existing evidence uploads is unchanged.
 - **§5 contracts**: done as above. The gate spec is `{proof_steps, include_unit_only, include_metadata_diff, choices, require_reason}`. The metadata diff isn't assembled yet.
 - **§6 UI**:
