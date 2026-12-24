@@ -17,7 +17,9 @@ export function WorkflowsHome() {
   const q = new URLSearchParams(search);
   // "Add this task to a workflow" (addTask) is a classic-page flow: keep it there.
   if (q.get("classic") === "1" || q.has("addTask")) return <WorkflowsPage />;
-  const view = pathname === "/workflows" ? <Board /> : pathname === "/workflows/new" ? (q.get("blank") === "1" ? <Composer /> : q.get("home") === "1" ? <ReleaseHome /> : <Editor />) : <Run key={pathname} />;
+  // A page for each template and project: what was typed for one never reaches the next.
+  const form = ["cid", "template", "from"].map((k) => q.get(k) ?? "").join("|");
+  const view = pathname === "/workflows" ? <Board /> : pathname === "/workflows/new" ? (q.get("blank") === "1" ? <Composer /> : q.get("home") === "1" ? <ReleaseHome key={form} /> : <Editor key={form} />) : <Run key={pathname} />;
   return (
     <Shell page="workflows" title="Workflows" flush>
       <div className="fl fl-page">{view}</div>

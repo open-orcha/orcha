@@ -14,7 +14,7 @@ import { flowApi, FlowError, KIND_WORD, PLATFORM_WORD, type AddedStep, type Comp
 import { flowHref } from "./Board";
 import { Gallery } from "./Gallery";
 import { KindChip, KindGlyph, Lockline } from "./kit";
-import { useAnnounce, useDebounced } from "./motion";
+import { useAnnounce, useDebounced, useStartKey } from "./motion";
 
 const PLATFORMS: Platform[] = ["ios", "android", "web", "api"];
 
@@ -74,15 +74,58 @@ const PICKS: { group: string; kind: StepKind; title: string; hint: string; outco
   { group: "People", kind: "gate", title: "Go / no-go gate", hint: "You see the proof and say Go, No-go or Send back.", outcomes: [{ name: "go", kind: "success" }, { name: "no_go", kind: "failure" }] },
 ];
 
-function Picker({ onPick, onClose }: { onPick: (p: (typeof PICKS)[number], title: string) => void; onClose: () => void }) {
+/** "Save as this project's": asks for the name in the page (the Mac app has no browser prompt). */
+function NameCopy({ suggested, onSave, onClose }: { suggested: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(suggested);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <div className="fl-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className="fl-dialog fl" role="dialog" aria-modal="true" aria-labelledby="fl-copy-title" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
+        onSubmit={async (e) => { e.preventDefault(); setBusy(true); setError(""); try { await onSave(name.trim()); } catch (x) { setError((x as Error).message); setBusy(false); } }}>
+        <div className="fl-head"><h2 id="fl-copy-title" className="fl-h2">Save as this project's</h2><button type="button" className="fl-btn" data-variant="ghost" onClick={onClose} aria-label="Close"><X size={15} /></button></div>
+        <div className="fl-field"><label htmlFor="fl-copy-name">Name of the copy</label>
+          <input id="fl-copy-name" className="fl-input" autoFocus maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <span className="fl-help">Keeps these steps, values and agents. A copy with the same name is replaced.</span></div>
+        {error ? <p className="fl-problem" role="alert">{error}</p> : null}
+        <div className="fl-gate-buttons"><button type="submit" className="fl-btn" data-variant="primary" disabled={!name.trim() || busy}>{busy ? "Saving…" : "Save the copy"}</button></div>
+      </form>
+    </div>
+  );
+}
+
+interface StatusSource { source: string; states: string[] }
+
+/** Where a watch step reads its status. Without this it could never finish. */
+function WatchForm({ onAdd, onBack }: { onAdd: (s: StatusSource) => void; onBack: () => void }) {
+  const [source, setSource] = useState("");
+  const [done, setDone] = useState("done, live");
+  const states = [...new Set(done.split(",").map((s) => s.trim()).filter(Boolean))];
+  return (
+    <form style={{ display: "flex", flexDirection: "column", gap: 14 }} onSubmit={(e) => { e.preventDefault(); onAdd({ source: source.trim(), states }); }}>
+      <div className="fl-field"><label htmlFor="fl-watch-source">Status command or web address *</label>
+        <input id="fl-watch-source" className="fl-input" autoFocus maxLength={2000} value={source} onChange={(e) => setSource(e.target.value)} placeholder="python3 scripts/status.py or https://…" />
+        <span className="fl-help">It answers with JSON like {'{"state": "waiting"}'}. A command runs on the computer that runs Orcha, from the project folder, and only a project owner can start it.</span></div>
+      <div className="fl-field"><label htmlFor="fl-watch-done">States that finish the step *</label>
+        <input id="fl-watch-done" className="fl-input" value={done} onChange={(e) => setDone(e.target.value)} />
+        <span className="fl-help">Separate them with commas. Any other state keeps watching.</span></div>
+      <div className="fl-gate-buttons"><button type="submit" className="fl-btn" data-variant="primary" disabled={!source.trim() || !states.length}>Add the step</button>
+        <button type="button" className="fl-btn" data-variant="ghost" onClick={onBack}>Back</button></div>
+    </form>
+  );
+}
+
+function Picker({ onPick, onClose }: { onPick: (p: (typeof PICKS)[number], title: string, status?: StatusSource) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [title, setTitle] = useState("");
+  const [watching, setWatching] = useState<(typeof PICKS)[number] | null>(null);
   const list = PICKS.filter((p) => !q || `${p.title} ${p.hint} ${p.group}`.toLowerCase().includes(q.toLowerCase()));
   const groups = [...new Set(list.map((p) => p.group))];
   return (
     <div className="fl-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="fl-dialog fl" role="dialog" aria-modal="true" aria-labelledby="fl-pick-title" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="fl-head"><h2 id="fl-pick-title" className="fl-h2">Add a step</h2><button type="button" className="fl-btn" data-variant="ghost" onClick={onClose} aria-label="Close"><X size={15} /></button></div>
+        {watching ? <WatchForm onBack={() => setWatching(null)} onAdd={(s) => onPick(watching, title.trim() || watching.title, s)} /> : <>
         <input className="fl-input" autoFocus placeholder="Search: deploy, review, QA…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search steps" />
         <input className="fl-input" placeholder="Name it (optional)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Step name" />
         <div className="fl-picker">
@@ -91,7 +134,7 @@ function Picker({ onPick, onClose }: { onPick: (p: (typeof PICKS)[number], title
               <p className="fl-section-title">{g}</p>
               <div className="fl-picker-grid">
                 {list.filter((p) => p.group === g).map((p) => (
-                  <button key={p.title} type="button" className="fl-pick" data-kind={p.kind} onClick={() => onPick(p, title.trim() || p.title)}>
+                  <button key={p.title} type="button" className="fl-pick" data-kind={p.kind} onClick={() => (p.kind === "watch" ? setWatching(p) : onPick(p, title.trim() || p.title))}>
                     <span style={{ display: "flex", gap: 6, alignItems: "center", color: "var(--tone)" }}><KindGlyph kind={p.kind} size={15} /><b style={{ color: "var(--v2-text)" }}>{p.title}</b></span>
                     <small>{p.hint}</small>
                   </button>
@@ -100,6 +143,7 @@ function Picker({ onPick, onClose }: { onPick: (p: (typeof PICKS)[number], title
             </div>
           ))}
         </div>
+        </>}
       </div>
     </div>
   );
@@ -203,6 +247,8 @@ export function Editor() {
   const lineRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const seeded = useRef(false);
+  const startKey = useStartKey();
+  const [naming, setNaming] = useState(false);
 
   useEffect(() => {
     if (!cid || key) return;
@@ -236,7 +282,7 @@ export function Editor() {
         if (!Object.keys(roles).length && c.people.length) {
           const humans = c.people.filter((x) => x.kind === "human");
           const me = humans.find((x) => x.id === actor) ?? humans[0];
-          setRoles((r) => (Object.keys(r).length ? r : { owner: me?.id ?? null }));
+          setRoles((r) => (Object.keys(r).length ? r : { owner: me?.id ?? null, ...c.default_roles }));
         }
       })
       .catch((e: Error) => { if (e.name !== "AbortError" && mine === seq.current) setError(e.message); })
@@ -257,8 +303,8 @@ export function Editor() {
         {templates ? <Gallery templates={templates} onPick={(k) => navigate(flowHref("/workflows/new", cid, { template: k, ...(templates.find((t) => t.key === k)?.has_inventory ? { home: "1" } : {}) }))}
           onBlank={() => navigate(flowHref("/workflows/new", cid, { blank: "1" }))}
           onImport={async (json) => {
-            try { const s = await flowApi.importTemplate(cid, actor, json); navigate(flowHref("/workflows/new", cid, { template: s.key })); }
-            catch (e) { setError((e as Error).message); }
+            const s = await flowApi.importTemplate(cid, actor, json);
+            navigate(flowHref("/workflows/new", cid, { template: s.key }));
           }} /> : <p className="fl-muted">Loading templates…</p>}
       </div>
     );
@@ -294,7 +340,8 @@ export function Editor() {
     setStarting(true);
     setError("");
     try {
-      const d = await flowApi.create(cid, actor, { key, ...input, start: true });
+      const release = { key, ...input, start: true };
+      const d = await flowApi.create(cid, actor, startKey(release), release);
       navigate(flowHref(`/workflows/${encodeURIComponent(d.id)}`, cid), { state: { justStarted: true } });
     } catch (e) {
       const fe = e as FlowError;
@@ -303,15 +350,12 @@ export function Editor() {
     }
   }
 
-  async function saveCopy() {
+  async function saveCopy(name: string) {
     if (!c || !key || !cid) return;
-    const name = window.prompt("Name this project's copy", `${c.template.name} (${cid.slice(0, 4)})`);
-    if (!name) return;
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "my_template";
-    try {
-      await flowApi.saveVariant(cid, actor, { from_key: key, key: slug, name, params: values, removed, added, roles });
-      setSaved(`Saved as ${name}. It's in the gallery for next time.`);
-    } catch (e) { setError((e as Error).message); }
+    await flowApi.saveVariant(cid, actor, { from_key: key, key: slug, name, params: values, removed, added, roles });
+    setNaming(false);
+    setSaved(`Saved as ${name}. It's in the gallery for next time.`);
   }
 
   return (
@@ -324,7 +368,7 @@ export function Editor() {
         <div className="fl-head-actions">
           <button type="button" className="fl-btn" data-variant="ghost" onClick={() => navigate(flowHref("/workflows/new", cid))}><ArrowLeft size={14} />Templates</button>
           <a className="fl-btn" data-variant="ghost" href={flowApi.exportUrl(cid, key)} download><Download size={14} />Export</a>
-          <button type="button" className="fl-btn" onClick={saveCopy} disabled={!c}><Save size={14} />Save as this project's</button>
+          <button type="button" className="fl-btn" onClick={() => setNaming(true)} disabled={!c}><Save size={14} />Save as this project's</button>
         </div>
       </header>
       {saved ? <p className="fl-chip" data-tone="ok" role="status" style={{ alignSelf: "flex-start" }}>{saved}</p> : null}
@@ -402,7 +446,8 @@ export function Editor() {
         </div>
       </div>
       <p className="fl-sr" aria-live="polite">{said}</p>
-      {picker ? <Picker onClose={() => setPicker(null)} onPick={(p, title) => {
+      {naming && c ? <NameCopy suggested={`${c.template.name} (this project)`} onSave={saveCopy} onClose={() => setNaming(false)} /> : null}
+      {picker ? <Picker onClose={() => setPicker(null)} onPick={(p, title, status) => {
         const k = `added_${Date.now().toString(36)}`;
         const outcomes = p.kind === "qa" ? [{ name: "pass", kind: "success" }, { name: "fail", kind: "failure" }]
           : p.kind === "watch" ? [{ name: "done", kind: "success" }] : p.outcomes;
@@ -412,7 +457,8 @@ export function Editor() {
           description: p.hint, outcomes,
           routes: outcomes?.map((o) => ({ outcome: o.name, destination: o.kind === "failure" ? (p.kind === "qa" ? "ask_owner" : "stop") : "next" })),
           ...(p.kind === "qa" ? { qa: { kind: "check" as const, focus: title }, dry_run: { outcomes: ["pass"] } } : {}),
-          ...(p.kind === "watch" ? { watch: { adapter: { command: "python3 scripts/release-adapters/status.py" }, interval_s: 300, state_map: { done: "done", live: "done" }, dry_run_states: ["waiting", "done"] } } : {}),
+          ...(p.kind === "watch" && status ? { watch: { adapter: /^https?:\/\//i.test(status.source) ? { http: status.source } : { command: status.source }, interval_s: 300,
+            state_map: Object.fromEntries(status.states.map((s) => [s, "done"])), dry_run_states: ["waiting", status.states[0]] } } : {}),
         }]);
         setPlugged(k);
         setPicker(null);

@@ -487,6 +487,7 @@
 /* lightbox */
 .fl-lightbox { position: fixed; inset: 0; z-index: var(--v2-z-dialog, 60); display: flex; align-items: center; justify-content: center; background: var(--v2-lightbox-bg, var(--v2-scrim-strong));
   animation: fade-in 200ms ease both; padding: 24px; }
+.fl-lightbox-close { position: absolute; top: 16px; right: 16px; }
 .fl-lightbox img { max-width: min(92vw, 520px); max-height: 88vh; border-radius: 14px; box-shadow: var(--v2-shadow-lightbox); animation: develop 400ms var(--fl-rise) both; }
 @keyframes fade-in { from { opacity: 0; } }
 

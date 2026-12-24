@@ -58,6 +58,15 @@ it("sets the stalled rounds side by side and marks the findings that came back u
   expect(screen.getByRole("button", { name: "Resume round 4" })).toBeEnabled();
 });
 
+it.each([["agent", 1], ["gate", 0]] as const)("offers to accept the work as it is on a %s step %i times: a gate needs a real Go", (kind, times) => {
+  const step = { ...task, step: { kind } } as WorkflowTask;
+  const detail = exampleWorkflow({ repeat_groups: [group], tasks: [step] });
+  vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(roundContext(task.id, [], []))));
+  render(<WorkflowLoopDecision detail={detail} task={step} scope={{ origin: "https://orcha.example", project: detail.container_id, identity: detail.owner_human_id }} stale={false} agents={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.queryAllByLabelText(/Accept the work as it is/)).toHaveLength(times);
+  expect(screen.getByLabelText(/Allow 2 more rounds/)).toBeChecked();
+});
+
 it("tells people other than the owner who decides", () => {
   const detail = exampleWorkflow({ repeat_groups: [group], tasks: [task] });
   render(<WorkflowLoopDecisionPrompt detail={detail} task={task} viewer="someone-else" onDecide={vi.fn()} />);

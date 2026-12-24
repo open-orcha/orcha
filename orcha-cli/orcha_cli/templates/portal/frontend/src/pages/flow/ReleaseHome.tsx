@@ -12,7 +12,7 @@ import { useActingAuthority, useSnapshot } from "../../state/SnapshotProvider";
 import { ArrowLeft, ArrowUpRight, ExternalLink, GitBranch, Play, RefreshCw, Settings2, TriangleAlert } from "./icons";
 import { flowApi, PLATFORM_WORD, watchWord, type Compiled, type Inventory, type InventoryPlatform, type Platform } from "./flowApi";
 import { flowHref } from "./Board";
-import { useDebounced } from "./motion";
+import { useDebounced, useStartKey } from "./motion";
 
 const ORDER: Platform[] = ["ios", "android", "web", "api"];
 
@@ -123,6 +123,7 @@ export function ReleaseHome() {
   const [starting, setStarting] = useState(false);
   const seq = useRef(0);
   const readSeq = useRef(0);
+  const startKey = useStartKey();
 
   function read(refresh: boolean) {
     if (!cid) return;
@@ -148,7 +149,7 @@ export function ReleaseHome() {
     flowApi.compile(cid, key, actor, debounced).then((c) => {
       if (mine !== seq.current) return;
       setCompiled(c);
-      if (!roles) setRoles(guessRoles(c.people, actor));
+      if (!roles) setRoles({ ...guessRoles(c.people, actor), ...c.default_roles });
     }).catch((e: Error) => { if (mine === seq.current) setError(e.message); }).finally(() => { if (mine === seq.current) setChecking(false); });
   }, [cid, key, actor, JSON.stringify(debounced), inv?.read_at]);
 
@@ -170,7 +171,8 @@ export function ReleaseHome() {
     if (!ready || !cid) return;
     setStarting(true); setError("");
     try {
-      const d = await flowApi.create(cid, actor, { key, ...input, start: true });
+      const release = { key, ...input, start: true };
+      const d = await flowApi.create(cid, actor, startKey(release), release);
       navigate(flowHref(`/workflows/${encodeURIComponent(d.id)}`, cid), { state: { justStarted: true } });
     } catch (e) { setError((e as Error).message); setStarting(false); }
   }

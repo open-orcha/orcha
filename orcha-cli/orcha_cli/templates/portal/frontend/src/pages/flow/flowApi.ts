@@ -96,6 +96,8 @@ export interface Compiled {
   parameters: TemplateParam[]; roles: TemplateRole[]; values: Record<string, unknown>;
   problems: Problem[]; ready: boolean; template: TemplateSummary;
   people: { id: string; alias: string; kind: "human" | "ai"; role: string | null }[];
+  /** The agents saved with a project's copy. */
+  default_roles?: Record<string, string>;
 }
 
 export interface AddedStep {
@@ -111,8 +113,9 @@ export const flowApi = {
     call<{ templates: TemplateSummary[] }>("GET", `/api/containers/${encodeURIComponent(cid)}/workflow-templates`, actor, undefined, signal),
   compile: (cid: string, key: string, actor: string | null, input: CompileInput, signal?: AbortSignal) =>
     call<Compiled>("POST", `/api/containers/${encodeURIComponent(cid)}/workflow-templates/${encodeURIComponent(key)}/compile`, actor, input, signal),
-  create: (cid: string, actor: string | null, input: CompileInput & { key: string; start: boolean; title?: string }) =>
-    call<FlowDetail>("POST", `/api/containers/${encodeURIComponent(cid)}/workflows/from-template`, actor, { ...input, idempotency_key: newKey() }),
+  /** `idempotencyKey`: the same one for every try with the same form (`useStartKey`), so a lost answer never makes a second release. */
+  create: (cid: string, actor: string | null, idempotencyKey: string, input: CompileInput & { key: string; start: boolean; title?: string }) =>
+    call<FlowDetail>("POST", `/api/containers/${encodeURIComponent(cid)}/workflows/from-template`, actor, { ...input, idempotency_key: idempotencyKey }),
   saveVariant: (cid: string, actor: string | null, body: { from_key: string; key: string; name: string } & Omit<CompileInput, "dry_run">) =>
     call<TemplateSummary>("POST", `/api/containers/${encodeURIComponent(cid)}/workflow-templates`, actor, body),
   importTemplate: (cid: string, actor: string | null, template: unknown) =>
@@ -138,6 +141,9 @@ export const flowApi = {
     call<FlowDetail>("POST", `/api/workflows/${encodeURIComponent(d.id)}/decisions`, actor, { expected_revision: d.revision, idempotency_key: newKey(), reason: "", ...body }),
   simple: (d: FlowDetail, actor: string | null, action: "pause" | "resume" | "cancel") =>
     call<FlowDetail>("POST", `/api/workflows/${encodeURIComponent(d.id)}/${action}`, actor, { expected_revision: d.revision, idempotency_key: newKey(), reason: action === "cancel" ? "Stopped from the run page." : "" }),
+  acceptObjective: (d: FlowDetail, actor: string | null, oid: string, narrative: string) =>
+    call<FlowDetail>("POST", `/api/workflows/${encodeURIComponent(d.id)}/objectives/${encodeURIComponent(oid)}/accept`, actor,
+      { expected_revision: d.revision, idempotency_key: newKey(), reason: "", evidence: { narrative, task_revisions: {}, evidence_sets: [] } }),
   close: (wid: string, actor: string | null, note: string) =>
     call<FlowDetail>("POST", `/api/workflows/${encodeURIComponent(wid)}/close`, actor, { note }),
   snooze: (wid: string, actor: string | null, days = 3) =>
@@ -204,6 +210,9 @@ export interface FlowDetail {
   status: "active" | "paused" | "completed" | "cancelled"; launch_enabled: boolean; revision: number; created_at?: string | null;
   tasks: FlowTask[]; progress: { accepted: number; total: number; percent: number | null };
   completion: { can_finish: boolean; blockers: { code: string; message: string }[] };
+  objectives?: { id: string; title: string; criteria: string; revision: number; accepted_revision?: number | null; evidence_valid?: boolean }[];
+  /** What the person acting may do with the whole workflow, as the server decides it. */
+  available_actions?: { action: string; enabled: boolean; reason?: string | null }[];
   repeat_groups?: { id: string; name: string; member_tasks: string[]; review_task: string; max_rounds: number; current_round: number; state: string }[];
   activity?: { id: string; event: string; actor_alias: string; created_at: string; task_id?: string | null; detail?: Record<string, unknown> }[];
   template?: { key: string; version: number; name: string; params: Record<string, unknown>; removed: string[] } | null;
@@ -213,7 +222,9 @@ export interface FlowDetail {
 
 export interface ProofStep {
   task_id: string; title: string; platform: string | null; scope: "subset" | "full" | null; kind: string | null; status: string; word: string;
-  outcome: string | null; rounds: number; build: StepSpec["build"]; counts: { passed: number; failed: number; blocked: number; skipped: number };
+  outcome: string | null; rounds: number;
+  /** The build QA tested, or the planned one while `build_tested` is false. */
+  build: StepSpec["build"]; build_tested?: boolean; planned_build?: StepSpec["build"]; counts: { passed: number; failed: number; blocked: number; skipped: number };
   failures: { title: string; verdict: string; reason: string; severity?: string; frame_ids?: string[] }[];
   scenarios: { name: string; verdict: string; note?: string | null; frame_ids: string[] }[];
   frames: { id: string; caption: string }[]; request_id: string | null; summary: string | null; dry_run: boolean;
@@ -239,6 +250,14 @@ export function kindOf(t: FlowTask): StepKind {
 }
 
 export type StepState = "waiting" | "ready" | "running" | "review" | "asking" | "done" | "failed" | "skipped";
+
+/** Whether this person may answer the step: its own person or the workflow owner. A loop is the owner's. */
+export function mayAnswer(d: FlowDetail, t: FlowTask, actor: string | null): boolean {
+  return !!actor && (actor === d.owner_human_id || (!t.awaiting_loop_decision && actor === t.step?.person_id));
+}
+
+/** Whether the server lets this person do `action` with the whole workflow. */
+export const mayDo = (d: FlowDetail, action: string) => d.available_actions?.find((a) => a.action === action)?.enabled ?? true;
 
 /** One word for where a step is, from the person's side. */
 export function stateOf(t: FlowTask): StepState {

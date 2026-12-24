@@ -5,6 +5,8 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
+import { newKey } from "./flowApi";
+
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
 function subscribeReduced(cb: () => void): () => void {
@@ -235,6 +237,17 @@ export function useDebounced<T>(value: T, ms: number): T {
     return () => clearTimeout(id);
   }, [value, ms]);
   return v;
+}
+
+/** One idempotency key for one filled-in form: the same content keeps its key, so pressing Start
+ *  again after a lost answer finds the first release instead of making a second one. */
+export function useStartKey(): (content: unknown) => string {
+  const last = useRef<{ sig: string; key: string } | null>(null);
+  return useCallback((content: unknown) => {
+    const sig = JSON.stringify(content);
+    if (last.current?.sig !== sig) last.current = { sig, key: newKey() };
+    return last.current.key;
+  }, []);
 }
 
 /** A polite live region's text: the newest announcement wins. */

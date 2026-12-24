@@ -72,7 +72,7 @@ export function TemplateCard({ t, i, featured, onPick }: { t: TemplateSummary; i
   );
 }
 
-export function Gallery({ templates, onPick, onBlank, onImport }: { templates: TemplateSummary[]; onPick: (key: string) => void; onBlank: () => void; onImport: (json: unknown) => void }) {
+export function Gallery({ templates, onPick, onBlank, onImport }: { templates: TemplateSummary[]; onPick: (key: string) => void; onBlank: () => void; onImport: (json: unknown) => Promise<void> }) {
   const file = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState("");
   const featured = templates.find((t) => t.key === "mobile_app_release");
@@ -94,7 +94,10 @@ export function Gallery({ templates, onPick, onBlank, onImport }: { templates: T
         const f = e.target.files?.[0];
         e.target.value = "";
         if (!f) return;
-        try { setErr(""); onImport(JSON.parse(await f.text())); } catch { setErr("That file isn't a template JSON."); }
+        setErr("");
+        let json: unknown;
+        try { json = JSON.parse(await f.text()); } catch { setErr("That file isn't a template JSON."); return; }
+        try { await onImport(json); } catch (x) { setErr((x as Error).message); }
       }} />
     </div>
   );

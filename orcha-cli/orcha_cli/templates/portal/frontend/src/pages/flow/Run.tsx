@@ -12,7 +12,7 @@ import {
 } from "./icons";
 import {
   clock, elapsed, flowApi, kindOf, stateOf, STATE_WORD, watchWord,
-  type FlowDetail, type FlowTask, type Proof, type ProofStep, type StepState, outcomeWord,
+  type FlowDetail, type FlowTask, type Proof, type ProofStep, type StepState, mayAnswer, mayDo, outcomeWord,
 } from "./flowApi";
 import { notifierState } from "../../lib/notifier";
 import { flowHref } from "./Board";
@@ -44,6 +44,9 @@ function stageState(tasks: FlowTask[]): StepState {
 }
 
 type Snap = ReturnType<typeof useSnapshot>["snap"];
+const nameOf = (snap: Snap, id: string | null | undefined) => snap?.agents.find((a) => a.id === id)?.alias;
+/** Who answers this step, for someone who can't. */
+const answerer = (snap: Snap, d: FlowDetail, t: FlowTask) => nameOf(snap, (!t.awaiting_loop_decision && t.step?.person_id) || d.owner_human_id) ?? "the workflow owner";
 const agentOf = (snap: Snap, t: FlowTask) => snap?.agents.find((a) => t.assignee_ids?.includes(a.id))?.alias;
 
 function resultWords(t: FlowTask, who?: string): string {
@@ -63,12 +66,33 @@ function resultWords(t: FlowTask, who?: string): string {
     const findings = o?.findings?.length ? ` · ${o.findings.length} ${o.findings.length === 1 ? "finding" : "findings"}` : "";
     return o ? `${o.outcome.replace(/_/g, " ")}${o.note ? `: ${o.note}` : ""}${findings}` : "Done";
   }
-  if (st === "asking") return kind === "gate" ? "Your go-ahead, with the proof" : t.awaiting_loop_decision ? "Needs your decision" : "Waiting for you";
+  if (st === "asking") return t.awaiting_loop_decision ? "Needs a decision" : kind === "gate" ? "A go-ahead, with the proof" : "Waiting for an answer";
   if (st === "running") return kind === "watch" ? "Watching" : kind === "qa" ? "QA is checking" : "Working";
   if (st === "review") return "Finished. Waiting for your review";
   if (st === "ready") return `Ready. Waiting for ${who || "its agent"} to pick it up`;
   if (st === "waiting") return t.blockers.find((b) => b.code === "gate_required")?.message ?? (t.blockers.find((b) => b.code === "prerequisites")?.message ?? "Not yet");
   return STATE_WORD[st];
+}
+
+/** The proof pack of a run (or of one gate). A failed read is said and tried again: Go waits for it. */
+function useProof(d: FlowDetail | null, actor: string | null, gate: string | null) {
+  const [proof, setProof] = useState<Proof | null>(null);
+  const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
+  const wid = d?.id;
+  useEffect(() => {
+    if (!wid) return;
+    const ctrl = new AbortController();
+    let again: ReturnType<typeof setTimeout> | undefined;
+    flowApi.proof(wid, actor, gate, ctrl.signal).then((p) => { if (!ctrl.signal.aborted) { setProof(p); setError(""); } }).catch((e: Error) => {
+      if (ctrl.signal.aborted) return;
+      setProof(null); // never leave an older proof beside a Go it does not belong to
+      setError(e.message);
+      again = setTimeout(() => setTries((n) => n + 1), 5000);
+    });
+    return () => { ctrl.abort(); clearTimeout(again); };
+  }, [wid, d?.revision, gate, actor, tries]);
+  return { proof, error, retry: () => setTries((n) => n + 1) };
 }
 
 /* ---- the gate: proof pack + Go / No-go / Send back -------------------------------------- */
@@ -125,7 +149,7 @@ export function ProofPack({ proof, onFrame }: { proof: Proof; onFrame: (id: stri
               </div>
               {(full ?? p.steps[0])?.build ? (() => {
                 const b = (full ?? p.steps[0])!.build!;
-                return <span className="fl-muted" style={{ fontSize: 12 }}>Build under test: <span className="fl-mono">{[b.type, b.version && `v${b.version}`, b.build && `(${b.build})`, b.commit?.slice(0, 8), b.env].filter(Boolean).join(" · ")}</span></span>;
+                return <span className="fl-muted" style={{ fontSize: 12 }}>{(full ?? p.steps[0])!.build_tested ? "Build QA tested" : "Planned build (QA has not named the one it tested)"}: <span className="fl-mono">{[b.type, b.version && `v${b.version}`, b.build && `(${b.build})`, b.commit?.slice(0, 8), b.env].filter(Boolean).join(" · ")}</span></span>;
               })() : null}
               {p.coverage ? (
                 <div className="fl-meter" data-warn={p.coverage.warn} title={`${p.coverage.validated} validated scenarios; warns below ${p.coverage.threshold}`}>
@@ -180,7 +204,9 @@ export function ProofPack({ proof, onFrame }: { proof: Proof; onFrame: (id: stri
 }
 
 function GateCard({ d, t, actor, onDone, onFrame, after }: { d: FlowDetail; t: FlowTask; actor: string | null; onDone: (d: FlowDetail, words: string, answer: GateAnswerData) => void; onFrame: (id: string) => void; after: FlowTask[] }) {
-  const [proof, setProof] = useState<Proof | null>(null);
+  const { proof, error: proofError, retry } = useProof(d, actor, t.id);
+  const { snap } = useSnapshot();
+  const mine = mayAnswer(d, t, actor);
   const [mode, setMode] = useState<"pick" | "no_go" | "send_back">("pick");
   const [reason, setReason] = useState("");
   const [target, setTarget] = useState("");
@@ -188,11 +214,6 @@ function GateCard({ d, t, actor, onDone, onFrame, after }: { d: FlowDetail; t: F
   const [error, setError] = useState("");
   const [decided, setDecided] = useState<{ choice: string; words: string } | null>(null);
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    flowApi.proof(d.id, actor, t.id, ctrl.signal).then(setProof).catch(() => {});
-    return () => ctrl.abort();
-  }, [d.id, d.revision, t.id, actor]);
   useEffect(() => { ref.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }, []);
   const choices = t.step?.gate?.choices ?? ["go", "no_go", "send_back"];
   const loop = d.repeat_groups?.find((g) => g.review_task === t.id);
@@ -236,9 +257,11 @@ function GateCard({ d, t, actor, onDone, onFrame, after }: { d: FlowDetail; t: F
         </div>
       </div>
       {where ? <div className="fl-route" aria-label={`Go sends this to ${where}`}><span className="fl-chip" data-tone="muted">Embodent</span><span className="fl-routeline" aria-hidden="true" /><span className="fl-chip" data-tone="warn"><ArrowUpRight size={11} />{where}</span></div> : null}
-      {proof ? <ProofPack proof={proof} onFrame={onFrame} /> : <p className="fl-muted">Assembling the proof…</p>}
+      {proof ? <ProofPack proof={proof} onFrame={onFrame} /> : proofError
+        ? <p className="fl-problem" role="alert"><TriangleAlert size={13} aria-hidden="true" />Couldn't read the proof: {proofError} Trying again. <button type="button" className="fl-btn" onClick={retry}><RefreshCw size={13} />Read it now</button></p>
+        : <p className="fl-muted">Assembling the proof…</p>}
       <div className="fl-gate-decide">
-        {mode !== "pick" ? (
+        {!mine ? <p className="fl-muted" data-not-yours>Only {answerer(snap, d, t)} can answer this.</p> : mode !== "pick" ? (
           <>
             {mode === "send_back" ? (
               <div className="fl-field">
@@ -296,6 +319,12 @@ function PersonCard({ d, t, actor, onDone }: { d: FlowDetail; t: FlowTask; actor
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const loop = t.awaiting_loop_decision;
+  const { snap } = useSnapshot();
+  const mine = mayAnswer(d, t, actor);
+  // At a round limit or a stall the server takes no outcome, only what happens to the loop. A gate
+  // is never "accepted as it is": its Send back would pass as a Go.
+  const outOfRounds = loop === "limit_reached" || loop === "stalled";
+  const asIs = outOfRounds && kindOf(t) !== "gate" ? [{ key: "__accept", word: "accept as it is" }] : [];
   const settle = !loop && kindOf(t) === "watch" && !!t.watch?.needs_owner;
   const stateFor = (outcome: string) => Object.entries(t.step?.watch?.state_map ?? {}).find(([, o]) => o === outcome)?.[0];
   const ranked = (names: string[]) => [...names].sort((a, b) => (a === "resubmit" ? -1 : b === "resubmit" ? 1 : 0));
@@ -303,21 +332,23 @@ function PersonCard({ d, t, actor, onDone }: { d: FlowDetail; t: FlowTask; actor
     ? (t.watch?.outcomes ?? []).filter((o) => stateFor(o))
       .sort((a, b) => Number(t.outcomes.find((o) => o.name === b)?.kind === "success") - Number(t.outcomes.find((o) => o.name === a)?.kind === "success"))
       .map((o) => ({ key: o, word: outcomeWord(o) }))
+    : outOfRounds ? [loop === "stalled" ? { key: "__resume", word: "run it again" } : { key: "__raise", word: "one more round" }, ...asIs]
     : loop
       ? ranked(t.outcomes.filter((o) => t.routes.find((r) => r.outcome === o.name)?.destination !== "ask_owner").map((o) => o.name))
         .map((name) => ({ key: name, word: kindOf(t) === "watch" ? outcomeWord(name) : name.replace(/_/g, " ") }))
-      : t.outcomes.map((o) => ({ key: o.name, word: o.name.replace(/_/g, " ") }));
+      : t.outcomes.length ? t.outcomes.map((o) => ({ key: o.name, word: o.name.replace(/_/g, " ") })) : [{ key: "__done", word: "done" }];
   const resubmits = t.outcomes.some((o) => o.name === "resubmit");
   const title = settle ? `${t.title}: only you can confirm this`
     : loop === "ask_owner"
       ? `${t.title}: ${t.reported_outcome?.outcome?.replace(/_/g, " ") ?? "needs you"}`
-      : loop === "limit_reached" ? `${t.title}: the loop ran out of rounds` : loop ? `${t.title} needs a decision` : t.title;
+      : loop === "limit_reached" ? `${t.title}: the loop ran out of rounds` : loop === "stalled" ? `${t.title}: the loop goes round in circles` : loop ? `${t.title} needs a decision` : t.title;
   const why = settle ? t.watch!.needs_owner!
     : loop === "ask_owner" ? (kindOf(t) === "watch"
       ? resubmits ? "App Review said no. Fix and resubmit goes back through a fix, a new build, QA and your go-ahead before anything is sent again."
         : "The store said no. Say what happened, or stop the release."
       : "The step asked you what happens next.")
-    : loop === "limit_reached" ? "Raise the limit for one more round, accept it as it is, or stop." : t.description ?? t.definition_of_done;
+    : loop === "limit_reached" ? `Allow one more round, ${asIs.length ? "accept it as it is, " : ""}or stop.`
+    : loop === "stalled" ? `The same findings came back and the work did not change. Say what to do differently and run it again, ${asIs.length ? "accept it as it is, " : ""}or stop.` : t.description ?? t.definition_of_done;
   async function go(key: string) {
     setBusy(key); setError("");
     try {
@@ -325,10 +356,11 @@ function PersonCard({ d, t, actor, onDone }: { d: FlowDetail; t: FlowTask; actor
       if (loop) {
         if (key === "__stop") out = await flowApi.loopDecision(d, actor, { kind: "stop", task_id: t.id, note });
         else if (key === "__raise") out = await flowApi.loopDecision(d, actor, { kind: "raise_limit", task_id: t.id, new_max_rounds: (d.repeat_groups?.find((g) => g.review_task === t.id)?.max_rounds ?? 1) + 1, note });
+        else if (key === "__resume") out = await flowApi.loopDecision(d, actor, { kind: "resume_stalled", task_id: t.id, note });
         else if (key === "__accept") out = await flowApi.loopDecision(d, actor, { kind: "accept_override", task_id: t.id, note: note || "Accepted as it is." });
         else out = await flowApi.loopDecision(d, actor, { kind: "pick_outcome", task_id: t.id, outcome: key, note });
       } else if (settle) out = await flowApi.resolve(d.id, t.id, actor, stateFor(key)!);
-      else out = await flowApi.decide(d.id, t.id, actor, { outcome: key, reason: note || undefined });
+      else out = await flowApi.decide(d.id, t.id, actor, { outcome: key === "__done" ? undefined : key, reason: note || undefined });
       onDone(out, `${t.title}: ${key.replace(/^__/, "").replace(/_/g, " ")}.`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   }
@@ -339,17 +371,15 @@ function PersonCard({ d, t, actor, onDone }: { d: FlowDetail; t: FlowTask; actor
         <div style={{ flex: 1, minWidth: 0 }}><h2 id={`p-${t.id}`}>{title}</h2><p>{why}</p></div>
       </div>
       {kindOf(t) === "watch" && t.watch ? <WatchLine t={t} /> : null}
-      {settle ? null : <textarea className="fl-textarea" placeholder="A note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />}
-      <div className="fl-gate-buttons">
+      {settle || !mine ? null : <textarea className="fl-textarea" placeholder="A note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />}
+      {!mine ? <p className="fl-muted" data-not-yours>Only {answerer(snap, d, t)} can answer this.</p> : <div className="fl-gate-buttons">
         {choices.map((c, i) => (
           <button key={c.key} type="button" className="fl-btn" data-variant={i === 0 ? "primary" : undefined} data-size="lg" disabled={!!busy} onClick={() => go(c.key)} data-outcome={c.key}>
             {i === 0 ? <Check size={15} /> : null}{busy === c.key ? "Saving…" : c.word.charAt(0).toUpperCase() + c.word.slice(1)}
           </button>
         ))}
-        {loop === "limit_reached" ? <><button type="button" className="fl-btn" data-size="lg" onClick={() => go("__raise")} disabled={!!busy}>One more round</button>
-          <button type="button" className="fl-btn" data-size="lg" onClick={() => go("__accept")} disabled={!!busy}>Accept as it is</button></> : null}
         {loop ? <button type="button" className="fl-btn" data-variant="danger" data-size="lg" onClick={() => go("__stop")} disabled={!!busy}><Square size={14} />Stop here</button> : null}
-      </div>
+      </div>}
       {error ? <p className="fl-problem" role="alert">{error}</p> : null}
     </section>
   );
@@ -427,7 +457,7 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
       <span className="fl-scard-side">
         {loop && (loop.current_round ?? 0) > 1 ? <span className="fl-chip" data-tone="warn">Round {loop.current_round} of {loop.max_rounds}</span> : null}
         <KindChip kind={kind} outward={t.step?.irreversible ? t.step?.outward : null} />
-        <StateChip state={st} />
+        <StateChip state={st} word={st === "asking" && !mayAnswer(d, t, actor) ? `Waiting for ${answerer(snap, d, t)}` : undefined} />
         <button type="button" className="fl-btn" data-variant="ghost" style={{ minHeight: 28, padding: "0 6px" }} aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${t.title}`} onClick={onOpen}>
           <ChevronDown size={14} style={{ transform: open ? "rotate(180deg)" : undefined, transition: "transform 200ms ease" }} />
         </button>
@@ -443,7 +473,7 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
             ) : null}
             <Rounds t={t} />
             <p className="fl-muted">Done when: {t.definition_of_done}</p>
-            {t.step?.build ? <p className="fl-mono fl-muted">Build: {[t.step.build.type, t.step.build.version, t.step.build.build, t.step.build.env].filter(Boolean).join(" · ")}</p> : null}
+            {t.step?.build ? <p className="fl-mono fl-muted">Planned build: {[t.step.build.type, t.step.build.version, t.step.build.build, t.step.build.env].filter(Boolean).join(" · ")}</p> : null}
             {t.step?.secrets?.length ? <p className="fl-muted">Uses secrets by name only: {t.step.secrets.join(", ")}</p> : null}
           </div>
           <div>
@@ -468,7 +498,7 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
           <div>
             <h4>Actions</h4>
             <div className="fl-detail-actions">
-              {kind === "watch" && t.status === "ready" ? <>
+              {kind === "watch" && t.status === "ready" && mayAnswer(d, t, actor) ? <>
                 <button type="button" className="fl-btn" disabled={!!busy} onClick={() => run("check", async () => (await flowApi.checkNow(d.id, t.id, actor)).workflow)}><RefreshCw size={13} />{busy === "check" ? "Reading…" : "Check now"}</button>
                 {watchStates.map((s) => <button key={s} type="button" className="fl-btn" data-variant="ghost" disabled={!!busy} onClick={() => run(s, () => flowApi.resolve(d.id, t.id, actor, s))}>I see it's {s.replace(/_/g, " ")}</button>)}
               </> : null}
@@ -482,7 +512,58 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
   );
 }
 
+/* ---- closing: the objectives are the owner's to accept ----------------------------------- */
+
+function CloseCard({ d, actor, busy, act }: { d: FlowDetail; actor: string | null; busy: string; act: (label: string, fn: () => Promise<FlowDetail>) => void }) {
+  const [note, setNote] = useState("");
+  const { snap } = useSnapshot();
+  const mine = !!actor && actor === d.owner_human_id;
+  const open = (d.objectives ?? []).filter((o) => o.accepted_revision !== o.revision || o.evidence_valid === false);
+  // Closing accepts the goal itself; an open objective is listed with its own button.
+  const others = d.completion.blockers.filter((b) => b.code !== "goal_unaccepted" && !(b.code === "objectives_unaccepted" && open.length));
+  return (
+    <section className="fl-gate" data-decided="go" aria-label="Close the release">
+      <div className="fl-gate-head"><span className="fl-ask-node" aria-hidden="true" style={{ borderColor: "var(--v2-ok)", color: "var(--v2-ok)" }}><Check size={16} /></span>
+        <div><h2>Every step is done</h2><p>{open.length ? `First say that ${open.length === 1 ? "this objective is" : "these objectives are"} met. Then close it.` : "Close it to record the release in the history. The proof stays on this page."}</p></div></div>
+      {open.length ? (
+        <ul className="fl-fails" aria-label="Open objectives">
+          {open.map((o) => (
+            <li key={o.id} className="fl-fail" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <span><b>{o.title}</b><p>{o.criteria}</p></span>
+              {mine ? <button type="button" className="fl-btn" disabled={!!busy} aria-label={`${o.title} is met`} data-objective={o.id}
+                onClick={() => act(o.id, () => flowApi.acceptObjective(d, actor, o.id, note.trim() || "Accepted on the run page after every step was done."))}><Check size={13} />{busy === o.id ? "Saving…" : "It's met"}</button> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {others.map((b) => <p key={b.code} className="fl-problem" data-tone="warn"><TriangleAlert size={13} aria-hidden="true" />{b.message}</p>)}
+      {mine ? <>
+        <textarea className="fl-textarea" placeholder="A closing note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Closing note" />
+        <div className="fl-gate-buttons"><button type="button" className="fl-btn" data-variant="go" data-size="lg" disabled={!!busy || !!open.length || !!others.length} onClick={() => act("close", () => flowApi.close(d.id, actor, note))} data-close><Check size={15} />{busy === "close" ? "Closing…" : "Close the release"}</button></div>
+      </> : <p className="fl-muted" data-not-yours>Only {nameOf(snap, d.owner_human_id) ?? "the workflow owner"} can close it.</p>}
+    </section>
+  );
+}
+
+function Lightbox({ id, onClose }: { id: string; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    close.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+  return (
+    <div className="fl-lightbox" role="dialog" aria-modal="true" aria-label="Screenshot" onClick={onClose}
+      onKeyDown={(e) => { if (e.key === "Escape") onClose(); else if (e.key === "Tab") e.preventDefault(); /* one button: focus stays on it */ }}>
+      <img src={frameUrl(id)} alt="Screenshot from the QA run" />
+      <button ref={close} type="button" className="fl-btn fl-lightbox-close" onClick={onClose} aria-label="Close the screenshot"><X size={16} /></button>
+    </div>
+  );
+}
+
 /* ---- the page --------------------------------------------------------------------------- */
+
+const READ_LIMIT_MS = 30_000;
 
 export function Run() {
   const { cid, bump, snap } = useSnapshot();
@@ -493,15 +574,15 @@ export function Run() {
   const wid = workflowId ?? decodeURIComponent(location.pathname.slice("/workflows/".length));
   const navigate = useNavigate();
   const [d, setD] = useState<FlowDetail | null>(null);
-  const [proof, setProof] = useState<Proof | null>(null);
-  const [error, setError] = useState("");
+  const { proof } = useProof(d, actor, null);
+  const [error, setError] = useState(""); // what a button was refused: stays until the next action
+  const [readError, setReadError] = useState("");
   // The task page links to one step (#workflow-task-<id>, as on the classic page): open it here too.
   const linked = location.hash.startsWith("#workflow-task-") ? decodeURIComponent(location.hash.slice("#workflow-task-".length)) : null;
   const [open, setOpen] = useState<string | null>(linked);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const [busy, setBusy] = useState("");
-  const [closeNote, setCloseNote] = useState("");
   const [answer, setAnswer] = useState<GateAnswerData | null>(null);
   useEffect(() => {
     if (!answer) return;
@@ -512,27 +593,38 @@ export function Run() {
   const seq = useRef(0);
   const now = useNow(1000, d?.status === "active");
 
-  const load = useCallback(() => {
-    const mine = ++seq.current;
+  // One read at a time: a slow answer is used, never thrown away for the next read.
+  const reading = useRef<AbortController | null>(null);
+  const again = useRef(false);
+  const load = useCallback((must = false) => {
+    if (reading.current) { again.current ||= must; return; }
     const ctrl = new AbortController();
+    reading.current = ctrl;
+    const mine = ++seq.current;
+    const limit = setTimeout(() => ctrl.abort(), READ_LIMIT_MS);
     flowApi.detail(wid, actor, ctrl.signal)
-      .then((x) => { if (mine === seq.current) { setD(x); setError(""); } })
-      .catch((e: Error) => { if (e.name !== "AbortError" && mine === seq.current) setError(e.message); });
-    return () => ctrl.abort();
+      .then((x) => { if (mine === seq.current) { setD(x); setReadError(""); } })
+      .catch((e: Error) => { if (mine === seq.current) setReadError(e.name === "AbortError" ? "The server takes too long to answer. Trying again." : e.message); })
+      .finally(() => {
+        clearTimeout(limit);
+        if (reading.current !== ctrl) return; // the page moved on
+        reading.current = null;
+        if (again.current) { again.current = false; load(); }
+      });
   }, [wid, actor]);
+  /** What an action answered is newer than any read under way. */
+  const put = useCallback((x: FlowDetail) => { seq.current++; setD(x); }, []);
 
-  useEffect(() => load(), [load, bump]);
+  useEffect(() => {
+    load();
+    return () => { seq.current++; again.current = false; reading.current?.abort(); reading.current = null; };
+  }, [load]);
+  useEffect(() => { load(true); }, [bump]);
   useEffect(() => {
     if (!d || d.status !== "active" || !d.launch_enabled) return;
     const id = setInterval(load, 2000);
     return () => clearInterval(id);
   }, [d?.status, d?.launch_enabled, load]);
-  useEffect(() => {
-    if (!d) return;
-    const ctrl = new AbortController();
-    flowApi.proof(d.id, actor, null, ctrl.signal).then(setProof).catch(() => {});
-    return () => ctrl.abort();
-  }, [d?.id, d?.revision, actor]);
 
   const loaded = !!d;
   useEffect(() => {
@@ -565,7 +657,7 @@ export function Run() {
   const justStarted = (location.state as { justStarted?: boolean } | null)?.justStarted;
   const notice = (location.state as { notice?: string } | null)?.notice;
 
-  if (error && !d) return <div className="fl-wrap"><p className="fl-problem" role="alert">{error}</p><Link className="fl-btn" to={flowHref("/workflows", cid)}>All workflows</Link></div>;
+  if (readError && !d) return <div className="fl-wrap"><p className="fl-problem" role="alert">{readError}</p><Link className="fl-btn" to={flowHref("/workflows", cid)}>All workflows</Link></div>;
   if (!d) return <div className="fl-wrap"><p className="fl-muted" aria-busy="true">Loading…</p></div>;
 
   const live = d.tasks.filter((t) => stateOf(t) !== "skipped");
@@ -597,6 +689,7 @@ export function Run() {
     { key: "__end", title: over ? "Landed" : "Live", state: over ? "landed" as const : "waiting" as const, outward: false, count: "" },
   ];
   const outcome = d.status === "completed" ? "Finished. Every step that ran is done." : d.status === "cancelled" ? "Stopped." : !d.launch_enabled ? "A draft: nothing runs until you start it."
+    : asking.length && !mayAnswer(d, gates[0] ?? people[0], actor) ? `${(gates[0] ?? people[0]).title} waits for ${answerer(snap, d, gates[0] ?? people[0])}.`
     : gates.length ? `${gates[0].title}: the proof is ready for your decision.` : people.length ? `${people[0].title} needs you.` : review ? `${review.title} is finished and waits for your review.` : settled ? "Every step is done. Close it to record the release."
     : running ? `${running.title}: ${resultWords(running).replace(/\.+$/, "")}.`
     : ready ? `${ready.title}: ${resultWords(ready, agentOf(snap, ready)).replace(/\.+$/, "")}.` : "Waiting for the next step.";
@@ -613,12 +706,13 @@ export function Run() {
     }
     return out.filter((t) => kindOf(t) !== "gate");
   };
+  const owns = !!actor && actor === d.owner_human_id;
   const proofOf = (t: FlowTask) => proof?.platforms.flatMap((p) => p.steps).find((s) => s.task_id === t.id);
-  const saved = (x: FlowDetail, words?: string) => { setD(x); if (words) say(words); };
+  const saved = (x: FlowDetail, words?: string) => { put(x); if (words) say(words); };
 
   async function act(label: string, fn: () => Promise<FlowDetail>) {
     setBusy(label); setError("");
-    try { setD(await fn()); } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
+    try { put(await fn()); } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   }
 
   return (
@@ -643,11 +737,11 @@ export function Run() {
           </div>
           <div className="fl-stage-actions">
             <button type="button" className="fl-btn" data-variant="ghost" onClick={() => { void navigator.clipboard?.writeText(window.location.href); say("Link copied."); }} aria-label="Copy link"><Copy size={14} /></button>
-            {!d.launch_enabled && d.status === "active" ? <button type="button" className="fl-btn" data-variant="primary" disabled={!!busy} onClick={() => act("start", () => flowApi.launch(d, actor))}><Play size={14} />Start</button> : null}
-            {d.status === "active" && d.launch_enabled ? <button type="button" className="fl-btn" disabled={!!busy} onClick={() => act("pause", () => flowApi.simple(d, actor, "pause"))}><Pause size={14} />Pause</button> : null}
-            {d.status === "paused" ? <button type="button" className="fl-btn" data-variant="primary" disabled={!!busy} onClick={() => act("resume", () => flowApi.simple(d, actor, "resume"))}><Play size={14} />Resume</button> : null}
-            {d.stalled ? <button type="button" className="fl-btn" disabled={!!busy} onClick={() => act("snooze", () => flowApi.snooze(d.id, actor, 3))}>Snooze 3 days</button> : null}
-            {(d.status === "active" || d.status === "paused") ? (confirmStop
+            {!d.launch_enabled && d.status === "active" && owns ? <button type="button" className="fl-btn" data-variant="primary" disabled={!!busy} onClick={() => act("start", () => flowApi.launch(d, actor))}><Play size={14} />Start</button> : null}
+            {d.status === "active" && d.launch_enabled && mayDo(d, "pause") ? <button type="button" className="fl-btn" disabled={!!busy} onClick={() => act("pause", () => flowApi.simple(d, actor, "pause"))}><Pause size={14} />Pause</button> : null}
+            {d.status === "paused" && mayDo(d, "resume") ? <button type="button" className="fl-btn" data-variant="primary" disabled={!!busy} onClick={() => act("resume", () => flowApi.simple(d, actor, "resume"))}><Play size={14} />Resume</button> : null}
+            {d.stalled && mayDo(d, "transfer_owner") ? <button type="button" className="fl-btn" disabled={!!busy} onClick={() => act("snooze", () => flowApi.snooze(d.id, actor, 3))}>Snooze 3 days</button> : null}
+            {(d.status === "active" || d.status === "paused") && mayDo(d, "cancel") ? (confirmStop
               ? <><button type="button" className="fl-btn" data-variant="danger" disabled={!!busy} onClick={() => act("stop", () => flowApi.simple(d, actor, "cancel")).then(() => setConfirmStop(false))}>Stop the run</button>
                 <button type="button" className="fl-btn" data-variant="ghost" onClick={() => setConfirmStop(false)}>Keep it</button></>
               : <button type="button" className="fl-btn" data-variant="ghost" onClick={() => setConfirmStop(true)}><Square size={13} />Stop</button>) : null}
@@ -656,17 +750,13 @@ export function Run() {
         </div>
         <Circuit stages={circuit} pulse={pulse} asking={tone === "asking"} />
       </section>
-      {error ? <p className="fl-problem" role="alert">{error}</p> : null}
+      {error ? <p className="fl-problem" role="alert"><span>{error}</span><button type="button" className="fl-btn" data-variant="ghost" style={{ minHeight: 24, padding: "0 6px" }} onClick={() => setError("")} aria-label="Hide this message"><X size={13} /></button></p> : null}
+      {readError ? <p className="fl-problem" data-tone="warn" role="status">This page is not up to date: {readError}</p> : null}
       {answer && !gates.length ? <GateAnswer key={answer.key} a={answer} /> : null}
       {gates.map((g) => <GateCard key={`${g.id}:${g.work_revision}`} d={d} t={g} actor={actor} after={afterGate(g)} onFrame={setLightbox} onDone={(x, w, a) => { setAnswer(a); saved(x, w); }} />)}
       {people.map((p) => <PersonCard key={`${p.id}:${p.work_revision}:${p.awaiting_loop_decision ?? ""}`} d={d} t={p} actor={actor} onDone={saved} />)}
       {settled ? (
-        <section className="fl-gate" data-decided="go" aria-label="Close the release">
-          <div className="fl-gate-head"><span className="fl-ask-node" aria-hidden="true" style={{ borderColor: "var(--v2-ok)", color: "var(--v2-ok)" }}><Check size={16} /></span>
-            <div><h2>Every step is done</h2><p>Close it to record the release in the history. The proof stays on this page.</p></div></div>
-          <textarea className="fl-textarea" placeholder="A closing note (optional)" value={closeNote} onChange={(e) => setCloseNote(e.target.value)} aria-label="Closing note" />
-          <div className="fl-gate-buttons"><button type="button" className="fl-btn" data-variant="go" data-size="lg" disabled={!!busy} onClick={() => act("close", () => flowApi.close(d.id, actor, closeNote))} data-close><Check size={15} />{busy === "close" ? "Closing…" : "Close the release"}</button></div>
-        </section>
+        <CloseCard d={d} actor={actor} busy={busy} act={act} />
       ) : null}
       <section aria-label="Steps" className="fl-run">
         {stages.map((s, si) => {
@@ -697,9 +787,7 @@ export function Run() {
         </section>
       ) : null}
       {lightbox ? (
-        <div className="fl-lightbox" role="dialog" aria-modal="true" aria-label="Screenshot" onClick={() => setLightbox(null)} onKeyDown={(e) => { if (e.key === "Escape") setLightbox(null); }} tabIndex={-1}>
-          <img src={frameUrl(lightbox)} alt="Screenshot from the QA run" />
-        </div>
+        <Lightbox id={lightbox} onClose={() => setLightbox(null)} />
       ) : null}
       <p className="fl-sr" aria-live="polite">{said}</p>
     </div>
