@@ -47,7 +47,7 @@ struct WorkflowPageSheet: View {
 struct WorkflowTaskActionSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
-    let sheet: WorkflowTaskActionModel
+    let sheet: WorkflowActionModel
 
     var body: some View {
         NavigationStack {
@@ -145,15 +145,18 @@ private struct WorkflowActionForm: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LSpace.m) {
+                if !sheet.titleInBar { line(sheet.title, .headline, p.text).accessibilityAddTraits(.isHeader) }
                 line(sheet.about, .body, p.text2)
                 if let menu = sheet as? WorkflowMenuActionModel {
                     WorkflowMenuFields(sheet: menu)
                 } else if let task = sheet as? WorkflowTaskActionModel {
                     WorkflowTaskFields(sheet: task)
+                } else if let review = sheet as? WorkflowResultReviewModel {
+                    WorkflowReviewFields(sheet: review)
                 }
                 VStack(alignment: .leading, spacing: LSpace.xs) {
                     Button { Task { await sheet.check() } } label: {
-                        WorkflowButtonLabel(sheet.checking ? "Checking…" : "Check")
+                        WorkflowButtonLabel(sheet.checking ? "Checking…" : sheet.checkLabel)
                     }
                     .buttonStyle(LButtonStyle(outlineWhenOff: true))
                     .disabled(!sheet.canCheck)
@@ -162,7 +165,7 @@ private struct WorkflowActionForm: View {
                 }
                 WorkflowSaveNotice(saves: sheet.page.saves)
                 VStack(alignment: .leading, spacing: LSpace.xs) {
-                    Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.title) }
+                    Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.confirmLabel) }
                         .buttonStyle(LButtonStyle(kind: sheet.danger ? .danger : .primary, outlineWhenOff: true))
                         .disabled(!sheet.canConfirm)
                     if let hint = sheet.hint { line(hint, .meta, p.muted) }
@@ -171,7 +174,7 @@ private struct WorkflowActionForm: View {
             .padding(LSpace.l)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(sheet.title)
+        .navigationTitle(sheet.titleInBar ? sheet.title : "")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { sheet.close() } label: { Text("Close").foregroundStyle(sheet.locked ? p.muted : p.accent) }
@@ -184,7 +187,7 @@ private struct WorkflowActionForm: View {
         }
         .alert(sheet.title, isPresented: $asksAgain) {
             Button("Keep", role: .cancel) {}
-            Button(sheet.title, role: .destructive) { confirm() }
+            Button(sheet.confirmLabel, role: .destructive) { confirm() }
         } message: {
             Text("This cannot be undone from the phone. \(sheet.about)")
         }

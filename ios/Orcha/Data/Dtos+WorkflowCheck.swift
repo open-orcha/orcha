@@ -76,6 +76,34 @@ struct WorkflowWorkerToStopDto: Decodable, Equatable, Sendable {
     var name: String?
 }
 
+/// `POST /api/tasks/{tid}/outcome/preview`: where an outcome of a step leads.
+struct WorkflowRoutingPreviewDto: Decodable, Equatable, Sendable {
+    var outcome = ""
+    var message = ""
+    var roundsRemaining: Int?
+    /// The tasks that run again, and the ones whose results do not count any more.
+    var repeats: [String] = []
+    var stale: [String] = []
+    /// "limit": the round limit does not allow another round.
+    var blockedBy: String?
+
+    enum CodingKeys: String, CodingKey {
+        case outcome, message, repeats, stale
+        case roundsRemaining = "rounds_remaining"
+        case blockedBy = "blocked_by"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        outcome = try c.value(.outcome, or: "")
+        message = try c.value(.message, or: "")
+        roundsRemaining = try c.decodeIfPresent(Int.self, forKey: .roundsRemaining)
+        repeats = try c.value(.repeats, or: [])
+        stale = try c.value(.stale, or: [])
+        blockedBy = try c.decodeIfPresent(String.self, forKey: .blockedBy)
+    }
+}
+
 /// Can the workflow be hidden or restored now, and what is in the way.
 struct WorkflowVisibilityDto: Decodable, Equatable, Sendable {
     var revision = 0

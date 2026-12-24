@@ -9,6 +9,8 @@ struct WorkflowPageView: View {
     @State private var page: WorkflowPageModel
     /// The Route part opens on the list each time.
     @State private var showsGraph = false
+    /// The plan that the person answers.
+    @State private var plan: TaskDto?
 
     init(page: WorkflowPageModel) {
         _page = State(initialValue: page)
@@ -17,6 +19,7 @@ struct WorkflowPageView: View {
     var body: some View {
         List {
             if let w = page.detail {
+                let inputs = WorkflowUx.inputItems(w, tasks: model.snapshot?.tasks ?? [])
                 Group {
                     WorkflowHeader(page: page, workflow: w, ownerName: name(w.ownerHumanId))
                     if page.stale {
@@ -26,15 +29,27 @@ struct WorkflowPageView: View {
                         Banner(kind: .info, text: reason)
                     }
                     if page.saves.operation != nil { WorkflowSaveNotice(saves: page.saves) }
-                    LSegmented(WorkflowPagePart.allCases.map { ($0, $0.label(w)) },
-                               selection: Binding(get: { page.part }, set: { showsGraph = false; page.choose($0) }))
+                    // With the list open it stays after the last item: its button is the way back.
+                    if !inputs.isEmpty || page.showsInput {
+                        Banner(kind: .info, text: WorkflowUx.inputTitle(inputs.count), action: page.showsInput ? "Close" : "View") {
+                            page.showsInput.toggle()
+                        }
+                    }
+                    if !page.showsInput {
+                        LSegmented(WorkflowPagePart.allCases.map { ($0, $0.label(w)) },
+                                   selection: Binding(get: { page.part }, set: { showsGraph = false; page.choose($0) }))
+                    }
                 }
                 .workflowRow()
-                switch page.part {
-                case .tasks: tasks(w)
-                case .route: WorkflowRoutePart(workflow: w, showsGraph: $showsGraph) { page.openTask = $0 }
-                case .review: WorkflowReviewPart(workflow: w)
-                case .activity: WorkflowActivityPart(page: page, workflow: w)
+                if page.showsInput {
+                    WorkflowInputList(items: inputs, open: open)
+                } else {
+                    switch page.part {
+                    case .tasks: tasks(w)
+                    case .route: WorkflowRoutePart(workflow: w, showsGraph: $showsGraph) { page.openTask = $0 }
+                    case .review: WorkflowReviewPart(workflow: w)
+                    case .activity: WorkflowActivityPart(page: page, workflow: w)
+                    }
                 }
             } else if let error = page.error {
                 LEmptyState(icon: "wifi.slash", title: "Can't load this workflow", message: error,
@@ -49,7 +64,7 @@ struct WorkflowPageView: View {
         .environment(\.defaultMinListRowHeight, 1)
         .background(p.bg)
         .refreshable { await page.refresh() }
-        .workflowNotice(page.saves, shown: isOnTop && page.sheet == nil && !page.showsTask)
+        .workflowNotice(page.saves, shown: isOnTop && page.sheet == nil && plan == nil && !page.showsTask)
         .navigationTitle(page.detail?.title ?? "Workflow")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -67,12 +82,23 @@ struct WorkflowPageView: View {
         .sheet(isPresented: Binding(get: { page.sheet != nil }, set: { if !$0 { page.sheet = nil } })) {
             WorkflowPageSheet(page: page)
         }
+        .sheet(item: $plan) { PlanApprovalSheet(task: $0, page: page) }
         .onChange(of: page.stale) { _, stale in
             if stale { AccessibilityNotification.Announcement(WorkflowUx.staleText).post() }
         }
     }
 
     private func name(_ id: String?) -> String? { model.snapshot?.agents.first { $0.id == id }?.alias }
+
+    private func open(_ item: WorkflowUx.InputItem) {
+        switch item.kind {
+        case .finished: page.review(item.taskId)
+        case .plan:
+            plan = model.snapshot?.tasks.first { $0.id == item.taskId }
+            // The task page has the same plan.
+            if plan == nil { model.workflowsPath.append(.task(item.taskId)) }
+        }
+    }
 
     /// No other page is over this one.
     private var isOnTop: Bool {

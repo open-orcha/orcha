@@ -6,7 +6,7 @@ import Observation
 /// the change only one time. Each kind of action says what it checks and what it sends.
 @MainActor
 @Observable
-class WorkflowActionModel {
+class WorkflowActionModel: Identifiable {
     let page: WorkflowPageModel
 
     var reason = "" { didSet { if let short = Self.cut(reason) { reason = short } } }
@@ -20,7 +20,7 @@ class WorkflowActionModel {
 
     /// The text without the part that is too long for the server, or nil when it fits. The server
     /// counts code points: one flag or family emoji is more than one.
-    static func cut(_ text: String) -> String? {
+    nonisolated static func cut(_ text: String) -> String? {
         let scalars = text.unicodeScalars, limit = 4000
         return scalars.count > limit ? String(scalars.prefix(limit)) : nil
     }
@@ -30,9 +30,16 @@ class WorkflowActionModel {
     // MARK: what each action says
 
     var title: String { "" }
+    /// A title that is too long for the bar is the heading in the sheet.
+    var titleInBar: Bool { true }
+    /// The task that the sheet is about: the sheet closes when the task leaves the workflow.
+    var taskId: String? { nil }
     var about: String { "" }
     /// It asks a second time before it sends the change.
     var danger: Bool { false }
+    /// The button that sends the change, and the one that checks it.
+    var confirmLabel: String { title }
+    var checkLabel: String { "Check" }
     /// The name of the reason field, or nil when the action has none.
     var reasonLabel: String? { nil }
     /// What the check depends on: another choice needs a new check.
@@ -44,6 +51,8 @@ class WorkflowActionModel {
     /// The check: why the action is not possible, and the revision that the answer is for.
     func ask() async throws -> (problem: String?, revision: Int) { (nil, 0) }
     func write(revision: Int, key: String) -> WorkflowWrite? { nil }
+    /// The server did not save the change; the sheet stays open with the reason.
+    func refused(_ error: WorkflowApiError) {}
     var notice: WorkflowSaves.Message { .init("\(title) saved") }
     /// The page closes too after the save.
     var closesPage: Bool { false }
@@ -91,13 +100,13 @@ class WorkflowActionModel {
     /// `leave` closes the page, for an action that takes the workflow out of the list.
     func confirm(leave: @escaping @MainActor () -> Void = {}) {
         guard canConfirm, let passed, let write = write(revision: passed.revision, key: key) else { return }
-        saves.send(write, label: title, notice: notice) { [self] in
+        saves.send(write, label: title, notice: notice, refused: { [self] in refused($0) }) { [self] in
             close()
             if closesPage { leave() }
         }
     }
 
-    func close() { page.sheet = nil }
+    func close() { page.close(self) }
 }
 
 /// An action of the workflow (Android: `WorkflowMenuSheet`).

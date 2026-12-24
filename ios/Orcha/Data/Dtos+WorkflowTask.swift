@@ -5,6 +5,8 @@ import Foundation
 
 /// A saved file of a task's work (`AcceptedEvidenceItem` and `SavedEvidenceItem` have one shape).
 struct WorkflowEvidenceItemDto: Decodable, Equatable, Sendable {
+    var itemId = ""
+    var deliverableId = ""
     var deliverableVersion = 1
     var sha256 = ""
     var kind: String?
@@ -16,6 +18,8 @@ struct WorkflowEvidenceItemDto: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case sha256, kind, source, complete
+        case itemId = "item_id"
+        case deliverableId = "deliverable_id"
         case deliverableVersion = "deliverable_version"
         case snapshotPhase = "snapshot_phase"
         case storageState = "storage_state"
@@ -24,6 +28,8 @@ struct WorkflowEvidenceItemDto: Decodable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        itemId = try c.value(.itemId, or: "")
+        deliverableId = try c.value(.deliverableId, or: "")
         deliverableVersion = try c.value(.deliverableVersion, or: 1)
         sha256 = try c.value(.sha256, or: "")
         kind = try c.decodeIfPresent(String.self, forKey: .kind)

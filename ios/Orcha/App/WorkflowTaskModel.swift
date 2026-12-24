@@ -39,6 +39,13 @@ final class WorkflowTaskModel: Identifiable {
     /// The task in the newest workflow of the page; nil when it is not in it any more.
     var task: WorkflowTaskDto? { page.detail?.tasks.first { $0.id == id } }
 
+    /// Another result of the task, another address or another person: the evidence is read again.
+    struct EvidenceKey: Equatable { let revision: Int?; let evidence: String?; let address: String?; let human: String? }
+    var evidenceKey: EvidenceKey {
+        EvidenceKey(revision: task?.workRevision, evidence: task?.currentEvidenceSetId,
+                    address: page.project?.baseUrl, human: page.project?.humanAgentId)
+    }
+
     var canSend: Bool { !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Every read runs in its own task, so a sheet that closes does not turn it into an error.

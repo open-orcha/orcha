@@ -43,6 +43,51 @@ struct WorkflowWrite: Equatable, Sendable {
                            definitionOfDone: doneWhen.flatMap(clean), assigneeId: assignee))
     }
 
+    /// Accepts the finished work of a task with its saved evidence.
+    static func accept(_ id: String, evidence: WorkflowEvidencePageDto.EvidenceSet, work: Int, revision: Int, key: String,
+                       reason: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/tasks/\(id)/accept", operation: "accept", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason), expectedWorkRevision: work,
+                           evidence: Evidence(evidence)))
+    }
+
+    /// Sends the finished work back.
+    static func reject(_ id: String, work: Int, revision: Int, key: String, reason: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/tasks/\(id)/reject", operation: "reject", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason), expectedWorkRevision: work))
+    }
+
+    /// Reports the outcome of a step. Empty findings are left out.
+    static func outcome(_ id: String, _ outcome: String, findings: [String], note: String, work: Int, revision: Int,
+                        key: String) -> WorkflowWrite {
+        let texts = findings.compactMap(clean).map(Finding.init)
+        return WorkflowWrite(path: "/api/tasks/\(id)/outcome", operation: "report_outcome", key: key,
+                             Body(expectedRevision: revision, idempotencyKey: key, expectedWorkRevision: work,
+                                  outcome: outcome, findings: texts.isEmpty ? nil : texts, note: clean(note)))
+    }
+
+    private struct Finding: Encodable { let text: String }
+
+    /// The exact files that the person accepts (`EvidenceReference`).
+    private struct Evidence: Encodable {
+        struct Item: Encodable {
+            let item_id: String
+            let deliverable_id: String
+            let deliverable_version: Int
+            let sha256: String
+        }
+
+        let evidence_set_id: String
+        let items: [Item]
+
+        init(_ set: WorkflowEvidencePageDto.EvidenceSet) {
+            evidence_set_id = set.id
+            items = set.items.map {
+                Item(item_id: $0.itemId, deliverable_id: $0.deliverableId, deliverable_version: $0.deliverableVersion, sha256: $0.sha256)
+            }
+        }
+    }
+
     /// The fields of every write body. One that is nil is left out.
     private struct Body: Encodable {
         let expectedRevision: Int
@@ -54,9 +99,13 @@ struct WorkflowWrite: Equatable, Sendable {
         var expectedWorkRevision: Int?
         var definitionOfDone: String?
         var assigneeId: String?
+        var evidence: Evidence?
+        var outcome: String?
+        var findings: [Finding]?
+        var note: String?
 
         enum CodingKeys: String, CodingKey {
-            case reason, holds
+            case reason, holds, evidence, outcome, findings, note
             case expectedWorkRevision = "expected_work_revision"
             case definitionOfDone = "definition_of_done"
             case assigneeId = "assignee_id"

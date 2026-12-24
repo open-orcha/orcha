@@ -93,6 +93,17 @@ extension OrchaApiClient {
         try await workflowGet(base, "/api/workflows/\(wid)/visibility-check", actor: actor)
     }
 
+    /// Where an outcome of a step would lead. It saves nothing.
+    func workflowOutcomePreview(_ base: String, _ tid: String, _ outcome: String, work: Int,
+                                actor: String?) async throws -> WorkflowRoutingPreviewDto {
+        struct Choice: Encodable {
+            let outcome: String
+            let expected_work_revision: Int
+        }
+        let choice = try JSONEncoder().encode(Choice(outcome: outcome, expected_work_revision: work))
+        return try await workflowCall(base, "/api/tasks/\(tid)/outcome/preview", actor: actor, json: choice)
+    }
+
     /// Sends one change; the server answers with the whole workflow after it.
     func sendWorkflowWrite(_ base: String, _ write: WorkflowWrite, actor: String) async throws -> WorkflowDto {
         try await workflowCall(base, write.path, actor: actor, json: write.body)

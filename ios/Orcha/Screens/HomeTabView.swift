@@ -34,7 +34,7 @@ struct HomeTabView: View {
             PlanApprovalSheet(task: task)
         }
         .sheet(item: $verifySheetTask) { task in
-            VerifySheet(task: task)
+            VerifyTaskSheet(task: task)
         }
         .sheet(isPresented: $showRepoConnect) {
             ConnectRepoSheet()
@@ -216,7 +216,7 @@ struct HomeTabView: View {
         case let .verify(task):
             // Collab v1: a verify assigned to someone else's review is dimmed + tagged (web
             // renderQueue parity).
-            Button { verifySheetTask = task } label: {
+            Button { if !model.reviewInWorkflow(task) { verifySheetTask = task } } label: {
                 NeedsYouRow(task: task, kind: "Verify", tint: p.ok, reviewTag: MobileUx.reviewTag(for: task, identity: model.identity))
             }
             .buttonStyle(.lRow)

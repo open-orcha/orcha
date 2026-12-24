@@ -217,6 +217,20 @@ struct WorkflowRouteDto: Decodable, Equatable, Sendable {
     }
 }
 
+/// Something that a review found.
+struct WorkflowFindingDto: Decodable, Equatable, Sendable {
+    var id: String?
+    var text = ""
+
+    enum CodingKeys: String, CodingKey { case id, text }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id)
+        text = try c.value(.text, or: "")
+    }
+}
+
 struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     var id = ""
     var title = ""
@@ -248,7 +262,31 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     /// Every action of the task that the server knows, allowed for this person or not.
     var availableActions: [WorkflowAvailableActionDto] = []
 
+    /// The outcome that the step already reported for this result, or nil.
+    var reportedOutcome: Reported?
+
     struct Outcome: Decodable, Equatable, Sendable { var name = "" }
+
+    struct Reported: Decodable, Equatable, Sendable {
+        var outcome = ""
+        var findings: [WorkflowFindingDto] = []
+        var note = ""
+        /// "human" when a person reported it, not the step itself.
+        var reporterKind: String?
+
+        enum CodingKeys: String, CodingKey {
+            case outcome, findings, note
+            case reporterKind = "reporter_kind"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            outcome = try c.value(.outcome, or: "")
+            findings = try c.value(.findings, or: [])
+            note = try c.value(.note, or: "")
+            reporterKind = try c.decodeIfPresent(String.self, forKey: .reporterKind)
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, status, autonomy, blockers, routes, round, acceptance, outcomes
@@ -267,6 +305,7 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         case definitionOfDone = "definition_of_done"
         case awaitingOwnerDecision = "awaiting_owner_decision"
         case availableActions = "available_actions"
+        case reportedOutcome = "reported_outcome"
     }
 
     init() {}
@@ -296,6 +335,7 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         outcomes = try c.value(.outcomes, or: [])
         definitionOfDone = try c.value(.definitionOfDone, or: "")
         awaitingOwnerDecision = try c.decodeIfPresent(String.self, forKey: .awaitingOwnerDecision)
+        reportedOutcome = try c.decodeIfPresent(Reported.self, forKey: .reportedOutcome)
         availableActions = try c.value(.availableActions, or: [])
     }
 }

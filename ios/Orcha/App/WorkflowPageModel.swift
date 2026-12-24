@@ -27,9 +27,14 @@ final class WorkflowPageModel {
     /// The task that a tap, a link or "Open task controls" asked for.
     var openTask: String? { didSet { if openTask != oldValue { taskAction = nil } } }
     /// An action of that task, in a sheet over the sheet of the task.
-    var taskAction: WorkflowTaskActionModel?
+    var taskAction: WorkflowActionModel?
+    /// The finished work that a tap on Verify asked for, until the page has the task.
+    @ObservationIgnored private var reviewed: String?
     /// Its sheet is over the page when the workflow that is on the page has the task.
     var showsTask: Bool { detail?.tasks.contains { $0.id == openTask } == true }
+
+    /// The list of what needs the person's input is in the place of the four parts.
+    var showsInput = false
 
     private(set) var project: StoredContainer?
     @ObservationIgnored private var opened = false
@@ -45,9 +50,11 @@ final class WorkflowPageModel {
         self.flows = flows
         project = flows.container
         detail = flows.loaded.first { $0.id == place.id }
-        openTask = place.task
+        openTask = place.reviews ? nil : place.task
+        reviewed = place.reviews ? place.task : nil
         part = place.part ?? .tasks
         flows.watch(self)
+        openReview()
     }
 
     /// The sheet over the page: the list of actions, then the action that the person takes from it.
@@ -64,6 +71,24 @@ final class WorkflowPageModel {
     var frozen: Bool { stale || saves.busy }
 
     func choose(_ action: WorkflowUx.MenuAction) { sheet = .action(WorkflowMenuActionModel(action, page: self)) }
+
+    /// The review of the finished work of a task, over the page.
+    func review(_ task: String) {
+        guard let task = detail?.tasks.first(where: { $0.id == task }) else { return }
+        sheet = .action(WorkflowResultReviewModel(task, page: self))
+    }
+
+    private func openReview() {
+        guard let task = reviewed, detail?.tasks.contains(where: { $0.id == task }) == true else { return }
+        reviewed = nil
+        review(task)
+    }
+
+    /// Closes this sheet. Another one that opened in the meantime stays.
+    func close(_ action: WorkflowActionModel) {
+        if taskAction === action { taskAction = nil }
+        if case let .action(open)? = sheet, open === action { sheet = nil }
+    }
 
     /// The state of one task's sheet.
     func task(_ id: String) -> WorkflowTaskModel { WorkflowTaskModel(id: id, page: self, api: api) }
@@ -132,11 +157,22 @@ final class WorkflowPageModel {
         try await readForCheck { try await self.flows.readImpact(self.id, check, tasks: tasks, holds: holds, $0) }.more
     }
 
-    /// Asks again when the page went over to another address or person in the meantime.
     func readVisibility() async throws -> WorkflowVisibilityDto {
+        try await answer { try await self.api.workflowVisibility($0.baseUrl, self.id, actor: $0.humanAgentId) }
+    }
+
+    /// Where an outcome of a task would lead.
+    func previewOutcome(_ outcome: String, of task: WorkflowTaskDto) async throws -> WorkflowRoutingPreviewDto {
+        try await answer {
+            try await self.api.workflowOutcomePreview($0.baseUrl, task.id, outcome, work: task.workRevision, actor: $0.humanAgentId)
+        }
+    }
+
+    /// Asks again when the page went over to another address or person in the meantime.
+    private func answer<T>(_ ask: (StoredContainer) async throws -> T) async throws -> T {
         while let project {
             do {
-                let answer = try await api.workflowVisibility(project.baseUrl, id, actor: project.humanAgentId)
+                let answer = try await ask(project)
                 if isOpen(project) { return answer }
             } catch where !isOpen(project) {}
         }
@@ -185,6 +221,9 @@ final class WorkflowPageModel {
         error = nil
         stale = false
         if !showsTask { openTask = nil }
+        if case let .action(open)? = sheet, let task = open.taskId, !fresh.tasks.contains(where: { $0.id == task }) { sheet = nil }
+        openReview()
+        reviewed = nil
     }
 
     private func readActivity(from next: (at: String, id: String?)?) async {

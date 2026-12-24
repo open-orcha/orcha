@@ -405,17 +405,21 @@ enum LSize { case small, regular }
 /// Compact Linear button. Small = 28pt visual, regular = 34pt; both keep a
 /// 44pt hit target.
 struct LButton: View {
+    @Environment(\.lButtonsFillWidth) private var fillsWidth
     let title: String
     var icon: String?
     var kind: LButtonStyleKind = .secondary
     var size: LSize = .regular
+    var outlineWhenOff = false
     let action: () -> Void
 
-    init(_ title: String, icon: String? = nil, kind: LButtonStyleKind = .secondary, size: LSize = .regular, action: @escaping () -> Void) {
+    init(_ title: String, icon: String? = nil, kind: LButtonStyleKind = .secondary, size: LSize = .regular,
+         outlineWhenOff: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.kind = kind
         self.size = size
+        self.outlineWhenOff = outlineWhenOff
         self.action = action
     }
 
@@ -435,9 +439,15 @@ struct LButton: View {
                     .minimumScaleFactor(0.85)
                     .multilineTextAlignment(.center)
             }
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
-        .buttonStyle(LButtonStyle(kind: kind, size: size))
+        .buttonStyle(LButtonStyle(kind: kind, size: size, outlineWhenOff: outlineWhenOff))
     }
+}
+
+extension EnvironmentValues {
+    /// Each `LButton` is as wide as its line, for buttons that go one per line.
+    @Entry var lButtonsFillWidth = false
 }
 
 /// The `ButtonStyle` behind `LButton`, reusable on custom labels.

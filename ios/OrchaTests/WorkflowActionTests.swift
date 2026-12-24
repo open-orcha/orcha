@@ -61,11 +61,11 @@ import Testing
 
 /// A laptop with one workflow, "Ship". It has the tasks t1 and t2; both are prepared, t2 has a hold.
 final class Laptop: @unchecked Sendable {
-    enum Reply { case normal, refuse, outdated, outdatedTask, fault, faultButSaved }
+    enum Reply { case normal, refuse, outdated, outdatedTask, routeApplied, fault, faultButSaved }
 
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
-                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true)
+                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -102,6 +102,18 @@ final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.task = newValue; state.revision += 1 } }
     }
 
+    /// The answer to a read of the saved evidence.
+    var evidence: String {
+        get { lock.withLock { state.evidence } }
+        set { lock.withLock { state.evidence = newValue } }
+    }
+
+    /// The semantics version of the workflow: 1 has no outcomes.
+    var version: Int {
+        get { lock.withLock { state.version } }
+        set { lock.withLock { state.version = newValue; state.revision += 1 } }
+    }
+
     /// The check of a release says that t1 cannot be released.
     var refusesRelease: Bool {
         get { lock.withLock { state.refusesRelease } }
@@ -131,7 +143,7 @@ final class Laptop: @unchecked Sendable {
     private var workflow: String {
         """
         {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
-         "revision":\(state.revision),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
+         "revision":\(state.revision),"semantics_version":\(state.version),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
          "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],
          "available_actions":[\(actions)]\(impact)}
         """
@@ -203,6 +215,11 @@ final class Laptop: @unchecked Sendable {
             defer { asked = nil }
             return .init(json: workflow)
         }
+        if path.hasSuffix("/evidence") { return .init(json: state.evidence) }
+        if path.hasSuffix("/outcome/preview") {
+            let outcome = request.body.contains("Changes needed") ? "Changes needed" : "Approved"
+            return .init(json: #"{"outcome":"\#(outcome)","message":"Leads on from \#(outcome)."}"#)
+        }
         guard request.method == "POST" else { return .init(json: workflow) }
         if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
         if state.reply == .outdated {
@@ -210,6 +227,9 @@ final class Laptop: @unchecked Sendable {
         }
         if state.reply == .outdatedTask {
             return .init(status: 409, json: #"{"detail":{"code":"work_revision_changed","message":"The task changed. Refresh and try again."}}"#)
+        }
+        if state.reply == .routeApplied {
+            return .init(status: 409, json: #"{"detail":{"code":"route_applied","message":"This result's next step was already applied."}}"#)
         }
         if state.reply == .fault { return .init(status: 503) }
         switch path.components(separatedBy: "/").last {

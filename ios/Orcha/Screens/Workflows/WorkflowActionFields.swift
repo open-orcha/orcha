@@ -129,22 +129,37 @@ struct WorkflowAgentPicker: View {
     }
 
     private func row(_ name: String, _ id: String?) -> some View {
-        Button { chosen = id } label: {
+        WorkflowRadioRow(title: name, on: chosen == id, inset: LSpace.m) { chosen = id }
+    }
+}
+
+/// One choice out of a list; the whole row is the button.
+struct WorkflowRadioRow: View {
+    @Environment(\.palette) private var p
+    let title: String
+    /// What VoiceOver says when it is not the title.
+    var spoken: String?
+    let on: Bool
+    var inset: CGFloat = 0
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: chosen == id ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(chosen == id ? p.accent : p.muted)
+                Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(on ? p.accent : p.muted)
                     .ltype(.title)
-                WorkflowFormLine(name, .body, p.text).frame(maxWidth: .infinity, alignment: .leading)
+                WorkflowFormLine(title, .body, p.text).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 10)
-            .padding(.horizontal, LSpace.m)
+            .padding(.horizontal, inset)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.lRow)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(chosen == id ? [.isButton, .isSelected] : .isButton)
+        .accessibilityLabel(spoken ?? title)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }
 

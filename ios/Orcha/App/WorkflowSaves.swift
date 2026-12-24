@@ -79,8 +79,9 @@ final class WorkflowSaves {
         notice = nil
     }
 
-    /// Sends one change. `done` runs when the server saved it at once.
-    func send(_ write: WorkflowWrite, label: String, notice: Message, done: @escaping @MainActor () -> Void = {}) {
+    /// Sends one change. `done` runs when the server saved it at once, `refused` when it did not save it.
+    func send(_ write: WorkflowWrite, label: String, notice: Message, refused: @escaping @MainActor (WorkflowApiError) -> Void = { _ in },
+              done: @escaping @MainActor () -> Void = {}) {
         guard !busy, let project else { return }
         guard let actor = project.humanAgentId else {
             operation = .refused(Self.noHuman)
@@ -97,7 +98,7 @@ final class WorkflowSaves {
                 if let result = await receipt(write) { return .saved(result, notice) }
                 return .open(.unclear(label, message: Self.noReply, write: write))
             }
-        } done: { done() }
+        } refused: { refused($0) } done: { done() }
     }
 
     /// "Check saved result".
@@ -119,6 +120,11 @@ final class WorkflowSaves {
 
     func dismiss() {
         if case .refused = operation { operation = nil }
+    }
+
+    /// Says why an answer that is not a change of the workflow was not saved. A change that is on its way stays.
+    func refuse(_ message: String) {
+        if busy { say(.init(message)) } else { operation = .refused(message) }
     }
 
     func say(_ message: Message) {
@@ -147,7 +153,8 @@ final class WorkflowSaves {
     }
 
     /// In its own task: a sheet or a page that goes away does not stop a save.
-    private func run(_ work: @escaping @MainActor () async -> Outcome, done: @escaping @MainActor () -> Void = {}) {
+    private func run(_ work: @escaping @MainActor () async -> Outcome, refused: @escaping @MainActor (WorkflowApiError) -> Void = { _ in },
+                     done: @escaping @MainActor () -> Void = {}) {
         let mine = session
         Task {
             let outcome = await work()
@@ -157,6 +164,7 @@ final class WorkflowSaves {
             case let .refused(error):
                 operation = .refused(error.message)
                 if ["revision_changed", "work_revision_changed"].contains(error.code) { outdated += 1 }
+                refused(error)
             case let .saved(workflow, message):
                 count += 1
                 answers[workflow.id] = (count, workflow)

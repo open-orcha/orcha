@@ -15,6 +15,8 @@ struct TasksTabView: View {
     @State private var shown = TASKS_PAGE
     @State private var verifySheetTask: TaskDto?
     @State private var planSheetTask: TaskDto?
+    /// Why the answer to a plan was not saved, after its sheet was closed.
+    @State private var planError: String?
     @State private var reassignSheetTask: TaskDto?
 
     private static let TASKS_PAGE = 30
@@ -39,8 +41,8 @@ struct TasksTabView: View {
                 Button("Create task", systemImage: "plus") { showCreateTask = true }
             }
         }
-        .sheet(item: $verifySheetTask) { VerifySheet(task: $0) }
-        .sheet(item: $planSheetTask) { PlanApprovalSheet(task: $0) }
+        .sheet(item: $verifySheetTask) { VerifyTaskSheet(task: $0) }
+        .sheet(item: $planSheetTask) { PlanApprovalSheet(task: $0, late: { planError = $0 }) }
         .sheet(item: $reassignSheetTask) { ReassignTaskSheet(task: $0) }
     }
 
@@ -104,6 +106,7 @@ struct TasksTabView: View {
         return List {
             Group {
                 ConnectionBanners()
+                if let planError { Banner(kind: .danger, text: planError, action: "Dismiss") { self.planError = nil } }
                 WorkflowsPartPills()
                 LSearchField("Search tasks", text: $query)
                 LSegmented(options, selection: $scope)
@@ -177,7 +180,9 @@ struct TasksTabView: View {
         .listRowSeparatorTint(p.border)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if task.waitsForVerification, model.access.canWrite {
-                Button("Verify", systemImage: "checkmark.circle") { verifySheetTask = task }
+                Button("Verify", systemImage: "checkmark.circle") {
+                    if !model.reviewInWorkflow(task) { verifySheetTask = task }
+                }
                     .tint(p.ok)
             }
             if isPlanWaiting(task), model.access.canWrite {
