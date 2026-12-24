@@ -65,6 +65,7 @@ function resultWords(t: FlowTask, who?: string): string {
   }
   if (st === "asking") return kind === "gate" ? "Your go-ahead, with the proof" : t.awaiting_loop_decision ? "Needs your decision" : "Waiting for you";
   if (st === "running") return kind === "watch" ? "Watching" : kind === "qa" ? "QA is checking" : "Working";
+  if (st === "review") return "Finished. Waiting for your review";
   if (st === "ready") return `Ready. Waiting for ${who || "its agent"} to pick it up`;
   if (st === "waiting") return t.blockers.find((b) => b.code === "gate_required")?.message ?? (t.blockers.find((b) => b.code === "prerequisites")?.message ?? "Not yet");
   return STATE_WORD[st];
@@ -413,7 +414,7 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
     try { onSaved(await fn()); } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   }
   return (
-    <li className={`fl-scard${landed ? " fl-row-land" : ""}`} data-kind={kind} data-state={st} data-open={open} data-step={t.step?.key ?? t.id}
+    <li id={`workflow-task-${t.id}`} className={`fl-scard${landed ? " fl-row-land" : ""}`} data-kind={kind} data-state={st} data-open={open} data-step={t.step?.key ?? t.id}
       onClick={(e) => { if (!open && !(e.target as HTMLElement).closest("button,a,select,textarea,input")) onOpen(); }}>
       {landed ? <span key={`wash-${take}`} className="fl-wash" /> : null}
       <span key={landed ? `land-${take}` : "rest"} className={`fl-scard-node${landed ? " fl-node-land" : ""}`} data-kind={kind}>
@@ -471,7 +472,7 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
                 <button type="button" className="fl-btn" disabled={!!busy} onClick={() => run("check", async () => (await flowApi.checkNow(d.id, t.id, actor)).workflow)}><RefreshCw size={13} />{busy === "check" ? "Reading…" : "Check now"}</button>
                 {watchStates.map((s) => <button key={s} type="button" className="fl-btn" data-variant="ghost" disabled={!!busy} onClick={() => run(s, () => flowApi.resolve(d.id, t.id, actor, s))}>I see it's {s.replace(/_/g, " ")}</button>)}
               </> : null}
-              <Link className="fl-btn" data-variant="ghost" to={`${flowHref(`/workflows/${encodeURIComponent(d.id)}`, d.container_id, { classic: "1" })}#workflow-task-${encodeURIComponent(t.id)}`}>More…</Link>
+              <Link className="fl-btn" data-variant={st === "review" ? "primary" : "ghost"} to={`${flowHref(`/workflows/${encodeURIComponent(d.id)}`, d.container_id, { classic: "1" })}#workflow-task-${encodeURIComponent(t.id)}`}>{st === "review" ? "Review the result" : "More…"}</Link>
             </div>
             {error ? <p className="fl-problem" role="alert">{error}</p> : null}
           </div>
@@ -494,7 +495,9 @@ export function Run() {
   const [d, setD] = useState<FlowDetail | null>(null);
   const [proof, setProof] = useState<Proof | null>(null);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  // The task page links to one step (#workflow-task-<id>, as on the classic page): open it here too.
+  const linked = location.hash.startsWith("#workflow-task-") ? decodeURIComponent(location.hash.slice("#workflow-task-".length)) : null;
+  const [open, setOpen] = useState<string | null>(linked);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const [busy, setBusy] = useState("");
@@ -531,6 +534,13 @@ export function Run() {
     return () => ctrl.abort();
   }, [d?.id, d?.revision, actor]);
 
+  const loaded = !!d;
+  useEffect(() => {
+    if (!loaded || !linked) return;
+    setOpen(linked);
+    document.getElementById(`workflow-task-${linked}`)?.scrollIntoView?.({ block: "center" });
+  }, [loaded, linked]);
+
   const states = useMemo(() => Object.fromEntries((d?.tasks ?? []).map((t) => [t.id, stateOf(t)])), [d]);
   const over = !!d && (d.status === "completed" || d.status === "cancelled");
   const moment = useMoments(states, over);
@@ -564,13 +574,15 @@ export function Run() {
   const gates = asking.filter((t) => kindOf(t) === "gate" && !t.awaiting_loop_decision);
   const people = asking.filter((t) => !(kindOf(t) === "gate" && !t.awaiting_loop_decision));
   const running = d.tasks.find((t) => stateOf(t) === "running");
+  // An agent finished it and a person has to accept it: without that, the run stands still.
+  const review = d.tasks.find((t) => stateOf(t) === "review");
   const ready = running ? undefined : d.tasks.find((t) => stateOf(t) === "ready");
   // A ready step only moves when an agent is woken. Say so when this project's wake service is off.
   const wakes = notifierState(snap?.container);
   const asleep = !!ready && d.status === "active" && d.launch_enabled && (wakes === "stale" || wakes === "none" || wakes === "paused");
   const settled = d.status === "active" && d.launch_enabled && d.tasks.every((t) => ["completed", "cancelled"].includes(t.status) || t.route_state === "not_selected") && !asking.length;
   const tone: OrbTone = d.status === "completed" ? (d.tasks.some((t) => stateOf(t) === "failed") ? "bad" : "good")
-    : d.status === "cancelled" ? "stopped" : d.status === "paused" || !d.launch_enabled ? "held" : asking.length || settled ? "asking" : "live";
+    : d.status === "cancelled" ? "stopped" : d.status === "paused" || !d.launch_enabled ? "held" : asking.length || review || settled ? "asking" : "live";
   const stageTone = tone === "live" ? undefined : tone;
   const circuit: CircuitStage[] = [
     ...stages.map((s) => {
@@ -585,7 +597,7 @@ export function Run() {
     { key: "__end", title: over ? "Landed" : "Live", state: over ? "landed" as const : "waiting" as const, outward: false, count: "" },
   ];
   const outcome = d.status === "completed" ? "Finished. Every step that ran is done." : d.status === "cancelled" ? "Stopped." : !d.launch_enabled ? "A draft: nothing runs until you start it."
-    : gates.length ? `${gates[0].title}: the proof is ready for your decision.` : people.length ? `${people[0].title} needs you.` : settled ? "Every step is done. Close it to record the release."
+    : gates.length ? `${gates[0].title}: the proof is ready for your decision.` : people.length ? `${people[0].title} needs you.` : review ? `${review.title} is finished and waits for your review.` : settled ? "Every step is done. Close it to record the release."
     : running ? `${running.title}: ${resultWords(running).replace(/\.+$/, "")}.`
     : ready ? `${ready.title}: ${resultWords(ready, agentOf(snap, ready)).replace(/\.+$/, "")}.` : "Waiting for the next step.";
   const afterGate = (g: FlowTask) => {

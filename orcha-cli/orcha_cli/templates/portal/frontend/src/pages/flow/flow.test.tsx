@@ -159,3 +159,14 @@ it("stacks long role pickers cleanly and strips duplicate stage numbers", async 
   expect(screen.getByText("Funnel & Campaign Plan")).toBeVisible();
   expect(screen.queryByText("1. Funnel & Campaign Plan")).toBeNull();
 });
+
+it("a finished agent step says it waits for a review, and a link to one step opens it", async () => {
+  const detail = { id: "w", container_id: "project", title: "Release", status: "active", launch_enabled: true, revision: 1, created_at: "2026-12-24T00:00:00Z",
+    progress: { accepted: 0, total: 2, percent: 0 }, completion: { can_finish: false, blockers: [] },
+    tasks: [task({ id: "build", title: "Build it", status: "needs_verification" }), task({ id: "ship", title: "Ship it" })] } as unknown as FlowDetail;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/proof") ? json({}, 404) : json(detail)));
+  render(<MemoryRouter initialEntries={["/workflows/w?cid=project#workflow-task-build"]}><Routes><Route path="/workflows/:workflowId" element={<Run />} /></Routes></MemoryRouter>);
+  expect(await screen.findByText("Build it is finished and waits for your review.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Close Build it" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("link", { name: "Review the result" })).toHaveAttribute("href", "/workflows/w?cid=project&classic=1#workflow-task-build");
+});
