@@ -78,6 +78,11 @@ cell sizes. Measure the real size and take lines out in this order, never cut a 
 
 Inside the footer, "+N elsewhere" leaves first, then the time. "Signed out" never leaves.
 
+Breakdown of the 2 × 2 widget: keep each number and its word together ("2 plans") only when the text then fits on
+2 lines. If it does not fit, use normal spaces, so that a line can end between the number and the word. At
+130 × 130 dp and the largest text, "1 verify · 2 plans · 2 req" needs this. With
+every count under 100 nothing is cut; from 100 up the second line can end with "…".
+
 ## 4. Words
 
 All words are the iPhone words, except the two marked in the table, with "workspace" and "Embodent" as they are there.
@@ -141,7 +146,8 @@ and the smallest size (also signed out).
 
 - Two widgets: "Needs you" (target 2 × 2, not resizable below 130 × 130 dp) and "Workspace glance" (target 4 × 2,
   resizable, 4 × 4 layout from a height of 340 dp). Category `home_screen` with `not_keyguard`, so that newer
-  tablets and phones do not offer them on the lock screen.
+  tablets and phones do not offer them on the lock screen. Put the file with `not_keyguard` in `res/xml-36`; older
+  versions keep the normal file in `res/xml`.
 - A 4 × 3 size keeps the 4 × 2 layout with more space above the footer.
 - Save one record per project when it loads: id, name, three counts, AI agents (alias, status), headline, time of the
   last read that worked, signed out yes or no. Write from the project load and from `alerts/AlertCheckWorker.kt`. Do
@@ -168,7 +174,8 @@ and the smallest size (also signed out).
   The other widget reads its texts one by one, as on the iPhone.
 - 2 × 2 reads the iPhone sentence (`:369-376`): "openorcha, 3 need you: 2 verify · 1 plan. 2 more in other workspaces".
   Signed out adds ". Signed out". No project: "Embodent. Open the app to pair a workspace."
-- 4 × 2 and 4 × 4 read the header as "openorcha, 3 need you" or "openorcha, all clear", then each row, "Active work",
+- 4 × 2 and 4 × 4 read the header as "openorcha, 3 need you" or "openorcha, all clear". When "Signed out" is in the
+  header, the sentence is "openorcha, 3 need you. Signed out". Then each row, "Active work",
   each agent as "Andrew, Working", the headline and the footer. The glyphs and the tags are not read.
 - Contrast on the widget, computed from the colour values: text 15.9:1 or more, `text2` 7.1:1 or more, `text3` 5.6:1 or
   more (5.2:1 on a tag), the accent count 5.6:1 or more. All text is above 4.5:1.
@@ -177,12 +184,13 @@ and the smallest size (also signed out).
 
 ## 9. Self-check before hand-off
 
-- Frames: 5 boards, 46 states, 184 frames (46 in each of the four columns).
+- Frames: 5 boards, 47 states, 188 frames (47 in each of the four columns).
 - Frame audit (every text node and tap target): tap targets under 48 dp: 0. Text under 4.5:1 (3:1 for large text): 0.
   Script errors: 0. Text cut: only the long project name that the state "long name" cuts on purpose (6 frames).
-- Widgets with content taller than the widget: 0 of 160 drawn widgets.
+- Widgets with content taller than the widget: 0 of 164 drawn widgets.
 - 6 largest-text app screens in board `open` are taller than the phone and scroll. In the board `picker` the system
   sheet scrolls at the largest text.
+- Breakdown of the smallest 2 × 2 widget at the largest text: 2743 combinations of counts from 0 to 99 measured, 0 cut.
 - Pictures: each `renders/*.png` is a 256-colour export. Compared pixel by pixel with its full-colour render, the
   largest difference is 8 of 255 in one colour channel.
 - Words: 34 iPhone widget words were each found in `OrchaWidgets.swift` by an exact search. "Signed out" and the words

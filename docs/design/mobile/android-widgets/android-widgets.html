@@ -374,6 +374,7 @@ const BIG = WS({ name: "openorcha mobile companion apps", verify: 96, plans: 20,
 const NOV = WS({ plans: 1, req: 1, agents: AGENTS_B });
 const SAMPLE = WS({ name: "Acme EHR", verify: 2, plans: 1 }); /* the iPhone gallery sample, OrchaWidgets.swift:53-64 */
 const MIN = WS({ verify: 2, plans: 1, min: true });
+const MIN3 = WS({ verify: 1, plans: 2, req: 2, min: true });
 const ONE = WS({ verify: 1, plans: 2, req: 1, agents: AGENTS_B });
 
 const BOARDS = [
@@ -392,9 +393,10 @@ const BOARDS = [
     "read-only: paused project": [[WAIT, 0], "A paused project shows its numbers in the same way. The widget has no controls to turn off."],
     "long name, large numbers": [[BIG, 0], "The name is cut with \"…\". The breakdown can take 2 lines."],
     "smallest size": [[MIN, 0], "On a phone with small cells the padding is 12 dp and the count is 36 dp. At the largest text \"Needs you\" is left out and the count is 30 dp."],
+    "smallest size, all three kinds": [[MIN3, 0], "At the largest text a number and its word can go on two lines: only then does the whole text fit on 2 lines. The open request always shows."],
   } },
   { id: "glance", h: "h300", title: "\"Workspace glance\" widget, 4 × 2 cells", row: "8 (medium Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:381-606</code> (header 419-442, rows 443-490, footer 556-567, empty 568-581)",
-    a11y: "One tap target (380 dp wide, 184 dp high). TalkBack reads the texts one by one, as on the iPhone: the header as \"openorcha, 3 need you\" or \"openorcha, all clear\", then each row text. The tag at the right repeats the row and is not read.",
+    a11y: "One tap target (380 dp wide, 184 dp high). TalkBack reads the texts one by one, as on the iPhone: the header as \"openorcha, 3 need you\" or \"openorcha, all clear\", then each row text. When \"Signed out\" is in the header: \"openorcha, 3 need you. Signed out\". The tag at the right repeats the row and is not read.",
     notes: "The headline shows in this size only in the all-clear state, on 2 lines. Without a headline no gap shows. The footer shows the time of the last check that the laptop answered.",
     w: medium, states: {
     "loading": [null, "First draw, for less than a second. No words."],
@@ -479,6 +481,8 @@ function board(b) {
 const only = new URLSearchParams(location.search).get("board");
 document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
 if (only) document.querySelector(".intro").remove();
+/* breakdown of the 2 x 2 widget: a number stays with its word only when the text then fits on 2 lines (README section 3) */
+for (const e of document.querySelectorAll(".wbk")) if (e.scrollHeight > e.clientHeight + 1) e.textContent = e.textContent.replace(/\u00a0/g, " ");
 /* footer that is too wide: "+N elsewhere" leaves first, then the time (README section 3) */
 for (const f of document.querySelectorAll(".wf")) for (const c of [".fe", ".ft"]) { const e = f.querySelector(c); if (e && f.scrollWidth > f.clientWidth) e.remove(); }
 /* self-check: a widget whose content is taller than the widget gets a mark that the audit reads */
