@@ -201,7 +201,7 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .wc{font-size:48px;font-weight:600;letter-spacing:-1.5px;line-height:1.06;font-variant-numeric:tabular-nums;color:var(--wt3)}.wc.on{color:var(--wac)}
 .whr{flex:none;height:1px;background:var(--wb)}
 .s .whr{margin:6px 0}.ax .s .whr{margin:4px 0}
-.wbk{font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.wbk{font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex:none}
 .wo{font-size:calc(11px*var(--fs));color:var(--wt3);margin-top:1px}
 .wh{display:flex;align-items:baseline;gap:6px}
 .wh .nm{flex:1;font-size:calc(13px*var(--fs));font-weight:600}
@@ -232,7 +232,7 @@ body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Te
 .wsk{border-radius:5px;background:color-mix(in srgb,var(--wt3) 22%,var(--wp))}
 /* smallest size: less padding, lines leave in the order of README section 3 */
 .wg.min{padding:12px}.wg.s.min{width:130px;height:130px}.wg.m.min{width:276px;height:130px}
-.wg.s.min .wc{font-size:36px}.wg.s.min .whr{margin:3px 0}.wg.m.min .whr{margin-top:4px}.wg.m.min .wr{padding:1px 0}.ax .wg.m.min .wtag{display:none}.ax .wg.m.min .wr{padding:0}.ax .wg.m.min .whr{margin-top:3px}.wg.m.min .wh .n{font-size:calc(18px*var(--fs))}
+.wg.s.min .wc{font-size:36px}.ax .wg.s.min .wc{font-size:30px}.ax .wg.s.min .whr{margin:2px 0}.wg.s.min .whr{margin:3px 0}.wg.m.min .whr{margin-top:4px}.wg.m.min .wr{padding:1px 0}.ax .wg.m.min .wtag{display:none}.ax .wg.m.min .wr{padding:0}.ax .wg.m.min .whr{margin-top:3px}.wg.m.min .wh .n{font-size:calc(18px*var(--fs))}
 /* app top bar and empty pages of board open */
 .atb{flex:none;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 4px;font-size:15px}.atb .ib{flex:none;width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--tx2)}.atb b{font-size:1.15em;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atb .sp{flex:1}.ax .atb{font-size:26px}
 .cen{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}.cen p{color:var(--tx2);font-size:.95em}.cen .bm{width:44px;height:44px;border-radius:12px;background:var(--pf);display:flex;align-items:center;justify-content:center}.cen .bm svg{width:60%;height:60%}
@@ -296,9 +296,9 @@ const breakdown = (w) => {
   if (w.signedOut) return "Signed out";
   if (needs(w) === 0) return "All clear";
   const p = [];
-  if (w.verify > 0) p.push(`${w.verify} verify`);
-  if (w.plans > 0) p.push(`${w.plans} plan${w.plans === 1 ? "" : "s"}`);
-  if (w.req > 0) p.push(`${w.req} req`);
+  if (w.verify > 0) p.push(`${w.verify}&nbsp;verify`);
+  if (w.plans > 0) p.push(`${w.plans}&nbsp;plan${w.plans === 1 ? "" : "s"}`);
+  if (w.req > 0) p.push(`${w.req}&nbsp;req`);
   return p.join(" · ");
 };
 
@@ -315,7 +315,7 @@ function small(p, w, others) {
     ${others > 0 && !p.ax && !min ? `<div class="wo">+${others} in other workspaces</div>` : ""}
   </div>`;
 }
-const head = (w) => `<div class="wh"><i class="wd" style="--c:${dotc(w)}"></i><span class="nm">${w.name}</span><span class="n${needs(w) > 0 && !w.signedOut ? " on" : ""}">${needs(w)}</span><span class="ny">need you</span></div><div class="whr"></div>`;
+const head = (w, noFoot) => `<div class="wh"><i class="wd" style="--c:${dotc(w)}"></i><span class="nm">${w.name}</span><span class="n${needs(w) > 0 && !w.signedOut ? " on" : ""}">${needs(w)}</span><span class="ny">${noFoot && w.signedOut ? "Signed out" : "need you"}</span></div><div class="whr"></div>`;
 const needRow = (glyph, n, one, many, tagText) => n === 0
   ? `<div class="wr dim">${g("completed")}<span class="x">No ${tagText.toLowerCase()}s waiting</span><span class="wtag">${tagText}</span></div>`
   : `<div class="wr">${g(glyph)}<span class="x">${n === 1 ? one : n + many}</span><span class="wtag">${tagText}</span></div>`;
@@ -327,11 +327,11 @@ function needsList(p, w, size) {
     + needRow("plan", w.plans, "1 plan to approve", " plans to approve", "Plan")
     + needRow("escalation", w.req, "1 open request", " open requests", "Request");
 }
-const foot = (w, others) => `<div class="wf">${others > 0 ? `+${others} elsewhere · ` : ""}${w.signedOut ? "Signed out · " : ""}${w.updated}</div>`;
+const foot = (w, others) => `<div class="wf">${others > 0 ? `<span class="fe">+${others} elsewhere · </span>` : ""}${w.signedOut ? "Signed out" : ""}<span class="ft">${w.signedOut ? " · " : ""}${w.updated}</span></div>`;
 const emptyW = (size) => `<div class="wg ${size}" data-tap><div class="wem">${g("backlog")}<b>No workspace yet</b><span class="x">Open Embodent and pair a workspace</span></div></div>`;
 function medium(p, w, others) {
   if (!w) return emptyW("m");
-  return `<div class="wg m${w.min ? " min" : ""}" data-tap>${head(w)}${needsList(p, w, "m")}${w.min && p.ax ? "" : foot(w, others)}</div>`;
+  return `<div class="wg m${w.min ? " min" : ""}" data-tap>${head(w, w.min && p.ax)}${needsList(p, w, "m")}${w.min && p.ax ? "" : foot(w, others)}</div>`;
 }
 function large(p, w, others) {
   if (!w) return emptyW("l");
@@ -368,7 +368,8 @@ const CLEAR = WS({});
 const WAIT = WS({ verify: 2, plans: 1 });
 const REQ = WS({ verify: 2, plans: 1, req: 1, agents: AGENTS_B });
 const OLD = WS({ verify: 2, plans: 1, updated: "Updated 22 Dec, 14:05" });
-const OUT = WS({ verify: 2, plans: 1, signedOut: true });
+const OUT = WS({ verify: 2, plans: 1, signedOut: true, updated: "Updated 22 Dec, 14:05" });
+const OUTMIN = WS({ verify: 2, plans: 1, signedOut: true, updated: "Updated 22 Dec, 14:05", min: true });
 const BIG = WS({ name: "openorcha mobile companion apps", verify: 96, plans: 20, req: 12, agents: AGENTS_B });
 const NOV = WS({ plans: 1, req: 1, agents: AGENTS_B });
 const SAMPLE = WS({ name: "Acme EHR", verify: 2, plans: 1 }); /* the iPhone gallery sample, OrchaWidgets.swift:53-64 */
@@ -378,10 +379,10 @@ const ONE = WS({ verify: 1, plans: 2, req: 1, agents: AGENTS_B });
 const BOARDS = [
   { id: "needs", h: "h300", title: "\"Needs you\" widget, 2 × 2 cells", row: "7 (small Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:243-377</code> (small view 316-357, words 359-376)",
     a11y: "The whole widget is one item for TalkBack and one tap target (184 dp wide and high). It reads the iPhone sentence: \"openorcha, 3 need you: 2 verify · 1 plan. 2 more in other workspaces\". No colour carries meaning alone: the number and the words say the same.",
-    notes: "A tap opens Home of the project (board <b>open</b>). The count is 48 dp at every text size. Other text grows with the phone's text size up to 1.5 times.",
+    notes: "A tap opens Home of the project (board <b>open</b>). The count is 48 dp at every text size (smaller only in a small cell). Other text grows with the phone's text size up to 1.5 times.",
     w: small, states: {
     "loading": [null, "First draw, for less than a second after the person adds the widget or restarts the phone. No words."],
-    "empty: no project": [[null, 0], "No project is paired. The name line reads \"Embodent\". The dot is grey. A tap opens the app."],
+    "empty: no project": [[null, 0], "No project is paired, or no project has saved numbers yet. The name line reads \"Embodent\". The dot is grey. A tap opens the app."],
     "empty: all clear": [[CLEAR, 0], "Nothing waits on the person. Green dot. The count is grey."],
     "items waiting": [[WAIT, 0], "2 tasks to verify and 1 plan. Amber dot. The count has the accent colour."],
     "open request": [[REQ, 0], "An open request for the person. Red dot. \"plans\" gets an s above 1; \"verify\" and \"req\" never change."],
@@ -390,14 +391,14 @@ const BOARDS = [
     "offline (stale): laptop not reachable": [[WAIT, 0], "The last numbers stay. No extra sign, the same as the iPhone. This size has no time line."],
     "read-only: paused project": [[WAIT, 0], "A paused project shows its numbers in the same way. The widget has no controls to turn off."],
     "long name, large numbers": [[BIG, 0], "The name is cut with \"…\". The breakdown can take 2 lines."],
-    "smallest size": [[MIN, 0], "On a phone with small cells the padding is 12 dp and the count is 36 dp. At the largest text \"Needs you\" is left out."],
+    "smallest size": [[MIN, 0], "On a phone with small cells the padding is 12 dp and the count is 36 dp. At the largest text \"Needs you\" is left out and the count is 30 dp."],
   } },
   { id: "glance", h: "h300", title: "\"Workspace glance\" widget, 4 × 2 cells", row: "8 (medium Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:381-606</code> (header 419-442, rows 443-490, footer 556-567, empty 568-581)",
-    a11y: "One tap target (380 dp wide, 184 dp high). TalkBack reads the header as \"openorcha, 3 need you\" or \"openorcha, all clear\", then each row text. The tag at the right repeats the row and is not read.",
+    a11y: "One tap target (380 dp wide, 184 dp high). TalkBack reads the texts one by one, as on the iPhone: the header as \"openorcha, 3 need you\" or \"openorcha, all clear\", then each row text. The tag at the right repeats the row and is not read.",
     notes: "The headline shows in this size only in the all-clear state, on 2 lines. Without a headline no gap shows. The footer shows the time of the last check that the laptop answered.",
     w: medium, states: {
     "loading": [null, "First draw, for less than a second. No words."],
-    "empty: no project": [[null, 0], "No project is paired. A tap opens the app."],
+    "empty: no project": [[null, 0], "No project is paired, or no project has saved numbers yet. A tap opens the app."],
     "empty: all clear, no headline": [[CLEAR, 0], "The normal all-clear state on most phones: no summary is saved. No gap."],
     "empty: all clear, with headline": [[WS({ headline: HEADLINE }), 0], "A saved summary shows under the line, on 2 lines at most."],
     "items waiting": [[WAIT, 0], "A row with 0 items is dim and has the done mark. The headline does not show in this state."],
@@ -405,18 +406,19 @@ const BOARDS = [
     "one of each kind": [[ONE, 0], "The words for 1 item: \"1 task to verify\", \"1 open request\"."],
     "no tasks to verify": [[NOV, 0], "The row text is copied from the iPhone: \"No verifys waiting\". README section 9 flags this wording."],
     "other projects": [[WAIT, 2], "The footer starts with the count of the other projects."],
-    "error: signed out": [[OUT, 2], "The footer says \"Signed out\". The old rows stay. The count is grey. Grey dot."],
+    "error: signed out": [[OUT, 2], "The footer says \"Signed out\". The old rows stay. The count is grey. Grey dot. A footer that is too wide loses \"+2 elsewhere\" first."],
     "offline (stale): laptop not reachable": [[OLD, 0], "The last numbers stay. The footer shows when they were read. A time from an earlier day shows the date."],
     "read-only: paused project": [[WAIT, 0], "A paused project shows its numbers in the same way."],
     "long name, large numbers": [[BIG, 0], "The name is cut with \"…\". The count never shrinks."],
     "smallest size": [[MIN, 0], "On a phone with small cells the padding is 12 dp and the count is 18 sp. At the largest text the tags at the right and the footer are left out."],
+    "smallest size, signed out": [[OUTMIN, 2], "\"Signed out\" always stays. With no footer it takes the place of \"need you\" in the header."],
   } },
   { id: "glance-large", h: "h460", title: "\"Workspace glance\" widget, resized to 4 × 4 cells", row: "8 (large Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:381-606</code> (Active work 491-517, Headline 518-538, labels 583-605)",
-    a11y: "One tap target. TalkBack reads the header, each row, \"Active work\" as a heading, each agent as \"Andrew, Working\", then the headline text.",
+    a11y: "One tap target. TalkBack reads the texts one by one, as on the iPhone: the header, each row, \"Active work\", each agent as \"Andrew, Working\", then the headline text.",
     notes: "The same widget as board <b>glance</b>, after the person drags it to 4 rows. Up to 4 agents show, the ones that need attention first. The headline block shows in every state that has a headline.",
     w: large, states: {
     "loading": [null, "First draw, for less than a second. No words."],
-    "empty: no project": [[null, 0], "No project is paired. A tap opens the app."],
+    "empty: no project": [[null, 0], "No project is paired, or no project has saved numbers yet. A tap opens the app."],
     "empty: all clear, no headline": [[CLEAR, 0], "The normal state on most phones: no summary is saved. The Headline block is absent, with no gap."],
     "empty: all clear, with headline": [[WS({ headline: HEADLINE }), 0], "The Headline block shows after Active work, on 3 lines at most. At the largest text 2 agents show."],
     "items waiting, with headline": [[WS({ verify: 2, plans: 1, headline: HEADLINE }), 0], "Rows, agents and the headline. At the largest text the headline is left out in this state."],
@@ -432,7 +434,7 @@ const BOARDS = [
     a11y: "The widget is one tap target. TalkBack says the widget text, then the person taps 2 times to open the app. Home is the existing screen: nothing new to read.",
     notes: "Every widget size opens the same screen. The app shows Home of the project that the widget shows. The widget has no other tap parts. All screens here exist today; only the way in is new.",
     states: {
-    "tap: project with items": [() => home(), "The app opens Home of the widget's project. If another project was open, the app changes to this project first. The same as the iPhone."],
+    "tap: project with items": [() => home(), "The app opens Home of the widget's project. If another project was open, the app changes to this project first, as on the iPhone. A page that was open over Home closes (README difference 20)."],
     "loading": [() => home({ loading: true, tone: "mu" }), "Home loads in its existing way."],
     "empty: no project": [pairFirst, "The widget says \"Open the app to pair\" or \"No workspace yet\". The tap only opens the app, here on its existing first screen."],
     "project not found": [projects, "The project of the widget was removed at the same moment. The tap only opens the app where it was (here the project list) and changes nothing, the same as the iPhone."],
@@ -477,6 +479,8 @@ function board(b) {
 const only = new URLSearchParams(location.search).get("board");
 document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
 if (only) document.querySelector(".intro").remove();
+/* footer that is too wide: "+N elsewhere" leaves first, then the time (README section 3) */
+for (const f of document.querySelectorAll(".wf")) for (const c of [".fe", ".ft"]) { const e = f.querySelector(c); if (e && f.scrollWidth > f.clientWidth) e.remove(); }
 /* self-check: a widget whose content is taller than the widget gets a mark that the audit reads */
 for (const w of document.querySelectorAll(".wg")) if (w.scrollHeight > w.clientHeight + 1) w.dataset.over = w.scrollHeight - w.clientHeight;
 </script>
