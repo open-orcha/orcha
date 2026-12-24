@@ -2,6 +2,12 @@ package io.openorcha.mobile.ui.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
@@ -9,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -204,5 +211,67 @@ class TaskRoleControlsTest {
     @Test fun withoutSignInNothingNewIsLocked() {
         chat(Access(pairedRole = "viewer"))
         rule.onNode(hasSetTextAction()).assertExists()
+    }
+
+    // Limits a viewer had before, also without sign-in: attach a file, the task's switches, the reassign swipe
+
+    /** With sign-in, and on a server without it. */
+    private val viewers = listOf(viewer, Access(pairedRole = "viewer"))
+    private var acting by mutableStateOf(member)
+
+    private fun eachRole(content: @Composable () -> Unit) = rule.setContent {
+        CompositionLocalProvider(LocalAccess provides acting) { OrchaTheme { content() } }
+    }
+    private fun become(access: Access) {
+        rule.runOnIdle { acting = access }
+        rule.waitForIdle()
+    }
+    private fun page(task: TaskDto) = eachRole {
+        TaskDetailScreen(
+            state = OrchaUiState(selectedTask = task, selectedContainer = project),
+            onBack = {}, onRefresh = {}, onOpenThread = {}, onOpenTask = {}, onPrepareClose = {}, onCancelTask = {},
+            onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {}, taskAuthority = { switches -> switches() },
+        )
+    }
+
+    @Test fun aViewerCannotAttachAFile() {
+        page(open)
+        // The section shows when the server, or the failed call, has answered.
+        rule.waitUntil(15_000) { rule.onAllNodesWithContentDescription("Attach deliverable").fetchSemanticsNodes().isNotEmpty() }
+        viewers.forEach {
+            become(it)
+            rule.onNodeWithText("Deliverables").assertExists()
+            rule.onNodeWithContentDescription("Attach deliverable").assertDoesNotExist()
+        }
+        become(Access(pairedRole = "member"))
+        rule.onNodeWithContentDescription("Attach deliverable").assertExists()
+    }
+
+    @Test fun onlyAnOwnerTurnsTheAutonomyOfATask() {
+        page(open.copy(autonomy = "off"))
+        (viewers + member + nonMember + Access(pairedRole = "member")).forEach {
+            become(it)
+            rule.onNodeWithContentDescription("Autonomy").assertIsNotEnabled()
+        }
+        listOf(owner, Access(pairedRole = "owner")).forEach {
+            become(it)
+            rule.onNodeWithContentDescription("Autonomy").assertIsEnabled()
+        }
+    }
+
+    @Test fun aViewerHasNoReassignSwipe() {
+        val swipe = SemanticsMatcher("has the Reassign action") { node ->
+            node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Reassign" }
+        }
+        eachRole { TasksTab(listOf(open), emptyList(), onOpenTask = {}, container = project) }
+        viewers.forEach {
+            become(it)
+            rule.onNodeWithText("Order the paint", substring = true).assertExists()
+            rule.onNode(swipe).assertDoesNotExist()
+        }
+        listOf(member, Access(pairedRole = "member")).forEach {
+            become(it)
+            rule.onNode(swipe).assertExists()
+        }
     }
 }
