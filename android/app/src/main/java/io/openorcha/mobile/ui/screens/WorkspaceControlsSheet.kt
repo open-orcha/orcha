@@ -48,11 +48,13 @@ fun ContainerControlsSheet(
     containerActive: Boolean,
     canAct: Boolean,
     busy: Boolean,
+    /** Why this person may not change the wakes; null when they may (iOS `lacksGrant` banner). */
+    denial: String? = null,
     onDismiss: () -> Unit,
     onSetWakes: (Boolean) -> Unit,
 ) {
     val p = Orcha.palette
-    val interactive = containerActive && canAct && !busy
+    val interactive = containerActive && canAct && denial == null && !busy
     var pendingWakes by remember { mutableStateOf<Boolean?>(null) }
 
     ModalBottomSheet(
@@ -77,7 +79,10 @@ fun ContainerControlsSheet(
             )
             if (!containerActive) {
                 Note("This project is paused or stopped on the server — controls are read-only until it resumes.")
-            } else if (!canAct) {
+            }
+            if (denial != null) {
+                Note(denial)
+            } else if (containerActive && !canAct) {
                 Note("Task autonomy is changed on each task by the project owner.")
             }
 
@@ -91,6 +96,7 @@ fun ContainerControlsSheet(
                             listOf(true to "Running", false to "Paused"),
                             wakesEnabled,
                             { if (interactive && it != wakesEnabled) pendingWakes = it },
+                            enabled = interactive,
                         )
                         Consequence(
                             icon = if (wakesEnabled) OrchaIcons.PlayArrow else OrchaIcons.Schedule,

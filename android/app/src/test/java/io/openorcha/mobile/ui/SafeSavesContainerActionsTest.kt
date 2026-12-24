@@ -33,6 +33,7 @@ private class FakeNavActions(
     val persistedIds = mutableListOf<String>()
     var runStreamCancelled = false
     var pollingStarted = false
+    val accessAskedFor = mutableListOf<String?>()
 
     val snapshotGates = mutableListOf<Pair<String, CompletableDeferred<ContainerSnapshot>>>()
 
@@ -58,6 +59,7 @@ private class FakeNavActions(
 
     override fun cancelRunStream() { runStreamCancelled = true }
     override fun startPolling() { pollingStarted = true }
+    override fun refreshAccess() { accessAskedFor += _uiState.value.selectedContainer?.baseUrl }
     override fun friendlyConnectionError(err: Throwable?): String = err?.message ?: "connection failed"
 
     // unused OrchaViewModelAccess surface
@@ -198,6 +200,7 @@ class SafeSavesContainerActionsTest {
         betaGate.complete(snap("beta", "Beta"))
         runCurrent()
         assertEquals("Beta", vm._uiState.value.snapshot?.container?.name)
+        assertEquals(listOf<String?>("http://beta.local"), vm.accessAskedFor, "each project load asks who is acting")
 
         // Late response for Alpha arrives AFTER Beta is already loaded
         alphaGate.complete(snap("alpha", "Alpha stale"))
@@ -205,6 +208,7 @@ class SafeSavesContainerActionsTest {
 
         assertEquals("beta", vm._uiState.value.selectedContainer?.id)
         assertEquals("Beta", vm._uiState.value.snapshot?.container?.name)
+        assertEquals(1, vm.accessAskedFor.size)
         assertFalse(vm._uiState.value.loading)
     }
 

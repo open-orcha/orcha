@@ -421,6 +421,7 @@ fun <T> LSegmented(
     selection: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val p = Orcha.palette
     val scroll = rememberScrollState()
@@ -460,7 +461,7 @@ fun <T> LSegmented(
                     .defaultMinSize(minHeight = 48.dp)
                     // Keep the press ripple pill-shaped instead of a square over the 48dp target.
                     .clip(CircleShape)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(value) }),
+                    .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

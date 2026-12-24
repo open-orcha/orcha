@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import io.openorcha.mobile.domain.Grant
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.lPrimaryFill
 import io.openorcha.mobile.ui.components.lPrimaryText
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +112,8 @@ fun InboxRoutinesScreen(
     val scope = rememberCoroutineScope()
     val base = container.baseUrl
     val actor = container.humanAgentId
+    // Create and edit need the permission (iOS `canManage`); pause, run and delete stay as they are there.
+    val canEdit = actor != null && LocalAccess.current.canManage(Grant.MANAGE_AGENTS)
     var routines by remember { mutableStateOf<List<InboxRoutineDto>?>(null) }
     var lastTick by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -174,7 +178,7 @@ fun InboxRoutinesScreen(
                     navigationIcon = { IconButton(onClick = onBack) { Icon(OrchaIcons.ArrowBack, "Back", tint = p.text2) } },
                     actions = {
                         IconButton(onClick = { reloadKey++ }) { Icon(OrchaIcons.Refresh, "Refresh", tint = p.text2) }
-                        if (actor != null) {
+                        if (canEdit) {
                             LButton(
                                 "New routine", { editor = "" }, icon = OrchaIcons.Add,
                                 kind = LButtonKind.Primary, size = LSize.Small, modifier = Modifier.padding(end = LSpace.s),
@@ -205,8 +209,8 @@ fun InboxRoutinesScreen(
                     LEmptyState(
                         icon = OrchaIcons.Schedule, title = "No routines yet",
                         message = "Routines create a task on a schedule. Create one here, or use “Make recurring…” on any task.",
-                        actionTitle = if (actor != null) "New routine" else null,
-                        onAction = if (actor != null) ({ editor = "" }) else null,
+                        actionTitle = if (canEdit) "New routine" else null,
+                        onAction = if (canEdit) ({ editor = "" }) else null,
                     )
                 }
                 else -> {
@@ -231,7 +235,7 @@ fun InboxRoutinesScreen(
                             onEnabled = { toggle(r, it) },
                             onRun = { confirm = RoutineConfirm.Run(r) },
                             onDelete = { confirm = RoutineConfirm.Delete(r) },
-                            onEdit = { editor = r.id },
+                            onEdit = if (canEdit) ({ editor = r.id }) else null,
                             onOpenTask = onOpenTask,
                         )
                     }
@@ -314,7 +318,7 @@ private fun RoutineCard(
     onEnabled: (Boolean) -> Unit,
     onRun: () -> Unit,
     onDelete: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     onOpenTask: ((String) -> Unit)?,
 ) {
     val p = Orcha.palette
@@ -354,7 +358,7 @@ private fun RoutineCard(
                 verticalArrangement = Arrangement.spacedBy(LSpace.s),
                 modifier = Modifier.padding(vertical = LSpace.s),
             ) {
-                LButton("Edit", onEdit, kind = LButtonKind.Secondary, size = LSize.Small, enabled = canAct)
+                if (onEdit != null) LButton("Edit", onEdit, kind = LButtonKind.Secondary, size = LSize.Small, enabled = canAct)
                 LButton("Run now", onRun, icon = OrchaIcons.PlayArrow, kind = LButtonKind.Secondary, size = LSize.Small, enabled = canAct)
                 LButton("Delete routine", onDelete, kind = LButtonKind.Danger, size = LSize.Small, enabled = canAct)
             }

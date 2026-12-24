@@ -134,6 +134,10 @@ object ProjectAuthority {
         return me.memberRole == "owner" || grant in me.grants
     }
 
+    /** With sign-in the server names the acting person ([access]); without it the roster answers, as before. */
+    fun can(access: Access, members: ProjectMembersResponse?, actorId: String?, grant: String): Boolean =
+        if (access.trusted) actorId != null && access.canManage(grant) else can(members, actorId, grant)
+
     fun isOwner(members: ProjectMembersResponse?, actorId: String?): Boolean {
         if (actorId == null) return false
         if (members == null || members.members.isEmpty()) return true

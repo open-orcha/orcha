@@ -39,10 +39,13 @@ import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.WorktreeActionsApi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import io.openorcha.mobile.domain.Access
 import io.openorcha.mobile.domain.BudgetLimitInput
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.MetricsFormat
 import io.openorcha.mobile.domain.ParsedBudgetLimit
 import io.openorcha.mobile.domain.ProjectAuthority
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LCard
@@ -94,7 +97,10 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
     }
     LaunchedEffect(container.id, worktrees) { load() }
 
-    val canEdit = ProjectAuthority.can(members, actor)
+    val access = LocalAccess.current
+    // One permission per control: budgets and worktrees need 'manage autonomy', the agent limit 'manage agents'.
+    val canEdit = ProjectAuthority.can(access, members, actor, Grant.MANAGE_AUTONOMY)
+    val canLimit = ProjectAuthority.can(access, members, actor, Grant.MANAGE_AGENTS)
     var confirmCleanup by remember { mutableStateOf(false) }
     val cleanCount = wt?.inventory?.counts?.get("clean") ?: 0
 
@@ -154,10 +160,10 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
             verticalArrangement = Arrangement.spacedBy(LSpace.xl),
         ) {
             loadError?.let { item { Text("Couldn't load — $it.", style = ltype(LType.Body), color = p.danger) } }
-            if (!canEdit && members != null) {
+            if (worktrees && !canEdit) {
                 item {
                     Text(
-                        if (worktrees) "Only the project owner or someone allowed to manage autonomy can change worktree clean-up." else "Only the project owner or someone allowed to manage autonomy can change budgets and the agent limit.",
+                        "Only the project owner or someone allowed to manage autonomy can change worktree clean-up.",
                         style = ltype(LType.Meta), color = p.muted,
                     )
                 }
@@ -172,7 +178,7 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                 } } }
             } else {
                 budgets?.let { b ->
-                    item {
+                    item(key = "budget") {
                         LSection("Project budget") {
                             LCard {
                                 UsageLine(b.project, "This month")
@@ -209,12 +215,13 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                                             .ifEmpty { listOf("No limit") }.joinToString(" · "),
                                         style = ltype(LType.Body), color = p.text2,
                                     )
+                                    LockedReason(access, Grant.MANAGE_AUTONOMY, "Changing the project budget")
                                 }
                             }
                         }
                     }
                     if (b.agents.isNotEmpty()) {
-                        item {
+                        item(key = "agents") {
                             LSection("Agents", count = b.agents.size) {
                                 LCard {
                                     b.agents.forEachIndexed { i, a ->
@@ -228,11 +235,11 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                     }
                 }
                 limits?.let { l ->
-                    item {
+                    item(key = "limit") {
                         LSection("Agent limit") {
                             LCard {
                                 Text("${l.autoAgentsInUse} of ${l.maxAutoAgents} AI agents in use", style = ltype(LType.Body), color = p.text)
-                                if (canEdit) {
+                                if (canLimit) {
                                     OrchaField(maxAgents, { maxAgents = it.filter(Char::isDigit).take(2) }, label = "Most AI agents at once", maxLines = 1,
                                         supporting = "Between ${l.minMaxAutoAgents} and ${l.maxMaxAutoAgents}.")
                                     val n = maxAgents.toIntOrNull()
@@ -240,6 +247,8 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                                         if (n != null) save("Agent limit") { ProjectApi.setLimits(base, container.id, actor!!, n) }
                                     }, kind = LButtonKind.Primary, size = LSize.Small,
                                         enabled = !busy && actor != null && n != null && n in l.minMaxAutoAgents..l.maxMaxAutoAgents)
+                                } else {
+                                    LockedReason(access, Grant.MANAGE_AGENTS, "Changing the agent limit")
                                 }
                             }
                         }
@@ -248,6 +257,12 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
             }
         }
     }
+}
+
+/** Why a control of this screen is locked, under the value it shows (iOS `manageDenialReason`). */
+@Composable
+private fun LockedReason(access: Access, grant: String, action: String) {
+    Text(access.manageDenialReason(grant, action) ?: Access.needs(grant, action), style = ltype(LType.Meta), color = Orcha.palette.muted)
 }
 
 @Composable

@@ -35,7 +35,10 @@ import io.openorcha.mobile.domain.GitHubIssueDetailPhase
 import io.openorcha.mobile.domain.GitHubPullDetailPhase
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
+import io.openorcha.mobile.domain.Access
+import io.openorcha.mobile.ui.AgentSliceStore
 import io.openorcha.mobile.ui.AppRoute
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaViewModel
 import io.openorcha.mobile.ui.screens.AgentDetailScreen
 import io.openorcha.mobile.ui.screens.ContainersHomeScreen
@@ -118,7 +121,12 @@ class MainActivity : ComponentActivity() {
                     onAgent = { ref -> state.snapshot?.agents?.firstOrNull { it.id == ref || it.alias == ref }?.let { viewModel.openAgent(it.id) } },
                     onQuality = { target -> openQualityChip(viewModel, target) },
                 )
-                CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks) {
+                val meByProject by AgentSliceStore.me.collectAsState()
+                val access = Access.of(
+                    me = state.selectedContainer?.let { meByProject[it.id] },
+                    pairedRole = state.snapshot?.agents?.firstOrNull { it.id == state.selectedContainer?.humanAgentId }?.memberRole,
+                )
+                CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks, LocalAccess provides access) {
                 Box(Modifier.fillMaxSize().paletteChromeBackground()) {
                 when (state.route) {
                     AppRoute.Containers -> ContainersHomeScreen(

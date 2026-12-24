@@ -59,6 +59,10 @@ internal interface OrchaViewModelAccess {
 
     fun showWorkspace()
     fun refreshSelected()
+
+    /** After each project load: asks who is acting (role and permissions), for [LocalAccess]. */
+    fun refreshAccess() = Unit
+
     fun refreshSelectedTask()
     fun refreshAgentDetail()
     fun refreshConversation()

@@ -78,6 +78,7 @@ suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throw
                     toast = "Connected via $remote",
                 )
             }
+            refreshAccess()
         }
         .onFailure {
             _uiState.update { st ->
