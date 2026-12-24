@@ -1,7 +1,7 @@
 """Safe scheduling references; no commands, output, context or capability hashes."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -109,6 +109,12 @@ class CompletionReason(BaseModel):
     job_id: UUID
     outcome_revision: int = Field(ge=1)
     operation_id: UUID
+    outcome_state: Optional[str] = Field(
+        default=None,
+        description='GH #421: saved outcome type (completed, interrupted, exhausted or unknown). '
+                    'Informational only: the woken worker gets matching options; admission ignores it.')
+    outcome_attempt: Optional[int] = Field(
+        default=None, ge=1, description='GH #421: which of the three wake attempts this is (informational).')
 
 
 class UnlaunchedRelease(CompletionReason):

@@ -72,9 +72,12 @@ suspend fun OrchaApiClient.getRunChangeRaw(
         .readRawBytes()
 }
 
-/** The agent's recent runs, read for the chat's live reply (conversation lane fields kept). */
-suspend fun OrchaApiClient.getChatRuns(baseUrl: String, agentId: String): ChatRunsResponse = withTimeout(8_000) {
-    client.get("${baseUrl.endpoint()}/api/agents/$agentId/runs?limit=5").body()
+/**
+ * The agent's newest runs, read for the chat's live reply (conversation lane fields kept). A finished run
+ * comes with its whole output, often a megabyte: keep [limit] small in a loop.
+ */
+suspend fun OrchaApiClient.getChatRuns(baseUrl: String, agentId: String, limit: Int): ChatRunsResponse = withTimeout(8_000) {
+    client.get("${baseUrl.endpoint()}/api/agents/$agentId/runs?limit=$limit").body()
 }
 
 /** Every run of the agent's recent history for agent detail (headless + resident, iOS parity). */

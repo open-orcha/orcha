@@ -25,6 +25,7 @@ from portal_backend.workflow_graph import (
     validate_graph,
 )
 from portal_backend import workflow_routing as routing
+from portal_backend import workflow_steps
 from portal_backend.workflow_scheduling import (
     LIVE_EXECUTIONS,
     accepted,
@@ -366,6 +367,7 @@ class WorkflowService:
                 else handoff['source_task_id'] if handoff['phase'] == 'correction' else 'waiting_for_stop')
             if handoff['phase'] == 'review':
                 w['review_handoff_prerequisite'] = handoff['source_task_id']
+        w["gate_answers"] = workflow_steps.gate_answers(self, tasks)
         eligibility = workflow_eligibility(
             w, tasks, deps, acceptances, executions, outside, availability
         )
@@ -563,6 +565,9 @@ class WorkflowService:
             if w.get("semantics_version") == 2
             else {}
         )
+        histories = (
+            workflow_steps.history_by_task(self.cur, wid) if w.get("semantics_version") == 2 else {}
+        )
         for tid, task in s["tasks"].items():
             executions = executions_by_task[tid]
             live = next((e for e in executions if e["state"] in LIVE_EXECUTIONS), None)
@@ -609,6 +614,13 @@ class WorkflowService:
             row["routes"] = routes.get(tid, [])
             row["qa"] = routing.qa_spec(task)
             row["block"] = routing.block_of(task)
+            row["step"] = workflow_steps.spec_of(task)
+            row["watch"] = (
+                workflow_steps.watch_view(self.cur, task)
+                if workflow_steps.kind_of(task) == "watch"
+                else None
+            )
+            row["history"] = histories.get(tid) or None
             row["repeat_group_id"] = group_of[tid]["id"] if tid in group_of else None
             row["round"] = group_of[tid]["current_round"] if tid in group_of else None
             report = reports.get((tid, task["work_revision"]))
@@ -847,6 +859,11 @@ class WorkflowService:
                     "open",
                     first(
                         (bool(handoff_review) and not human, "human_approval_required"),
+                        (
+                            workflow_steps.no_worker(task)
+                            and not (human and workflow_steps.settles(w, task, me)),
+                            "workflow_owner_required",
+                        ),
                         (task["status"] != "needs_verification", "not_awaiting_review"),
                         (
                             not verification_turn
@@ -1015,6 +1032,9 @@ class WorkflowService:
                 **routing.capability(),
             },
             repeat_groups=groups,
+            template=workflow_steps.template_of(w),
+            dry_run=bool(w.get("dry_run")),
+            stalled=workflow_steps.stalled_view(self, w),
             available_actions=workflow_actions,
             progress=s["progress"],
             completion=s["completion"],
@@ -1668,6 +1688,8 @@ class WorkflowService:
                     "A person must bring existing tasks into a workflow.",
                     status=403,
                 )
+            if any(workflow_steps.runs_command(t.get("step")) for t in body.get("tasks", [])):
+                workflow_steps.require_command_owner(p)  # the draft is saved in the person's name
             drafter, p = p, self.draft_owner(
                 cid, p, body.get("for_human_id"), actor.run_id
             )
@@ -1687,6 +1709,7 @@ class WorkflowService:
                 "The workflow draft or imported work changed. Review it again.",
             )
         version = routing.semantics_for(body)
+        workflow_steps.check_draft(body.get("tasks", []))
         wid = _id()
         self.cur.execute(
             "INSERT INTO workflows(id,container_id,owner_human_id,created_by_human_id,title,goal,execution_mode,semantics_version,turn_allowance,drafted_by_agent_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -1707,6 +1730,11 @@ class WorkflowService:
             self.cur.execute(
                 "UPDATE workflows SET task_limit=%s,round_limit=%s WHERE id=%s",
                 (copied_setup["task_limit"], copied_setup["round_limit"], wid),
+            )
+        if body.get("dry_run") or body.get("template"):
+            self.cur.execute(
+                "UPDATE workflows SET dry_run=%s,template_ref=%s WHERE id=%s",
+                (bool(body.get("dry_run")), _json(body["template"]) if body.get("template") else None, wid),
             )
         w = self.workflow(wid)
         created = {"title": w["title"]}
@@ -1790,6 +1818,7 @@ class WorkflowService:
                 deps.setdefault(row["task_id"], []).append(row["depends_on_id"])
         validate_graph(ids, deps)
         routing.semantics_for(draft)
+        workflow_steps.check_draft(draft["tasks"])
         if routing.wants_flow(draft):
             outcomes, routes, groups = routing.draft_flow(
                 draft["tasks"], draft["repeat_groups"]
@@ -1801,6 +1830,12 @@ class WorkflowService:
         return preview
 
     def assign(self, task, aid):
+        if workflow_steps.no_worker(task):
+            conflict(
+                "person_step",
+                "A person owns this step; an agent can't be assigned to it.",
+                status=422,
+            )
         a = self.one(
             "SELECT * FROM agents WHERE id=%s AND container_id=%s AND terminated_at IS NULL",
             (aid, task["container_id"]),
@@ -1840,7 +1875,10 @@ class WorkflowService:
     def _add(self, w, actor, specs):
         self.active(w)
         p = self.actor(actor, w["container_id"])
-        if any(s.get("qa") and not s.get("assignee_id") for s in specs):
+        if w.get("dry_run"):
+            # A dry run never assigns: no agent wakes for a rehearsal.
+            specs = [{**s, "assignee_id": None} for s in specs]
+        elif any(s.get("qa") and not s.get("assignee_id") for s in specs):
             from portal_backend import qa_handoff
 
             qa_agent = qa_handoff.qa_agent_id(self.cur, w["container_id"])
@@ -1850,6 +1888,8 @@ class WorkflowService:
                 else s
                 for s in specs
             ]
+        if not w.get("dry_run") and any(workflow_steps.runs_command(s.get("step")) for s in specs):
+            workflow_steps.require_command_owner(p)
         if p["kind"] == "human":
             self.owner(w, actor)
         else:
@@ -1882,7 +1922,11 @@ class WorkflowService:
         ids = {k: _id() for k in keys}
         for spec in specs:
             complete = bool(
-                spec.get("definition_of_done", "").strip() and spec.get("assignee_id")
+                spec.get("definition_of_done", "").strip()
+                and (
+                    spec.get("assignee_id")
+                    or (spec.get("step") or {}).get("kind") in workflow_steps.NO_WORKER
+                )
             )
             if p["kind"] == "ai" and not complete:
                 conflict(
@@ -1911,6 +1955,11 @@ class WorkflowService:
                 routing.save_qa(self.cur, tid, spec["qa"])
             if spec.get("block"):
                 routing.save_block(self.cur, tid, spec["block"])
+            if spec.get("step"):
+                workflow_steps.save_step(
+                    # A copy keeps the template's key: the proof pack and Run again look for it.
+                    self.cur, tid, {**spec["step"], "key": spec["step"].get("key") or spec["client_key"]}
+                )
             if spec.get("assignee_id"):
                 self.assign(self.task(w["id"], tid), spec["assignee_id"])
         s = self.snapshot(w["id"])
@@ -2072,6 +2121,7 @@ class WorkflowService:
             self._save_flow(
                 w, {**outcomes, **added_outcomes}, {**routes, **added_routes}, groups
             )
+        workflow_steps.check_saved(self, w["id"], set(ids.values()))
         self.audit(
             w,
             self.actor(actor, w["container_id"]),
@@ -2120,9 +2170,12 @@ class WorkflowService:
         if b.get("assignee_id"):
             self.assign(t, b["assignee_id"])
         t = self.task(w["id"], tid)
-        if not t["definition_of_done"].strip() or not self.one(
-            "SELECT 1 AS n FROM agent_tasks WHERE task_id=%s AND assignment_status<>'done'",
-            (tid,),
+        if not t["definition_of_done"].strip() or not (
+            workflow_steps.turn_free(t, w)  # a person's step has no agent to choose
+            or self.one(
+                "SELECT 1 AS n FROM agent_tasks WHERE task_id=%s AND assignment_status<>'done'",
+                (tid,),
+            )
         ):
             conflict(
                 "task_incomplete",
@@ -2185,6 +2238,8 @@ class WorkflowService:
             self.no_turn(tid)
             if "start" in holds:
                 self.owner(w, actor)
+                if not w.get("dry_run") and workflow_steps.runs_command(workflow_steps.spec_of(t)):
+                    workflow_steps.require_command_owner(p)
                 if not start and not w["launch_enabled"] and t["start_hold"]:
                     # §14.1: Start performs the first release of start holds.
                     conflict(
@@ -2278,6 +2333,10 @@ class WorkflowService:
 
     def op_release(self, w, actor, b, tid):
         self._release(w, actor, b)
+
+    def op_launch(self, w, actor, b, tid):
+        """One Start: prepare every unprepared step, then Start (Mobile App Release §6.3)."""
+        workflow_steps.launch(self, w, actor, b)
 
     def op_hold(self, w, actor, b, tid):
         p = self.owner(w, actor, project_owner=True)
@@ -2701,6 +2760,10 @@ class WorkflowService:
         # `qa_final_decision` never comes from a client: AcceptTask forbids extra fields, and only
         # qa_run_tasks sends it. What needs a person's own eyes stays with a person under it too.
         decided = b.get("qa_final_decision")
+        if workflow_steps.no_worker(t):
+            if p["kind"] != "human":
+                conflict("person_step", "Only a person completes this step.", status=403)
+            workflow_steps.require_step_person(w, t, p)
         if h and (p['kind'] != 'human' or decided):
             conflict('human_approval_required', 'A person verifies the finished review loop.', status=403)
         e = self.live_turn(tid, lock=True) or acceptance_turn(self, t)
@@ -2784,6 +2847,8 @@ class WorkflowService:
         # `qa_rollup` never comes from a client: OutcomeReport forbids extra fields, and only
         # qa_handoff calls this with it. A QA step's outcome is what its verdicts say.
         rollup = b.get("qa_rollup") is True
+        if p["kind"] == "human" and workflow_steps.no_worker(t):
+            workflow_steps.require_step_person(w, t, p)
         if p["kind"] != "human" and not rollup:
             if routing.qa_spec(t):
                 conflict(
@@ -3098,6 +3163,7 @@ class WorkflowService:
                     changes=frozen,
                 )
         self._save_flow(w, *new)
+        workflow_steps.check_saved(self, w["id"], set(tasks))
         self.cur.execute("UPDATE tasks SET qa_step=NULL WHERE workflow_id=%s", (w["id"],))
         for x in steps:
             if x.get("qa"):
@@ -3135,6 +3201,9 @@ class WorkflowService:
             "missing_outcome": {"pick_outcome", "stop"},
             "ask_owner": {"pick_outcome", "stop"},
         }[waiting]
+        if workflow_steps.kind_of(t) == "gate":
+            # "Accept as it is" on a gate would pass a Send back on as if it were a Go.
+            allowed = allowed - {"accept_override"}
         kind = b["kind"]
         if kind not in allowed:
             conflict(
@@ -3882,6 +3951,11 @@ class WorkflowService:
         self.cur.execute(
             "UPDATE workflows SET owner_human_id=%s WHERE id=%s", (new["id"], w["id"])
         )
+        # The steps that were the old owner's to decide are the new owner's now.
+        for t in self.rows("SELECT id, step_spec FROM tasks WHERE workflow_id=%s", (w["id"],)):
+            spec = workflow_steps.spec_of(t)
+            if spec and str(spec.get("person_id") or "") == str(w["owner_human_id"]):
+                workflow_steps.save_step(self.cur, t["id"], {**spec, "person_id": new["id"]})
         self.audit(
             w,
             p,

@@ -249,7 +249,18 @@ def _base_blockers(
         add('review_handoff', 'Waiting for the current review or correction turn.')
     if workflow.get("limit_reached"):
         add("limit_reached", "Limit reached — no new starts.")
-    if source_kind == "worker":
+    from portal_backend import workflow_steps
+
+    gate = workflow_steps.irreversible_blocker(
+        task, tasks, dependencies, lambda t: accepted(t, acceptances), workflow.get("gate_answers") or {}
+    )
+    if gate:
+        add("gate_required", gate)
+    own_way = workflow_steps.turn_free_reason(task, workflow)
+    if source_kind == "worker" and own_way:
+        # Never a worker's turn, also when an agent was put on the step by an older path.
+        add("no_worker_step", own_way)
+    elif source_kind == "worker":
         gate = availability.get(
             task["id"],
             {"available": False, "reason": "Worker availability has not been checked."},
@@ -301,7 +312,11 @@ def workflow_eligibility(
         kind, reasons = base[tid]
         reasons = list(reasons)
         message = None
-        if not reasons:
+        from portal_backend import workflow_steps
+
+        if not reasons and workflow_steps.turn_free(tasks[tid], workflow):
+            pass  # a person, gate or watch step (or a dry run) never holds a worker turn
+        elif not reasons:
             if workflow["execution_mode"] == "serial":
                 if live or (eligible and tid != eligible[0]):
                     message = (
@@ -347,6 +362,8 @@ def task_display(
     true when any attempt of this task was released without stop
     confirmation, which keeps the inspector warning permanently.
     """
+    from portal_backend import workflow_steps
+
     names = names or {}
     now = _time(now) or datetime.now(timezone.utc)
     gate_labels = {
@@ -372,7 +389,9 @@ def task_display(
                 if waiting_on
                 else "Waiting for prerequisites"
             ),
-            "ready": "Waiting for its turn",
+            "ready": workflow_steps.WAITING_LABEL.get(
+                workflow_steps.kind_of(task), "Waiting for its turn"
+            ),
             "in_progress": "Running",
             "needs_verification": "Awaiting review",
         }.get(task["status"], "Draft"),
@@ -473,7 +492,10 @@ def progress_and_completion(
     def add(code, message):
         blockers.append({"code": code, "message": message})
 
-    if workflow["status"] != "active" or workflow.get("container_status") != "active":
+    if workflow["status"] == "completed":
+        # Nothing to resume: a finished workflow just can't be finished again (same code, honest words).
+        add("workflow_not_active", "This workflow is already finished.")
+    elif workflow["status"] != "active" or workflow.get("container_status") != "active":
         add("workflow_not_active", "Resume the workflow and project before finishing.")
     if not workflow["launch_enabled"]:
         add("workflow_not_started", "Start the workflow before finishing.")

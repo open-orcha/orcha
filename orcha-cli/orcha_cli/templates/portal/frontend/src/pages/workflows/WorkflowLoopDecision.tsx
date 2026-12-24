@@ -24,6 +24,8 @@ const OPTIONS: Record<Wait, Kind[]> = {
   missing_outcome: ["pick_outcome", "stop"],
   ask_owner: ["pick_outcome", "stop"],
 };
+/** A gate's Send back is never accepted as it is: that would pass it on as a Go. */
+const optionsFor = (wait: Wait, task: WorkflowTask) => OPTIONS[wait].filter((k) => !(k === "accept_override" && task.step?.kind === "gate"));
 const HEADINGS: Record<Wait, string> = {
   limit_reached: "The loop reached its round limit",
   stalled: "The loop stalled: the same findings came back on unchanged work",
@@ -146,7 +148,7 @@ export function WorkflowLoopDecision({ detail, task, scope, stale, agents, onSav
     </div>}
     {(wait === "missing_outcome" || wait === "ask_owner") && <p className="wf-muted">{HEADINGS[wait]}.{task.reported_outcome?.note ? ` Note: ${task.reported_outcome.note}` : ""}</p>}
     <fieldset className="wf-decide-options" disabled={stale || unresolved}><legend className="v2-sr">What happens next</legend>
-      {OPTIONS[wait].map((k) => <label key={k} className="wf-choice"><input type="radio" name={`loop-decision-${task.id}`} checked={kind === k} onChange={() => setKind(k)} />
+      {optionsFor(wait, task).map((k) => <label key={k} className="wf-choice"><input type="radio" name={`loop-decision-${task.id}`} checked={kind === k} onChange={() => setKind(k)} />
         <span>{labels[k]}<small>{consequences[k]}</small></span></label>)}
       {kind === "raise_limit" && <label className="wf-field">More rounds<input className="wf-in" type="number" min={1} max={Math.max(20 - used, 1)} value={extra} onChange={(e) => setExtra(Number(e.target.value))} /></label>}
       {kind === "reassign_continue" && <label className="wf-field">Assign {worker} to<select className="wf-sel" value={assignee} onChange={(e) => setAssignee(e.target.value)}>

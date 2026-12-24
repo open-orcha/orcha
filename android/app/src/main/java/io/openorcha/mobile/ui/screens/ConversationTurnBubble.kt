@@ -65,30 +65,46 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.chatSendFlowItems(
             val p = Orcha.palette
             MineBubble(
                 body = sendFlow.content,
-                meta = when {
-                    sendFlow.isFailed -> "Not sent · Tap to retry"
-                    sendFlow.isSending -> "Sending…"
-                    else -> null
-                },
+                meta = if (sendFlow.isFailed) "Not sent — tap to retry" else "Sending…",
                 metaColor = if (sendFlow.isFailed) p.danger else p.faint,
-                onMetaClick = if (sendFlow.isFailed) onRetry else null,
+                metaDetail = sendFlow.failureReason,
+                modifier = if (!sendFlow.isFailed) Modifier.alpha(0.7f) else Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel = "restore the message so you can send it again",
+                    onClick = onRetry,
+                ),
             )
         }
     }
     if (sendFlow.showsAwaitingReply && !hideAwaiting) {
         item(key = "awaiting-reply") {
-            Text(
-                if (sendFlow.isFirstTurn) "Waking ${agentAlias ?: "the agent"} — a cold start can take a minute…" else "${agentAlias ?: "The agent"} is replying…",
-                style = ltype(LType.Meta),
-                color = Orcha.palette.muted,
-                modifier = Modifier.pulsing(),
+            ChatWorkingRow(
+                agentAlias ?: "Agent",
+                if (sendFlow.isFirstTurn) "Starting ${agentAlias ?: "the agent"}'s session — the first reply can take a minute." else "Waking…",
             )
         }
     }
     if (sendFlow.showsOverdueNote) {
         item(key = "reply-overdue") {
-            Text("No reply yet — pull to refresh.", style = ltype(LType.Meta), color = Orcha.palette.muted)
+            Text(
+                "No reply yet — ${agentAlias ?: "the agent"} may still be starting up. Pull down to refresh.",
+                style = ltype(LType.Meta),
+                color = Orcha.palette.muted,
+            )
         }
+    }
+}
+
+/** The agent works and there is no step to show yet: avatar, name and one pulsing line (iOS `LiveWorkingRow`). */
+@Composable
+internal fun ChatWorkingRow(alias: String, text: String) {
+    val p = Orcha.palette
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+            LAvatar(alias, isAI = true, size = 20.dp, status = "working")
+            Text(alias, style = ltype(LType.BodyEmph), color = p.text)
+        }
+        Text(text, style = ltype(LType.Body), color = p.muted, modifier = Modifier.pulsing())
     }
 }
 
@@ -115,12 +131,13 @@ internal fun MineBubble(
     tasks: List<TaskDto> = emptyList(),
     onOpenTask: ((String) -> Unit)? = null,
     metaColor: androidx.compose.ui.graphics.Color = Orcha.palette.faint,
-    onMetaClick: (() -> Unit)? = null,
+    metaDetail: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     val p = Orcha.palette
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    Column(Modifier.fillMaxWidth().then(modifier), horizontalAlignment = Alignment.End) {
         Box(
             Modifier
                 .widthIn(max = maxW)
@@ -135,9 +152,16 @@ internal fun MineBubble(
                 it,
                 style = ltype(LType.Micro),
                 color = metaColor,
-                modifier = Modifier
-                    .padding(top = 3.dp, end = 4.dp)
-                    .let { m -> if (onMetaClick != null) m.clickable(role = Role.Button, onClick = onMetaClick).padding(vertical = 12.dp) else m },
+                modifier = Modifier.padding(top = 3.dp, end = 4.dp),
+            )
+        }
+        metaDetail?.let {
+            Text(
+                it,
+                style = ltype(LType.Micro),
+                color = p.muted,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.widthIn(max = maxW).padding(top = 2.dp, end = 4.dp),
             )
         }
     }

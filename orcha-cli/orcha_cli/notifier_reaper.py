@@ -8,6 +8,7 @@ import time
 from . import notifier_managed_limits, notifier_managed_jobs
 from . import notifier_reaper_completion as completion
 from . import notifier_reaper_watchdog as watchdog
+from . import notifier_background_survivors as bg
 
 
 def reap_workers(
@@ -21,6 +22,7 @@ def reap_workers(
 ):
     """Reap completed workers and intervene only when progress has stopped."""
     now = time.time()
+    bg.flush(services, now)  # GH #421 review round 13: retry pending history and notes
     for aid, worker in list(live_workers.items()):
         proc = worker["proc"]
         lane = worker.get("lane", "work")
@@ -38,6 +40,7 @@ def reap_workers(
                 services,
             )
             continue
+        bg.track(worker)  # GH #421: keep proof of the processes this worker owns
         notifier_managed_limits.publish_limits(api_base, worker, services)
         renewal = {"lease_ttl": services.WAKE_LEASE_TTL_SECS, "lane": lane}
         if worker.get("run_id"):

@@ -139,6 +139,10 @@ data class OrchaUiState(
     val models: List<ModelDto> = emptyList(),
     val conversation: ConversationDto? = null,
     val turns: List<TurnDto> = emptyList(),
+    /** The first load of this conversation ended (also with an error): an empty chat is really empty. */
+    val conversationLoaded: Boolean = false,
+    /** The person pulled the chat down and the answer is not here yet. */
+    val conversationRefreshing: Boolean = false,
     /** Chat send-UX (iOS `ChatSendFlow` parity): the conversation composer's optimistic
      *  send-lifecycle state machine — pending bubble, echo/reply dedupe, tap-to-retry. */
     val sendFlow: ChatSendFlow = ChatSendFlow(),
