@@ -442,7 +442,7 @@ const BOARDS = [
   } },
   { id: "picker", title: "Widget picker entry", row: "7 and 8 (how the person adds the widgets)", src: "<code>ios/Widgets/OrchaWidgets.swift:250-252, 388-390</code> (names and descriptions)",
     a11y: "The picker is a system screen. Each entry is one tap target of 48 dp or more. The name and the description wrap at the largest text.",
-    notes: "The phone draws this sheet. The app gives the 2 names, the 2 descriptions and a preview picture of each widget. At the largest text the sheet scrolls.",
+    notes: "The phone draws this sheet. The description of \"Workspace glance\" does not name the headline (README difference 19). The app gives the 2 names, the 2 descriptions and a preview picture of each widget. At the largest text the sheet scrolls.",
     picker: true, states: {
     "the 2 widgets": [[SAMPLE, 0], "The person holds a finger on the home screen, taps Widgets, then Embodent. The previews show the iPhone sample: project \"Acme EHR\", 3 need you."],
   } },
@@ -457,7 +457,7 @@ function frame(b, p, theme, st) {
     return `<div class="${cls}">${sbar()}<div class="scrim"></div><div class="pk"><div class="grab"></div>
       <div class="pa"><i>${G.logo}</i><span>Embodent<small>2 widgets</small></span></div>
       <div class="pi" data-tap><div class="pv">${small({}, st[0], 0)}</div><div class="pn">Needs you</div><div class="pz">2 × 2</div><div class="pd">How much waits on your decision, at a glance.</div></div>
-      <div class="pi" data-tap><div class="pv">${medium({}, st[0], 0)}</div><div class="pn">Workspace glance</div><div class="pz">4 × 2</div><div class="pd">What waits on you, your agents, and the on-device headline.</div></div>
+      <div class="pi" data-tap><div class="pv">${medium({}, st[0], 0)}</div><div class="pn">Workspace glance</div><div class="pz">4 × 2</div><div class="pd">What waits on you, and your agents.</div></div>
     </div></div>`;
   }
   const size = b.w === small ? "s" : b.w === medium ? "m" : "l";
