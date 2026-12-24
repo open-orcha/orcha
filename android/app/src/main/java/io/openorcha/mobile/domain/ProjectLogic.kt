@@ -126,8 +126,9 @@ object ProjectAuthority {
     /**
      * Owner or holder of [grant] may change project settings. Unknown roster (self-host with
      * trust off answers no members) stays open, like the server; the server still refuses.
+     * Only for a server without sign-in, so every control asks with its [Access].
      */
-    fun can(members: ProjectMembersResponse?, actorId: String?, grant: String = "manage_autonomy"): Boolean {
+    private fun can(members: ProjectMembersResponse?, actorId: String?, grant: String): Boolean {
         if (actorId == null) return false
         if (members == null || members.members.isEmpty()) return true
         val me = members.members.firstOrNull { it.agentId == actorId } ?: return false
@@ -137,6 +138,13 @@ object ProjectAuthority {
     /** With sign-in the server names the acting person ([access]); without it the roster answers, as before. */
     fun can(access: Access, members: ProjectMembersResponse?, actorId: String?, grant: String): Boolean =
         if (access.trusted) actorId != null && access.canManage(grant) else can(members, actorId, grant)
+
+    /**
+     * Why a project setting is locked. With sign-in it is the person's own reason, and null when their
+     * role is not the cause (no paired person yet); without sign-in it is [withoutSignIn].
+     */
+    fun denial(access: Access, grant: String, action: String, withoutSignIn: String): String? =
+        if (access.trusted) access.manageDenialReason(grant, action) else withoutSignIn
 
     fun isOwner(members: ProjectMembersResponse?, actorId: String?): Boolean {
         if (actorId == null) return false

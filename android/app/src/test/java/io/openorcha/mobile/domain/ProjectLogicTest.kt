@@ -51,11 +51,11 @@ class ProjectLogicTest {
         val roster = ProjectMembersResponse(listOf(
             ProjectMemberDto("own", "owner"), ProjectMemberDto("mgr", "member", listOf("manage_autonomy")), ProjectMemberDto("m", "member"),
         ))
-        assertTrue(ProjectAuthority.can(roster, "own"))
-        assertTrue(ProjectAuthority.can(roster, "mgr"))
-        assertFalse(ProjectAuthority.can(roster, "m"))
+        assertTrue(ProjectAuthority.can(Access(), roster, "own", Grant.MANAGE_AUTONOMY))
+        assertTrue(ProjectAuthority.can(Access(), roster, "mgr", Grant.MANAGE_AUTONOMY))
+        assertFalse(ProjectAuthority.can(Access(), roster, "m", Grant.MANAGE_AUTONOMY))
         assertFalse(ProjectAuthority.isOwner(roster, "mgr"))
-        assertFalse(ProjectAuthority.can(roster, null))
-        assertTrue(ProjectAuthority.can(null, "anyone"))
+        assertFalse(ProjectAuthority.can(Access(), roster, null, Grant.MANAGE_AUTONOMY))
+        assertTrue(ProjectAuthority.can(Access(), null, "anyone", Grant.MANAGE_AUTONOMY))
     }
 }

@@ -94,4 +94,12 @@ class AccessTest {
         assertTrue(ProjectAuthority.can(member("member", Grant.MANAGE_AGENTS), roster, "mia", Grant.MANAGE_AGENTS))
         assertFalse(ProjectAuthority.can(member("owner"), roster, null, Grant.MANAGE_AGENTS))
     }
+
+    @Test fun aLockedSettingGivesOnlyATrueReason() {
+        fun reason(access: Access) = ProjectAuthority.denial(access, Grant.MANAGE_AUTONOMY, "This", withoutSignIn = "Ask an owner.")
+        assertEquals("Ask an owner.", reason(Access()))
+        assertEquals("This needs the owner role or the 'manage autonomy' permission.", reason(member("member")))
+        // An owner's role is never the reason (no paired person yet).
+        assertNull(reason(member("owner")))
+    }
 }

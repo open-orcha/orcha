@@ -28,7 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.ProjectApi
 import io.openorcha.mobile.data.ProjectMembersResponse
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.ProjectAuthority
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.OrchaField
@@ -56,7 +58,10 @@ internal fun HomeObjectiveEditor(state: OrchaUiState) {
         members = runCatching { ProjectApi.members(sel.baseUrl, sel.id) }.getOrNull()
         loaded = true
     }
-    if (!loaded || !ProjectAuthority.can(members, sel.humanAgentId)) return
+    val access = LocalAccess.current
+    // Without sign-in the roster decides, so wait for it.
+    if (!access.trusted && !loaded) return
+    if (!ProjectAuthority.can(access, members, sel.humanAgentId, Grant.MANAGE_AUTONOMY)) return
     var saved by remember(current) { mutableStateOf<String?>(null) }
     var editing by rememberSaveable(sel.id) { mutableStateOf(false) }
     val shown = saved ?: current

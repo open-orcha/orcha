@@ -8,6 +8,8 @@ import io.openorcha.mobile.data.TaskDefaultsChange
 import io.openorcha.mobile.data.TaskDefaultsDto
 import io.openorcha.mobile.data.WorkflowApiException
 import io.openorcha.mobile.domain.ConnectionErrorCopy
+import io.openorcha.mobile.domain.Access
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.ProjectAuthority
 import io.openorcha.mobile.domain.TaskDefaultsUx
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,8 @@ data class TaskDefaultsState(
     /** The server's values; null before the first answer. */
     val saved: TaskDefaultsDto? = null,
     val canEdit: Boolean = false,
+    /** Why the rows are locked; null when they are open or the settings have not loaded. */
+    val denial: String? = null,
     /** The first read failed (not a 404: an older server shows nothing). */
     val loadError: String? = null,
     /** The change on its way to the server; the rows show it at once. */
@@ -53,14 +57,28 @@ class TaskDefaultsController(
 ) {
     private val _state = MutableStateFlow(TaskDefaultsState())
     val state: StateFlow<TaskDefaultsState> = _state
+    private var access = Access()
+    private var roster: ProjectMembersResponse? = null
+
+    /** The role can arrive or change after the settings loaded: the rows follow it. */
+    fun actingAs(now: Access) {
+        access = now
+        _state.update { if (it.saved == null) it else it.withRole() }
+    }
+
+    private fun TaskDefaultsState.withRole(): TaskDefaultsState {
+        val can = ProjectAuthority.can(access, roster, actorId, Grant.MANAGE_AUTONOMY)
+        val why = ProjectAuthority.denial(access, Grant.MANAGE_AUTONOMY, "Changing these settings", TaskDefaultsUx.READ_ONLY)
+        return copy(canEdit = can, denial = if (can) null else why ?: NO_PERSON)
+    }
 
     fun load() {
         scope.launch {
-            val roster = async { runCatching { members() }.getOrNull() }
+            val people = async { runCatching { members() }.getOrNull() }
             attempt { read() }
                 .onSuccess { d ->
-                    val can = ProjectAuthority.can(roster.await(), actorId)
-                    _state.update { it.copy(saved = d, canEdit = can, loadError = null) }
+                    roster = people.await()
+                    _state.update { it.copy(saved = d, loadError = null).withRole() }
                 }
                 .onFailure { e ->
                     val older = (e as? WorkflowApiException)?.status == 404

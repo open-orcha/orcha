@@ -161,12 +161,10 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
         ) {
             loadError?.let { item { Text("Couldn't load — $it.", style = ltype(LType.Body), color = p.danger) } }
             if (worktrees && !canEdit) {
-                item {
-                    Text(
-                        "Only the project owner or someone allowed to manage autonomy can change worktree clean-up.",
-                        style = ltype(LType.Meta), color = p.muted,
-                    )
-                }
+                ProjectAuthority.denial(
+                    access, Grant.MANAGE_AUTONOMY, "Changing worktree clean-up",
+                    withoutSignIn = "Only the project owner or someone allowed to manage autonomy can change worktree clean-up.",
+                )?.let { item { Text(it, style = ltype(LType.Meta), color = p.muted) } }
             }
             if (worktrees) {
                 wt?.let { w -> item { WorktreeSection(
@@ -262,7 +260,8 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
 /** Why a control of this screen is locked, under the value it shows (iOS `manageDenialReason`). */
 @Composable
 private fun LockedReason(access: Access, grant: String, action: String) {
-    Text(access.manageDenialReason(grant, action) ?: Access.needs(grant, action), style = ltype(LType.Meta), color = Orcha.palette.muted)
+    ProjectAuthority.denial(access, grant, action, withoutSignIn = Access.needs(grant, action))
+        ?.let { Text(it, style = ltype(LType.Meta), color = Orcha.palette.muted) }
 }
 
 @Composable
