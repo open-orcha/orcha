@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui.screens
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
@@ -12,8 +13,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextRange
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ChatRunDto
 import io.openorcha.mobile.data.TurnDto
@@ -63,6 +66,8 @@ class ChatLiveTest {
         rule.onNodeWithText("Not sent — tap to retry", substring = true).assertTextContains("Embodent did not answer in time.")
         rule.onNodeWithText("Old words").performClick()
         rule.onNode(hasSetTextAction()).assertTextContains("Old words")
+        rule.onNode(hasSetTextAction()).performTextInput(" and more")
+        rule.onNode(hasSetTextAction()).assertTextContains("Old words and more")
     }
 
     @Test fun textTypedAfterTheFailureStays() {
@@ -72,6 +77,21 @@ class ChatLiveTest {
         rule.onNode(hasSetTextAction()).performTextInput("New words")
         rule.onNodeWithText("Old words").performClick()
         rule.onNode(hasSetTextAction()).assertTextContains("Old words\n\nNew words")
+        rule.onNode(hasSetTextAction()).performTextInput(" and more")
+        rule.onNode(hasSetTextAction()).assertTextContains("Old words\n\nNew words and more")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun typingGoesAfterAHintAndInTheMiddleWhereThePersonPutsTheCursor() {
+        show()
+        rule.onNodeWithText("Any blockers?").performClick()
+        val box = rule.onNode(hasSetTextAction())
+        box.performTextInput(" Or not?")
+        box.assertTextContains("Any blockers? Or not?")
+        box.performTextInputSelection(TextRange(3))
+        box.performTextInput(" new")
+        box.performTextInput(" big")
+        box.assertTextContains("Any new big blockers? Or not?")
     }
 
     @Test fun nothingToTakeBackLeavesTheBox() {

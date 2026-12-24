@@ -9,11 +9,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.openorcha.mobile.ui.LocalAccess
@@ -27,6 +25,7 @@ import io.openorcha.mobile.ui.components.LEmptyState
 import io.openorcha.mobile.ui.components.LSize
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
+import io.openorcha.mobile.ui.components.MessageField
 import io.openorcha.mobile.ui.components.ltype
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -186,6 +185,7 @@ fun ConversationScreen(
                     color = p.muted,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = LSpace.l, vertical = LSpace.s),
                 )
+                LDivider()
             }
             PullToRefreshBox(isRefreshing = state.conversationRefreshing, onRefresh = onPull, modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
@@ -316,14 +316,7 @@ internal fun ChatComposer(
     ) {
         Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
             if (draft.isEmpty()) Text(placeholder, style = ltype(LType.Body), color = p.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(
-                value = draft,
-                onValueChange = onDraft,
-                textStyle = ltype(LType.Body).copy(color = p.text),
-                cursorBrush = SolidColor(p.accent),
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
-            )
+            MessageField(draft, onDraft, label = placeholder)
         }
         DictationMicButton(draft, onDraft)
         IconButton(onClick = onSend, enabled = canSend) {

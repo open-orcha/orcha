@@ -414,24 +414,31 @@ class RoleControlsTest {
         rule.waitUntil(5_000) { valueIsBelow() }
     }
 
-    @Test @Config(qualifiers = "w320dp-h2400dp") fun onASmallPhoneTheReasonOfALockedRowBreaksBetweenWords() {
-        val scales = listOf(1f, 1.15f, 1.3f, 1.5f, 2f)
+    @Test @Config(qualifiers = "w320dp-h2400dp") fun onASmallPhoneTheReasonOfALockedRowBreaksBetweenWords() = wholeWords()
+
+    @Test @Config(qualifiers = "w360dp-h2400dp") fun onA360dpPhoneTheReasonOfALockedRowBreaksBetweenWords() = wholeWords()
+
+    @Test @Config(qualifiers = "w412dp-h2400dp") fun onALargerPhoneTheReasonOfALockedRowBreaksBetweenWords() = wholeWords()
+
+    private fun wholeWords() {
+        val names = listOf("Off", "gemini-3.5-flash-lite", "claude-haiku-4-5-20251001", "gemini-pro-orchestrator-neon")
+        val cases = names.flatMap { name -> listOf(1f, 1.15f, 1.3f, 1.4f, 1.49f, 1.5f, 2f).map { name to it } }
         val reason = "Needs the 'manage agents' permission"
         show(member) {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                scales.forEach {
-                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, it)) {
-                        LRow("Model", subtitle = reason, fullSubtitle = true, trailing = { ModelTag("gemini-3.5-flash-lite") })
+                cases.forEach { (name, scale) ->
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                        LRow("Model", subtitle = reason, fullSubtitle = true, trailing = { ModelTag(name) })
                     }
                 }
             }
         }
-        scales.forEachIndexed { i, scale ->
+        cases.forEachIndexed { i, case ->
             val laid = mutableListOf<TextLayoutResult>()
             rule.onAllNodesWithText(reason)[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
             val text = laid.single()
             val lines = (0 until text.lineCount).map { reason.substring(text.getLineStart(it), text.getLineEnd(it)) }
-            assertTrue("text size $scale: $lines", lines.dropLast(1).all { it.endsWith(" ") })
+            assertTrue("$case: $lines", lines.dropLast(1).all { it.endsWith(" ") })
         }
     }
 
