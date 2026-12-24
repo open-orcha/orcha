@@ -61,7 +61,7 @@ final class WorkflowPageModel {
     /// Nothing can change while a save is open or the data is old.
     var frozen: Bool { stale || saves.busy }
 
-    func choose(_ action: WorkflowUx.MenuAction) { sheet = .action(WorkflowActionModel(action, page: self)) }
+    func choose(_ action: WorkflowUx.MenuAction) { sheet = .action(WorkflowMenuActionModel(action, page: self)) }
 
     /// The state of one task's sheet.
     func task(_ id: String) -> WorkflowTaskModel { WorkflowTaskModel(id: id, page: self, api: api) }
@@ -106,9 +106,7 @@ final class WorkflowPageModel {
     private func readDetail() async -> Bool {
         guard let project else { return false }
         do {
-            guard let fresh = try await read(in: project) else { return false }
-            flows.replace(fresh)
-            return true
+            return try await read(in: project) { (try await flows.read(id, $0), ()) } != nil
         } catch {
             if detail == nil {
                 self.error = Self.message(error)
@@ -120,31 +118,58 @@ final class WorkflowPageModel {
         }
     }
 
-    /// The newest workflow for the check of an action. When it cannot be read, the page stays as it
-    /// is and the sheet shows the error.
-    func readForCheck() async throws {
+    // The checks of the action sheets. When the server does not answer, the page stays as it is and
+    // the sheet shows the error.
+
+    func readForCheck() async throws -> WorkflowDto {
+        try await readForCheck { (try await self.flows.read(self.id, $0), ()) }.workflow
+    }
+
+    /// What Review start or Cancel workflow would do. The answer also holds the newest workflow.
+    func readImpact(_ check: String, tasks: [String] = []) async throws -> (impact: WorkflowImpactDto, revision: Int) {
+        try await readForCheck { try await self.flows.readImpact(self.id, check, tasks: tasks, $0) }.more
+    }
+
+    /// Asks again when the page went over to another address or person in the meantime.
+    func readVisibility() async throws -> WorkflowVisibilityDto {
+        while let project {
+            do {
+                let answer = try await api.workflowVisibility(project.baseUrl, id, actor: project.humanAgentId)
+                if isOpen(project) { return answer }
+            } catch where !isOpen(project) {}
+        }
+        throw CancellationError()
+    }
+
+    private func isOpen(_ asked: StoredContainer) -> Bool {
+        project?.baseUrl == asked.baseUrl && project?.humanAgentId == asked.humanAgentId
+    }
+
+    private func readForCheck<T>(_ ask: (StoredContainer) async throws -> (WorkflowDto, T)) async throws -> (workflow: WorkflowDto, more: T) {
         // A read that starts after this one is newer: the check takes its place again, with the
         // address and the person that the page has then. Only the newest check asks again: the check of
         // a sheet that was closed would push out the check of the next sheet, and the other way round.
         checks += 1
         let mine = checks
         while mine == checks, let project {
-            if let fresh = try await read(in: project) { return flows.replace(fresh) }
+            if let answer = try await read(in: project, ask) { return answer }
         }
         throw CancellationError()
     }
 
     /// nil when another read started after this one: that one counts.
-    private func read(in project: StoredContainer) async throws -> WorkflowDto? {
+    private func read<T>(in project: StoredContainer,
+                         _ ask: (StoredContainer) async throws -> (WorkflowDto, T)) async throws -> (workflow: WorkflowDto, more: T)? {
         reads += 1
         let mine = reads
         reading = true
         do {
-            let fresh = try await flows.read(id, project)
+            let (fresh, more) = try await ask(project)
             guard mine == reads else { return nil }
             reading = false
             show(fresh)
-            return fresh
+            flows.replace(fresh)
+            return (fresh, more)
         } catch {
             guard mine == reads else { return nil }
             reading = false

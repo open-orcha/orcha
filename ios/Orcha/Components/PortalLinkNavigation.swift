@@ -65,6 +65,12 @@ extension AppModel {
         workflowsPath = [.workflow(place)]
     }
 
+    /// Closes the page of a workflow that left the list, and what the person opened from it.
+    func leaveWorkflow(_ id: String) {
+        let at = workflowsPath.firstIndex { if case let .workflow(place) = $0 { place.id == id } else { false } }
+        if let at { workflowsPath.removeSubrange(at...) }
+    }
+
     /// The paired portal's base URL (portal links on this host open in the app).
     var portalBase: String? { selectedContainer?.baseUrl }
 

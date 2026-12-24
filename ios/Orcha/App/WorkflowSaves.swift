@@ -14,9 +14,21 @@ final class WorkflowSaves {
         case refused(String)
     }
 
+    /// The text after a save. With `restore`, the id of a hidden workflow, it has a Restore button.
+    struct Message: Equatable {
+        let text: String
+        let restore: String?
+
+        init(_ text: String, restore: String? = nil) {
+            self.text = text
+            self.restore = restore
+        }
+    }
+
     struct Notice: Equatable, Identifiable {
         let id: Int
-        let text: String
+        let message: Message
+        var text: String { message.text }
     }
 
     private(set) var operation: Operation?
@@ -46,10 +58,11 @@ final class WorkflowSaves {
     @ObservationIgnored private(set) var count = 0
     @ObservationIgnored private var answers: [String: (number: Int, workflow: WorkflowDto)] = [:]
 
+    private static let savedLater = Message("Saved")
     static let noHuman = "Choose a current human member of this project to change workflows."
     static let noReply = "We did not get a reply. Check saved result, or retry the same request."
     static let nothingSaved = "Orcha has no saved result for this change yet. Retry the same request, or refresh."
-    static let stillSaving = "Still saving — keep this sheet open."
+    static let stillSaving = Message("Still saving — keep this sheet open.")
 
     /// `saved` gets the workflow after each change.
     init(api: OrchaApiClient, saved: @escaping @MainActor (WorkflowDto) -> Void) {
@@ -67,7 +80,7 @@ final class WorkflowSaves {
     }
 
     /// Sends one change. `done` runs when the server saved it at once.
-    func send(_ write: WorkflowWrite, label: String, notice text: String, done: @escaping @MainActor () -> Void = {}) {
+    func send(_ write: WorkflowWrite, label: String, notice: Message, done: @escaping @MainActor () -> Void = {}) {
         guard !busy, let project else { return }
         guard let actor = project.humanAgentId else {
             operation = .refused(Self.noHuman)
@@ -76,12 +89,12 @@ final class WorkflowSaves {
         operation = .sending(label)
         run { [self] in
             do {
-                return .saved(try await api.sendWorkflowWrite(project.baseUrl, write, actor: actor), text)
+                return .saved(try await api.sendWorkflowWrite(project.baseUrl, write, actor: actor), notice)
             } catch let error as WorkflowApiError where !error.uncertain {
                 return .refused(error)
             } catch {
                 // First the app looks for the saved result itself.
-                if let result = await receipt(write) { return .saved(result, text) }
+                if let result = await receipt(write) { return .saved(result, notice) }
                 return .open(.unclear(label, message: Self.noReply, write: write))
             }
         } done: { done() }
@@ -92,7 +105,7 @@ final class WorkflowSaves {
         guard case let .unclear(label, _, write) = operation else { return }
         operation = .sending(label)
         run { [self] in
-            if let result = await receipt(write) { return .saved(result, "Saved") }
+            if let result = await receipt(write) { return .saved(result, Self.savedLater) }
             return .open(.unclear(label, message: Self.nothingSaved, write: write))
         }
     }
@@ -101,16 +114,16 @@ final class WorkflowSaves {
     func retrySame() {
         guard case let .unclear(label, _, write) = operation else { return }
         operation = nil
-        send(write, label: label, notice: "Saved")
+        send(write, label: label, notice: Self.savedLater)
     }
 
     func dismiss() {
         if case .refused = operation { operation = nil }
     }
 
-    func say(_ text: String) {
+    func say(_ message: Message) {
         notices += 1
-        notice = Notice(id: notices, text: text)
+        notice = Notice(id: notices, message: message)
     }
 
     /// The notice was on the screen long enough. A newer one stays.
@@ -128,7 +141,7 @@ final class WorkflowSaves {
     }
 
     private enum Outcome {
-        case saved(WorkflowDto, String)
+        case saved(WorkflowDto, Message)
         case refused(WorkflowApiError)
         case open(Operation)
     }
@@ -144,12 +157,12 @@ final class WorkflowSaves {
             case let .refused(error):
                 operation = .refused(error.message)
                 if error.code == "revision_changed" { outdated += 1 }
-            case let .saved(workflow, text):
+            case let .saved(workflow, message):
                 count += 1
                 answers[workflow.id] = (count, workflow)
                 operation = nil
                 saved(workflow)
-                say(text)
+                say(message)
                 done()
             }
         }

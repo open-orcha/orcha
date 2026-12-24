@@ -70,7 +70,6 @@ extension View {
 }
 
 private struct WorkflowNoticePill: ViewModifier {
-    @Environment(\.palette) private var p
     let saves: WorkflowSaves
     let shown: Bool
 
@@ -78,18 +77,13 @@ private struct WorkflowNoticePill: ViewModifier {
         content
             .overlay(alignment: .bottom) {
                 if shown, let notice = saves.notice {
-                    Text(notice.text).ltype(.bodyEmph).foregroundStyle(p.bg)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, LSpace.l)
-                        .padding(.vertical, LSpace.m)
-                        .background(p.text, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    WorkflowNoticeText(notice: notice) { saves.clear(notice) }
                         .padding(.horizontal, LSpace.m)
                         .padding(.bottom, LSpace.s)
                         .transition(.opacity)
                         .task(id: notice.id) {
                             AccessibilityNotification.Announcement(notice.text).post()
+                            guard notice.message.restore == nil else { return }
                             // As long as a short Android snackbar.
                             try? await Task.sleep(for: .seconds(4))
                             if !Task.isCancelled { saves.clear(notice) }
@@ -97,5 +91,57 @@ private struct WorkflowNoticePill: ViewModifier {
                 }
             }
             .lAnimation(.lQuick, value: shown ? saves.notice?.id : nil)
+    }
+}
+
+/// The text of a save. After a hide it has Restore and a close button, and it waits for the person.
+private struct WorkflowNoticeText: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let notice: WorkflowSaves.Notice
+    let close: () -> Void
+
+    var body: some View {
+        Group {
+            if let id = notice.message.restore {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                    : AnyLayout(HStackLayout(spacing: LSpace.xs))
+                layout {
+                    text.frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: LSpace.xs) {
+                        Button("Restore") {
+                            close()
+                            Task { await model.workflows.restore(id) }
+                        }
+                        .ltype(.bodyEmph)
+                        // The ground is the text colour of this theme: the accent of the other one is readable on it.
+                        .foregroundStyle(Palette.current(.auto, skin: model.skinMode, systemDark: scheme != .dark).accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        if typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                        Button("Close", systemImage: "xmark", action: close)
+                            .labelStyle(.iconOnly)
+                            .ltype(.bodyEmph)
+                            .foregroundStyle(p.bg)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.leading, LSpace.l)
+                .padding(.trailing, LSpace.s)
+                .padding(.vertical, LSpace.xs)
+            } else {
+                text.multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, LSpace.l)
+                    .padding(.vertical, LSpace.m)
+            }
+        }
+        .background(p.text, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var text: some View {
+        Text(notice.text).ltype(.bodyEmph).foregroundStyle(p.bg).fixedSize(horizontal: false, vertical: true)
     }
 }

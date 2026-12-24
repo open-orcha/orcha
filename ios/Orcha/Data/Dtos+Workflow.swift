@@ -430,6 +430,9 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var executionMode = "serial"
     var launchEnabled = false
     var hidden = false
+    var hiddenAt: String?
+    var hiddenByHumanId: String?
+    var hiddenByAlias: String?
     var capability = WorkflowCapabilityDto()
     var availableActions: [WorkflowAvailableActionDto] = []
     /// Goes up with each change. A write names the revision that the person saw.
@@ -450,6 +453,9 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, goal, status, hidden, capability, revision, progress, completion, tasks
+        case hiddenAt = "hidden_at"
+        case hiddenByHumanId = "hidden_by_human_id"
+        case hiddenByAlias = "hidden_by_alias"
         case availableActions = "available_actions"
         case goalRevision = "goal_revision"
         case goalAcceptedRevision = "goal_accepted_revision"
@@ -479,6 +485,9 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         executionMode = try c.value(.executionMode, or: "serial")
         launchEnabled = try c.value(.launchEnabled, or: false)
         hidden = try c.value(.hidden, or: false)
+        hiddenAt = try c.decodeIfPresent(String.self, forKey: .hiddenAt)
+        hiddenByHumanId = try c.decodeIfPresent(String.self, forKey: .hiddenByHumanId)
+        hiddenByAlias = try c.decodeIfPresent(String.self, forKey: .hiddenByAlias)
         capability = try c.value(.capability, or: WorkflowCapabilityDto())
         availableActions = try c.value(.availableActions, or: [])
         revision = try c.value(.revision, or: 0)

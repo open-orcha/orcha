@@ -82,16 +82,16 @@ private struct WorkflowActionList: View {
     @ViewBuilder private func row(_ action: WorkflowUx.MenuAction, off reason: String?) -> some View {
         if let reason {
             VStack(alignment: .leading, spacing: 2) {
-                line(action.label, .bodyEmph, p.muted)
+                line(action.listLabel, .bodyEmph, p.muted)
                 line(reason, .meta, p.text2)
             }
             .padding(.vertical, LSpace.s)
             .modifier(Cell())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(action.label), dimmed, \(reason)")
+            .accessibilityLabel("\(action.listLabel), dimmed, \(reason)")
         } else {
             Button { page.choose(action) } label: {
-                line(action.label, .bodyEmph, p.text).modifier(Cell())
+                line(action.listLabel, .bodyEmph, action.danger ? p.danger : p.text).modifier(Cell())
             }
             .buttonStyle(.plain)
         }
@@ -114,14 +114,18 @@ private struct WorkflowActionList: View {
 /// Check, then confirm: what the action does, its fields, the check, the save and one line that
 /// says why the confirm button is off.
 private struct WorkflowActionForm: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Bindable var sheet: WorkflowActionModel
+    @State private var asksAgain = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LSpace.m) {
-                line(sheet.action.about, .body, p.text2)
-                WorkflowTextField(label: "Reason (optional)", text: $sheet.reason)
+                line(sheet.about, .body, p.text2)
+                if let menu = sheet as? WorkflowMenuActionModel {
+                    WorkflowMenuFields(sheet: menu)
+                }
                 VStack(alignment: .leading, spacing: LSpace.xs) {
                     Button { Task { await sheet.check() } } label: {
                         WorkflowButtonLabel(sheet.checking ? "Checking…" : "Check")
@@ -133,8 +137,8 @@ private struct WorkflowActionForm: View {
                 }
                 WorkflowSaveNotice(saves: sheet.page.saves)
                 VStack(alignment: .leading, spacing: LSpace.xs) {
-                    Button { sheet.confirm() } label: { WorkflowButtonLabel(sheet.title) }
-                        .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
+                    Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.title) }
+                        .buttonStyle(LButtonStyle(kind: sheet.danger ? .danger : .primary, outlineWhenOff: true))
                         .disabled(!sheet.canConfirm)
                     if let hint = sheet.hint { line(hint, .meta, p.muted) }
                 }
@@ -153,7 +157,15 @@ private struct WorkflowActionForm: View {
         .onChange(of: sheet.checkError ?? sheet.checkedNote) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
+        .alert(sheet.title, isPresented: $asksAgain) {
+            Button("Keep", role: .cancel) {}
+            Button(sheet.title, role: .destructive) { confirm() }
+        } message: {
+            Text("This cannot be undone from the phone. \(sheet.about)")
+        }
     }
+
+    private func confirm() { sheet.confirm { model.leaveWorkflow(sheet.page.id) } }
 
     private func line(_ text: String, _ type: LType, _ color: Color) -> some View {
         Text(text).ltype(type).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)

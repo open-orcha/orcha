@@ -6,41 +6,60 @@ extension WorkflowUx {
     /// The actions of the workflow page that the iPhone has, in Android's order. The others
     /// (tasks, settings, review and finish) come with their own screens.
     enum MenuAction: String, CaseIterable, Sendable {
-        case pause, resume
+        case start, pause, resume, hide, restore, cancel
 
         var label: String {
             switch self {
+            case .start: "Review start"
             case .pause: "Pause new starts"
             case .resume: "Resume workflow"
+            case .hide: "Hide workflow"
+            case .restore: "Restore workflow"
+            case .cancel: "Cancel workflow"
             }
         }
+
+        /// The row in the list of actions.
+        var listLabel: String {
+            switch self {
+            case .hide, .restore, .cancel: label + "…"
+            case .start, .pause, .resume: label
+            }
+        }
+
+        /// It asks a second time before it sends the change.
+        var danger: Bool { self == .cancel }
 
         var about: String {
             switch self {
+            case .start: "Review start releases the prepared tasks below. Dependencies, holds and task autonomy still apply; nothing else starts."
             case .pause: "No new tasks start while paused. Running work continues and is not stopped."
             case .resume: "New starts are allowed again. Holds, dependencies and owner decisions stay in place."
+            case .hide: "Hidden workflows leave the main list. Nothing is deleted; you can restore it from Hidden workflows."
+            case .restore: "Restore puts this workflow back in the main list."
+            case .cancel: "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone."
             }
         }
-
-        /// The rows that stand together in the list of actions.
-        static let groups: [[MenuAction]] = [[.pause, .resume]]
     }
 
     /// The big button of the page: the first of these that the server allows now, or nil.
     /// (Android shows Finish checklist when there is none.)
     static func mainAction(_ w: WorkflowDto, hasHuman: Bool) -> MenuAction? {
-        [MenuAction.resume].first { menuReason(w, $0, hasHuman: hasHuman) == nil }
+        [MenuAction.start, .resume].first { menuReason(w, $0, hasHuman: hasHuman) == nil }
     }
 
-    /// The list of actions: all but the one that is the big button.
+    /// The list of actions, in groups: all but the one that is the big button.
     static func listedActions(_ w: WorkflowDto, hasHuman: Bool) -> [[MenuAction]] {
         let main = mainAction(w, hasHuman: hasHuman)
-        return MenuAction.groups.map { $0.filter { $0 != main } }.filter { !$0.isEmpty }
+        return [[MenuAction.start, .pause, .resume], [w.hidden ? .restore : .hide, .cancel]].map { $0.filter { $0 != main } }.filter { !$0.isEmpty }
     }
 
     /// Why the action is off, or nil when this person can do it now.
     static func menuReason(_ w: WorkflowDto, _ action: MenuAction, hasHuman: Bool) -> String? {
-        actionReason(w, action.rawValue, hasHuman: hasHuman)
+        if action == .hide || action == .restore, !w.availableActions.contains(where: { $0.action == action.rawValue }) {
+            return "Hiding workflows is not available on this server."
+        }
+        return actionReason(w, action.rawValue, hasHuman: hasHuman)
     }
 
     static func actionReason(_ w: WorkflowDto, _ action: String, hasHuman: Bool) -> String? {
@@ -59,6 +78,43 @@ extension WorkflowUx {
         let answer = actions.first { $0.action == action }
         if answer?.enabled == true { return nil }
         return actionMessages[answer?.reason ?? ""] ?? unavailable
+    }
+
+    // MARK: what an action will do
+
+    /// "1 completed · 2 in progress".
+    static func countsLine(_ counts: [String: Int]) -> String {
+        counts.sorted { $0.key < $1.key }.map { "\($0.value) \(words($0.key))" }.joined(separator: " · ")
+    }
+
+    /// The server's "takes_turn_alone" as words.
+    static func words(_ code: String) -> String { code.replacingOccurrences(of: "_", with: " ") }
+
+    enum ImpactTone: Sendable { case good, bad }
+
+    static func impactTone(_ status: String) -> ImpactTone? {
+        switch status {
+        case "refused", "blocked": .bad
+        case "ready", "takes_turn_alone": .good
+        default: nil
+        }
+    }
+
+    /// The task can be ticked for the start. A task that was not in the last check still has the hold
+    /// that the start takes away, so that hold alone does not count: the next check decides.
+    static func canTick(_ t: WorkflowImpactTaskDto) -> Bool {
+        t.canStart || (t.refusal == nil && !t.blockers.isEmpty && t.blockers.allSatisfy { $0.code == startHold })
+    }
+
+    /// Why a task cannot be released now, for its tick row.
+    static func startNote(_ t: WorkflowImpactTaskDto) -> String? {
+        canTick(t) ? nil : t.refusal?.message ?? t.blockers.first { $0.code != startHold }?.message ?? "Cannot start right now."
+    }
+
+    private static let startHold = "start_hold"
+
+    static func hiddenLine(_ w: WorkflowDto, name: String?) -> String {
+        "Hidden by \(w.hiddenByAlias ?? name ?? "someone") · \(age(w.hiddenAt))"
     }
 
     static let frozenReason = "Wait for the current save to finish."
