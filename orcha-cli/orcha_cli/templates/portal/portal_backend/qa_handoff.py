@@ -18,6 +18,7 @@ on. Task autonomy stays off, so the finished work still stops at needs_verificat
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -32,7 +33,7 @@ from portal_backend import evidence_parse as ep
 from portal_backend import qa_conditions
 from portal_backend import qa_store as qs
 from portal_backend import qa_triage
-from portal_backend import sql
+from portal_backend import sql, task_pause
 from portal_backend.agent_status import log_event, recompute_agent_status
 from portal_backend.database import db_cursor
 from portal_backend.events import publish_event
@@ -64,6 +65,10 @@ _PLATFORM_WORD = {"ios": "iOS", "android": "Android", "web": "Web"}
 #: What a person's click writes on a task it creates, and the thread's decision reason.
 PERSON_RUN = ("{who} started this run. That is the approval of your plan: go straight on, and do not "
               "stop to ask for plan approval. The finished work still waits for a person to verify it.")
+
+PAUSED_QA_TASK = "This QA task is paused. Resume the task first."
+#: Events of QA that a finished task would have started while a person had it paused (GH #343).
+WAITS, WAIT_OVER = "qa_waits_for_resume", "qa_wait_over"
 
 #: The trigger's slow branch reads git; a test turns this off to run it in line.
 BACKGROUND = True
@@ -435,6 +440,7 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
         if reuse:
             from portal_backend import qa_explorations as qx
             reused_task = _replacement_task(cur, cid, reuse)
+            task_pause.refuse_if_paused(reused_task, PAUSED_QA_TASK)
             cur.execute("""SELECT 1 AS hit FROM worker_runs WHERE status='running' AND
                            (task_id=%s OR run_id IN (SELECT run_id FROM worker_run_tasks WHERE task_id=%s)) LIMIT 1""",
                         (reuse, reuse))
@@ -450,6 +456,7 @@ def hand_off(cid: str, who: dict, spec: dict, *, source_task_id: Optional[str] =
             qs.require_task_in(cur, cid, source_task_id)
             cur.execute("SELECT * FROM tasks WHERE id=%s", (source_task_id,))
             source = dict(cur.fetchone())
+            task_pause.refuse_if_paused(source, "This task is paused, so QA does not start. Resume the task first.")
             if source["is_root"]:
                 raise HTTPException(409, "The project's root task can't go to QA: send a task with work on it.")
             if source["status"] == "cancelled":
@@ -1258,11 +1265,21 @@ def _return_path(cur, req: dict, result: dict) -> dict:
         if asker and asker["kind"] != "human":
             publish_event(cur, cid, str(req["requested_by_agent_id"]), "qa_result", payload)
     # A held task tells its people once, when it stops or completes (hands_free.py).
-    for person in _people(cur, req, source) if held is None or held.get("completed") or held.get("other") else ():
-        publish_event(cur, cid, person, "qa_result", payload)
+    if held is None or held.get("completed") or held.get("other"):
+        for person in _people(cur, req, source):
+            publish_event(cur, cid, person, "qa_result", payload)
     _changed(cur, cid, req)
     cur.execute("UPDATE qa_requests SET result=%s WHERE id=%s", (qs.dumps(result), rid))
     return load(cur, rid)
+
+
+def tell_people(cur, req: dict, source: dict) -> None:
+    """The notice of a pass that waited for the resume of its task (`hands_free.resumed`)."""
+    preview = ((qs._json(req.get("result"), None) or {}).get("summary") or "")[:200]
+    for person in _people(cur, req, source):
+        publish_event(cur, str(req["container_id"]), person, "qa_result",
+                      {"task_id": str(source["id"]), "request_id": str(req["id"]), "status": req["status"], "round": req["round"],
+                       "reopened": False, "preview": preview})
 
 
 def _qa_author(cur, req: dict) -> Optional[str]:
@@ -1358,8 +1375,69 @@ def _after_done(tid: str, agent_id: str) -> Optional[bool]:
     if plan == "ui_changes":
         _later(_trigger_on_ui, tid, agent_id)
         return False
-    plan()
+    _unless_paused(tid, {"agent_id": agent_id}, plan)
     return None
+
+
+def _unless_paused(tid: str, detail: dict, start: Callable[[], Any]) -> None:
+    """Start QA for this task. Refused because a person paused the task: write down what waits, and
+    `after_resume` starts it."""
+    try:
+        start()
+        return
+    except HTTPException as e:
+        if not task_pause.is_paused_refusal(e):
+            raise
+    with db_cursor() as (conn, cur):
+        cur.execute("SELECT container_id, status, paused_at FROM tasks WHERE id=%s" + sql.for_update(), (tid,))
+        task = cur.fetchone()
+        waits = task_pause.holds(task)
+        if waits:
+            log_event(cur, str(task["container_id"]), "system", None, "task", tid, WAITS, detail)
+            conn.commit()
+    if not waits:  # resumed in between
+        start()
+
+
+def after_resume(tid: str) -> None:
+    """After the commit of a resume: start the QA that this task's end, or a failed run of it, would have
+    started while it was paused, and take the final decision that waited. Never raises."""
+    from portal_backend import qa_run_tasks
+
+    try:
+        with db_cursor() as (conn, cur):
+            cur.execute("SELECT * FROM tasks WHERE id=%s" + sql.for_update(), (tid,))
+            task = cur.fetchone()
+            if not task or task_pause.holds(task):
+                return
+            cur.execute("""SELECT event_type, detail FROM events WHERE entity_type='task' AND entity_id=%s
+                              AND event_type IN (%s,%s) ORDER BY created_at DESC, id DESC""", (tid, WAITS, WAIT_OVER))
+            waiting = []
+            for row in cur.fetchall():
+                if row["event_type"] == WAIT_OVER:
+                    break
+                waiting.insert(0, qs._json(row["detail"], None) or {})
+            if waiting:
+                log_event(cur, str(task["container_id"]), "system", None, "task", tid, WAIT_OVER, {"waited": len(waiting)})
+            cur.execute("""SELECT 1 AS hit FROM worker_runs WHERE status='running' AND
+                           (task_id=%s OR run_id IN (SELECT run_id FROM worker_run_tasks WHERE task_id=%s)) LIMIT 1""", (tid, tid))
+            stopped = bool(task["workflow_id"]) and cur.fetchone() is None
+            conn.commit()
+        decide: Optional[bool] = True
+        if task["status"] == "needs_verification":
+            for one in waiting:
+                if one.get("triage_request_id"):
+                    with db_cursor(readonly=True) as (_, cur):
+                        req = load(cur, one["triage_request_id"])
+                        conf = settings(cur, str(req["container_id"]))
+                    _auto_triage(req, conf)
+            done = [one for one in waiting if one.get("agent_id")]
+            if done:  # finished more than once while paused: the last one counts
+                decide = _after_done(tid, done[-1]["agent_id"])
+        if decide is not False:
+            _later(functools.partial(qa_run_tasks.consider, stopped=stopped), tid)
+    except Exception:  # noqa: BLE001 - the resume already happened
+        logger.exception("QA after the resume failed for task %s", tid)
 
 
 def _auto_triage(req: Optional[dict], conf: dict) -> None:
@@ -1373,10 +1451,14 @@ def _auto_triage(req: Optional[dict], conf: dict) -> None:
         who = _who(cur, req.get("requested_by_agent_id"))
     if ids and who:
         # What a setting started is not a person's click: its plan follows the project's rule.
-        hand_off(str(req["container_id"]), {**who, "kind": "ai"},
-                 {"kind": "triage", "platform": req.get("platform"), "finding_ids": ids, "on_fail": "report",
-                  "build": qs._json(req.get("build"), None)},
-                 source_task_id=str(req["source_task_id"]) if req.get("source_task_id") else None, origin="auto_triage")
+        source = str(req["source_task_id"]) if req.get("source_task_id") else None
+        start = functools.partial(hand_off, str(req["container_id"]), {**who, "kind": "ai"},
+                                  {"kind": "triage", "platform": req.get("platform"), "finding_ids": ids, "on_fail": "report",
+                                   "build": qs._json(req.get("build"), None)}, source_task_id=source, origin="auto_triage")
+        if source:
+            _unless_paused(source, {"triage_request_id": str(req["id"])}, start)
+        else:
+            start()
 
 
 def triage_findings(cid: str, who: dict, finding_ids: list[str], conditions: Any = None) -> dict:
@@ -1530,7 +1612,7 @@ def _trigger_on_ui(tid: str, agent_id: str) -> None:
             cid = str(cur.fetchone()["container_id"])
             call = _trigger_call(cur, cid, tid, agent_id, settings(cur, cid)) if ui_touched(cur, tid) else None
         if call:
-            call()
+            _unless_paused(tid, {"agent_id": agent_id}, call)
     except Exception:  # noqa: BLE001 - the task already finished
         logger.exception("QA trigger failed for task %s", tid)
     qa_run_tasks.consider(tid)
