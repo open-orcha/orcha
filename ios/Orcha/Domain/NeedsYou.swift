@@ -62,7 +62,7 @@ extension AppModel {
             requests: snapshot?.requests ?? [],
             humanId: humanId,
             qa: qa.state(cid).home.value,
-            workflows: workflows.loaded
+            workflows: workflows.known
         )
     }
 }

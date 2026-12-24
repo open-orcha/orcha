@@ -244,6 +244,7 @@ final class Laptop: @unchecked Sendable {
         }
         if path.hasSuffix("/workflows") {
             let row = state.hidden == request.path.contains("visibility=hidden") && (state.listed || request.path.contains("cursor="))
+                && (!request.path.contains("status=") || request.path.contains("status=\(state.status)"))
             let more = state.listed || request.path.contains("cursor=") ? "null" : #""next""#
             return .init(json: #"{"workflows":[\#(row ? workflow : "")],"next_cursor":\#(more)}"#)
         }

@@ -268,6 +268,8 @@ extension WorkflowSaveTests {
     @Test func aLoopWithNoRoundLeftHasNoChoiceYet() async throws {
         let laptop = try await Laptop()
         let (_, page, sheet) = try await decide(laptop, "limit_reached", round: 19)
+        // One round is left: the sheet starts with a number that the loop can have.
+        #expect(sheet.choice == .raiseLimit && sheet.extra == 1 && sheet.canConfirm)
         sheet.assignee = "a2"
         sheet.choice = .reassign
         #expect(sheet.canConfirm)
@@ -280,17 +282,93 @@ extension WorkflowSaveTests {
         #expect(sent(laptop).contains(#""kind":"accept_override""#))
     }
 
-    @Test func aPullOnHomeReadsTheWorkflows() async throws {
+    /// The rows of Home about workflows.
+    private func home(_ flows: WorkflowsModel) -> Int {
+        NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: nil, workflows: flows.known).count
+    }
+
+    @Test(arguments: WorkflowUx.Filter.allCases) func aPullOnHomeReadsTheWorkflows(_ chip: WorkflowUx.Filter) async throws {
         let laptop = try await Laptop()
         let (flows, _) = await open(laptop)
-        func rows() -> Int { NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: nil, workflows: flows.loaded).count }
-        #expect(rows() == 0)
+        await flows.select(chip)
+        #expect(home(flows) == 0)
         laptop.task = #""awaiting_loop_decision":"limit_reached""#
         await flows.refreshForHome()
-        #expect(rows() == 1)
+        #expect(home(flows) == 1)
+        laptop.set(status: "paused")
+        await flows.refreshForHome()
+        #expect(home(flows) == 1 && flows.known.map(\.status) == ["paused"])
         laptop.set(status: "cancelled")
         await flows.refreshForHome()
-        #expect(rows() == 0)
+        #expect(home(flows) == 0)
+    }
+
+    @Test func theChipOfTheListTakesNoDecisionFromHome() async throws {
+        let laptop = try await Laptop()
+        laptop.task = #""awaiting_loop_decision":"limit_reached""#
+        let (flows, page) = await open(laptop)
+        for chip in WorkflowUx.Filter.allCases {
+            await flows.select(chip)
+            #expect(home(flows) == 1, "\(chip)")
+            #expect(flows.shown.count == ([.open, .active, .all].contains(chip) ? 1 : 0), "\(chip)")
+        }
+        // The row opens its page at once, and a newer copy of the page counts on Home too.
+        await flows.select(.completed)
+        #expect(flows.loaded.isEmpty && WorkflowPageModel(.init(id: "w1"), api: OrchaApiClient(), flows: flows).detail?.title == "Ship")
+        laptop.task = #""work_revision":3"#
+        await page.refresh()
+        #expect(home(flows) == 0)
+    }
+
+    @Test func theAppHasTheRowAlsoWithAChip() async throws {
+        let laptop = try await Laptop()
+        laptop.task = #""awaiting_loop_decision":"limit_reached""#
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "workflow-home-\(UUID().uuidString)")!))
+        model.selectedContainer = project(laptop.server.base)
+        await model.workflows.bind(model.selectedContainer)
+        await model.workflows.select(.completed)
+        #expect(model.needsYouItems.map(\.id) == ["workflow:w1"])
+    }
+
+    @Test(arguments: [WorkflowUx.Filter.open, .completed]) func aHiddenWorkflowLeavesHome(_ chip: WorkflowUx.Filter) async throws {
+        for pull in [true, false] {
+            let laptop = try await Laptop()
+            laptop.task = #""awaiting_loop_decision":"limit_reached""#
+            let (flows, page) = await open(laptop)
+            await flows.select(chip)
+            #expect(home(flows) == 1 && flows.known.count == 1)
+            laptop.set(status: "active", hidden: true)
+            if pull { await flows.refreshForHome() } else { await page.refresh() }
+            #expect(flows.known.isEmpty)
+        }
+    }
+
+    @Test func anotherProjectStartsWithNoRowsOfTheOldOne() async throws {
+        let laptop = try await Laptop()
+        laptop.task = #""awaiting_loop_decision":"limit_reached""#
+        let (flows, _) = await open(laptop)
+        await flows.select(.completed)
+        #expect(home(flows) == 1)
+        await flows.bind(project("http://127.0.0.1:1", id: "p2"))
+        #expect(flows.known.isEmpty)
+    }
+
+    @Test func aLateAnswerForHomeIsDropped() async throws {
+        let laptop = try await Laptop()
+        laptop.task = #""awaiting_loop_decision":"limit_reached""#
+        let (flows, _) = await open(laptop)
+        await flows.select(.completed)
+        func lists() -> Int { laptop.calls("GET").filter { $0.path.contains("/workflows?") }.count }
+        let before = lists(), gate = laptop.hold("GET /api/containers/p1/workflows", calls: 2)
+        let pull = Task { await flows.refreshForHome() }
+        gate.signal()
+        try await wait { lists() == before + 2 }
+        laptop.set(status: "cancelled")
+        await flows.select(.all)
+        #expect(home(flows) == 0)
+        gate.signal()
+        await pull.value
+        #expect(home(flows) == 0 && flows.known.map(\.status) == ["cancelled"])
     }
 
     @Test func aChoiceThatIsNotThereAnyMoreIsNotSent() async throws {
