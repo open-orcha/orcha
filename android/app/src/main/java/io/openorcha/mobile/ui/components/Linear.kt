@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -179,6 +180,9 @@ fun LSection(
 /** From this font scale a locked row puts its value below the reason. */
 private const val LARGE_TEXT = 1.5f
 
+/** The same below this screen width in units of the text size: a 320 dp screen at font scale 1.3. */
+private const val NARROW_FOR_TEXT = 255f
+
 /** List row: leading glyph · title + one muted subtitle line · trailing meta. 52dp min height. */
 @Composable
 fun LRow(
@@ -191,8 +195,9 @@ fun LRow(
     /** The subtitle quotes a message (not a short label), so it gets Show more even in a tappable row. */
     expandSubtitle: Boolean = false,
     /**
-     * The subtitle says why the row is locked, so it wraps and is never cut off. In large text [trailing]
-     * goes below it: next to a long value the reason has no space and breaks inside a word.
+     * The subtitle says why the row is locked, so it wraps and is never cut off. In text that is large for
+     * the screen, [trailing] goes below it: next to a long value the reason has no space and breaks inside
+     * a word.
      */
     fullSubtitle: Boolean = false,
 ) {
@@ -205,7 +210,9 @@ fun LRow(
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
     } else Modifier
     val hasSub = !subtitle.isNullOrEmpty()
-    val trailingBelow = fullSubtitle && LocalDensity.current.fontScale >= LARGE_TEXT
+    val fontScale = LocalDensity.current.fontScale
+    val trailingBelow = fullSubtitle &&
+        (fontScale >= LARGE_TEXT || LocalConfiguration.current.screenWidthDp / fontScale < NARROW_FOR_TEXT)
     val trailingSlot: @Composable () -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalContentColor provides p.muted,

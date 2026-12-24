@@ -1,5 +1,7 @@
 package io.openorcha.mobile.ui.screens
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -7,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.SmallServer
 import io.openorcha.mobile.data.ActingIdentityDto
 import io.openorcha.mobile.data.AgentBudgetDto
@@ -39,12 +43,16 @@ import io.openorcha.mobile.ui.AgentSliceStore
 import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.components.LRow
+import io.openorcha.mobile.ui.components.ModelTag
 import io.openorcha.mobile.ui.theme.OrchaTheme
+import java.net.InetAddress
+import java.net.ServerSocket
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -404,5 +412,45 @@ class RoleControlsTest {
         assertFalse(valueIsBelow())
         rule.runOnIdle { scale = 2f }
         rule.waitUntil(5_000) { valueIsBelow() }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h2400dp") fun onASmallPhoneTheReasonOfALockedRowBreaksBetweenWords() {
+        val scales = listOf(1f, 1.15f, 1.3f, 1.5f, 2f)
+        val reason = "Needs the 'manage agents' permission"
+        show(member) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                scales.forEach {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, it)) {
+                        LRow("Model", subtitle = reason, fullSubtitle = true, trailing = { ModelTag("gemini-3.5-flash-lite") })
+                    }
+                }
+            }
+        }
+        scales.forEachIndexed { i, scale ->
+            val laid = mutableListOf<TextLayoutResult>()
+            rule.onAllNodesWithText(reason)[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+            val text = laid.single()
+            val lines = (0 until text.lineCount).map { reason.substring(text.getLineStart(it), text.getLineEnd(it)) }
+            assertTrue("text size $scale: $lines", lines.dropLast(1).all { it.endsWith(" ") })
+        }
+    }
+
+    @Test fun aSignedInMemberCannotUseTheIconSheetBeforeTheMemberListAnswers() {
+        ServerSocket(0, 50, InetAddress.getByName("::1")).use { silent ->
+            val waiting = project.copy(baseUrl = "http://[0:0:0:0:0:0:0:1]:${silent.localPort}")
+            eachRole { ProjectIconSheet(waiting, "House", icon = null, onDismiss = {}, onSaved = {}) }
+            rule.waitForIdle()
+            rule.onNodeWithText("Use emoji").assertExists() // no sign-in: open until the list answers
+            become(member)
+            // A few frames redraw the sheet. A long wait would reach the time limit of the load, and then every rule gives the reason.
+            repeat(5) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle() }
+            try {
+                rule.onNodeWithText("Use emoji").assertDoesNotExist()
+                rule.onNodeWithText("Changing the project icon needs the owner role or the 'manage autonomy' permission.").assertExists()
+            } finally {
+                rule.mainClock.advanceTimeBy(20_000) // ends the load here: left open, it disturbs the next test
+                rule.waitForIdle()
+            }
+        }
     }
 }
