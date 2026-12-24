@@ -270,7 +270,7 @@ fun LDivider(modifier: Modifier = Modifier, inset: Dp = 0.dp) {
 fun LEmptyState(
     icon: ImageVector,
     title: String,
-    message: String,
+    message: String?,
     modifier: Modifier = Modifier,
     actionTitle: String? = null,
     onAction: (() -> Unit)? = null,
@@ -294,7 +294,7 @@ fun LEmptyState(
             verticalArrangement = Arrangement.spacedBy(LSpace.xs),
         ) {
             Text(title, style = ltype(LType.Headline), color = p.text, textAlign = TextAlign.Center)
-            Text(message, style = ltype(LType.Meta), color = p.muted, textAlign = TextAlign.Center)
+            message?.let { Text(it, style = ltype(LType.Meta), color = p.muted, textAlign = TextAlign.Center) }
         }
         if (actionTitle != null && onAction != null) {
             LButton(actionTitle, onAction, kind = LButtonKind.Secondary, size = LSize.Small)

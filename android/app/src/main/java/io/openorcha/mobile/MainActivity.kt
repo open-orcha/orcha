@@ -382,6 +382,7 @@ class MainActivity : ComponentActivity() {
                         onOpenRun = viewModel::openRun,
                         onOpenTask = viewModel::openTask,
                         onRetry = viewModel::takeFailedSendContent,
+                        onPull = viewModel::pullConversation,
                     )
 
                     AppRoute.CreateTask -> CreateTaskScreen(
