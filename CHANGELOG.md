@@ -17,7 +17,10 @@ missing.
   watch steps poll a project's status command (`state` JSON); stalled workflows are flagged; a dry run rehearses
   the whole release with only people deciding. A new Workflows UI (board, template gallery, one-line editor with a
   live check and one Start, a run page with the proof pack) in the Recipes motion language; the classic screens stay
-  at `?classic=1`. Migration 102 (SQLite 032), additive.
+  at `?classic=1`. Migration 105 (SQLite 035), additive. A watch step's status command runs on the computer that
+  runs Orcha, so only a project owner can save or start one; it sees none of the portal's own settings or keys.
+- Workflows: a blank workflow now opens a composer in the new style (one line of steps, Enter to add, paste a plan, loops and outcomes inline, live check, Save as draft or Save and start). Same draft, checks and create path as before.
+- Mobile App Release v2: Release home pre-filled from the project's release inventory; a version and build per platform; Fix and resubmit through a new go-ahead; manual iOS release is a person step before the live check; round history in the run view; watch errors and owner-only states told apart; next-release ignores dry runs.
 - Quality runs show a live Activity panel on the pending, live session and run pages: what the agent is doing now, what happened before and why it waits (device holder, time waited, a free device to switch to, Cancel), from the new `GET /api/qa/run-log`.
 - Run pages no longer freeze on a slow portal: reads wait for their answer instead of being restarted, retry after failures, and catch up when the tab returns. "Can't reach Embodent" now takes repeated failures.
 - Explorations count real findings as issues and show automatic measured checks (contrast, tap size) apart.
@@ -437,5 +440,3 @@ missing.
 ### Changed
 - First versioned release. Everything before 0.2.0 was installed from a
   source clone (`uv tool install --from ... orcha-cli`).
-- Workflows: a blank workflow now opens a composer in the new style (one line of steps, Enter to add, paste a plan, loops and outcomes inline, live check, Save as draft or Save and start). Same draft, checks and create path as before.
-- Mobile App Release v2: Release home pre-filled from the project's release inventory; a version and build per platform; Fix and resubmit through a new go-ahead; manual iOS release is a person step before the live check; round history in the run view; watch errors and owner-only states told apart; next-release ignores dry runs.
