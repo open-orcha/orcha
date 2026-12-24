@@ -52,6 +52,7 @@
 .fl-btn[data-variant="primary"] { background: var(--v2-primary-bg); border-color: var(--v2-primary-bg); color: var(--v2-text-on-accent); }
 .fl-btn[data-variant="primary"]:hover:not(:disabled) { background: var(--v2-primary-bg-hover); }
 .fl-btn[data-variant="go"] { background: var(--v2-ok); border-color: var(--v2-ok); color: var(--v2-panel); font-weight: 600; }
+.fl-btn[data-variant="go"]:hover:not(:disabled) { background: color-mix(in srgb, var(--v2-ok) 88%, var(--v2-text)); }
 .fl-btn[data-variant="danger"] { color: var(--v2-danger-text); border-color: color-mix(in srgb, var(--v2-danger) 45%, var(--v2-border-strong)); }
 .fl-btn[data-variant="ghost"] { background: transparent; border-color: transparent; color: var(--v2-text-2); }
 .fl-btn[data-variant="ghost"]:hover:not(:disabled) { background: var(--v2-hover); color: var(--v2-text); }
@@ -315,7 +316,7 @@
 .fl-land-rise { animation: land-rise 520ms var(--fl-rise) both; animation-delay: var(--d, 0ms); }
 @keyframes land-rise { from { opacity: 0; transform: translateY(10px); } }
 
-.fl-circuit { list-style: none; margin: 0; padding: 4px 0 0; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; overflow-x: auto; scrollbar-width: none; }
+.fl-circuit { list-style: none; margin: 0; padding: 4px 0 0; display: grid; grid-auto-columns: minmax(64px, 1fr); grid-auto-flow: column; overflow-x: auto; scrollbar-width: none; }
 .fl-cell { position: relative; display: flex; min-width: 64px; flex-direction: column; align-items: center; gap: 7px; }
 .fl-cnode { position: relative; z-index: 1; display: flex; width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 11px;
   border: 1px solid var(--v2-border-strong); background: var(--v2-surface); color: var(--v2-text-2);
@@ -740,6 +741,7 @@
   .fl-row { grid-template-columns: 32px minmax(0, 1fr); }
   .fl-row-side { grid-column: 2; flex-direction: row; align-items: center; }
   .fl-stage-top { flex-wrap: wrap; }
+  .fl-stage-main { flex: 1 1 200px; } /* a real width, so the buttons wrap below instead of squeezing the words */
   .fl-scard { grid-template-columns: 30px minmax(0, 1fr); }
   .fl-scard-side { grid-column: 2; }
 }
