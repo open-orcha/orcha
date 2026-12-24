@@ -266,7 +266,8 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 32 | Moving the route graph | The panel can become empty | One task box always stays in view | A person cannot lose the graph |
 | 33 | Lost-worker time | The clock time of the server text, which is UTC, with no mark (`WorkflowDetailScreen.kt`, `shortTime`) | The time of the phone | The Android time is a fault (GitHub issue 512) |
 | 34 | Withdrawn task row | Drawn at 55% (`WorkflowDetailScreen.kt`, `alpha`) | Not dimmed; the words "Withdrawn by" say it | Text at 55% is hard to read |
-| 35 | Length of a task title in a row | 2 lines at every text size | 2 lines; no limit at the accessibility text sizes | The title is the name of the row |
+| 35 | Length of the texts in a task row | Title and status line: 2 lines each, at every text size (`WorkflowDetailScreen.kt:394`) | Title: 2 lines, no limit at the accessibility text sizes. Status line: never cut (`WorkflowPageView.swift:159-160`) | The title is the name of the row, and the end of the status line says why the task waits |
+| 36 | The line "Only this workflow's owner can make these changes." | Does not show to a person who can write in the project (`WorkflowDetailScreen.kt:139`) | Shows to each person who is not the owner (`WorkflowUx+Page.swift:13`) | The missing line on Android is a fault (GitHub issue 512) |
 
 ## 7. Faults that both apps have today
 
