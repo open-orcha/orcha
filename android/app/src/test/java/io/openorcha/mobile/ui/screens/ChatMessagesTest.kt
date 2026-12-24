@@ -27,6 +27,7 @@ import io.openorcha.mobile.ui.components.LocalPortalLinkHandler
 import io.openorcha.mobile.ui.components.MarkdownText
 import io.openorcha.mobile.ui.components.PORTAL_CHIP_PREFIX
 import io.openorcha.mobile.ui.components.PortalLinkHandler
+import io.openorcha.mobile.ui.theme.MonoFontFamily
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Rule
 import org.junit.Test
@@ -133,6 +134,21 @@ class ChatMessagesTest {
         node.openFirstLink()
         assertEquals(listOf(task.id), openedTasks)
         assertEquals(emptyList(), openedPages)
+    }
+
+    /** A "Done when" line: a portal path shows its words; it is no web address. */
+    @Test
+    fun aPortalPathInTaskTextIsNoWebLink() {
+        show { Text(inlineMarkdown("Done: [the paint](/tasks?task=872fcdc4), [web](https://example.com)")) }
+        val text = rule.onNodeWithText("Done: the paint, web").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(listOf("https://example.com"), text.getLinkAnnotations(0, text.length).map { (it.item as LinkAnnotation.Url).url })
+    }
+
+    @Test
+    fun theWordsOfAnUnknownPathKeepTheirStyle() {
+        show { MarkdownText("[`README.md`](/docs/README.md)") }
+        val text = rule.onNodeWithText("README.md").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(MonoFontFamily, text.spanStyles.single().item.fontFamily)
     }
 
     /** Each link in the text with this start, and whether it has a line under it. */

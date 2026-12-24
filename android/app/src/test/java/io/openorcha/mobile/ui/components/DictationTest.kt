@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import io.openorcha.mobile.ui.screens.ChatComposer
 import io.openorcha.mobile.ui.screens.TaskCommentComposer
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Rule
@@ -24,7 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
-/** The microphone in the task comment box: words land in the box, nothing is sent by itself. */
+/** The microphone in the task comment box and in the chat box: words land in the box, nothing is sent by itself. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DictationTest {
@@ -65,6 +66,16 @@ class DictationTest {
         addSpeechService(); show()
         speak("use blue paint")
         assertEquals("use blue paint", draft)
+        draft = "Hello Ada, "
+        speak("use blue paint")
+        assertEquals("Hello Ada, use blue paint", draft)
+        assertEquals(emptyList(), sent)
+    }
+
+    @Test
+    fun theChatBoxHasTheSameMicrophone() {
+        addSpeechService()
+        rule.setContent { OrchaTheme { ChatComposer(draft, { draft = it }, "Message Ada", canSend = true, onSend = { sent += draft }) } }
         draft = "Hello Ada, "
         speak("use blue paint")
         assertEquals("Hello Ada, use blue paint", draft)

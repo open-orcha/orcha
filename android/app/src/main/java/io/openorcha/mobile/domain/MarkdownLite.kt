@@ -47,6 +47,8 @@ object MarkdownLite {
     private val NAMED_LINK = Regex(
         "!?\\[((?:[^\\[\\]\n]++|\\[[^\\[\\]\n]*+])++)]\\(\\s*<?((?:[^\\s()<>]++|\\([^\\s()]*+\\))++)>?(?:\\s+\"[^\"\n]*\")?\\s*\\)",
     )
+    /** An image in the words of a link (a badge): only its own words show. */
+    private val IMAGE = Regex("!\\[([^\\[\\]\n]*+)]\\((?:[^\\s()]++|\\([^\\s()]*+\\))*+(?:\\s+\"[^\"\n]*\")?\\s*\\)")
     private val WEB = Regex("^https?://", RegexOption.IGNORE_CASE)
     private val TRAIL = Regex("[)\\].,;:!?]+$")
     private val CODE_SPAN = Regex("`([^`\n]+)`")
@@ -55,7 +57,9 @@ object MarkdownLite {
     private val EM_STAR = Regex("(^|[^*])\\*(?!\\s)([^*\n]+?)\\*(?!\\*)")
     private val EM_UNDER = Regex("(^|[^_\\w])_(?!\\s)([^_\n]+?)_(?![\\w_])")
 
-    fun parse(src: String): List<MdBlock> {
+    fun parse(source: String): List<MdBlock> {
+        // GitHub keeps the browser's \r\n line ends.
+        val src = source.replace("\r\n", "\n")
         val blocks = mutableListOf<MdBlock>()
         var last = 0
         for (m in FENCE.findAll(src)) {
@@ -166,7 +170,7 @@ object MarkdownLite {
             val url = m.groupValues[2]
             // Only web and portal addresses open; any other link shows its words (iOS opens http(s) only).
             val link = url.takeIf { it.startsWith("/") || WEB.containsMatchIn(it) }
-            stash.add(expand(m.groupValues[1], stash).map { it.copy(link = link) })
+            stash.add(expand(IMAGE.replace(m.groupValues[1], "$1"), stash).map { it.copy(link = link) })
             "$Z${stash.size - 1}$Z"
         }
         s = URL.replace(s) { m ->
