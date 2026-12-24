@@ -20,16 +20,82 @@ class MarkdownLiteTest {
     }
 
     @Test
-    fun headingUpToThreeHashes() {
-        val blocks = MarkdownLite.parse("## Summary")
-        val h = assertIs<MdBlock.Heading>(blocks.single())
-        assertEquals("Summary", h.spans.single().text)
+    fun headingLevelsOneToSix() {
+        val blocks = MarkdownLite.parse("# One\n## Summary\n### Three\n#### Four\n##### Five\n###### Six\n####### no")
+        val headings = blocks.filterIsInstance<MdBlock.Heading>()
+        assertEquals(listOf("One", "Summary", "Three", "Four", "Five", "Six"), headings.map { it.spans.single().text })
+        assertEquals(listOf(1, 2, 3, 4, 4, 4), headings.map { it.level })
+        assertIs<MdBlock.Para>(blocks.last())
     }
 
     @Test
-    fun fourHashesIsNotAHeading() {
-        val blocks = MarkdownLite.parse("#### deep")
-        assertIs<MdBlock.Para>(blocks.single())
+    fun rulesAreNotText() {
+        val blocks = MarkdownLite.parse("above\n---\nbelow\n***\n_____\n--\n- item")
+        assertEquals(3, blocks.count { it == MdBlock.Rule })
+        assertEquals(listOf("above", "below", "--"), blocks.filterIsInstance<MdBlock.Para>().map { it.spans.single().text })
+        assertIs<MdBlock.Bullet>(blocks.last())
+    }
+
+    @Test
+    fun listItemsKeepTheirDepth() {
+        val blocks = MarkdownLite.parse("- a\n  - b\n    1. c\n\t* d\n + e\n  - [x] f\n1234. g")
+        assertEquals(listOf(0, 1, 1, 0), blocks.filterIsInstance<MdBlock.Bullet>().map { it.depth })
+        assertEquals(listOf(2 to "1", 0 to "1234"), blocks.filterIsInstance<MdBlock.Ordered>().map { it.depth to it.num })
+        assertEquals(1, assertIs<MdBlock.Task>(blocks[5]).depth)
+    }
+
+    @Test
+    fun namedLinkShowsItsWords() {
+        val spans = MarkdownLite.inline("See [the plan](https://example.com/plan) now.")
+        assertEquals("See the plan now.", spans.joinToString("") { it.text })
+        assertEquals("https://example.com/plan", spans.single { it.link != null }.link)
+    }
+
+    @Test
+    fun namedLinkForms() {
+        fun link(src: String) = MarkdownLite.inline(src).filter { it.link != null }.map { it.text to it.link }
+        assertEquals(listOf("wiki" to "https://a.org/X_(y)"), link("[wiki](https://a.org/X_(y))"))
+        assertEquals(listOf("t" to "https://a.org"), link("[t](<https://a.org> \"A title\")"))
+        assertEquals(listOf("[1] note" to "https://a.org"), link("[[1] note](https://a.org)"))
+        assertEquals(listOf("task" to "/tasks?task=abc"), link("[task](/tasks?task=abc)"))
+        assertEquals(listOf("shot" to "https://a.org/s.png"), link("![shot](https://a.org/s.png)"))
+        assertEquals(listOf("a" to "https://a.org", "b" to "HTTPS://b.org"), link("[a](https://a.org), [b](HTTPS://b.org)"))
+        // An address in the words of a link belongs to that link.
+        assertEquals(listOf("https://a.org" to "https://b.org"), link("[https://a.org](https://b.org)"))
+    }
+
+    @Test
+    fun namedLinkKeepsStyles() {
+        val inside = MarkdownLite.inline("[run **now** with `up`](https://a.org)")
+        assertTrue(inside.all { it.link == "https://a.org" })
+        assertEquals("now", inside.single { it.bold }.text)
+        assertEquals("up", inside.single { it.code }.text)
+        val around = MarkdownLite.inline("**read [this](https://a.org) first**")
+        assertEquals("read this first", around.joinToString("") { it.text })
+        assertTrue(around.all { it.bold })
+    }
+
+    @Test
+    fun otherAddressesAreWordsOnly() {
+        listOf("javascript:alert(1)", "src/app.kt", "mailto:a@b.c", "orcha://qa/1").forEach { address ->
+            val spans = MarkdownLite.inline("open [it]($address) here")
+            assertEquals("open it here", spans.joinToString("") { it.text }, address)
+            assertTrue(spans.none { it.link != null }, address)
+        }
+    }
+
+    @Test
+    fun codeAndBrokenLinksStayLiteral() {
+        val code = MarkdownLite.inline("`[a](https://a.org)`").single()
+        assertEquals("[a](https://a.org)", code.text)
+        assertEquals("a[0](x y) [open", MarkdownLite.inline("a[0](x y) [open").joinToString("") { it.text })
+    }
+
+    /** A long reply with unclosed brackets must not stop the screen. */
+    @Test
+    fun longTextWithOpenBracketsIsQuick() {
+        val src = "[" + "word (x ".repeat(4_000)
+        assertEquals(src, MarkdownLite.inline(src).joinToString("") { it.text })
     }
 
     @Test

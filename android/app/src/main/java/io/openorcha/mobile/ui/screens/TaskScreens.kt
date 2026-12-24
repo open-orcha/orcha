@@ -98,6 +98,7 @@ import io.openorcha.mobile.domain.CommentAttachments
 import io.openorcha.mobile.domain.CommentExpansion
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.ui.OrchaUiState
+import io.openorcha.mobile.ui.components.DictationMicButton
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.ExpandableCommentText
 import io.openorcha.mobile.ui.components.commentRevealTarget
@@ -801,7 +802,7 @@ internal fun inlineMarkdown(text: String): AnnotatedString {
     return buildAnnotatedString {
         spans.forEach { s ->
             when {
-                s.link != null -> withLink(
+                s.link != null && !s.link.startsWith("/") -> withLink(
                     LinkAnnotation.Url(s.link, TextLinkStyles(style = SpanStyle(color = p.accent))),
                 ) { append(s.text) }
                 s.code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = p.text, background = p.surface2)) { append(s.text) }
@@ -1142,6 +1143,7 @@ internal fun TaskCommentComposer(
                     )
                 }
             }
+            if (onSend != null) DictationMicButton(draft, setDraft)
             IconButton(
                 onClick = {
                     if (onSend == null) onOpenThread() else {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -87,24 +90,27 @@ private class TaskLinker(val tasks: List<TaskDto>, val onOpenTask: (String) -> U
 private fun MdBlockView(block: MdBlock, linker: TaskLinker? = null) {
     val p = Orcha.palette
     when (block) {
-        is MdBlock.Code -> Text(
-            block.text,
-            style = ltype(LType.Mono).copy(lineHeight = 17.sp),
-            color = p.text2,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(p.surface2, RoundedCornerShape(8.dp))
-                .border(BorderStroke(1.dp, p.border), RoundedCornerShape(8.dp))
-                .horizontalScroll(rememberScrollState())
-                .padding(10.dp),
-        )
+        // Hold a word in a code block to select and copy it (iOS allows it in code blocks only).
+        is MdBlock.Code -> SelectionContainer {
+            Text(
+                block.text,
+                style = ltype(LType.Mono).copy(lineHeight = 17.sp),
+                color = p.text2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(p.surface2, RoundedCornerShape(8.dp))
+                    .border(BorderStroke(1.dp, p.border), RoundedCornerShape(8.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(10.dp),
+            )
+        }
         is MdBlock.Heading -> Text(
             annotate(block.spans, linker),
-            style = ltype(LType.Headline),
+            style = ltype(if (block.level <= 2) LType.Headline else LType.BodyEmph),
             color = p.text,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = if (block.level <= 2) 6.dp else 2.dp).semantics { heading() },
         )
-        is MdBlock.Task -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        is MdBlock.Task -> Row(nested(block.depth), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (block.checked) {
                 Icon(OrchaIcons.Check, null, tint = p.ok, modifier = Modifier.size(14.dp))
             } else {
@@ -114,11 +120,11 @@ private fun MdBlockView(block: MdBlock, linker: TaskLinker? = null) {
             }
             InlineText(block.spans, color = if (block.checked) p.muted else p.text, linker = linker)
         }
-        is MdBlock.Bullet -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        is MdBlock.Bullet -> Row(nested(block.depth), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("•", color = p.muted, style = ltype(LType.Body))
             InlineText(block.spans, color = p.text, linker = linker)
         }
-        is MdBlock.Ordered -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        is MdBlock.Ordered -> Row(nested(block.depth), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "${block.num}.",
                 style = ltype(LType.Body),
@@ -126,15 +132,26 @@ private fun MdBlockView(block: MdBlock, linker: TaskLinker? = null) {
             )
             InlineText(block.spans, color = p.text, linker = linker)
         }
+        MdBlock.Rule -> LDivider(Modifier.padding(vertical = 4.dp))
         is MdBlock.Table -> MdTable(block)
         is MdBlock.Para -> InlineText(block.spans, color = p.text, linker = linker)
     }
 }
 
+/** Each list step moves 14dp to the right, four steps at most (iOS). */
+private fun nested(depth: Int): Modifier = Modifier.padding(start = (minOf(depth, 4) * 14).dp)
+
 @Composable
 private fun InlineText(spans: List<MdSpan>, color: androidx.compose.ui.graphics.Color, linker: TaskLinker? = null) {
     Text(annotate(spans, linker), style = ltype(LType.Body), color = color)
 }
+
+/** Bold, italic and code inside the words of a link; the link gives the colour. */
+private fun MdSpan.linkStyle() = SpanStyle(
+    fontWeight = if (bold) FontWeight.W700 else null,
+    fontStyle = if (italic) FontStyle.Italic else null,
+    fontFamily = if (code) MonoFontFamily else null,
+)
 
 @Composable
 private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): AnnotatedString {
@@ -153,13 +170,15 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
                     LinkAnnotation.Clickable("md-portal-$length", TextLinkStyles(SpanStyle(color = p.accent))) {
                         openPortalTarget(portalLink.target, portalLink.path, handler, onOpenTask, uri)
                     },
-                ) { append(s.text) }
+                ) { withStyle(s.linkStyle()) { append(s.text) } }
+                // A path that is no portal page has nowhere to go: its words only.
+                s.link?.startsWith("/") == true -> append(s.text)
                 s.link != null -> withLink(
                     LinkAnnotation.Url(
                         s.link,
                         TextLinkStyles(style = SpanStyle(color = p.accent)),
                     ),
-                ) { append(s.text) }
+                ) { withStyle(s.linkStyle()) { append(s.text) } }
                 s.code -> withStyle(
                     SpanStyle(fontFamily = MonoFontFamily, fontSize = 13.sp, color = p.text, background = p.surface2),
                 ) { append(s.text) }
@@ -187,7 +206,10 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
         }
         val plain = toAnnotatedString().text
         linker?.let { l ->
+            val linked = toAnnotatedString()
             OrchaSelectors.taskRefMatches(plain, l.tasks).forEach { m ->
+                // A link keeps its own address, also when its words hold a task ref (iOS).
+                if (linked.hasLinkAnnotations(m.range.first, m.range.last + 1)) return@forEach
                 addLink(
                     LinkAnnotation.Clickable(
                         "task-${m.task.id}",
