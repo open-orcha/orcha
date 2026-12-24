@@ -35,20 +35,23 @@ fun sendConversationTurn(content: String) {
     )
     if (!began) return
     _uiState.update { it.copy(sendFlow = begun, error = null) }
+    val open = _uiState.value.conversation
+    // The person can open another chat, or this one again, before the answer comes: it belongs to this message only.
+    fun OrchaUiState.showsThisSend() =
+        selectedAgent?.id == agent.id && sendFlow.content == trimmed && sendFlow.baselineSeq == begun.baselineSeq
     scope.launch {
         runCatching {
-            val conversation = _uiState.value.conversation
+            val conversation = open
                 ?: api.startConversation(selected.baseUrl, agent.id, actor).conversation
             val conversationId = conversation?.id ?: error("Conversation did not start")
-            if (_uiState.value.conversation == null) {
-                _uiState.update { it.copy(conversation = conversation) }
-            }
+            _uiState.update { if (it.selectedAgent?.id == agent.id && it.conversation == null) it.copy(conversation = conversation) else it }
             api.sendConversationTurn(selected.baseUrl, conversationId, actor, trimmed)
         }.onSuccess {
+            if (!_uiState.value.showsThisSend()) return@onSuccess
             _uiState.update { it.copy(sendFlow = it.sendFlow.postSucceeded()) }
             startReplyWatch(agent.id)
         }.onFailure { err ->
-            _uiState.update { it.copy(sendFlow = it.sendFlow.postFailed(friendlyConnectionError(err))) }
+            _uiState.update { if (it.showsThisSend()) it.copy(sendFlow = it.sendFlow.postFailed(friendlyConnectionError(err))) else it }
         }
     }
 }

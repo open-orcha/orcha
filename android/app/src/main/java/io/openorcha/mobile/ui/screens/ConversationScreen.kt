@@ -60,6 +60,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -120,7 +121,6 @@ fun ConversationScreen(
     // issue 4: the web's client-side reveal (conversation.js REVEAL) — render the newest
     // 10 turns, "Load earlier" reveals +20 (the fetch already holds up to 80).
     var reveal by remember(agent?.id) { mutableStateOf(CONV_REVEAL_INITIAL) }
-    val visibleTurns = if (state.turns.size > reveal) state.turns.takeLast(reveal) else state.turns
     val imeVisible = WindowInsets.isImeVisible
     val working = agent?.status == "working"
     // iOS parity: "Worked for …" under each agent reply (time since the human turn it answers)
@@ -134,6 +134,7 @@ fun ConversationScreen(
         baseUrl = state.selectedContainer?.baseUrl,
         agentId = agent?.id,
         conversationId = state.conversation?.id,
+        activeRun = agent?.activeRun,
         active = sendFlow.showsAwaitingReply || working,
         replyDue = replyDue,
         onRunEnded = onRefresh,
@@ -142,6 +143,13 @@ fun ConversationScreen(
         listState, agent?.id, newestSeq = state.turns.lastOrNull()?.seq, newestIsMine = lastIsHuman, phase = sendFlow.phase,
         keyboardOpen = imeVisible, liveKey = if (liveReply.showing) liveReply.rows to liveReply.text else null,
     )
+    // A reader further up keeps the oldest message they have: a new one does not push it out of the list.
+    var counted by remember(agent?.id) { mutableIntStateOf(state.turns.size) }
+    if (state.turns.size != counted) {
+        if (!scroll.atBottom && state.turns.size > counted) reveal += state.turns.size - counted
+        counted = state.turns.size
+    }
+    val visibleTurns = if (state.turns.size > reveal) state.turns.takeLast(reveal) else state.turns
     val scope = rememberCoroutineScope()
 
     Scaffold(
@@ -224,7 +232,7 @@ fun ConversationScreen(
                     item(key = "conv-load-earlier") {
                         LButton(
                             "Load earlier · showing ${visibleTurns.size} of ${state.turns.size}",
-                            { scroll.atBottom = false; reveal += CONV_REVEAL_STEP },
+                            { reveal += CONV_REVEAL_STEP; scope.launch { scroll.revealed() } },
                             Modifier.fillMaxWidth(),
                             kind = LButtonKind.Ghost,
                             size = LSize.Small,

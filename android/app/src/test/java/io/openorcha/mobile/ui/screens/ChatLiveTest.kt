@@ -150,6 +150,33 @@ class ChatLiveTest {
         rule.onNodeWithText("New messages").assertDoesNotExist()
     }
 
+    @Test fun aReaderAtTheTopKeepsTheOldestMessage() {
+        ui = ui.copy(turns = turns(30)); show()
+        repeat(6) { readOlder() }
+        rule.onNodeWithText("Message 21").assertIsDisplayed()
+        val place = rule.onNodeWithText("Message 21").fetchSemanticsNode().positionInRoot
+        ui = ui.copy(turns = turns(32))
+        rule.onNodeWithText("New messages").assertIsDisplayed()
+        assertEquals(place, rule.onNodeWithText("Message 21").fetchSemanticsNode().positionInRoot)
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w800dp-h1280dp") fun olderMessagesThatAllFitLeaveTheReaderAtTheEnd() {
+        ui = ui.copy(turns = turns(11)); show()
+        rule.onNodeWithText("Load earlier", substring = true).performClick()
+        rule.onNodeWithText("Message 1").assertIsDisplayed()
+        ui = ui.copy(turns = turns(12))
+        rule.onNodeWithText("Message 12").assertIsDisplayed()
+        rule.onNodeWithText("New messages").assertDoesNotExist()
+    }
+
+    @Test fun olderMessagesKeepThePlaceOfTheReader() {
+        ui = ui.copy(turns = turns(30)); show()
+        repeat(6) { readOlder() }
+        rule.onNodeWithText("Load earlier", substring = true).performClick()
+        ui = ui.copy(turns = turns(31))
+        rule.onNodeWithText("New messages").assertIsDisplayed()
+    }
+
     // rows 319 and 320
 
     @Test fun theFirstLoadShowsAWheelNotAnEmptyChat() {

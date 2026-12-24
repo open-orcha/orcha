@@ -61,6 +61,13 @@ internal class ChatScroll(val list: LazyListState) {
         }
     }
 
+    /** Older messages come in above: the reader stays, and is at the end only when all of them fit on the screen. */
+    suspend fun revealed() {
+        atBottom = false
+        repeat(2) { withFrameNanos { } } // the new rows are measured first
+        if (!list.canScrollForward) atBottom = true
+    }
+
     suspend fun watch() = snapshotFlow { (list.isScrollInProgress && moves == 0) to list.canScrollForward }.collect { (dragged, more) ->
         when {
             !more -> { atBottom = true; hasUnseen = false }

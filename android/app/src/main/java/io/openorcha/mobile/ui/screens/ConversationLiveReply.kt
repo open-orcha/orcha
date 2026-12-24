@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.openorcha.mobile.data.ActiveRunDto
 import io.openorcha.mobile.data.ChatRunDto
 import io.openorcha.mobile.data.RunStreamEvent
 import io.openorcha.mobile.data.getChatRuns
@@ -79,7 +80,10 @@ internal class ChatLiveReplyState {
     val showing: Boolean get() = runId != null
 
     fun follow(run: ChatRunDto, answers: Boolean) {
-        if (runId == run.runId) return
+        if (runId == run.runId) {
+            answersChat = answers // the chat can load after its run was found
+            return
+        }
         reset()
         runId = run.runId
         answersChat = answers
@@ -118,16 +122,25 @@ internal fun pickLiveRun(runs: List<ChatRunDto>, conversationId: String?): ChatR
     return running.firstOrNull { it.answers(conversationId) } ?: running.firstOrNull()
 }
 
+/** Runs in the first look (iOS `findLiveRun`): the run for this chat can have a newer one next to it. */
+private const val FIRST_LOOK = 3
+
+/** Looks 2s apart before the pace drops: a first wake can take a minute. */
+private const val FAST_LOOKS = 30
+
 /**
- * Drives [ChatLiveReplyState] while [active]: polls the agent's runs every 2s for a running
- * run, then streams it (seq-deduped; reconnects on a drop). A run that answers this chat takes
- * the place of another one. After its end it stays until the reply is in the chat ([replyDue]).
+ * Drives [ChatLiveReplyState] while [active]: finds the running run, then streams it (seq-deduped;
+ * reconnects on a drop). Only while a reply is due ([replyDue]) it asks for the agent's runs, and after
+ * the first look for the newest one only: that answer is large. Else [activeRun] of the project
+ * snapshot is enough. A run that answers this chat takes the place of another one, and after its end
+ * it stays until the reply is in the chat.
  */
 @Composable
 internal fun rememberChatLiveReply(
     baseUrl: String?,
     agentId: String?,
     conversationId: String?,
+    activeRun: ActiveRunDto?,
     active: Boolean,
     replyDue: Boolean,
     onRunEnded: () -> Unit,
@@ -135,6 +148,7 @@ internal fun rememberChatLiveReply(
     val state = remember(agentId) { ChatLiveReplyState() }
     val ended by rememberUpdatedState(onRunEnded)
     val due by rememberUpdatedState(replyDue)
+    val snapshotRun by rememberUpdatedState(activeRun)
     // A run can answer more than one message: the reply that is in the chat now is not the next one.
     LaunchedEffect(state, replyDue) { if (!replyDue) state.text = "" }
     LaunchedEffect(baseUrl, agentId, conversationId, active) {
@@ -143,14 +157,20 @@ internal fun rememberChatLiveReply(
             return@LaunchedEffect
         }
         val api = AgentSliceStore.api
-        suspend fun find() = runCatching { api.getChatRuns(baseUrl, agentId).runs }.getOrNull()?.let { pickLiveRun(it, conversationId) }
+        suspend fun find(limit: Int) =
+            runCatching { api.getChatRuns(baseUrl, agentId, limit).runs }.getOrNull()?.let { pickLiveRun(it, conversationId) }
+        var looks = 0
+        var endedRun: String? = null // the snapshot is up to 30s old and can still name it
+        fun otherRun() = snapshotRun?.takeIf { it.runId != endedRun }
         while (currentCoroutineContext().isActive) {
-            val run = find()
+            val asked = due
+            if (!asked) looks = 0
+            val run = if (asked) find(if (looks++ == 0) FIRST_LOOK else 1) else otherRun()?.let { ChatRunDto(it.runId, "running", it.startedAt) }
             if (run == null) {
-                delay(2_000)
+                if (asked) delay(if (looks <= FAST_LOOKS) 2_000 else 15_000) else snapshotFlow { due || otherRun() != null }.first { it }
                 continue
             }
-            val answers = run.answers(conversationId)
+            val answers = asked && run.answers(conversationId)
             state.follow(run, answers)
             var done: RunStreamEvent.Done? = null
             coroutineScope {
@@ -166,8 +186,9 @@ internal fun rememberChatLiveReply(
                 }
                 val watch = if (answers) null else launch {
                     while (true) {
+                        snapshotFlow { due }.first { it }
+                        if (find(1)?.answers(conversationId) == true) stream.cancel()
                         delay(3_000)
-                        if (find()?.answers(conversationId) == true) stream.cancel()
                     }
                 }
                 stream.join()
@@ -180,6 +201,8 @@ internal fun rememberChatLiveReply(
                 d.status == "stream_timeout" -> Unit // server cap: reopen
                 else -> {
                     state.end(d.status)
+                    endedRun = run.runId
+                    looks = 0
                     if (answers) {
                         ended()
                         snapshotFlow { due }.first { !it }

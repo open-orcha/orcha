@@ -25,16 +25,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class ChatActions(override val scope: CoroutineScope, url: String) : RunAndConversationActions, OrchaViewModelSupport {
+internal class ChatActions(override val scope: CoroutineScope, url: String) : RunAndConversationActions, ChatSendActions, OrchaViewModelSupport {
     override val _uiState = MutableStateFlow(
         OrchaUiState(
-            selectedContainer = StoredContainer(id = "alpha", displayName = "Alpha", baseUrl = url),
+            selectedContainer = StoredContainer(id = "alpha", displayName = "Alpha", baseUrl = url, humanAgentId = "me"),
             snapshot = ContainerSnapshot(container = ContainerDto(id = "alpha", name = "Alpha"), agents = listOf("ada", "ben").map { AgentDto(id = it, alias = it, kind = "ai") }),
         ),
     )
     override val api = OrchaApiClient()
     override fun cancelRunStream() = Unit
-    override fun cancelReplyWatch() = Unit
+    override fun cancelReplyWatch() { replyWatchJob?.cancel() }
     override fun friendlyConnectionError(err: Throwable?): String = "No connection."
 
     // unused OrchaViewModelAccess surface
