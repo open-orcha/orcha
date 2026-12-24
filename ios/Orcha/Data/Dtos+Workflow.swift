@@ -273,9 +273,11 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         var note = ""
         /// "human" when a person reported it, not the step itself.
         var reporterKind: String?
+        /// The next step already started from this outcome: the server takes no other one for this result.
+        var applied = false
 
         enum CodingKeys: String, CodingKey {
-            case outcome, findings, note
+            case outcome, findings, note, applied
             case reporterKind = "reporter_kind"
         }
 
@@ -285,6 +287,7 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
             findings = try c.value(.findings, or: [])
             note = try c.value(.note, or: "")
             reporterKind = try c.decodeIfPresent(String.self, forKey: .reporterKind)
+            applied = try c.value(.applied, or: false)
         }
     }
 

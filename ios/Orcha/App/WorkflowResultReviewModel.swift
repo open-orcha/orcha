@@ -118,8 +118,13 @@ final class WorkflowResultReviewModel: WorkflowActionModel {
         case .reject:
             return hasReason ? reason(against: "reject") : "Write what needs to change."
         case .outcome:
+            // The outcomes left the screen after this choice: another check does not bring them back.
+            guard canReport else {
+                if task.reportedOutcome?.applied == true { return "This result's next step was already applied." }
+                return reason(against: "reject") ?? "Choose a decision."
+            }
             guard let outcome else { return "Choose an outcome." }
-            return preview?.outcome == outcome && canReport ? nil : "Review the decision first."
+            return preview?.outcome == outcome ? nil : "Review the decision first."
         }
     }
 

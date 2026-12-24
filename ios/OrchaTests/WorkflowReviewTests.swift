@@ -338,6 +338,45 @@ extension WorkflowSaveTests {
         #expect(sheet.decision == .outcome && sheet.showsOutcomes)
     }
 
+    /// After a review loop the server starts the next step at once, and the result still waits for the person.
+    @Test func anAppliedOutcomeIsSaidButNotOffered() async throws {
+        let laptop = try await Laptop()
+        let applied = #","reported_outcome":{"outcome":"Approved","reporter_kind":"ai","applied":true}"#
+        let (_, _, sheet) = try await review(laptop, Self.review, Self.steps + applied)
+        #expect(sheet.decision == .accept && sheet.showsOutcomes && !sheet.canReport)
+        let reported = try #require(sheet.task.reportedOutcome)
+        #expect(WorkflowUx.reportedLine(reported, canChange: sheet.canReport) == "The step reported “Approved”.")
+        // Not applied yet: the person can report another one.
+        laptop.task = laptop.task.replacingOccurrences(of: #""applied":true"#, with: #""applied":false"#)
+        await sheet.check()
+        #expect(sheet.canReport)
+        // The next step starts while the person chooses: the sheet says why the choice is gone.
+        sheet.choose(.outcome, outcome: "Changes needed")
+        laptop.task = laptop.task.replacingOccurrences(of: #""applied":false"#, with: #""applied":true"#)
+        await sheet.check()
+        #expect(sheet.hint == "This result's next step was already applied." && !sheet.canReport && !sheet.canConfirm)
+    }
+
+    @Test func theSheetSaysWhyTheOutcomesAreGone() async throws {
+        let laptop = try await Laptop()
+        let (_, _, sheet) = try await review(laptop, Self.review, Self.steps)
+        let open = laptop.task
+        // Another person decided before this one chose an outcome, or after it.
+        for chosen in [nil, "Approved"] as [String?] {
+            laptop.task = open
+            await sheet.check()
+            sheet.choose(.outcome, outcome: chosen)
+            laptop.task = open.replacingOccurrences(of: "needs_verification", with: "completed")
+                .replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false,"reason":"not_awaiting_review""#)
+            await sheet.check()
+            #expect(sheet.hint == "This task is not awaiting acceptance." && !sheet.canReport && !sheet.canConfirm)
+        }
+        // The step has no outcomes any more.
+        laptop.task = open.replacingOccurrences(of: Self.steps, with: "")
+        await sheet.check()
+        #expect(sheet.hint == "Choose a decision." && !sheet.canConfirm)
+    }
+
     @Test func aChangeIsForTheWorkOfItsCheck() async throws {
         let laptop = try await Laptop()
         let (flows, page, sheet) = try await review(laptop)

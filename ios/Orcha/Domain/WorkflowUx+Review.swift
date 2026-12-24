@@ -51,9 +51,11 @@ extension WorkflowUx {
     static func usesOutcomes(_ w: WorkflowDto, _ task: WorkflowTaskDto) -> Bool { w.semanticsVersion >= 2 && !task.outcomes.isEmpty }
 
     /// The server takes the outcome of a step from a person for finished work that waits for a review.
-    /// It has no action for this in its list; `reject` has the same conditions.
+    /// It has no action for this in its list; `reject` has the same conditions. An outcome whose next step
+    /// started, as after a review loop, stays: the server refuses another one.
     static func canReport(_ w: WorkflowDto, _ task: WorkflowTaskDto) -> Bool {
-        usesOutcomes(w, task) && (allows("report_outcome", task) || allows("reject", task))
+        usesOutcomes(w, task) && task.reportedOutcome?.applied != true
+            && (allows("report_outcome", task) || allows("reject", task))
     }
 
     static func allows(_ action: String, _ task: WorkflowTaskDto) -> Bool {

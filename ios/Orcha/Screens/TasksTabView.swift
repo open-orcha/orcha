@@ -186,7 +186,11 @@ struct TasksTabView: View {
                     .tint(p.ok)
             }
             if isPlanWaiting(task), model.access.canWrite {
-                Button("Review plan", systemImage: "doc.text.magnifyingglass") { planSheetTask = task }
+                Button("Review plan", systemImage: "doc.text.magnifyingglass") {
+                    // The reason of an earlier try is not about the next answer.
+                    planError = nil
+                    planSheetTask = task
+                }
                     .tint(p.accent)
             }
         }
