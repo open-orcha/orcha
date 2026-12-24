@@ -45,7 +45,8 @@ Tap on a widget
 1. **What counts.** Tasks that wait for verification + plans that wait for approval + open requests aimed at the
    paired person or at nobody (`WidgetPublisher.swift:15-19`). The QA and workflow rows of Home → Needs you do not
    count, as on the iPhone.
-2. **Which project.** The project that the person opened last. "Other workspaces" is the sum of the other paired
+2. **Which project.** The project that the person opened last and that has saved numbers. A project whose first load
+   failed has none, so the widget shows the one opened before it. "Other workspaces" is the sum of the other paired
    projects, from the 8 projects opened last.
 3. **When it changes.** Each time the open project loads, and at each background check. The background check runs
    only while "Needs-you alerts" is on, as on the iPhone (`NotificationManager.swift:72`). With alerts off, the widget
@@ -75,12 +76,12 @@ cell sizes. Measure the real size and take lines out in this order, never cut a 
 
 ## 4. Words
 
-All words are the iPhone words, with "workspace" and "Embodent" as they are there.
+All words are the iPhone words, except the two marked in the table, with "workspace" and "Embodent" as they are there.
 
 | Place | Words | iPhone source |
 |---|---|---|
 | Picker | "Needs you" / "How much waits on your decision, at a glance." | `:250-251` |
-| Picker | "Workspace glance" / "What waits on you, your agents, and the on-device headline." | `:388-389` |
+| Picker | "Workspace glance" / "What waits on you, and your agents." | `:388-389` (shorter: difference 19) |
 | 2 × 2 | "Needs you"; the project name, or "Embodent" with no project | `:316-357` |
 | 2 × 2, breakdown | "Open the app to pair"; "All clear"; "2 verify · 1 plan · 1 req" ("plans" above 1; "verify" and "req" never change) | `:359-367` |
 | 2 × 2 | "+2 in other workspaces" | `:347` |
@@ -128,6 +129,7 @@ and the smallest size.
 | 16 | Corners and margins | iOS sets them | The system corner radius (28 dp drawn; 16 dp before Android 12) and 16 dp padding | System values |
 | 17 | Count that is too wide | The 48 pt count shrinks to 60% at the least (`:338`) | It does not shrink; 4 digits fit in the 2 × 2 widget | Not needed at this width |
 | 18 | Breakdown at the normal text size | 1 line, cut with "…" (`:342-345`) | Up to 2 lines | The words are the content; cutting them hides an item |
+| 19 | Text of "Workspace glance" in the picker | "What waits on you, your agents, and the on-device headline." (`:389`) | "What waits on you, and your agents." | The headline needs Gemini Nano, which most phones do not have. One picker text serves all phones |
 
 ## 7. Notes for Andrew (Android build, task `57d89156`)
 
@@ -171,10 +173,11 @@ and the smallest size.
   sheet scrolls at the largest text.
 - Pictures: each `renders/*.png` is a 256-colour export. Compared pixel by pixel with its full-colour render, the
   largest difference is 8 of 255 in one colour channel.
-- Words: 35 iPhone widget words were each found in `OrchaWidgets.swift` by an exact search. "Signed out" and the words
-  of the existing app screens in board `open` (13) were each found in `HomeScreens.kt` or `WorkspaceScreen.kt`.
+- Words: 34 iPhone widget words were each found in `OrchaWidgets.swift` by an exact search. "Signed out" and the words
+  of the existing app screens in board `open` (13) were each found in `HomeScreens.kt` or `WorkspaceScreen.kt`. The
+  picker text of "Workspace glance" is the one new text (difference 19).
 - Differences: every state was read against `OrchaWidgets.swift`, `WidgetShared.swift`, `WidgetPublisher.swift` and
-  the sweep in `NotificationManager.swift:71-90`. Section 6 lists 18.
+  the sweep in `NotificationManager.swift:71-90`. Section 6 lists 19.
 - Not measured: a real launcher. The build task checks the widgets on a Pixel and a Samsung phone or emulator, in
   light, dark and the largest text.
 
