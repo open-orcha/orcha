@@ -153,16 +153,10 @@ private struct WorkflowActionForm: View {
                     WorkflowTaskFields(sheet: task)
                 } else if let review = sheet as? WorkflowResultReviewModel {
                     WorkflowReviewFields(sheet: review)
+                } else if let decision = sheet as? WorkflowDecisionModel {
+                    WorkflowDecisionFields(sheet: decision)
                 }
-                VStack(alignment: .leading, spacing: LSpace.xs) {
-                    Button { Task { await sheet.check() } } label: {
-                        WorkflowButtonLabel(sheet.checking ? "Checking…" : sheet.checkLabel)
-                    }
-                    .buttonStyle(LButtonStyle(outlineWhenOff: true))
-                    .disabled(!sheet.canCheck)
-                    if let error = sheet.checkError { Banner(kind: .danger, text: error) }
-                    if let note = sheet.checkedNote { line(note, .meta, p.muted) }
-                }
+                if sheet.checks { check }
                 WorkflowSaveNotice(saves: sheet.page.saves)
                 VStack(alignment: .leading, spacing: LSpace.xs) {
                     Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.confirmLabel) }
@@ -190,6 +184,18 @@ private struct WorkflowActionForm: View {
             Button(sheet.confirmLabel, role: .destructive) { confirm() }
         } message: {
             Text("This cannot be undone from the phone. \(sheet.about)")
+        }
+    }
+
+    private var check: some View {
+        VStack(alignment: .leading, spacing: LSpace.xs) {
+            Button { Task { await sheet.check() } } label: {
+                WorkflowButtonLabel(sheet.checking ? "Checking…" : sheet.checkLabel)
+            }
+            .buttonStyle(LButtonStyle(outlineWhenOff: true))
+            .disabled(!sheet.canCheck)
+            if let error = sheet.checkError { Banner(kind: .danger, text: error) }
+            if let note = sheet.checkedNote { line(note, .meta, p.muted) }
         }
     }
 

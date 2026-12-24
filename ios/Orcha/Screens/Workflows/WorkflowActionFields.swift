@@ -139,6 +139,8 @@ struct WorkflowRadioRow: View {
     let title: String
     /// What VoiceOver says when it is not the title.
     var spoken: String?
+    var note: String?
+    var danger = false
     let on: Bool
     var inset: CGFloat = 0
     let choose: () -> Void
@@ -149,7 +151,11 @@ struct WorkflowRadioRow: View {
                 Image(systemName: on ? "largecircle.fill.circle" : "circle")
                     .foregroundStyle(on ? p.accent : p.muted)
                     .ltype(.title)
-                WorkflowFormLine(title, .body, p.text).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    WorkflowFormLine(title, .body, danger ? p.danger : p.text)
+                    if let note { WorkflowFormLine(note, .meta, p.text2) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 10)
             .padding(.horizontal, inset)
@@ -158,7 +164,7 @@ struct WorkflowRadioRow: View {
         }
         .buttonStyle(.lRow)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken ?? title)
+        .accessibilityLabel([spoken ?? title, note].compactMap { $0 }.joined(separator: ". "))
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }

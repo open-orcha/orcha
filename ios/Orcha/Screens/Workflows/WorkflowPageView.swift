@@ -29,6 +29,11 @@ struct WorkflowPageView: View {
                         Banner(kind: .info, text: reason)
                     }
                     if page.saves.operation != nil { WorkflowSaveNotice(saves: page.saves) }
+                    if let decision = WorkflowDecisionCase(w) {
+                        let mine = model.humanId == w.ownerHumanId
+                        Banner(kind: .warn, text: (mine ? "Needs you. " : "Waiting for \(name(w.ownerHumanId) ?? "the owner"). ") + decision.bar,
+                               action: mine && !page.frozen ? "Decide…" : nil) { page.decide(decision.task.id) }
+                    }
                     // With the list open it stays after the last item: its button is the way back.
                     if !inputs.isEmpty || page.showsInput {
                         Banner(kind: .info, text: WorkflowUx.inputTitle(inputs.count), action: page.showsInput ? "Close" : "View") {
@@ -92,6 +97,7 @@ struct WorkflowPageView: View {
 
     private func open(_ item: WorkflowUx.InputItem) {
         switch item.kind {
+        case .decision: page.decide(item.taskId)
         case .finished: page.review(item.taskId)
         case .plan:
             plan = model.snapshot?.tasks.first { $0.id == item.taskId }

@@ -66,6 +66,14 @@ struct WorkflowWrite: Equatable, Sendable {
                                   outcome: outcome, findings: texts.isEmpty ? nil : texts, note: clean(note)))
     }
 
+    /// The owner's choice for a loop or a step that stopped. The text goes to the worker and to Activity.
+    static func decision(_ id: String, _ choice: WorkflowDecisionCase.Choice, task: String, maxRounds: Int?, assignee: String?,
+                         outcome: String?, note: String, revision: Int, key: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/workflows/\(id)/decisions", operation: "loop_decision", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(note), assigneeId: assignee, outcome: outcome,
+                           note: clean(note), kind: choice.rawValue, taskId: task, newMaxRounds: maxRounds))
+    }
+
     private struct Finding: Encodable { let text: String }
 
     /// The exact files that the person accepts (`EvidenceReference`).
@@ -103,9 +111,14 @@ struct WorkflowWrite: Equatable, Sendable {
         var outcome: String?
         var findings: [Finding]?
         var note: String?
+        var kind: String?
+        var taskId: String?
+        var newMaxRounds: Int?
 
         enum CodingKeys: String, CodingKey {
-            case reason, holds, evidence, outcome, findings, note
+            case reason, holds, evidence, outcome, findings, note, kind
+            case taskId = "task_id"
+            case newMaxRounds = "new_max_rounds"
             case expectedWorkRevision = "expected_work_revision"
             case definitionOfDone = "definition_of_done"
             case assigneeId = "assignee_id"

@@ -6,10 +6,11 @@ extension WorkflowUx {
     // MARK: "need your input"
 
     enum InputKind: Sendable {
-        case finished, plan
+        case decision, finished, plan
 
         var label: String {
             switch self {
+            case .decision: "Owner decision"
             case .finished: "Finished work"
             case .plan: "Plan approval"
             }
@@ -26,7 +27,7 @@ extension WorkflowUx {
         var id: String { "\(kind):\(taskId)" }
     }
 
-    /// Finished work, then plans, each in the order of the workflow. Who did the work, and if a plan
+    /// Owner decisions, finished work, then plans, each in the order of the workflow. Who did the work, and if a plan
     /// waits, is in the task of the project (`tasks`).
     static func inputItems(_ w: WorkflowDto, tasks: [TaskDto], now: Date = Date()) -> [InputItem] {
         func item(_ kind: InputKind, _ task: WorkflowTaskDto, since: (TaskDto) -> String?) -> InputItem {
@@ -34,9 +35,11 @@ extension WorkflowUx {
             let from = [known?.assignees.first.map { "from \($0)" } ?? "", age(known.flatMap(since), now: now)]
             return InputItem(kind: kind, taskId: task.id, title: task.title, from: from.filter { !$0.isEmpty }.joined(separator: " · "))
         }
+        let decisions = w.tasks.filter { $0.awaitingLoopDecision != nil }
+            .map { InputItem(kind: .decision, taskId: $0.id, title: $0.title, from: "") }
         let finished = w.tasks.filter { $0.status == "needs_verification" && $0.withdrawnAt == nil }
         let plans = w.tasks.filter { task in task.autonomy == "off" && tasks.contains { $0.id == task.id && $0.waitsForPlanApproval } }
-        return finished.map { item(.finished, $0) { $0.completedAt ?? $0.startedAt } } + plans.map { item(.plan, $0, since: \.startedAt) }
+        return decisions + finished.map { item(.finished, $0) { $0.completedAt ?? $0.startedAt } } + plans.map { item(.plan, $0, since: \.startedAt) }
     }
 
     static func inputTitle(_ count: Int) -> String { "\(count) need your input" }

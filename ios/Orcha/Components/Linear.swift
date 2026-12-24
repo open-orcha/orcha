@@ -260,6 +260,7 @@ struct LSection<Content: View>: View {
 /// pressed background.
 struct LRow<Leading: View, Trailing: View>: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var subtitle: String?
     /// A subtitle that asks the person to do something: warning colour, and it wraps.
@@ -267,10 +268,13 @@ struct LRow<Leading: View, Trailing: View>: View {
     /// nil = show all of the text.
     var titleLines: Int? = 2
     var subtitleLines: Int? = 1
+    /// At the largest text sizes the trailing part goes under the text, which then has the full width.
+    var stacks = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
     init(title: String, subtitle: String? = nil, subtitleWarns: Bool = false, titleLines: Int? = 2, subtitleLines: Int? = 1,
+         stacks: Bool = false,
          @ViewBuilder leading: () -> Leading,
          @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -278,14 +282,17 @@ struct LRow<Leading: View, Trailing: View>: View {
         self.subtitleWarns = subtitleWarns
         self.titleLines = titleLines
         self.subtitleLines = subtitleLines
+        self.stacks = stacks
         self.leading = leading()
         self.trailing = trailing()
     }
 
     var body: some View {
-        HStack(alignment: subtitle == nil ? .center : .top, spacing: LSpace.m) {
+        let under = stacks && typeSize.isAccessibilitySize
+        let atTop = subtitle != nil || under
+        HStack(alignment: atTop ? .top : .center, spacing: LSpace.m) {
             leading
-                .padding(.top, subtitle == nil ? 0 : 2)
+                .padding(.top, atTop ? 2 : 0)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .ltype(.bodyEmph)
@@ -300,17 +307,18 @@ struct LRow<Leading: View, Trailing: View>: View {
                         .foregroundStyle(subtitleWarns ? p.warn : p.muted)
                         .lineLimit(subtitleWarns ? nil : subtitleLines)
                 }
+                if under { end.padding(.top, LSpace.xs) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
-                .ltype(.meta)
-                .foregroundStyle(p.muted)
+            if !under { end }
         }
         .padding(.horizontal, LSpace.m)
         .padding(.vertical, LSpace.s)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
     }
+
+    private var end: some View { trailing.ltype(.meta).foregroundStyle(p.muted) }
 }
 
 extension LRow where Trailing == EmptyView {

@@ -78,6 +78,14 @@ final class WorkflowPageModel {
         sheet = .action(WorkflowResultReviewModel(task, page: self))
     }
 
+    /// What waits for the owner at this task.
+    private func decision(on task: String) -> WorkflowDecisionModel? {
+        detail?.tasks.first { $0.id == task }.flatMap { WorkflowDecisionModel($0, page: self) }
+    }
+    func decide(_ task: String) { decision(on: task).map { sheet = .action($0) } }
+    /// The same, over the sheet of the task.
+    func decideInTask(_ task: String) { taskAction = decision(on: task) }
+
     private func openReview() {
         guard let task = reviewed, detail?.tasks.contains(where: { $0.id == task }) == true else { return }
         reviewed = nil
@@ -161,6 +169,11 @@ final class WorkflowPageModel {
         try await answer { try await self.api.workflowVisibility($0.baseUrl, self.id, actor: $0.humanAgentId) }
     }
 
+    /// The round of the loop that a task runs in, or nil.
+    func readRound(of task: String) async throws -> WorkflowRoundContextDto.Group? {
+        try await answer { try await self.api.workflowRoundContext($0.baseUrl, task, actor: $0.humanAgentId) }.group
+    }
+
     /// Where an outcome of a task would lead.
     func previewOutcome(_ outcome: String, of task: WorkflowTaskDto) async throws -> WorkflowRoutingPreviewDto {
         try await answer {
@@ -221,7 +234,8 @@ final class WorkflowPageModel {
         error = nil
         stale = false
         if !showsTask { openTask = nil }
-        if case let .action(open)? = sheet, let task = open.taskId, !fresh.tasks.contains(where: { $0.id == task }) { sheet = nil }
+        if case let .action(open)? = sheet, open.isOver(in: fresh) { sheet = nil }
+        if taskAction?.isOver(in: fresh) == true { taskAction = nil }
         openReview()
         reviewed = nil
     }

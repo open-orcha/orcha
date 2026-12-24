@@ -65,7 +65,8 @@ final class Laptop: @unchecked Sendable {
 
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
-                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2)
+                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2,
+                         groups: "[]", round: "{}")
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -114,6 +115,18 @@ final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.version = newValue; state.revision += 1 } }
     }
 
+    /// The repeat groups of the workflow.
+    var groups: String {
+        get { lock.withLock { state.groups } }
+        set { lock.withLock { state.groups = newValue; state.revision += 1 } }
+    }
+
+    /// The answer to a read of the round that a task runs in.
+    var round: String {
+        get { lock.withLock { state.round } }
+        set { lock.withLock { state.round = newValue } }
+    }
+
     /// The check of a release says that t1 cannot be released.
     var refusesRelease: Bool {
         get { lock.withLock { state.refusesRelease } }
@@ -144,7 +157,7 @@ final class Laptop: @unchecked Sendable {
         """
         {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
          "revision":\(state.revision),"semantics_version":\(state.version),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
-         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],
+         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],"repeat_groups":\(state.groups),
          "available_actions":[\(actions)]\(impact)}
         """
     }
@@ -215,6 +228,7 @@ final class Laptop: @unchecked Sendable {
             defer { asked = nil }
             return .init(json: workflow)
         }
+        if path.hasSuffix("/round-context") { return .init(json: state.round) }
         if path.hasSuffix("/evidence") { return .init(json: state.evidence) }
         if path.hasSuffix("/outcome/preview") {
             let outcome = request.body.contains("Changes needed") ? "Changes needed" : "Approved"
@@ -237,6 +251,7 @@ final class Laptop: @unchecked Sendable {
         case "cancel": state.status = "cancelled"
         case "hide": state.hidden = true
         case "restore": state.hidden = false
+        case "decisions": state.task = state.task.replacingOccurrences(of: "awaiting_loop_decision", with: "decided")
         default: state.status = "active"
         }
         state.revision += 1

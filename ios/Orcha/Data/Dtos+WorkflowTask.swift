@@ -131,6 +131,8 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
         var reviewStep: String?
         var exitOutcome = ""
         var trigger: String?
+        /// What the last round reported, and what it found.
+        var outcome: String?
         var findings: [String] = []
         var ownerNote: String?
 
@@ -145,11 +147,12 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
         private struct ThisRound: Decodable {
             struct Finding: Decodable { var text: String? }
             var trigger: String?
+            var outcome: String?
             var findings: [Finding]?
             var ownerNote: String?
 
             enum CodingKeys: String, CodingKey {
-                case trigger, findings
+                case trigger, outcome, findings
                 case ownerNote = "owner_note"
             }
         }
@@ -163,6 +166,7 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
             exitOutcome = try c.value(.exitOutcome, or: "")
             let now = try c.decodeIfPresent(ThisRound.self, forKey: .thisRound)
             trigger = now?.trigger
+            outcome = now?.outcome
             findings = now?.findings?.compactMap(\.text) ?? []
             ownerNote = now?.ownerNote
         }

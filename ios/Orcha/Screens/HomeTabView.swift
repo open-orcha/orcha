@@ -225,6 +225,17 @@ struct HomeTabView: View {
                 NeedsYouRequestRow(request: req)
             }
             .buttonStyle(.lRow)
+        case let .decision(workflow, line):
+            Button { model.openWorkflows(at: WorkflowPlace(id: workflow.id)) } label: {
+                LRow(title: line, subtitle: workflow.title, titleLines: nil, subtitleLines: nil, stacks: true) {
+                    LStatusGlyph(status: "blocked")
+                } trailing: {
+                    LTag("Decide", tint: p.warn)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens the workflow")
+            }
+            .buttonStyle(.lRow)
         }
     }
 }
@@ -386,11 +397,12 @@ private struct NeedsYouRow: View {
     var reviewTag: String? = nil
 
     var body: some View {
-        LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }) {
+        LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }, stacks: true) {
             LStatusGlyph(status: task.displayStatus)
         } trailing: {
             HStack(spacing: LSpace.s) {
-                LTag(kind, tint: tint)
+                // At the largest text sizes the time goes to a second line, not the word of the tag.
+                LTag(kind, tint: tint).layoutPriority(1)
                 if let ago = MobileUx.agoLabel(task.planMessage?.createdAt ?? task.startedAt ?? task.createdAt) {
                     Text(ago)
                         .ltype(.meta)
@@ -409,11 +421,11 @@ private struct NeedsYouRequestRow: View {
     let request: RequestDto
 
     var body: some View {
-        LRow(title: request.payload, subtitle: "\(request.requesterAlias ?? "agent") → you") {
+        LRow(title: request.payload, subtitle: "\(request.requesterAlias ?? "agent") → you", stacks: true) {
             LAvatar(name: request.requesterAlias ?? "?", isAI: true, size: 20)
         } trailing: {
             HStack(spacing: LSpace.s) {
-                LTag("Request", tint: p.danger)
+                LTag("Request", tint: p.danger).layoutPriority(1)
                 if let ago = MobileUx.agoLabel(request.createdAt) {
                     Text(ago)
                         .ltype(.meta)

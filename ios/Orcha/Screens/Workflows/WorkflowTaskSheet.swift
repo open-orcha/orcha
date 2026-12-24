@@ -61,7 +61,7 @@ private struct WorkflowTaskBody: View {
                 if let task = sheet.task, let workflow = sheet.page.detail {
                     VStack(alignment: .leading, spacing: LSpace.l) {
                         WorkflowTaskHeader(task: task, nameOf: name)
-                        WorkflowTaskState(task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
+                        WorkflowTaskState(page: sheet.page, task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
                         WorkflowTaskActions(page: sheet.page, workflow: workflow, task: task)
                         WorkflowTaskPrerequisites(task: task, all: workflow.tasks) { sheet.page.openTask = $0 }
                         if let acceptance = task.acceptance {
@@ -154,6 +154,7 @@ private struct WorkflowTaskHeader: View {
 
 private struct WorkflowTaskState: View {
     @Environment(\.palette) private var p
+    let page: WorkflowPageModel
     let task: WorkflowTaskDto
     let round: WorkflowRoundContextDto.Group?
     let isOwner: Bool
@@ -171,6 +172,11 @@ private struct WorkflowTaskState: View {
             if let round { roundLines(round) }
             if let line = WorkflowUx.decisionLine(task, isOwner: isOwner) {
                 WorkflowTaskLine(text: line, type: .body, color: p.warn)
+                if isOwner {
+                    Button { page.decideInTask(task.id) } label: { WorkflowButtonLabel("Decide…") }
+                        .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
+                        .disabled(page.frozen)
+                }
             }
         }
     }

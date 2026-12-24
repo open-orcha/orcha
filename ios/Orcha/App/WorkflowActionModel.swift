@@ -34,12 +34,16 @@ class WorkflowActionModel: Identifiable {
     var titleInBar: Bool { true }
     /// The task that the sheet is about: the sheet closes when the task leaves the workflow.
     var taskId: String? { nil }
+    /// The newest workflow has nothing left that the sheet is about.
+    func isOver(in fresh: WorkflowDto) -> Bool { taskId.map { id in !fresh.tasks.contains { $0.id == id } } ?? false }
     var about: String { "" }
     /// It asks a second time before it sends the change.
     var danger: Bool { false }
     /// The button that sends the change, and the one that checks it.
     var confirmLabel: String { title }
     var checkLabel: String { "Check" }
+    /// A sheet with no check: the change names the newest workflow of the page.
+    var checks: Bool { true }
     /// The name of the reason field, or nil when the action has none.
     var reasonLabel: String? { nil }
     /// What the check depends on: another choice needs a new check.
@@ -72,7 +76,7 @@ class WorkflowActionModel: Identifiable {
     /// Why the confirm button is off, or nil.
     var hint: String? {
         if page.stale { return "Refresh the workflow before making changes." }
-        if !checked { return "Run the check first." }
+        if checks, !checked { return "Run the check first." }
         return serverReason ?? fieldsHint
     }
 
@@ -99,7 +103,8 @@ class WorkflowActionModel: Identifiable {
 
     /// `leave` closes the page, for an action that takes the workflow out of the list.
     func confirm(leave: @escaping @MainActor () -> Void = {}) {
-        guard canConfirm, let passed, let write = write(revision: passed.revision, key: key) else { return }
+        guard canConfirm, let revision = checks ? passed?.revision : page.detail?.revision,
+              let write = write(revision: revision, key: key) else { return }
         saves.send(write, label: title, notice: notice, refused: { [self] in refused($0) }) { [self] in
             close()
             if closesPage { leave() }
