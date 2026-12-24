@@ -269,9 +269,9 @@ final class Laptop: @unchecked Sendable {
         await sheet.check()
         #expect(sheet.checkedNote == "Checked against revision 12." && sheet.hint == nil)
         sheet.confirm()
-        #expect(flows.saves.operation == .sending("Pause new starts") && sheet.locked && !sheet.canConfirm && !sheet.canCheck && page.frozen)
+        #expect(flows.saves.operation == .sending("Pause workflow") && sheet.locked && !sheet.canConfirm && !sheet.canCheck && page.frozen)
         try await wait { !flows.saves.busy }
-        #expect(flows.saves.operation == nil && flows.saves.notice?.text == "Pause new starts saved")
+        #expect(flows.saves.operation == nil && flows.saves.notice?.text == "Pause workflow saved")
         #expect(page.sheet == nil && page.detail?.status == "paused" && other.detail?.status == "paused")
         #expect(flows.loaded.map(\.status) == ["paused"] && flows.membership(of: "t1").workflow?.status == "paused")
         let post = try #require(laptop.calls("POST").first)
@@ -391,7 +391,7 @@ final class Laptop: @unchecked Sendable {
         laptop.reply = .faultButSaved
         sheet.confirm()
         try await wait { !flows.saves.busy }
-        #expect(flows.saves.notice?.text == "Pause new starts saved" && page.sheet == nil && page.detail?.status == "paused")
+        #expect(flows.saves.notice?.text == "Pause workflow saved" && page.sheet == nil && page.detail?.status == "paused")
         let lookup = try #require(laptop.calls("GET").last)
         #expect(lookup.path.hasPrefix("/api/containers/p1/workflow-operations/ios-") && lookup.path.hasSuffix("?operation=pause"))
         #expect(lookup.header("X-Orcha-Local-Actor") == "h1")
@@ -404,7 +404,7 @@ final class Laptop: @unchecked Sendable {
         laptop.reply = .fault
         sheet.confirm()
         func unclear(_ text: String) -> Bool {
-            if case let .unclear(label, message, _)? = flows.saves.operation { label == "Pause new starts" && message == text } else { false }
+            if case let .unclear(label, message, _)? = flows.saves.operation { label == "Pause workflow" && message == text } else { false }
         }
         try await wait { unclear(WorkflowSaves.noReply) }
         #expect(flows.saves.busy && sheet.locked && page.frozen && page.sheet != nil)
@@ -414,7 +414,7 @@ final class Laptop: @unchecked Sendable {
         #expect(laptop.calls("POST").count == 1 && unclear(WorkflowSaves.noReply))
 
         flows.saves.checkSaved()
-        #expect(flows.saves.operation == .sending("Pause new starts"))
+        #expect(flows.saves.operation == .sending("Pause workflow"))
         try await wait { unclear(WorkflowSaves.nothingSaved) }
 
         laptop.reply = .normal
