@@ -63,13 +63,16 @@ struct WorkflowAvailableActionDto: Decodable, Equatable, Sendable {
     var enabled = false
     /// A code of the server; the app has a sentence for it (`WorkflowUx.actionMessages`).
     var reason: String?
+    /// Release holds: the holds ("start", "human") that this person can release.
+    var holds: [String] = []
 
-    enum CodingKeys: String, CodingKey { case action, enabled, reason }
+    enum CodingKeys: String, CodingKey { case action, enabled, reason, holds }
 
-    init(action: String = "", enabled: Bool = false, reason: String? = nil) {
+    init(action: String = "", enabled: Bool = false, reason: String? = nil, holds: [String] = []) {
         self.action = action
         self.enabled = enabled
         self.reason = reason
+        self.holds = holds
     }
 
     init(from decoder: Decoder) throws {
@@ -77,6 +80,7 @@ struct WorkflowAvailableActionDto: Decodable, Equatable, Sendable {
         action = try c.value(.action, or: "")
         enabled = try c.value(.enabled, or: false)
         reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        holds = try c.value(.holds, or: [])
     }
 }
 
@@ -162,8 +166,9 @@ struct WorkflowRepeatGroupDto: Decodable, Equatable, Identifiable, Sendable {
 /// The state of a task in the server's words.
 struct WorkflowDisplayStateDto: Decodable, Equatable, Sendable {
     var label = ""
-    /// When "Release lost worker" becomes possible.
+    /// When "Release lost worker" becomes possible, and if it is possible now.
     var releaseAvailableAt: String?
+    var releaseAvailable = false
     var warning: String?
     /// The warning is one for the task row too, not only for the task sheet.
     var listWarning = false
@@ -171,6 +176,7 @@ struct WorkflowDisplayStateDto: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case label, warning
         case releaseAvailableAt = "release_available_at"
+        case releaseAvailable = "release_available"
         case listWarning = "list_warning"
     }
 
@@ -180,6 +186,7 @@ struct WorkflowDisplayStateDto: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         label = try c.value(.label, or: "")
         releaseAvailableAt = try c.decodeIfPresent(String.self, forKey: .releaseAvailableAt)
+        releaseAvailable = try c.value(.releaseAvailable, or: false)
         warning = try c.decodeIfPresent(String.self, forKey: .warning)
         listWarning = try c.value(.listWarning, or: false)
     }
@@ -235,6 +242,11 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     var acceptance: WorkflowAcceptanceDto?
     /// The step reports one of these outcomes when it ends.
     var outcomes: [Outcome] = []
+    var definitionOfDone = ""
+    /// Why the owner decides about the next attempt, for example "evidence_withdrawn".
+    var awaitingOwnerDecision: String?
+    /// Every action of the task that the server knows, allowed for this person or not.
+    var availableActions: [WorkflowAvailableActionDto] = []
 
     struct Outcome: Decodable, Equatable, Sendable { var name = "" }
 
@@ -252,6 +264,9 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         case withdrawnAt = "withdrawn_at"
         case withdrawnBy = "withdrawn_by"
         case awaitingLoopDecision = "awaiting_loop_decision"
+        case definitionOfDone = "definition_of_done"
+        case awaitingOwnerDecision = "awaiting_owner_decision"
+        case availableActions = "available_actions"
     }
 
     init() {}
@@ -279,6 +294,9 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         currentEvidenceSetId = try c.decodeIfPresent(String.self, forKey: .currentEvidenceSetId)
         acceptance = try c.decodeIfPresent(WorkflowAcceptanceDto.self, forKey: .acceptance)
         outcomes = try c.value(.outcomes, or: [])
+        definitionOfDone = try c.value(.definitionOfDone, or: "")
+        awaitingOwnerDecision = try c.decodeIfPresent(String.self, forKey: .awaitingOwnerDecision)
+        availableActions = try c.value(.availableActions, or: [])
     }
 }
 

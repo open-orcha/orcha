@@ -43,6 +43,29 @@ struct WorkflowPageSheet: View {
     }
 }
 
+/// The sheet over the sheet of a task: one action of the task.
+struct WorkflowTaskActionSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    let sheet: WorkflowTaskActionModel
+
+    var body: some View {
+        NavigationStack {
+            OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
+                WorkflowActionForm(sheet: sheet)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(p.bg)
+                    .workflowNotice(sheet.page.saves)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(p.bg, for: .navigationBar)
+        }
+        .tint(p.accent)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 /// "Workflow actions": every action of the workflow, and under each one that is off the reason of
 /// the server (Android: the menu next to the main button).
 private struct WorkflowActionList: View {
@@ -125,6 +148,8 @@ private struct WorkflowActionForm: View {
                 line(sheet.about, .body, p.text2)
                 if let menu = sheet as? WorkflowMenuActionModel {
                     WorkflowMenuFields(sheet: menu)
+                } else if let task = sheet as? WorkflowTaskActionModel {
+                    WorkflowTaskFields(sheet: task)
                 }
                 VStack(alignment: .leading, spacing: LSpace.xs) {
                     Button { Task { await sheet.check() } } label: {

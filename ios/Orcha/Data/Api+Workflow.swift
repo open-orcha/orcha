@@ -80,12 +80,13 @@ extension OrchaApiClient {
         return found.selected.first { $0.id == tid }?.workflowId
     }
 
-    /// `check` is "start-check" or "cancellation-check". Without `tasks` the server takes every prepared task.
-    func workflowImpact(_ base: String, _ wid: String, _ check: String, tasks: [String] = [],
+    /// `check` is "start-check", "cancellation-check" or "release-check". Without `tasks` the server
+    /// takes every prepared task. `holds` is only for a release.
+    func workflowImpact(_ base: String, _ wid: String, _ check: String, tasks: [String] = [], holds: [String] = [],
                         actor: String?) async throws -> WorkflowImpactAnswerDto {
-        let ids = tasks.map { query(["task_ids": $0]).dropFirst() }
+        let names = (tasks.map { query(["task_ids": $0]) } + holds.map { query(["holds": $0]) }).map { $0.dropFirst() }
         return try await workflowGet(base, "/api/workflows/\(wid)/\(check)"
-            + (ids.isEmpty ? "" : "?" + ids.joined(separator: "&")), actor: actor)
+            + (names.isEmpty ? "" : "?" + names.joined(separator: "&")), actor: actor)
     }
 
     func workflowVisibility(_ base: String, _ wid: String, actor: String?) async throws -> WorkflowVisibilityDto {

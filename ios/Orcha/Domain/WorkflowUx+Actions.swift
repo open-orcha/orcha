@@ -63,12 +63,12 @@ extension WorkflowUx {
     }
 
     static func actionReason(_ w: WorkflowDto, _ action: String, hasHuman: Bool) -> String? {
-        if w.hidden, action != "restore" { return "Restore this hidden workflow before making changes." }
+        if w.hidden, action != "restore" { return restoreFirst }
         return reason(for: action, in: w.availableActions, capability: w.capability, hasHuman: hasHuman)
     }
 
     /// The server's answer for one action decides.
-    private static func reason(for action: String, in actions: [WorkflowAvailableActionDto],
+    static func reason(for action: String, in actions: [WorkflowAvailableActionDto],
                                capability: WorkflowCapabilityDto, hasHuman: Bool) -> String? {
         guard hasHuman else { return "Choose a current human member of this project to make this change." }
         if ["integration_required", "local_workflow_writes_unavailable"].contains(capability.reason),
@@ -117,6 +117,7 @@ extension WorkflowUx {
         "Hidden by \(w.hiddenByAlias ?? name ?? "someone") · \(age(w.hiddenAt))"
     }
 
+    static let restoreFirst = "Restore this hidden workflow before making changes."
     static let frozenReason = "Wait for the current save to finish."
     static let unavailable = "This action is not available in the current state. Refresh to check for changes."
 

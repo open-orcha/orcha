@@ -167,7 +167,11 @@ final class WorkflowsModel {
     private func show(saved fresh: WorkflowDto) {
         for page in pages.allObjects where page.id == fresh.id { page.show(fresh) }
         replace(fresh)
-        if !fresh.hidden, !loaded.contains(where: { $0.id == fresh.id }) { loaded.insert(fresh, at: 0) }
+        if !fresh.hidden, !loaded.contains(where: { $0.id == fresh.id }) {
+            loaded.insert(fresh, at: 0)
+            // A first page that was asked before the change does not have it: ask again.
+            if loading { Task { await refresh() } }
+        }
     }
 
     // MARK: hidden workflows
@@ -297,10 +301,10 @@ final class WorkflowsModel {
 
     /// The answer of a check: the workflow, and what the action would do. The revision is the one of
     /// this answer, also when a save that came back later gives a newer workflow.
-    func readImpact(_ id: String, _ check: String, tasks: [String],
+    func readImpact(_ id: String, _ check: String, tasks: [String], holds: [String],
                     _ sel: StoredContainer) async throws -> (WorkflowDto, (WorkflowImpactDto, Int)) {
         let asked = saves.count
-        let answer = try await api.workflowImpact(sel.baseUrl, id, check, tasks: tasks, actor: sel.humanAgentId)
+        let answer = try await api.workflowImpact(sel.baseUrl, id, check, tasks: tasks, holds: holds, actor: sel.humanAgentId)
         return (saves.newest(answer.workflow, asked: asked), (answer.impact, answer.workflow.revision))
     }
 

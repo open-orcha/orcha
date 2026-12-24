@@ -54,6 +54,114 @@ struct WorkflowMenuFields: View {
     }
 }
 
+/// The fields of an action of one task, over the Check button.
+struct WorkflowTaskFields: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    @Bindable var sheet: WorkflowTaskActionModel
+
+    var body: some View {
+        switch sheet.action {
+        case .prepare:
+            WorkflowTextField(label: "Done when", text: $sheet.doneWhen)
+            picker("Assignee")
+        case .retry:
+            reason
+            picker("Reassign for this attempt (optional)", keep: "Keep the current assignment")
+        case .release:
+            if !sheet.releasable.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    WorkflowFormLine("Holds to release", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+                    WorkflowFormCard {
+                        ForEach(sheet.releasable, id: \.self) { hold in
+                            if hold != sheet.releasable.first { LDivider() }
+                            WorkflowTickRow(title: WorkflowUx.holdLabel(hold, of: sheet.task), note: nil,
+                                            on: sheet.holds.contains(hold)) { sheet.toggle(hold) }
+                                .padding(.horizontal, LSpace.m)
+                        }
+                    }
+                }
+            }
+            reason
+            if let impact = sheet.impact { WorkflowImpactCard(impact: impact) }
+        case .releaseLostWorker:
+            reason
+            WorkflowFormCard {
+                WorkflowTickRow(title: "I understand the worker may still be running", note: nil,
+                                on: sheet.riskAccepted) { sheet.riskAccepted.toggle() }
+                    .padding(.horizontal, LSpace.m)
+            }
+            if let wait = WorkflowUx.releaseWait(sheet.task) { WorkflowFormLine(wait, .meta, p.muted) }
+        case .hold, .stop, .reissueStop:
+            reason
+        }
+    }
+
+    @ViewBuilder private var reason: some View {
+        if let label = sheet.reasonLabel { WorkflowTextField(label: label, text: $sheet.reason) }
+    }
+
+    private func picker(_ label: String, keep: String? = nil) -> some View {
+        WorkflowAgentPicker(label: label, agents: WorkflowUx.assignees(model.snapshot?.agents ?? [], me: model.humanId),
+                            keep: keep, chosen: $sheet.assignee)
+    }
+}
+
+/// One agent out of a list. With `keep` the first row chooses nobody.
+struct WorkflowAgentPicker: View {
+    @Environment(\.palette) private var p
+    let label: String
+    let agents: [AgentDto]
+    var keep: String?
+    @Binding var chosen: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            WorkflowFormLine(label, .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+            WorkflowFormCard {
+                if let keep { row(keep, nil) }
+                ForEach(agents) { agent in
+                    if keep != nil || agent.id != agents.first?.id { LDivider() }
+                    row(agent.alias, agent.id)
+                }
+            }
+        }
+    }
+
+    private func row(_ name: String, _ id: String?) -> some View {
+        Button { chosen = id } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: chosen == id ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(chosen == id ? p.accent : p.muted)
+                    .ltype(.title)
+                WorkflowFormLine(name, .body, p.text).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, LSpace.m)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.lRow)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(chosen == id ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Rows of choices with a border.
+struct WorkflowFormCard<Content: View>: View {
+    @Environment(\.palette) private var p
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: p.radiusCard, style: .continuous)
+        VStack(spacing: 0) { content }
+            .background(p.surface, in: shape)
+            .overlay(shape.strokeBorder(p.border, lineWidth: 1))
+            .clipShape(shape)
+    }
+}
+
 /// "What this action will do": each task of the check with the status it gets and what holds it back.
 /// The answer also holds the other tasks of the workflow. The action does nothing to those.
 struct WorkflowImpactCard: View {

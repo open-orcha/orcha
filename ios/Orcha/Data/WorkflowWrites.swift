@@ -26,6 +26,23 @@ struct WorkflowWrite: Equatable, Sendable {
                            taskIds: tasks.keys.sorted(), taskRevisions: tasks))
     }
 
+    /// Release holds of one task, at the work revision that the check gave.
+    static func release(_ id: String, task: String, work: Int, holds: [String], revision: Int, key: String, reason: String) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/workflows/\(id)/release", operation: "release", key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason),
+                           taskIds: [task], taskRevisions: [task: work], holds: holds))
+    }
+
+    /// An action of one task (`/api/tasks/{tid}/…`). `doneWhen` and `assignee` are only sent when the
+    /// person changed them.
+    static func task(_ id: String, _ action: WorkflowUx.TaskAction, work: Int, revision: Int, key: String, reason: String,
+                     doneWhen: String? = nil, assignee: String? = nil) -> WorkflowWrite {
+        WorkflowWrite(path: "/api/tasks/\(id)/" + action.rawValue.replacingOccurrences(of: "_", with: "-"),
+                      operation: action.rawValue, key: key,
+                      Body(expectedRevision: revision, idempotencyKey: key, reason: clean(reason), expectedWorkRevision: work,
+                           definitionOfDone: doneWhen.flatMap(clean), assigneeId: assignee))
+    }
+
     /// The fields of every write body. One that is nil is left out.
     private struct Body: Encodable {
         let expectedRevision: Int
@@ -33,9 +50,16 @@ struct WorkflowWrite: Equatable, Sendable {
         var reason: String?
         var taskIds: [String]?
         var taskRevisions: [String: Int]?
+        var holds: [String]?
+        var expectedWorkRevision: Int?
+        var definitionOfDone: String?
+        var assigneeId: String?
 
         enum CodingKeys: String, CodingKey {
-            case reason
+            case reason, holds
+            case expectedWorkRevision = "expected_work_revision"
+            case definitionOfDone = "definition_of_done"
+            case assigneeId = "assignee_id"
             case expectedRevision = "expected_revision"
             case idempotencyKey = "idempotency_key"
             case taskIds = "task_ids"

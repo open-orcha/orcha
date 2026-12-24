@@ -61,10 +61,11 @@ import Testing
 
 /// A laptop with one workflow, "Ship". It has the tasks t1 and t2; both are prepared, t2 has a hold.
 final class Laptop: @unchecked Sendable {
-    enum Reply { case normal, refuse, outdated, fault, faultButSaved }
+    enum Reply { case normal, refuse, outdated, outdatedTask, fault, faultButSaved }
 
     private let lock = NSLock()
-    private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true, lost: false, held: true)
+    private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
+                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -95,6 +96,18 @@ final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.held = newValue } }
     }
 
+    /// The fields of the task t1.
+    var task: String {
+        get { lock.withLock { state.task } }
+        set { lock.withLock { state.task = newValue; state.revision += 1 } }
+    }
+
+    /// The check of a release says that t1 cannot be released.
+    var refusesRelease: Bool {
+        get { lock.withLock { state.refusesRelease } }
+        set { lock.withLock { state.refusesRelease = newValue } }
+    }
+
     /// Another person made this change.
     func set(paused: Bool) { set(status: paused ? "paused" : "active") }
     func set(status: String, hidden: Bool = false, workers: Int = 0) {
@@ -119,7 +132,7 @@ final class Laptop: @unchecked Sendable {
         """
         {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
          "revision":\(state.revision),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
-         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build"}],
+         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],
          "available_actions":[\(actions)]\(impact)}
         """
     }
@@ -142,8 +155,11 @@ final class Laptop: @unchecked Sendable {
             let mine = asked.isEmpty || asked.contains(id)
             let blockers = [mine ? nil : #"{"code":"start_hold","message":"The owner has not released this task."}"#,
                             id == "t2" && state.held ? #"{"code":"human_hold","message":"This task is on hold."}"# : nil].compactMap { $0 }
-            return #"{"task_id":"\#(id)","title":"Task \#(id)","selected":\#(mine),"can_start":\#(blockers.isEmpty),"#
-                + #""resulting_status":"\#(blockers.isEmpty ? "ready" : "blocked")","blockers":[\#(blockers.joined(separator: ","))]}"#
+            let refused = id == "t1" && state.refusesRelease
+            let refusal = refused ? #"{"code":"held","message":"Kedar put this task on hold."}"# : "null"
+            let ready = blockers.isEmpty && !refused
+            return #"{"task_id":"\#(id)","title":"Task \#(id)","selected":\#(mine),"can_start":\#(ready),"#
+                + #""resulting_status":"\#(refused ? "refused" : ready ? "ready" : "blocked")","refusal":\#(refusal),"blockers":[\#(blockers.joined(separator: ","))]}"#
         }
         return #","impact":{"task_revisions":{"t1":3,"t2":5},"tasks":[\#(tasks.joined(separator: ","))]}"#
     }
@@ -191,6 +207,9 @@ final class Laptop: @unchecked Sendable {
         if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
         if state.reply == .outdated {
             return .init(status: 409, json: #"{"detail":{"code":"revision_changed","message":"The workflow changed. Refresh and try again."}}"#)
+        }
+        if state.reply == .outdatedTask {
+            return .init(status: 409, json: #"{"detail":{"code":"work_revision_changed","message":"The task changed. Refresh and try again."}}"#)
         }
         if state.reply == .fault { return .init(status: 503) }
         switch path.components(separatedBy: "/").last {

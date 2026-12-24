@@ -25,7 +25,9 @@ final class WorkflowPageModel {
     @ObservationIgnored private var activityLoaded = false
 
     /// The task that a tap, a link or "Open task controls" asked for.
-    var openTask: String?
+    var openTask: String? { didSet { if openTask != oldValue { taskAction = nil } } }
+    /// An action of that task, in a sheet over the sheet of the task.
+    var taskAction: WorkflowTaskActionModel?
     /// Its sheet is over the page when the workflow that is on the page has the task.
     var showsTask: Bool { detail?.tasks.contains { $0.id == openTask } == true }
 
@@ -125,9 +127,9 @@ final class WorkflowPageModel {
         try await readForCheck { (try await self.flows.read(self.id, $0), ()) }.workflow
     }
 
-    /// What Review start or Cancel workflow would do. The answer also holds the newest workflow.
-    func readImpact(_ check: String, tasks: [String] = []) async throws -> (impact: WorkflowImpactDto, revision: Int) {
-        try await readForCheck { try await self.flows.readImpact(self.id, check, tasks: tasks, $0) }.more
+    /// What Review start, Cancel workflow or Release holds would do. The answer also holds the newest workflow.
+    func readImpact(_ check: String, tasks: [String] = [], holds: [String] = []) async throws -> (impact: WorkflowImpactDto, revision: Int) {
+        try await readForCheck { try await self.flows.readImpact(self.id, check, tasks: tasks, holds: holds, $0) }.more
     }
 
     /// Asks again when the page went over to another address or person in the meantime.
