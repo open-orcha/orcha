@@ -8,6 +8,10 @@ import Observation
 final class WorkflowsModel {
     @ObservationIgnored private let api: OrchaApiClient
     @ObservationIgnored private let store: ContainerStore
+    /// The changes that the person makes to workflows.
+    @ObservationIgnored private(set) lazy var saves = WorkflowSaves(api: api) { [weak self] in self?.show(saved: $0) }
+    /// The open workflow pages. A page that is gone leaves the table by itself.
+    @ObservationIgnored private let pages = NSHashTable<WorkflowPageModel>.weakObjects()
 
     private(set) var container: StoredContainer?
     private(set) var part: WorkflowsPart = .workflows
@@ -69,6 +73,7 @@ final class WorkflowsModel {
         let same = container?.id == selected.id && container?.humanAgentId == selected.humanAgentId
         let moved = same && container?.baseUrl != selected.baseUrl
         container = selected
+        saves.open(selected)
         guard !same else {
             guard moved, loading || stale || support != .supported else { return nil }
             // The old address had no workflows. That says nothing about the tasks on this one.
@@ -138,6 +143,17 @@ final class WorkflowsModel {
         renewMemberships(from: [fresh])
     }
 
+    /// The page shows each change to its workflow, also when another page sent it.
+    func watch(_ page: WorkflowPageModel) { pages.add(page) }
+
+    /// The workflow after a change, on its pages and in the list. The list also gets a workflow that
+    /// it had not loaded (as on Android).
+    private func show(saved fresh: WorkflowDto) {
+        for page in pages.allObjects where page.id == fresh.id { page.show(fresh) }
+        replace(fresh)
+        if !fresh.hidden, !loaded.contains(where: { $0.id == fresh.id }) { loaded.insert(fresh, at: 0) }
+    }
+
     /// The known tasks of these workflows get the newer copy. For a task that is not in its workflow
     /// any more, the server is asked where it is now.
     private func renewMemberships(from rows: [WorkflowDto]) {
@@ -192,7 +208,7 @@ final class WorkflowsModel {
         if case .failed? = memberships[task] { memberships[task] = nil }
         do {
             if let known = listed(task) {
-                let fresh = try await api.workflow(sel.baseUrl, known.id, actor: sel.humanAgentId)
+                let fresh = try await read(known.id, sel)
                 guard isNewest() else { return }
                 if fresh.tasks.contains(where: { $0.id == task }) {
                     keep(fresh, for: task)
@@ -207,7 +223,7 @@ final class WorkflowsModel {
                 memberships[task] = WorkflowMembership.none
                 return
             }
-            let fresh = try await api.workflow(sel.baseUrl, id, actor: sel.humanAgentId)
+            let fresh = try await read(id, sel)
             guard isNewest() else { return }
             keep(fresh, for: task)
         } catch {
@@ -220,6 +236,12 @@ final class WorkflowsModel {
             case .checking, .failed: memberships[task] = .failed(WorkflowPageModel.message(error))
             }
         }
+    }
+
+    /// Reads one workflow. A change that came back while the read was on its way is newer.
+    func read(_ id: String, _ sel: StoredContainer) async throws -> WorkflowDto {
+        let asked = saves.count
+        return saves.newest(try await api.workflow(sel.baseUrl, id, actor: sel.humanAgentId), asked: asked)
     }
 
     /// The answer stays when the list loads other rows, for example for another chip.
@@ -266,14 +288,14 @@ final class WorkflowsModel {
     private func loadFirstPage() async {
         guard let sel = container else { return }
         generation += 1
-        let mine = generation
+        let mine = generation, asked = saves.count
         loading = true
         loadingMore = false
         do {
             let page = try await api.workflows(sel.baseUrl, sel.id, actor: sel.humanAgentId,
                                                status: filter.serverStatus, cursor: nil)
             guard mine == generation else { return }
-            loaded = page.workflows
+            loaded = page.workflows.map { saves.newest($0, asked: asked) }
             renewMemberships(from: loaded)
             nextCursor = page.nextCursor
             capability = page.capability

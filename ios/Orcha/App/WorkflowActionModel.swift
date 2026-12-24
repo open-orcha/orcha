@@ -1,0 +1,76 @@
+import Foundation
+import Observation
+
+/// One open action sheet (Android: `WorkflowActionSheet` and `WorkflowMenuSheet`). The person
+/// checks the action against the newest workflow, then confirms it. Every try of one sheet has the
+/// same key, so the server saves the change only one time.
+@MainActor
+@Observable
+final class WorkflowActionModel {
+    let action: WorkflowUx.MenuAction
+    let page: WorkflowPageModel
+
+    var reason = "" { didSet { if reason.count > Self.textLimit { reason = String(reason.prefix(Self.textLimit)) } } }
+    private(set) var checking = false
+    private(set) var checkError: String?
+    /// The revision for which the last check passed. The change names it, so the server refuses the
+    /// change when the workflow is newer than what the person checked.
+    private(set) var checkedRevision: Int?
+
+    @ObservationIgnored private let key = WorkflowWrite.newKey()
+
+    static let textLimit = 4000
+
+    init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel) {
+        self.action = action
+        self.page = page
+    }
+
+    var title: String { action.label }
+    private var saves: WorkflowSaves { page.saves }
+
+    /// The sheet stays open while its save is on its way or unclear.
+    var locked: Bool { saves.busy }
+    var canCheck: Bool { !checking && !locked }
+    var canConfirm: Bool { hint == nil && !locked }
+
+    /// Why the confirm button is off, or nil.
+    var hint: String? {
+        if page.stale { return "Refresh the workflow before making changes." }
+        if !checked { return "Run the check first." }
+        return serverReason
+    }
+
+    var checked: Bool { checkedRevision != nil }
+    var checkedNote: String? { checkedRevision.map { "Checked against revision \($0)." } }
+
+    private var serverReason: String? {
+        page.detail.flatMap { WorkflowUx.menuReason($0, action, hasHuman: page.hasHuman) }
+    }
+
+    /// Reads the workflow again and asks if the action is still possible.
+    func check() async {
+        guard canCheck else { return }
+        checking = true
+        checkError = nil
+        checkedRevision = nil
+        await Task {
+            do {
+                try await page.readForCheck()
+                checkError = serverReason
+                if checkError == nil { checkedRevision = page.detail?.revision }
+            } catch {
+                checkError = WorkflowPageModel.message(error)
+            }
+        }.value
+        checking = false
+    }
+
+    func confirm() {
+        guard canConfirm, let revision = checkedRevision else { return }
+        saves.send(.workflow(page.id, action.rawValue, revision: revision, key: key, reason: reason),
+                   label: title, notice: "\(title) saved") { [self] in close() }
+    }
+
+    func close() { page.sheet = nil }
+}

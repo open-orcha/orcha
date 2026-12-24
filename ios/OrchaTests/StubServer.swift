@@ -7,6 +7,7 @@ final class StubServer: @unchecked Sendable {
     struct Request {
         let method: String; let path: String; let bearer: String?
         var head: [String] = []
+        var body = ""
         func header(_ name: String) -> String? {
             head.first { $0.lowercased().hasPrefix(name.lowercased() + ": ") }.map { String($0.dropFirst(name.count + 2)) }
         }
@@ -42,16 +43,27 @@ final class StubServer: @unchecked Sendable {
 
     deinit { listener.cancel() }
 
+    /// Each connection has its own queue: an answer that waits does not hold back the others.
     private func serve(_ connection: NWConnection) {
-        connection.start(queue: queue)
+        connection.start(queue: DispatchQueue(label: "stub-connection"))
+        receive(connection, Data())
+    }
+
+    /// The head and the body of one request can come in more than one part.
+    private func receive(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             guard let self, let data else { return connection.cancel() }
-            let lines = String(decoding: data, as: UTF8.self).components(separatedBy: "\r\n")
+            let text = String(decoding: before + data, as: UTF8.self)
+            let parts = text.components(separatedBy: "\r\n\r\n")
+            let lines = parts[0].components(separatedBy: "\r\n")
+            let length = lines.first { $0.lowercased().hasPrefix("content-length: ") }.flatMap { Int($0.dropFirst(16)) } ?? 0
+            let sent = parts.dropFirst().joined(separator: "\r\n\r\n")
+            guard parts.count > 1, sent.utf8.count >= length else { return receive(connection, before + data) }
             let first = lines[0].split(separator: " ").map(String.init)
             guard first.count >= 2 else { return connection.cancel() }
             let bearer = lines.first { $0.lowercased().hasPrefix("authorization: bearer ") }
                 .map { String($0.dropFirst("authorization: bearer ".count)) }
-            let request = Request(method: first[0], path: first[1], bearer: bearer, head: lines)
+            let request = Request(method: first[0], path: first[1], bearer: bearer, head: lines, body: sent)
             self.lock.withLock { self.log.append(request) }
             let response = self.answer(request)
             let body = Data(response.json.utf8)
