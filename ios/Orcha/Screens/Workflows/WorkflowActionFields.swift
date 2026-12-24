@@ -165,10 +165,11 @@ struct WorkflowRadioRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.lRow)
-        .disabled(off)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([spoken ?? title, note].compactMap { $0 }.joined(separator: ". "))
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        // Last, or VoiceOver does not say that the row is off.
+        .disabled(off)
     }
 }
 

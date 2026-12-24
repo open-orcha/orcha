@@ -22,7 +22,7 @@ final class WorkflowDecisionModel: WorkflowActionModel {
         }
         set { chosen = newValue }
     }
-    private(set) var extra = 2
+    private(set) var extra: Int
     var assignee: String?
     var outcome: String?
     /// What the last round started with.
@@ -31,6 +31,7 @@ final class WorkflowDecisionModel: WorkflowActionModel {
     init?(_ task: WorkflowTaskDto, page: WorkflowPageModel) {
         guard let w = page.detail, let decision = WorkflowDecisionCase(task, in: w) else { return nil }
         opened = decision
+        extra = decision.mayAllow(2) ? 2 : 1
         super.init(page: page)
     }
 

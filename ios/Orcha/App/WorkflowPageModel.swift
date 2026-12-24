@@ -49,7 +49,7 @@ final class WorkflowPageModel {
         self.api = api
         self.flows = flows
         project = flows.container
-        detail = flows.loaded.first { $0.id == place.id }
+        detail = flows.known.first { $0.id == place.id }
         openTask = place.reviews ? nil : place.task
         reviewed = place.reviews ? place.task : nil
         part = place.part ?? .tasks
