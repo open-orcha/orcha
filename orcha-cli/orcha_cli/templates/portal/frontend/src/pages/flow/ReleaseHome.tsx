@@ -122,11 +122,16 @@ export function ReleaseHome() {
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const seq = useRef(0);
+  const readSeq = useRef(0);
 
   function read(refresh: boolean) {
     if (!cid) return;
+    const mine = ++readSeq.current; // the page first reads before it knows who acts: only the newest answer counts
     setLoading(true); setError("");
-    flowApi.inventory(cid, key, actor, refresh).then(setInv).catch((e: Error) => setError(e.message)).finally(() => setLoading(false));
+    flowApi.inventory(cid, key, actor, refresh)
+      .then((i) => { if (mine === readSeq.current) setInv(i); })
+      .catch((e: Error) => { if (mine === readSeq.current) setError(e.message); })
+      .finally(() => { if (mine === readSeq.current) setLoading(false); });
   }
   useEffect(() => { read(false); }, [cid, key, actor]);
 
@@ -192,7 +197,11 @@ export function ReleaseHome() {
         <section className="fl-panel" role="alert">
           <h2 className="fl-h2">Couldn't read the release inventory</h2>
           <p className="fl-muted">{inv.summary}{inv.error ? `: ${inv.error}` : ""}</p>
-          <p className="fl-help">It runs <code className="fl-mono">{inv.command}</code> from the project root. Change it in the template's advanced parameters, or customize the release by hand.</p>
+          <p className="fl-help">It runs <code className="fl-mono">{inv.command}</code> from the project root. You can also fill in the release by hand.</p>
+          <button type="button" className="fl-btn" data-variant="primary" data-by-hand style={{ alignSelf: "flex-start" }}
+            onClick={() => navigate(flowHref("/workflows/new", cid, { template: key }), { state: { params: {}, roles, dryRun } })}>
+            <Settings2 size={14} />Fill it in by hand
+          </button>
         </section>
       ) : null}
       {warnings.length ? (

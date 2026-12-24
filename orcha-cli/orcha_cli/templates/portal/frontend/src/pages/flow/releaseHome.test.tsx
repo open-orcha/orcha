@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
 const context = vi.hoisted(() => ({ cid: "project", bump: 0, connection: "live", snap: { agents: [] } }));
@@ -7,6 +7,7 @@ const authority = vi.hoisted(() => ({ human: { id: "owner", kind: "human", membe
 vi.mock("../../state/SnapshotProvider", async (original) => ({ ...await original<typeof import("../../state/SnapshotProvider")>(), useSnapshot: () => context, useActingAuthority: () => authority }));
 import { ReleaseHome } from "./ReleaseHome";
 
+const Where = () => <p data-testid="where">{useLocation().search}</p>;
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -71,4 +72,31 @@ it("says whether production and staging run the latest commit, and keeps a plain
   expect(web).toHaveTextContent("3 behind main");
   expect(screen.getByRole("article", { name: "API" })).toHaveTextContent("Not checked yet");
   expect(screen.getByRole("article", { name: "iOS" })).toHaveTextContent("Last submission");
+});
+
+it("opens the editor when the project has no inventory script, instead of a dead end", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json({ state: "error", summary: "Couldn't read the status: the command failed.", error: "No such file", data: {}, command: "python3 inv.py", read_at: new Date().toISOString(), cached: false })));
+  render(<MemoryRouter initialEntries={["/workflows/new?cid=project&template=mobile_app_release&home=1"]}><Routes>
+    <Route path="/workflows/new" element={<><ReleaseHome /><Where /></>} />
+  </Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Fill it in by hand" }));
+  await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("template=mobile_app_release"));
+  expect(screen.getByTestId("where")).not.toHaveTextContent("home=1");
+});
+
+it("drops the refusal of a read it sent before it knew who acts", async () => {
+  const known = authority.human;
+  let refuse = () => {};
+  const early = new Promise<Response>((done) => { refuse = () => done(new Response(JSON.stringify({ detail: { code: "human_required", message: "Choose a current human member" } }), { status: 403, headers: { "Content-Type": "application/json" } })); });
+  let reads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/inventory") ? (++reads === 1 ? early : json(inventory)) : json({ problems: [], steps: [], stages: [], loops: [], parameters: [], values: {}, roles: [], people: [], template: {} }))));
+  const page = () => <MemoryRouter initialEntries={["/workflows/new?cid=project&template=mobile_app_release&home=1"]}><ReleaseHome /></MemoryRouter>;
+  authority.human = null as unknown as typeof known;
+  const { rerender } = render(page());
+  authority.human = known;
+  rerender(page());
+  expect(await screen.findByText("1.0.1")).toBeVisible();
+  await act(async () => { refuse(); await early; });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
