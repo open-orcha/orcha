@@ -35,8 +35,8 @@ final class WorkflowSaves {
     /// A short text over the page: what was saved, or why the sheet stays open.
     private(set) var notice: Notice?
 
-    /// How many changes the server refused because the workflow is newer than what the person
-    /// checked. A check from before such a refusal does not count any more.
+    /// How many changes the server refused because the workflow or its task is newer than what the
+    /// person checked. A check from before such a refusal does not count any more.
     private(set) var outdated = 0
 
     /// A save is on its way or unclear: nothing else can change.
@@ -156,7 +156,7 @@ final class WorkflowSaves {
             case let .open(next): operation = next
             case let .refused(error):
                 operation = .refused(error.message)
-                if error.code == "revision_changed" { outdated += 1 }
+                if ["revision_changed", "work_revision_changed"].contains(error.code) { outdated += 1 }
             case let .saved(workflow, message):
                 count += 1
                 answers[workflow.id] = (count, workflow)

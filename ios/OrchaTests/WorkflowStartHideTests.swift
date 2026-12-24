@@ -289,6 +289,25 @@ extension WorkflowSaveTests {
         #expect(flows.loaded.isEmpty)
     }
 
+    @Test func aFirstPageThatStartedBeforeARestoreDoesNotTakeTheCardAway() async throws {
+        let laptop = try await Laptop()
+        laptop.set(status: "completed", hidden: true)
+        let (flows, page) = await open(laptop)
+        let sheet = try sheet(page, .restore)
+        await sheet.check()
+        laptop.hold("GET /api/containers/p1/workflows")
+        let before = laptop.calls("GET").count
+        async let refresh: Void = flows.refresh()
+        try await wait { laptop.calls("GET").count == before + 1 }
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        #expect(flows.loaded.map(\.id) == ["w1"])
+        laptop.open("GET /api/containers/p1/workflows")
+        await refresh
+        try await wait { !flows.loading }
+        #expect(flows.loaded.map(\.id) == ["w1"])
+    }
+
     @Test func theHiddenListKeepsItsRowsWhenItCannotBeReadAndGoesWithTheProject() async throws {
         let laptop = try await Laptop()
         laptop.set(status: "completed", hidden: true)

@@ -9,12 +9,7 @@ import Observation
 class WorkflowActionModel {
     let page: WorkflowPageModel
 
-    var reason = "" {
-        didSet {
-            let scalars = reason.unicodeScalars
-            if scalars.count > Self.textLimit { reason = String(scalars.prefix(Self.textLimit)) }
-        }
-    }
+    var reason = "" { didSet { if let short = Self.cut(reason) { reason = short } } }
     private(set) var checking = false
     private(set) var checkError: String?
     /// What the last check passed for. The change names its revision, so the server refuses the change
@@ -23,8 +18,12 @@ class WorkflowActionModel {
 
     @ObservationIgnored private let key = WorkflowWrite.newKey()
 
-    /// The server counts code points: one flag or family emoji is more than one.
-    static let textLimit = 4000
+    /// The text without the part that is too long for the server, or nil when it fits. The server
+    /// counts code points: one flag or family emoji is more than one.
+    static func cut(_ text: String) -> String? {
+        let scalars = text.unicodeScalars, limit = 4000
+        return scalars.count > limit ? String(scalars.prefix(limit)) : nil
+    }
 
     init(page: WorkflowPageModel) { self.page = page }
 

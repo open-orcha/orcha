@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit   // keyboard notification
 
 /// The sheet over the workflow page with one task (Android: `WorkflowTaskSheet.kt`): its state and
-/// round, what it needs, what was accepted, the saved evidence and the thread. A prerequisite opens
+/// round, what the person can do, what it needs, what was accepted, the saved evidence and the thread. A prerequisite opens
 /// in the same sheet.
 struct WorkflowTaskSheet: View {
     @Environment(AppModel.self) private var model
@@ -21,6 +21,7 @@ struct WorkflowTaskSheet: View {
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
                 WorkflowTaskBody(sheet: page.task(id)).id(id)
                     .background(p.bg)
+                    .workflowNotice(page.saves, shown: page.taskAction == nil)
             }
             .onChange(of: page.openTask) { _, next in if let next { id = next } }
             .navigationBarTitleDisplayMode(.inline)
@@ -36,6 +37,7 @@ struct WorkflowTaskSheet: View {
         .tint(p.accent)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .sheet(item: Bindable(page).taskAction) { WorkflowTaskActionSheet(sheet: $0) }
     }
 
     private func openTaskPage() {
@@ -63,6 +65,7 @@ private struct WorkflowTaskBody: View {
                     VStack(alignment: .leading, spacing: LSpace.l) {
                         WorkflowTaskHeader(task: task, nameOf: name)
                         WorkflowTaskState(task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
+                        WorkflowTaskActions(page: sheet.page, workflow: workflow, task: task)
                         WorkflowTaskPrerequisites(task: task, all: workflow.tasks) { sheet.page.openTask = $0 }
                         if let acceptance = task.acceptance {
                             WorkflowTaskPart("Acceptance record") { WorkflowAcceptanceCard(acceptance: acceptance) }
@@ -187,6 +190,50 @@ private struct WorkflowTaskState: View {
             }
         }
         if let note = round.ownerNote { WorkflowTaskLine(text: "Owner note: \(note)", color: p.text2) }
+    }
+}
+
+/// A button for each action that the server allows now. The other ones are lines with the reason.
+private struct WorkflowTaskActions: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let page: WorkflowPageModel
+    let workflow: WorkflowDto
+    let task: WorkflowTaskDto
+    @State private var showsMore = false
+
+    var body: some View {
+        let rows = WorkflowUx.taskActions(workflow, task, hasHuman: page.hasHuman)
+        let on = rows.filter { $0.reason == nil }.map(\.action), off = rows.filter { $0.reason != nil }
+        WorkflowTaskPart("Actions") {
+            if !on.isEmpty {
+                let wide = typeSize.isAccessibilitySize
+                let layout = wide ? AnyLayout(VStackLayout(alignment: .leading, spacing: LSpace.s)) : AnyLayout(WrapLayout(spacing: LSpace.s))
+                layout {
+                    ForEach(on.filter { showsMore || !$0.underMore }, id: \.self) { button($0, wide: wide) }
+                    if !showsMore, on.contains(where: \.underMore) {
+                        Button { showsMore = true } label: { WorkflowButtonLabel("More", wide: wide).foregroundStyle(p.accent) }
+                            .buttonStyle(LButtonStyle(kind: .ghost))
+                            .accessibilityLabel("More task actions")
+                    }
+                }
+            }
+            if !off.isEmpty {
+                WorkflowTaskLine(text: "Not available now", color: p.text2)
+                ForEach(off, id: \.action) { row in
+                    WorkflowTaskLine(text: "\(WorkflowUx.label(row.action, of: task)): \(row.reason ?? "")", color: p.muted)
+                }
+            }
+            if task.availableActions.isEmpty { WorkflowTaskLine(text: "No actions for this task right now.", color: p.muted) }
+        }
+    }
+
+    private func button(_ action: WorkflowUx.TaskAction, wide: Bool) -> some View {
+        Button { page.taskAction = WorkflowTaskActionModel(action, of: task, page: page) } label: {
+            WorkflowButtonLabel(WorkflowUx.label(action, of: task) + "…", wide: wide)
+        }
+        .buttonStyle(LButtonStyle(kind: action.danger ? .danger : .secondary, outlineWhenOff: true))
+        .disabled(page.frozen)
     }
 }
 
