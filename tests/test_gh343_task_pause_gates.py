@@ -302,7 +302,7 @@ async def test_pausing_a_task_the_worker_accepted_later_stops_it(
                                  json={"responder_agent_id": aid}, headers=headers)
     assert accepted.status_code == 200, accepted.text
     second = accepted.json()["spawned_task_id"]
-    assert db.execute("SELECT task_id FROM worker_runs WHERE run_id=%s", (run_id,))[0]["task_id"] == first
+    assert str(db.execute("SELECT task_id FROM worker_runs WHERE run_id=%s", (run_id,))[0]["task_id"]) == first
     paused = await pause(client, second, human)
     assert paused.status_code == 200 and run_id in paused.json()["stopped_runs"], paused.text
     renewal = await client.post(f"/api/agents/{aid}/wake-renew", json={"run_id": run_id})
