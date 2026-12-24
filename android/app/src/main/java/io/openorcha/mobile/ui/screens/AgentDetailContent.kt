@@ -197,6 +197,7 @@ internal fun LazyListScope.AgentDetailContent(
                     LRow(
                         title = "Model",
                         subtitle = if (canManageAgents) "Applies at the next wake" else "Needs the 'manage agents' permission",
+                        fullSubtitle = !canManageAgents,
                         onClick = if (dead || !canManageAgents) null else onOpenModel,
                         trailing = { io.openorcha.mobile.ui.components.ModelTag(agent.model) },
                     )
@@ -204,6 +205,7 @@ internal fun LazyListScope.AgentDetailContent(
                     LRow(
                         title = "Auto-wake",
                         subtitle = if (canManageAutonomy) "Clock-driven wakes while idle" else "Needs the 'manage autonomy' permission",
+                        fullSubtitle = !canManageAutonomy,
                         onClick = if (dead || !canManageAutonomy) null else onOpenWake,
                         trailing = { LTag(agent.autoWakeIntervalSecs?.let { formatCadence(it) } ?: "Off") },
                     )
