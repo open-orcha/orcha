@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Android Home Screen widgets: screen mockups</title>
+<meta name="viewport" content="width=device-width">
+<!--
+  Mockups for docs/design/mobile/android-widgets/README.md. Open in a browser; every board is drawn by the script below.
+  One board = one widget size or one parity row. Rows = states.
+  Columns = Android light, Android dark, Android light at the largest text, Android dark at the largest text.
+  The base styles are the ones of docs/design/mobile/quality/quality.html. The widget colours are the iPhone widget tokens.
+  Add ?board=<id> to the address to show one board (the render script uses this).
+-->
+<style>
+
+/* base: copied from docs/design/mobile/quality/quality.html (phone frame + Linear tokens + components) */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0c0e;color:#d7d9de;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif}
+.intro{padding:28px 32px 6px;max-width:1300px}.intro h1{font-size:22px;color:#f2f3f5;font-weight:750}
+.intro p{font-size:13px;color:#a2a6ae;margin-top:6px;line-height:1.55}
+.board{padding:26px 32px 40px;border-top:1px solid #23252a}
+.bh{max-width:1720px;margin-bottom:16px}.bh h2{font-size:19px;color:#f2f3f5;font-weight:750}
+.bh .id{display:inline-block;font:600 12px/20px Inter,sans-serif;background:#5E6AD2;color:#fff;border-radius:5px;padding:0 7px;margin-right:8px;vertical-align:2px}
+.bh dl{display:grid;grid-template-columns:118px 1fr;gap:3px 12px;margin-top:10px;font-size:12.5px;line-height:1.5}
+.bh dt{color:#8A8F98;font-weight:600}.bh dd{color:#c9ccd2}.bh code{font:12px "SF Mono",Menlo,monospace;color:#b9bdf9}
+.grid{display:grid;grid-template-columns:150px 393px 393px 412px 412px;gap:18px 18px;align-items:start}
+.colh{font-size:12px;font-weight:700;color:#8A8F98;text-transform:uppercase;letter-spacing:.6px}
+.rowh{font-size:13px;font-weight:700;color:#f2f3f5;padding-top:8px}.rowh small{display:block;font-weight:400;font-size:11.5px;color:#a2a6ae;line-height:1.45;margin-top:5px}
+
+/* ---------- phone frame + Linear tokens ---------- */
+.ph{position:relative;overflow:hidden;height:640px;background:var(--bg);color:var(--tx);font-size:15px;line-height:1.38;
+ box-shadow:0 14px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;font-family:Inter,-apple-system,system-ui,sans-serif}
+.ph.ios{width:393px;border-radius:38px;border:1px solid #33353b}
+.ph.android{width:412px;border-radius:24px;border:1px solid #33353b}
+.ph.light{--bg:#F4F4F5;--sf:#FFFFFF;--sf2:#F7F7F8;--bd:#E6E6E9;--tx:#1C1D1F;--tx2:#4E525A;--mu:#62666E;--fa:#6D7077;--ac:#505AC9;--aci:#FFFFFF;--pf:#5E6AD2;
+ --ok:#187A4C;--in:#1A68BA;--wa:#955500;--da:#C23434;--vi:#6E56CF;--sysred:#FF3B30;--bdi:#FFFFFF;--inv:#1C1D1F;--invt:#EEEFF1;--tint:10%}
+.ph.dark{--bg:#0E0F10;--sf:#151618;--sf2:#1C1D21;--bd:#25262A;--tx:#EEEFF1;--tx2:#B4B7BE;--mu:#8A8F98;--fa:#82868D;--ac:#8D93F7;--aci:#0E0F10;--pf:#5E6AD2;
+ --ok:#4CB782;--in:#4EA7FC;--wa:#E2A336;--da:#EE7070;--vi:#A78BFA;--sysred:#FF453A;--bdi:#0E0F10;--inv:#EEEFF1;--invt:#1C1D1F;--tint:14%}
+.ph.ios.ax{font-size:41px}.ph.android.ax{font-size:30px}
+.sb{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;height:50px;font-size:15px;font-weight:600}
+.android .sb{height:30px;padding:0 18px;font-size:13px;font-weight:500}
+.sb .isl{width:110px;height:30px;border-radius:16px;background:#000}
+.nb{flex:none;display:flex;align-items:center;height:44px;padding:0 8px;font-size:17px;position:relative;border-bottom:1px solid var(--bd);background:var(--bg)}
+.ios .nb .bk{color:var(--ac);min-width:92px;min-height:44px;display:flex;align-items:center;padding-left:6px}
+.ios .nb b{position:absolute;left:0;right:0;text-align:center;font-weight:650;pointer-events:none}
+.ios .nb .tr{margin-left:auto;color:var(--ac);min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;z-index:1}
+.android .nb{height:64px;padding:0 4px;font-size:21px}
+.android .nb .bk{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px}
+.android .nb b{font-weight:500;margin-left:6px}
+.android .nb .tr{margin-left:auto;min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;color:var(--tx2);padding:0 10px;font-size:15px}
+.hh{flex:none;padding:6px 16px 8px;display:flex;align-items:center;gap:8px}.hh b{font-size:1.75em;font-weight:750;letter-spacing:-.3px}
+.ct{flex:1;overflow:hidden;padding:10px 16px 16px;position:relative}
+.ct.flush{padding:0}
+.tb{flex:none;display:flex;justify-content:space-around;border-top:1px solid var(--bd);background:var(--sf);padding:6px 4px 22px;font-size:10.5px;color:var(--mu)}
+.android .tb{padding:10px 4px 16px;font-size:12px}
+.tb span{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px;min-height:44px}.android .tb span{min-height:48px}
+.tb i{width:22px;height:22px;border-radius:6px;border:2px solid currentColor;display:block;opacity:.9}
+.android .tb span.on i{background:color-mix(in srgb,var(--ac) 22%,transparent);border-color:var(--ac);width:56px;border-radius:12px}
+.tb span.on{color:var(--ac);font-weight:650}
+.tbb{position:absolute;top:-4px;left:calc(50% + 4px);min-width:18px;height:18px;border-radius:9px;background:var(--da);color:var(--bdi);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+/* text */
+.h2{font-size:1.35em;font-weight:720;line-height:1.22;letter-spacing:-.2px}
+.t2{color:var(--tx2)}.mu{color:var(--mu)}.fa{color:var(--fa)}.sm{font-size:.87em}.xs{font-size:.8em}
+.sec{display:flex;align-items:center;gap:8px;font-size:.8em;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mu);margin:14px 0 6px}
+.sec .n{background:var(--sf2);border:1px solid var(--bd);border-radius:999px;padding:0 7px;letter-spacing:0;color:var(--tx2)}
+.sec .lk{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--ac);font-weight:600}
+.lnk{color:var(--ac);font-weight:600}
+/* cards, rows */
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.card.stub{border-style:dashed;color:var(--mu);font-size:.85em;padding:10px 14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:650}.ch.hd{min-height:44px}.android .ch.hd{min-height:48px}.ch .chev{margin-left:auto;color:var(--mu);font-size:1.1em}
+.kv{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:44px;border-top:1px solid var(--bd);padding:6px 0}
+.android .kv{min-height:48px}
+.kv:first-of-type{border-top:0}.kv .k{flex:1 1 9em}.kv .v{font-weight:700;font-variant-numeric:tabular-nums}.kv .chev{color:var(--mu)}
+.list{background:var(--sf);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--bd);min-height:52px}
+.android .row{min-height:56px}
+.row:first-child{border-top:0}.row .gl{margin-top:.18em}
+.row .bd{flex:1;min-width:0}.row .ti{font-weight:600;overflow-wrap:break-word}.row .me{font-size:.85em;color:var(--tx2);margin-top:2px;overflow-wrap:anywhere}
+.row .rt{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}.row .chev{color:var(--mu);align-self:center}
+.ax .row{flex-wrap:wrap}.ax .row .chev{order:2}.ax .row .rt:empty{display:none}
+.ax .row .rt{order:3;flex-basis:100%;flex-direction:row;justify-content:flex-start;align-items:center;padding-left:calc(1.05em + 10px)}.ax .row:not(:has(> .gl)) .rt{padding-left:0}
+.ax .hh{flex-wrap:wrap}.ax .opt{grid-template-columns:repeat(2,1fr)}
+.ax .sh{top:54px;max-height:none;border-radius:14px 14px 0 0}.ax .acts{flex-direction:column}.ax .acts .bt{flex:none;width:100%}
+.ax .shh{flex-direction:column;align-items:flex-start;gap:4px}.ax .shh b{text-align:left}.ax.ios .shh .lnk{font-size:17px;min-height:44px;display:flex;align-items:center}
+.ax .sh .acts{position:absolute;left:0;right:0;bottom:0;margin:0;padding:10px 16px 26px;background:var(--sf);border-top:1px solid var(--bd)}
+.ax .ast,.ax .asm{font-size:24px}.ax .asb{font-size:30px;min-height:76px}
+.gl{display:inline-flex;flex:none;width:1.05em;height:1.05em;vertical-align:-.15em}.gl svg{width:100%;height:100%;display:block}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:.78em;font-weight:600;border-radius:5px;padding:1px 6px;white-space:nowrap;max-width:100%;min-width:0;vertical-align:middle;
+ color:var(--tx2);background:var(--sf2);border:1px solid var(--bd)}
+.tag::before{content:"";flex:none;width:.5em;height:.5em;border-radius:50%;background:var(--c)}.tag.t-mu::before{display:none}
+.tag .tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.me .tag,.sm .tag{font-size:.92em}
+.t-ok{--c:var(--ok)}.t-da{--c:var(--da)}.t-wa{--c:var(--wa)}.t-in{--c:var(--in)}.t-vi{--c:var(--vi)}.t-mu{--c:var(--mu)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c)}
+/* segmented pill row (LSegmented) + chips (LChip) */
+.seg{display:flex;gap:5px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}.ax .seg{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.seg span{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 11px;border-radius:999px;border:1px solid var(--bd);background:var(--sf);color:var(--tx2);font-weight:600;font-size:.93em}
+.android .seg span{min-height:48px;min-width:48px}
+.seg span.on{background:var(--ac);border-color:var(--ac);color:var(--aci)}
+.chips{display:flex;gap:6px;overflow:hidden;white-space:nowrap;margin:0 -16px 10px;padding:0 16px}
+.chips span{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx2);font-size:.87em;font-weight:550}
+.android .chips span{min-height:48px;min-width:48px}
+.chips span.on{border-color:var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+/* buttons */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:8px;font-weight:650;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);text-align:center}
+.android .bt{min-height:48px}
+.bt.pr{background:var(--pf);border-color:var(--pf);color:#fff}
+.bt.dg{color:var(--da);background:var(--sf2)}
+.bt.off{color:var(--mu);background:var(--sf2);border-style:dashed}
+.bt.w{display:flex;width:100%}
+.bar{flex:none;display:flex;gap:8px;padding:10px 16px 26px;border-top:1px solid var(--bd);background:var(--sf);flex-wrap:wrap}
+.android .bar{padding-bottom:18px}
+.bar .bt{flex:1 1 8em}
+.hint{font-size:.8em;color:var(--mu);flex-basis:100%;margin-top:-2px}
+/* states */
+.sk{background:var(--sf2);border-radius:6px;height:12px;margin:8px 0}
+.sk.b{height:18px;width:60%}.sk.c{height:70px;border-radius:10px}
+.empty{text-align:center;padding:60px 20px 20px}.empty .ei{width:44px;height:44px;margin:0 auto 12px;border-radius:12px;background:var(--sf2);border:1px solid var(--bd)}
+.empty b{display:block;font-size:1.08em;margin-bottom:6px}.empty p{color:var(--tx2);font-size:.92em}.empty .bt{margin-top:16px}
+.bn{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.9em;
+ background:color-mix(in srgb,var(--c) var(--tint),var(--sf));border:1px solid color-mix(in srgb,var(--c) 35%,var(--sf))}
+.bn .bx{flex:1 1 12em;color:var(--tx)}.bn .bt{min-height:44px;font-size:.95em}.android .bn .bt{min-height:48px}
+.bn.wa{--c:var(--wa)}.bn.da{--c:var(--da)}.bn.in{--c:var(--in)}
+.bn .ic{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--c)}
+.stale{font-size:.8em;color:var(--mu);margin:2px 0 8px}
+.spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent}
+/* overlays */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.38);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--sf);border-radius:14px 14px 0 0;padding:8px 16px 26px;max-height:88%;overflow:hidden}
+.android .sh{border-radius:28px 28px 0 0;background:var(--sf)}
+.sh .grab{width:36px;height:5px;border-radius:3px;background:var(--bd);margin:0 auto 8px}
+.android .sh .grab{width:32px;height:4px;background:var(--mu);opacity:.5}
+.shh{display:flex;align-items:center;min-height:44px;margin-bottom:6px}.shh b{flex:1;text-align:center;font-size:1.05em}.shh .lnk{min-width:64px;min-height:44px;display:flex;align-items:center;font-weight:500}
+.android .shh b{text-align:left;font-size:1.3em;font-weight:500}
+.fld{border:1px solid var(--bd);background:var(--sf2);border-radius:8px;padding:10px 12px;min-height:44px;margin:4px 0 4px}
+.android .fld{min-height:56px;border-radius:6px;background:transparent;border-color:var(--mu)}
+.fld.ta{min-height:96px}.fld.err{border-color:var(--da)}.fld .ph2{color:var(--mu)}
+.lbl{font-size:.82em;font-weight:650;color:var(--tx2);margin-top:10px}
+.err{color:var(--da);font-size:.85em}
+.opt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.opt span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);font-weight:600;font-size:.9em}
+.android .opt span{min-height:48px}.opt span.on{border:2px solid var(--ac);color:var(--tx);background:color-mix(in srgb,var(--ac) var(--tint),var(--sf))}
+.acts{display:flex;gap:8px;margin-top:12px}.acts .bt{flex:1}
+.android .acts{justify-content:flex-end}.android .acts .bt{flex:none}
+.as{position:absolute;left:10px;right:10px;bottom:28px;z-index:6;display:flex;flex-direction:column;gap:8px}
+.asg{background:var(--sf);border-radius:14px;overflow:hidden;text-align:center}
+.ast{font-size:13px;font-weight:600;color:var(--mu);padding:14px 16px 2px}.asm{font-size:13px;color:var(--mu);padding:0 16px 12px}
+.asb{font-size:20px;min-height:57px;display:flex;align-items:center;justify-content:center;border-top:1px solid var(--bd);color:#007AFF}
+.dark .asb{color:#0A84FF}.asb.de{color:var(--sysred)}.asb.b{font-weight:600}
+.dlg{position:absolute;left:28px;right:28px;top:30%;z-index:6;background:var(--sf2);border-radius:28px;padding:24px}
+.dlg b{display:block;font-size:1.45em;font-weight:500;margin-bottom:12px}.dlg p{color:var(--tx2);font-size:.95em}
+.toast{position:absolute;z-index:7;left:50%;transform:translateX(-50%);background:var(--inv);color:var(--invt);font-size:.9em;font-weight:600;white-space:nowrap}
+.toast.ios{bottom:118px;border-radius:999px;padding:10px 18px}
+.toast.android{bottom:88px;left:16px;right:16px;transform:none;border-radius:6px;padding:14px 16px;font-weight:500;white-space:normal;display:flex;justify-content:space-between}
+/* screenshots */
+.thumbs{display:flex;gap:8px;overflow:hidden}
+.shot{flex:none;width:88px;height:168px;border-radius:10px;border:1px solid var(--bd);background:#FAFAFB;position:relative;overflow:hidden}
+.shot i{position:absolute;left:8px;right:8px;height:6px;border-radius:3px;background:#D9DADF}
+.shot .b{position:absolute;left:10px;right:10px;bottom:16px;height:16px;border-radius:5px;background:#C4C6CC}
+.shot .q{position:absolute;left:22px;top:44px;width:44px;height:44px;border:4px dashed #6b6f78}
+.shot.x{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--sf2);color:var(--tx2);font-size:.78em;text-align:center;padding:8px}
+.vw{background:#000;color:#fff}
+.vw .vt{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:52px;font-size:17px}
+.vw .vt span{min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center}
+.vw .stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.vw .big{width:250px;height:470px;border-radius:14px;background:#FAFAFB;position:relative;overflow:hidden}
+.vw .big i{position:absolute;left:18px;right:18px;height:12px;border-radius:6px;background:#D9DADF}
+.vw .big .b{position:absolute;left:22px;right:22px;bottom:40px;height:40px;border-radius:10px;background:#C4C6CC}
+.vw .big .q{position:absolute;left:65px;top:120px;width:120px;height:120px;border:8px dashed #6b6f78}
+.vw .cap{flex:none;text-align:center;font-size:14px;color:#E6E6E9;padding:8px 16px 4px}
+.vw .dots{flex:none;display:flex;gap:7px;justify-content:center;align-items:center;min-height:48px;padding:0 0 18px}.vw .dots i{width:7px;height:7px;border-radius:50%;background:#6b6f78}.vw .dots i.on{background:#fff}
+/* lock screen */
+.lock{background:linear-gradient(160deg,#3b3f7a,#1c1d2f 60%,#0e0f10)}
+.lock .clock{text-align:center;color:#fff;font-size:76px;font-weight:300;margin-top:20px}.lock .date{text-align:center;color:#e8e8ee;font-size:18px}
+.nt{margin:12px 10px 0;border-radius:20px;padding:12px 14px;background:rgba(245,245,247,.86);color:#1C1D1F;font-size:15px}
+.android .nt{border-radius:24px;background:#F2F2F7}
+.nt .nh{display:flex;align-items:center;gap:6px;font-size:13px;color:#4E525A}.nt .ap{width:20px;height:20px;border-radius:5px;background:#5E6AD2}
+.android .nt .ap{border-radius:50%;width:18px;height:18px;background:#4E525A}
+.nt b{display:block;margin-top:4px}.nt .stack{height:8px;margin:0 14px;border-radius:0 0 14px 14px;background:rgba(245,245,247,.6)}
+
+/* ---------- this page: Android only, four columns ---------- */
+.board{padding:26px 16px 40px 24px}
+.grid{grid-template-columns:110px 412px 412px 412px 412px;gap:18px 14px}
+.bh dl{grid-template-columns:132px 1fr}
+/* widget tokens = ios/Widgets/OrchaWidgets.swift:98-112 (the widget follows the phone's light or dark setting, not the project skin) */
+.ph{--fs:1}.ph.ax{--fs:1.5}
+.ph.light{--wp:#FFFFFF;--ws:#F4F4F5;--wb:#E6E6E9;--wt:#1C1D1F;--wt2:#4E525A;--wt3:#62666E;--wac:#505AC9;--wfill:#5E6AD2;--wg:#2F9E6A;--wam:#D9A21B;--wr:#D64545;--sys:#F3F3F7;--syt:#1C1D1F;--sy2:#4E525A}
+.ph.dark{--wp:#141516;--ws:#1A1B1E;--wb:#232427;--wt:#EEEFF1;--wt2:#B4B8BF;--wt3:#8A8F98;--wac:#7C86E8;--wfill:#5E6AD2;--wg:#4CB782;--wam:#F2C94C;--wr:#EB5757;--sys:#2A2B30;--syt:#EEEFF1;--sy2:#B4B7BE}
+.ph.h460{height:460px}.ph.h300{height:300px}
+/* launcher (system) */
+.launch2{background:#2C2F57}
+.apps{position:absolute;left:16px;right:16px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.apps span{display:flex;flex-direction:column;align-items:center;gap:5px;color:#fff;font-size:12px}
+.apps i{display:block;width:52px;height:52px;border-radius:50%;background:#3a3d5c}
+/* widget */
+.wg{position:absolute;left:16px;top:42px;background:var(--wp);color:var(--wt);border-radius:28px;padding:16px;overflow:hidden;display:flex;flex-direction:column;line-height:1.25;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.wg.s{width:184px;height:184px}.wg.m{width:380px;height:184px}.wg.l{width:380px;height:388px}
+.wd{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c)}
+.wn{display:flex;align-items:center;gap:6px;font-size:calc(12px*var(--fs));font-weight:500;color:var(--wt2);min-width:0}
+.wn .x,.wh .nm,.wr .x,.wa .x,.wo,.wf{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.wl{font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt3);margin-top:auto}
+.wc{font-size:48px;font-weight:600;letter-spacing:-1.5px;line-height:1.06;font-variant-numeric:tabular-nums;color:var(--wt3)}.wc.on{color:var(--wac)}
+.whr{flex:none;height:1px;background:var(--wb)}
+.s .whr{margin:6px 0}.ax .s .whr{margin:4px 0}
+.wbk{font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.wo{font-size:calc(11px*var(--fs));color:var(--wt3);margin-top:1px}
+.wh{display:flex;align-items:baseline;gap:6px}
+.wh .nm{flex:1;font-size:calc(13px*var(--fs));font-weight:600}
+.wh .wd{align-self:baseline;margin-bottom:-1px}
+.wh .n{font-size:calc(22px*var(--fs));font-weight:600;letter-spacing:-.5px;line-height:1;color:var(--wt3);font-variant-numeric:tabular-nums}.wh .n.on{color:var(--wac)}
+.wh .ny{font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt3);white-space:nowrap}
+.m .whr,.l .whr{margin-top:8px}.ax .m .whr{margin-top:4px}
+.g{flex:none;display:block;width:calc(13px*var(--fs));height:calc(13px*var(--fs))}.g svg{display:block;width:100%;height:100%}
+.wr{display:flex;align-items:center;gap:8px;font-size:calc(12.5px*var(--fs));font-weight:500;padding:3px 0;position:relative}
+.l .wr{padding:6px 0}.ax .m .wr{padding:1px 0}
+.wr + .wr::before{content:"";position:absolute;left:21px;right:0;top:0;height:1px;background:var(--wb)}
+.wr .x{flex:1}.wr.dim .x{color:var(--wt3);font-weight:400}.wr.dim .g{opacity:.45}
+.wr.clear{padding:8px 0}.wr.clear .x{color:var(--wt2)}.ax .m .wr.clear{padding:5px 0}
+.wtag{flex:none;font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt3);background:var(--ws);border:1px solid var(--wb);border-radius:4px;padding:0 5px}
+.wmh{font-size:calc(12px*var(--fs));color:var(--wt3);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.wcap{display:flex;gap:5px;font-size:calc(11px*var(--fs));font-weight:500;color:var(--wt3);padding-bottom:4px;margin-top:12px}.wcap.hl{margin-top:10px}
+.ax .wcap,.ax .wcap.hl{margin-top:6px;padding-bottom:2px}
+.wa{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:calc(12.5px*var(--fs));font-weight:500}.ax .wa{padding:2px 0}
+.wa .x{flex:1}.wa .st2{flex:none;font-size:calc(11px*var(--fs));font-weight:400;color:var(--wt3);white-space:nowrap}
+.whl{display:flex;gap:6px;align-items:flex-start;padding:10px;background:var(--ws);border:1px solid var(--wb);border-radius:8px;font-size:calc(12px*var(--fs));color:var(--wt2)}
+.ax .whl{padding:6px 8px}
+.whl .sp{flex:none;width:calc(11px*var(--fs));height:calc(11px*var(--fs));margin-top:2px;color:var(--wt3)}.whl .sp svg{display:block;width:100%;height:100%}
+.whl .x{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.wf{margin-top:auto;padding-top:4px;font-size:calc(11px*var(--fs));color:var(--wt3)}
+.wem{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center}
+.wem .g{width:calc(18px*var(--fs));height:calc(18px*var(--fs))}
+.wem b{font-size:calc(13px*var(--fs));font-weight:600}.wem span.x{font-size:calc(11px*var(--fs));color:var(--wt3)}
+.wsk{border-radius:5px;background:color-mix(in srgb,var(--wt3) 22%,var(--wp))}
+/* smallest size: less padding, lines leave in the order of README section 3 */
+.wg.min{padding:12px}.wg.s.min{width:130px;height:130px}.wg.m.min{width:276px;height:130px}
+.wg.s.min .wc{font-size:36px}.wg.s.min .whr{margin:3px 0}.wg.m.min .whr{margin-top:4px}.wg.m.min .wr{padding:1px 0}.ax .wg.m.min .wtag{display:none}.ax .wg.m.min .wr{padding:0}.ax .wg.m.min .whr{margin-top:3px}.wg.m.min .wh .n{font-size:calc(18px*var(--fs))}
+/* app top bar and empty pages of board open */
+.atb{flex:none;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 4px;font-size:15px}.atb .ib{flex:none;width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--tx2)}.atb b{font-size:1.15em;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atb .sp{flex:1}.ax .atb{font-size:26px}
+.cen{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}.cen p{color:var(--tx2);font-size:.95em}.cen .bm{width:44px;height:44px;border-radius:12px;background:var(--pf);display:flex;align-items:center;justify-content:center}.cen .bm svg{width:60%;height:60%}
+.ax .cen{gap:8px;justify-content:flex-start;padding-top:8px}.lst{text-align:left;font-size:.9em;color:var(--tx2);background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;width:100%}.lst div+div{margin-top:6px}
+/* widget picker (system sheet) */
+.pk{position:absolute;left:0;right:0;bottom:0;top:38px;z-index:6;background:var(--sys);color:var(--syt);border-radius:28px 28px 0 0;padding:10px 16px 16px;overflow:hidden}
+.pk .grab{width:32px;height:4px;border-radius:2px;background:var(--sy2);opacity:.5;margin:0 auto 10px}
+.pk .pa{display:flex;align-items:center;gap:10px;min-height:48px;font-size:1.05em;font-weight:600}
+.pk .pa i{flex:none;width:32px;height:32px;border-radius:50%;background:#5E6AD2;display:flex;align-items:center;justify-content:center}.pk .pa i svg{width:60%;height:60%}
+.pk .pa small{display:block;font-weight:400;font-size:.8em;color:var(--sy2)}
+.pk .pi{margin-top:12px;min-height:48px}
+.pk .pv{position:relative;height:120px;border-radius:16px;background:color-mix(in srgb,var(--sy2) 14%,var(--sys));overflow:hidden}
+.pk .pv .wg{transform-origin:top left;transform:scale(.52);left:14px;top:12px;box-shadow:none;border:1px solid var(--wb)}
+.pk .pn{font-weight:600;margin-top:8px;overflow-wrap:anywhere}.pk .pz{color:var(--sy2);font-size:.85em}.pk .pd{color:var(--sy2);font-size:.9em;margin-top:2px;overflow-wrap:anywhere}
+</style></head>
+<body>
+<div class="intro">
+<h1>Android Home Screen widgets: screen mockups</h1>
+<p>Design for rows 7, 8 and 10 of the Android and iPhone parity table. The behaviour and the words come from the iPhone widgets
+(<code>ios/Widgets/OrchaWidgets.swift</code>). Each board is one widget size or one parity row: rows are its states, columns are
+Android light, Android dark, and the same two at the largest text size. Widget colours are the iPhone widget colours; the widget follows the phone's light or dark setting.
+The home screen and the widget picker are Android system screens: the phone draws them, the app only gives the widget.
+Read the README for the rules and the table of differences from the iPhone.</p>
+</div>
+<div id="boards"></div>
+<script>
+"use strict";
+/* ---------- glyphs (status marks of the iPhone widget, WLStatusGlyph) ---------- */
+const G = {
+  /* shapes and colours of WLStatusGlyph, ios/Widgets/OrchaWidgets.swift:139-166 */
+  completed: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="var(--wg)"/><path d="M4.9 8.3l2.1 2.1 4.1-4.4" stroke="var(--wp)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  backlog: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wt3)" stroke-width="1.8" fill="none" stroke-dasharray="1.9 2.2"/></svg>',
+  verify: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wg)" stroke-width="1.8" fill="none"/><path d="M5.2 8.3l1.9 1.9 3.7-3.9" stroke="var(--wg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  needs_verification: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wg)" stroke-width="1.8" fill="none"/><path d="M5.2 8.3l1.9 1.9 3.7-3.9" stroke="var(--wg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  awaiting_human: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wg)" stroke-width="1.8" fill="none"/><path d="M5.2 8.3l1.9 1.9 3.7-3.9" stroke="var(--wg)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plan: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wam)" stroke-width="1.8" fill="none"/><path d="M8 3.6a4.4 4.4 0 0 1 0 8.8z" fill="var(--wam)"/></svg>',
+  working: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wam)" stroke-width="1.8" fill="none"/><path d="M8 3.6a4.4 4.4 0 0 1 0 8.8z" fill="var(--wam)"/></svg>',
+  in_progress: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wam)" stroke-width="1.8" fill="none"/><path d="M8 3.6a4.4 4.4 0 0 1 0 8.8z" fill="var(--wam)"/></svg>',
+  escalation: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="var(--wr)"/><path d="M8 4.2v4.6" stroke="var(--wp)" stroke-width="1.9" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1.1" fill="var(--wp)"/></svg>',
+  blocked: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="var(--wr)"/><path d="M8 4.2v4.6" stroke="var(--wp)" stroke-width="1.9" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1.1" fill="var(--wp)"/></svg>',
+  failed: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="var(--wr)"/><path d="M8 4.2v4.6" stroke="var(--wp)" stroke-width="1.9" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1.1" fill="var(--wp)"/></svg>',
+  terminated: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="var(--wr)"/><path d="M8 4.2v4.6" stroke="var(--wp)" stroke-width="1.9" stroke-linecap="round"/><circle cx="8" cy="11.5" r="1.1" fill="var(--wp)"/></svg>',
+  idle: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.1" stroke="var(--wt3)" stroke-width="1.8" fill="none"/></svg>',
+  sparkles: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 2l1.2 3.3L11 6.5 7.7 7.7 6.5 11 5.3 7.7 2 6.5l3.3-1.2zM12 9.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>',
+  logo: '<svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="1.6" fill="#fff" stroke="none"/></svg>',
+};
+const g = (k) => `<span class="g">${G[k]}</span>`;
+
+/* ---------- words (the iPhone widget words, OrchaWidgets.swift) ---------- */
+const LABEL = { working: "Working", in_progress: "Working", awaiting_human: "Waiting on you", needs_verification: "In review", blocked: "Blocked", failed: "Stopped", terminated: "Stopped", idle: "Idle" };
+const RANK = { blocked: 0, failed: 0, terminated: 0, awaiting_human: 1, needs_verification: 1, working: 2, in_progress: 2 };
+const ACTIVE = ["working", "in_progress", "awaiting_human", "needs_verification"];
+const HEADLINE = "Andrew works on the widget build. Ethan has the Workflows tab in review.";
+const AGENTS = [["Andrew", "working"], ["Ethan", "needs_verification"], ["Code Reviewer", "idle"], ["CodeCleanupAgent", "idle"], ["Dana", "idle"]];
+const AGENTS_B = [["Andrew", "blocked"], ["Ethan", "awaiting_human"], ["Code Reviewer", "working"], ["CodeCleanupAgent", "idle"], ["Dana", "idle"]];
+const WS = (o) => Object.assign({ name: "openorcha", verify: 0, plans: 0, req: 0, agents: AGENTS, headline: "", updated: "Updated 14:05" }, o);
+const needs = (w) => w.verify + w.plans + w.req;
+const dotc = (w) => !w || w.signedOut ? "var(--wt3)" : w.req > 0 ? "var(--wr)" : needs(w) > 0 ? "var(--wam)" : "var(--wg)";
+const breakdown = (w) => {
+  if (!w) return "Open the app to pair";
+  if (w.signedOut) return "Signed out";
+  if (needs(w) === 0) return "All clear";
+  const p = [];
+  if (w.verify > 0) p.push(`${w.verify} verify`);
+  if (w.plans > 0) p.push(`${w.plans} plan${w.plans === 1 ? "" : "s"}`);
+  if (w.req > 0) p.push(`${w.req} req`);
+  return p.join(" · ");
+};
+
+/* ---------- widgets ---------- */
+function small(p, w, others) {
+  const n = w ? needs(w) : 0;
+  const min = !!(w && w.min);
+  return `<div class="wg s${min ? " min" : ""}" data-tap>
+    <div class="wn"><i class="wd" style="--c:${dotc(w)}"></i><span class="x">${w ? w.name : "Embodent"}</span></div>
+    ${min && p.ax ? `<div style="margin-top:auto"></div>` : `<div class="wl">Needs you</div>`}
+    <div class="wc${n > 0 && !w.signedOut ? " on" : ""}">${n}</div>
+    <div class="whr"></div>
+    <div class="wbk">${breakdown(w)}</div>
+    ${others > 0 && !p.ax && !min ? `<div class="wo">+${others} in other workspaces</div>` : ""}
+  </div>`;
+}
+const head = (w) => `<div class="wh"><i class="wd" style="--c:${dotc(w)}"></i><span class="nm">${w.name}</span><span class="n${needs(w) > 0 && !w.signedOut ? " on" : ""}">${needs(w)}</span><span class="ny">need you</span></div><div class="whr"></div>`;
+const needRow = (glyph, n, one, many, tagText) => n === 0
+  ? `<div class="wr dim">${g("completed")}<span class="x">No ${tagText.toLowerCase()}s waiting</span><span class="wtag">${tagText}</span></div>`
+  : `<div class="wr">${g(glyph)}<span class="x">${n === 1 ? one : n + many}</span><span class="wtag">${tagText}</span></div>`;
+function needsList(p, w, size) {
+  if (needs(w) === 0) {
+    return `<div class="wr clear">${g("completed")}<span class="x">Nothing waits on you</span></div>${w.headline && size === "m" ? `<div class="wmh">${w.headline}</div>` : ""}`;
+  }
+  return needRow("verify", w.verify, "1 task to verify", " tasks to verify", "Verify")
+    + needRow("plan", w.plans, "1 plan to approve", " plans to approve", "Plan")
+    + needRow("escalation", w.req, "1 open request", " open requests", "Request");
+}
+const foot = (w, others) => `<div class="wf">${others > 0 ? `+${others} elsewhere · ` : ""}${w.signedOut ? "Signed out · " : ""}${w.updated}</div>`;
+const emptyW = (size) => `<div class="wg ${size}" data-tap><div class="wem">${g("backlog")}<b>No workspace yet</b><span class="x">Open Embodent and pair a workspace</span></div></div>`;
+function medium(p, w, others) {
+  if (!w) return emptyW("m");
+  return `<div class="wg m${w.min ? " min" : ""}" data-tap>${head(w)}${needsList(p, w, "m")}${w.min && p.ax ? "" : foot(w, others)}</div>`;
+}
+function large(p, w, others) {
+  if (!w) return emptyW("l");
+  const clear = needs(w) === 0;
+  /* largest text: the headline shows only in the all-clear state, and then 2 agents show, not 4 */
+  const showHl = !!w.headline && (!p.ax || clear);
+  const max = p.ax && showHl ? 2 : 4;
+  const list = [...w.agents].sort((a, b) => (RANK[a[1]] ?? 3) - (RANK[b[1]] ?? 3)).slice(0, max);
+  const act = w.agents.filter((a) => ACTIVE.includes(a[1])).length;
+  const aw = list.length ? `<div class="wcap">Active work${act > 0 ? `<span>${act}</span>` : ""}</div>${list.map((a) => `<div class="wa">${g(a[1] in G ? a[1] : "idle")}<span class="x">${a[0]}</span><span class="st2">${LABEL[a[1]] || "Idle"}</span></div>`).join("")}` : "";
+  const hl = showHl ? `<div class="wcap hl">Headline</div><div class="whl"><span class="sp">${G.sparkles}</span><span class="x">${w.headline}</span></div>` : "";
+  return `<div class="wg l" data-tap>${head(w)}${needsList(p, w, "l")}${aw}${hl}${foot(w, others)}</div>`;
+}
+const skel = (size) => `<div class="wg ${size}"><div class="wsk" style="width:45%;height:12px"></div><div class="wsk" style="width:${size === "s" ? 40 : 70}%;height:${size === "s" ? 40 : 14}px;margin-top:${size === "s" ? 44 : 22}px"></div><div class="wsk" style="width:${size === "s" ? 80 : 55}%;height:12px;margin-top:14px"></div>${size === "l" ? '<div class="wsk" style="width:62%;height:12px;margin-top:14px"></div><div class="wsk" style="width:40%;height:12px;margin-top:30px"></div><div class="wsk" style="width:66%;height:12px;margin-top:14px"></div>' : ""}</div>`;
+
+/* ---------- the app's Home (existing screen, drawn only as far as the tap needs; same drawing as the Android alerts page) ---------- */
+const tag = (t, tone) => `<span class="tag t-${tone || "mu"}"><span class="tl">${t}</span></span>`;
+const TABS = ["Home", "Workflows", "Requests", "Agents", "Search"];
+const tabs = (on, badge) => `<div class="tb">${TABS.map((t) => `<span class="${t === on ? "on" : ""}" style="position:relative"><i></i>${t}${t === "Home" && badge ? `<b class="tbb">${badge}</b>` : ""}</span>`).join("")}</div>`;
+const sk = (n = 3) => Array.from({ length: n }, (_, i) => `<div class="card"><div class="sk b"></div><div class="sk" style="width:${80 - i * 7}%"></div><div class="sk" style="width:40%"></div></div>`).join("");
+const banner = (tone, text, btn) => `<div class="bn ${tone}"><span class="ic"></span><span class="bx">${text}</span>${btn ? `<span class="bt">${btn}</span>` : ""}</div>`;
+const row = (title, meta) => `<div class="row"><div class="bd"><div class="ti">${title}</div>${meta ? `<div class="me">${meta}</div>` : ""}</div><span class="chev">›</span></div>`;
+const homeHead = (tone = "ok") => `<div class="atb"><span class="ib" data-tap>←</span><b>openorcha</b><i class="dot t-${tone}"></i><span class="sp"></span><span class="ib" data-tap>⋮</span></div>`;
+const needsRows = `<div class="list">${row("Add paging to QA lists", `${tag("Plan", "wa")} Ethan · 2m`)}${row("Fix the pairing timeout on slow Wi-Fi", `${tag("Verify", "ok")} Andrew · 9m`)}${row("Add the Workflows tab to the phone app", `${tag("Verify", "ok")} Ethan · 14m`)}</div>`;
+const home = (o = {}) => ({ head: homeHead(o.tone), body: `${o.top || ""}${o.loading ? '<div class="sec">Needs you</div>' + sk(2) : `<div class="sec">Needs you <span class="n">3</span></div>${needsRows}`}`, tabs: "Home", badge: o.loading ? 0 : 3 });
+const projectsHead = `<div class="atb" style="padding-left:16px"><b>Projects</b><span class="sp"></span><span class="ib" data-tap>↻</span><span class="ib" data-tap>⚙</span><span class="ib" data-tap style="color:var(--ac)">+</span></div>`;
+/* existing screens, words from HomeScreens.kt:135-190 and WorkspaceScreen.kt:145-157 */
+const pairFirst = () => ({ head: projectsHead, body: `<div class="cen"><span class="bm">${G.logo}</span><b class="h2">Add your Embodent</b><p>Open your Embodent portal and choose Pair phone, then scan the QR here — or type the portal address, like embodent.yourteam.com. One pairing brings in every project on it.</p><span class="bt pr w">Add your Embodent</span><span class="bt w">Enter address manually</span></div>`, tabs: "" });
+const projects = () => ({ head: projectsHead, body: `<div class="sec">All projects <span class="n">1</span></div><div class="list">${row("orcha-website", "2 agents · 5 open tasks")}</div>`, tabs: "" });
+const cantReach = () => ({ head: homeHead("da"), body: `<div class="cen"><b class="h2" style="color:var(--da)">Can't reach this project</b><p>http://192.168.1.20:8001 didn't answer. Your work is safe — the phone just can't see it right now.</p><div class="lst"><div>1&nbsp; Are you online? The portal needs an internet connection.</div><div>2&nbsp; Is the deployment up — or, self-hosting, is the computer awake with Embodent running?</div><div>3&nbsp; Access token rotated? Update it in Settings → Containers.</div></div><span class="bt">Try again</span></div>`, tabs: "Home", badge: 0 });
+
+/* ---------- sample states ---------- */
+const CLEAR = WS({});
+const WAIT = WS({ verify: 2, plans: 1 });
+const REQ = WS({ verify: 2, plans: 1, req: 1, agents: AGENTS_B });
+const OLD = WS({ verify: 2, plans: 1, updated: "Updated 22 Dec, 14:05" });
+const OUT = WS({ verify: 2, plans: 1, signedOut: true });
+const BIG = WS({ name: "openorcha mobile companion apps", verify: 96, plans: 20, req: 12, agents: AGENTS_B });
+const NOV = WS({ plans: 1, req: 1, agents: AGENTS_B });
+const SAMPLE = WS({ name: "Acme EHR", verify: 2, plans: 1 }); /* the iPhone gallery sample, OrchaWidgets.swift:53-64 */
+const MIN = WS({ verify: 2, plans: 1, min: true });
+const ONE = WS({ verify: 1, plans: 2, req: 1, agents: AGENTS_B });
+
+const BOARDS = [
+  { id: "needs", h: "h300", title: "\"Needs you\" widget, 2 × 2 cells", row: "7 (small Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:243-377</code> (small view 316-357, words 359-376)",
+    a11y: "The whole widget is one item for TalkBack and one tap target (184 dp wide and high). It reads the iPhone sentence: \"openorcha, 3 need you: 2 verify · 1 plan. 2 more in other workspaces\". No colour carries meaning alone: the number and the words say the same.",
+    notes: "A tap opens Home of the project (board <b>open</b>). The count is 48 dp at every text size. Other text grows with the phone's text size up to 1.5 times.",
+    w: small, states: {
+    "loading": [null, "First draw, for less than a second after the person adds the widget or restarts the phone. No words."],
+    "empty: no project": [[null, 0], "No project is paired. The name line reads \"Embodent\". The dot is grey. A tap opens the app."],
+    "empty: all clear": [[CLEAR, 0], "Nothing waits on the person. Green dot. The count is grey."],
+    "items waiting": [[WAIT, 0], "2 tasks to verify and 1 plan. Amber dot. The count has the accent colour."],
+    "open request": [[REQ, 0], "An open request for the person. Red dot. \"plans\" gets an s above 1; \"verify\" and \"req\" never change."],
+    "other projects": [[WAIT, 2], "Other paired projects have 2 items. One more line. At the largest text this line is left out."],
+    "error: signed out": [[OUT, 0], "The sign-in of the project ended. The widget says \"Signed out\". The old count stays, in grey. Grey dot."],
+    "offline (stale): laptop not reachable": [[WAIT, 0], "The last numbers stay. No extra sign, the same as the iPhone. This size has no time line."],
+    "read-only: paused project": [[WAIT, 0], "A paused project shows its numbers in the same way. The widget has no controls to turn off."],
+    "long name, large numbers": [[BIG, 0], "The name is cut with \"…\". The breakdown can take 2 lines."],
+    "smallest size": [[MIN, 0], "On a phone with small cells the padding is 12 dp and the count is 36 dp. At the largest text \"Needs you\" is left out."],
+  } },
+  { id: "glance", h: "h300", title: "\"Workspace glance\" widget, 4 × 2 cells", row: "8 (medium Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:381-606</code> (header 419-442, rows 443-490, footer 556-567, empty 568-581)",
+    a11y: "One tap target (380 dp wide, 184 dp high). TalkBack reads the header as \"openorcha, 3 need you\" or \"openorcha, all clear\", then each row text. The tag at the right repeats the row and is not read.",
+    notes: "The headline shows in this size only in the all-clear state, on 2 lines. Without a headline no gap shows. The footer shows the time of the last check that the laptop answered.",
+    w: medium, states: {
+    "loading": [null, "First draw, for less than a second. No words."],
+    "empty: no project": [[null, 0], "No project is paired. A tap opens the app."],
+    "empty: all clear, no headline": [[CLEAR, 0], "The normal all-clear state on most phones: no summary is saved. No gap."],
+    "empty: all clear, with headline": [[WS({ headline: HEADLINE }), 0], "A saved summary shows under the line, on 2 lines at most."],
+    "items waiting": [[WAIT, 0], "A row with 0 items is dim and has the done mark. The headline does not show in this state."],
+    "open request": [[REQ, 0], "Red dot. All 3 rows have items."],
+    "one of each kind": [[ONE, 0], "The words for 1 item: \"1 task to verify\", \"1 open request\"."],
+    "no tasks to verify": [[NOV, 0], "The row text is copied from the iPhone: \"No verifys waiting\". README section 9 flags this wording."],
+    "other projects": [[WAIT, 2], "The footer starts with the count of the other projects."],
+    "error: signed out": [[OUT, 2], "The footer says \"Signed out\". The old rows stay. The count is grey. Grey dot."],
+    "offline (stale): laptop not reachable": [[OLD, 0], "The last numbers stay. The footer shows when they were read. A time from an earlier day shows the date."],
+    "read-only: paused project": [[WAIT, 0], "A paused project shows its numbers in the same way."],
+    "long name, large numbers": [[BIG, 0], "The name is cut with \"…\". The count never shrinks."],
+    "smallest size": [[MIN, 0], "On a phone with small cells the padding is 12 dp and the count is 18 sp. At the largest text the tags at the right and the footer are left out."],
+  } },
+  { id: "glance-large", h: "h460", title: "\"Workspace glance\" widget, resized to 4 × 4 cells", row: "8 (large Home Screen widget)", src: "<code>ios/Widgets/OrchaWidgets.swift:381-606</code> (Active work 491-517, Headline 518-538, labels 583-605)",
+    a11y: "One tap target. TalkBack reads the header, each row, \"Active work\" as a heading, each agent as \"Andrew, Working\", then the headline text.",
+    notes: "The same widget as board <b>glance</b>, after the person drags it to 4 rows. Up to 4 agents show, the ones that need attention first. The headline block shows in every state that has a headline.",
+    w: large, states: {
+    "loading": [null, "First draw, for less than a second. No words."],
+    "empty: no project": [[null, 0], "No project is paired. A tap opens the app."],
+    "empty: all clear, no headline": [[CLEAR, 0], "The normal state on most phones: no summary is saved. The Headline block is absent, with no gap."],
+    "empty: all clear, with headline": [[WS({ headline: HEADLINE }), 0], "The Headline block shows after Active work, on 3 lines at most. At the largest text 2 agents show."],
+    "items waiting, with headline": [[WS({ verify: 2, plans: 1, headline: HEADLINE }), 0], "Rows, agents and the headline. At the largest text the headline is left out in this state."],
+    "items waiting, no headline": [[WAIT, 0], "The count next to \"Active work\" is the number of agents that work or wait (here 2)."],
+    "open request, agent blocked": [[REQ, 0], "Agents sort: blocked or stopped first, then waiting or in review, then working, then idle. 5 agents, 4 show."],
+    "no agents": [[WS({ verify: 2, plans: 1, agents: [] }), 0], "A project with no agents: the Active work block is absent."],
+    "other projects": [[WAIT, 2], "The footer starts with the count of the other projects."],
+    "error: signed out": [[OUT, 2], "The footer says \"Signed out\". The old rows and agents stay. The count is grey."],
+    "offline (stale): laptop not reachable": [[OLD, 0], "The last numbers stay. The footer shows when they were read."],
+    "read-only: paused project": [[WAIT, 0], "A paused project shows its numbers in the same way."],
+  } },
+  { id: "open", app: true, title: "A tap on a widget opens Home of its project", row: "10 (widget tap)", src: "<code>ios/Widgets/OrchaWidgets.swift:67-70</code> (the link), <code>ios/Orcha/App/OrchaApp.swift:57-63</code>, <code>ios/Orcha/App/AppModel.swift:557</code> (open the project)",
+    a11y: "The widget is one tap target. TalkBack says the widget text, then the person taps 2 times to open the app. Home is the existing screen: nothing new to read.",
+    notes: "Every widget size opens the same screen. The app shows Home of the project that the widget shows. The widget has no other tap parts. All screens here exist today; only the way in is new.",
+    states: {
+    "tap: project with items": [() => home(), "The app opens Home of the widget's project. If another project was open, the app changes to this project first. The same as the iPhone."],
+    "loading": [() => home({ loading: true, tone: "mu" }), "Home loads in its existing way."],
+    "empty: no project": [pairFirst, "The widget says \"Open the app to pair\" or \"No workspace yet\". The tap only opens the app, here on its existing first screen."],
+    "project not found": [projects, "The project of the widget was removed at the same moment. The tap only opens the app where it was (here the project list) and changes nothing, the same as the iPhone."],
+    "error: signed out": [cantReach, "The sign-in ended. The app shows its existing screen for a project that did not load. Point 3 sends the person to Settings."],
+    "offline: laptop not reachable": [cantReach, "The app starts and the laptop does not answer: the existing screen with Try again. If the project was already loaded, its last list stays."],
+    "read-only: paused project": [() => home({ tone: "wa", top: banner("in", "This project is paused or stopped on the laptop — resume it there to continue.") }), "Paused project: Home shows its existing banner. The items open as normal."],
+  } },
+  { id: "picker", title: "Widget picker entry", row: "7 and 8 (how the person adds the widgets)", src: "<code>ios/Widgets/OrchaWidgets.swift:250-252, 388-390</code> (names and descriptions)",
+    a11y: "The picker is a system screen. Each entry is one tap target of 48 dp or more. The name and the description wrap at the largest text.",
+    notes: "The phone draws this sheet. The app gives the 2 names, the 2 descriptions and a preview picture of each widget. At the largest text the sheet scrolls.",
+    picker: true, states: {
+    "the 2 widgets": [[SAMPLE, 0], "The person holds a finger on the home screen, taps Widgets, then Embodent. The previews show the iPhone sample: project \"Acme EHR\", 3 need you."],
+  } },
+];
+
+/* ---------- render ---------- */
+const sbar = () => `<div class="sb" style="color:#fff"><span>9:41</span><span>▾ ▴ ▮</span></div>`;
+function frame(b, p, theme, st) {
+  if (b.app) { const v = st(); return `<div class="ph android ${theme}${p.ax ? " ax" : ""}"><div class="sb"><span>9:41</span><span>▾ ▴ ▮</span></div>${v.head}<div class="ct">${v.body}</div>${v.tabs ? tabs(v.tabs, v.badge) : ""}</div>`; }
+  const cls = `ph android ${theme}${p.ax ? " ax" : ""} launch2 ${b.h || ""}`;
+  if (b.picker) {
+    return `<div class="${cls}">${sbar()}<div class="scrim"></div><div class="pk"><div class="grab"></div>
+      <div class="pa"><i>${G.logo}</i><span>Embodent<small>2 widgets</small></span></div>
+      <div class="pi" data-tap><div class="pv">${small({}, st[0], 0)}</div><div class="pn">Needs you</div><div class="pz">2 × 2</div><div class="pd">How much waits on your decision, at a glance.</div></div>
+      <div class="pi" data-tap><div class="pv">${medium({}, st[0], 0)}</div><div class="pn">Workspace glance</div><div class="pz">4 × 2</div><div class="pd">What waits on you, your agents, and the on-device headline.</div></div>
+    </div></div>`;
+  }
+  const size = b.w === small ? "s" : b.w === medium ? "m" : "l";
+  return `<div class="${cls}">${sbar()}${st ? b.w(p, st[0], st[1]) : skel(size)}</div>`;
+}
+const COLS = [["light", false, "Android · light"], ["dark", false, "Android · dark"], ["light", true, "Light · largest text"], ["dark", true, "Dark · largest text"]];
+function board(b) {
+  let h = `<section class="board" id="${b.id}"><div class="bh"><h2><span class="id">${b.id}</span>${b.title}</h2><dl>
+    <dt>Parity row</dt><dd>${b.row}</dd><dt>iPhone source</dt><dd>${b.src}</dd><dt>Accessibility</dt><dd>${b.a11y}</dd><dt>Notes</dt><dd>${b.notes}</dd></dl></div>
+    <div class="grid"><div></div>${COLS.map((c) => `<div class="colh">${c[2]}</div>`).join("")}`;
+  for (const [name, [st, noteText]] of Object.entries(b.states)) {
+    h += `<div class="rowh">${name[0].toUpperCase() + name.slice(1)}<small>${noteText}</small></div>`;
+    for (const [theme, ax] of COLS) h += frame(b, { ax }, theme, st);
+  }
+  return h + "</div></section>";
+}
+const only = new URLSearchParams(location.search).get("board");
+document.getElementById("boards").innerHTML = BOARDS.filter((b) => !only || b.id === only).map(board).join("");
+if (only) document.querySelector(".intro").remove();
+/* self-check: a widget whose content is taller than the widget gets a mark that the audit reads */
+for (const w of document.querySelectorAll(".wg")) if (w.scrollHeight > w.clientHeight + 1) w.dataset.over = w.scrollHeight - w.clientHeight;
+</script>
+</body></html>
