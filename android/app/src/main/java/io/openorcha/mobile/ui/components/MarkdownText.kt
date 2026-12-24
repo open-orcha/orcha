@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,18 +91,25 @@ private fun MdBlockView(block: MdBlock, linker: TaskLinker? = null) {
     val p = Orcha.palette
     when (block) {
         // Hold a word in a code block to select and copy it (iOS allows it in code blocks only).
-        is MdBlock.Code -> SelectionContainer {
-            Text(
-                block.text,
-                style = ltype(LType.Mono).copy(lineHeight = 17.sp),
-                color = p.text2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(p.surface2, RoundedCornerShape(8.dp))
-                    .border(BorderStroke(1.dp, p.border), RoundedCornerShape(8.dp))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(10.dp),
-            )
+        // A live reply changes this text: new text starts without a selection, because Compose
+        // stops the app when a selection is longer than the text it belongs to.
+        is MdBlock.Code -> {
+            val scroll = rememberScrollState()
+            key(block.text) {
+                SelectionContainer {
+                    Text(
+                        block.text,
+                        style = ltype(LType.Mono).copy(lineHeight = 17.sp),
+                        color = p.text2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(p.surface2, RoundedCornerShape(8.dp))
+                            .border(BorderStroke(1.dp, p.border), RoundedCornerShape(8.dp))
+                            .horizontalScroll(scroll)
+                            .padding(10.dp),
+                    )
+                }
+            }
         }
         is MdBlock.Heading -> Text(
             annotate(block.spans, linker),
@@ -171,7 +179,7 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
                     },
                 ) { withStyle(s.linkStyle()) { append(s.text) } }
                 // A path that is no portal page has nowhere to go: its words only.
-                s.link?.startsWith("/") == true -> append(s.text)
+                s.link?.startsWith("/") == true -> withStyle(s.linkStyle()) { append(s.text) }
                 s.link != null -> withLink(
                     LinkAnnotation.Url(
                         s.link,

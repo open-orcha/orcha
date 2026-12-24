@@ -91,6 +91,27 @@ class MarkdownLiteTest {
         assertEquals("a[0](x y) [open", MarkdownLite.inline("a[0](x y) [open").joinToString("") { it.text })
     }
 
+    /** A badge is an image inside a link: the image's words are the words of the link (iOS). */
+    @Test
+    fun aBadgeShowsItsWords() {
+        val badge = MarkdownLite.inline("[![CI](https://img.org/x.svg)](https://ci.org) is green").first()
+        assertEquals("CI", badge.text)
+        assertEquals("https://ci.org", badge.link)
+        val mixed = MarkdownLite.inline("[see ![the *new* logo](/logo.png \"Logo\") here](https://a.org)")
+        assertEquals("see the new logo here", mixed.joinToString("") { it.text })
+        assertTrue(mixed.all { it.link == "https://a.org" })
+    }
+
+    /** GitHub text that was written in the browser has \r\n line ends. */
+    @Test
+    fun browserLineEndsReadTheSame() {
+        val src = "## What was broken\nThe build.\n\n1. first\n- [x] done\n  - two\n---\n```sh\norcha up\nls\n```\n| a | b |\n|---|---|\n| 1 | 2 |"
+        val blocks = MarkdownLite.parse(src)
+        assertIs<MdBlock.Heading>(blocks[0])
+        assertEquals(8, blocks.size)
+        assertEquals(blocks, MarkdownLite.parse(src.replace("\n", "\r\n")))
+    }
+
     /** A long reply with unclosed brackets must not stop the screen. */
     @Test
     fun longTextWithOpenBracketsIsQuick() {

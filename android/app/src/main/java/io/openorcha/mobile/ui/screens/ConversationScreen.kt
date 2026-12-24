@@ -282,7 +282,7 @@ private fun ChatReadOnlyNote(reason: String) {
 
 /** Composer: one rounded surface field with mic + circular send inside (web / iOS chat). */
 @Composable
-private fun ChatComposer(
+internal fun ChatComposer(
     draft: String,
     onDraft: (String) -> Unit,
     placeholder: String,
