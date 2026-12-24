@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openorcha.mobile.BuildConfig
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.domain.Grant
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
@@ -445,6 +447,7 @@ internal fun SettingsScreen(
             containerActive = snapshot.container.status == "active",
             canAct = selected?.humanAgentId != null && onSetWakes != null,
             busy = state.actionInFlight,
+            denial = LocalAccess.current.manageDenialReason(Grant.MANAGE_AUTONOMY, "Changing agent wakes"),
             onDismiss = { showExecution = false },
             onSetWakes = { onSetWakes?.invoke(it) },
         )

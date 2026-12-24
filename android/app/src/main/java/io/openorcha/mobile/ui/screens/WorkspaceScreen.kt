@@ -30,8 +30,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.TaskDto
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.OrchaSelectors
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.WorkspaceTab
 import io.openorcha.mobile.ui.components.Banner
@@ -302,6 +304,7 @@ fun WorkspaceScreen(
             containerActive = !containerPaused,
             canAct = humanId != null,
             busy = state.actionInFlight,
+            denial = LocalAccess.current.manageDenialReason(Grant.MANAGE_AUTONOMY, "Changing agent wakes"),
             onDismiss = { controlsSheetOpen = false },
             onSetWakes = onSetWakes,
         )

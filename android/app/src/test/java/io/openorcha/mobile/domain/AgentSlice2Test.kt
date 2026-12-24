@@ -2,7 +2,6 @@ package io.openorcha.mobile.domain
 
 import io.openorcha.mobile.data.ConfigRevisionDetailDto
 import io.openorcha.mobile.data.ConfigRevisionPageDto
-import io.openorcha.mobile.data.MeDto
 import io.openorcha.mobile.data.OrgSnapshotDto
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.RunsResponse
@@ -12,7 +11,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Agent slice 2: config history, org lines, budget limits, access gating, recent runs. Payloads captured live. */
@@ -103,22 +101,6 @@ class AgentSlice2Test {
         assertEquals("""{"actor_agent_id":"me","monthly_limit_usd":50.0,"monthly_limit_tokens":null}""", json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), body))
         assertEquals("revoke", AgentControlsUx.overrideJson("me", grant = false)["override"]!!.jsonPrimitive.content)
         assertEquals("12.50", AgentControlsUx.usdField(12.5))
-    }
-
-    @Test
-    fun accessGatingMatchesTheServer() {
-        val selfHost = json.decodeFromString<MeDto>("""{"identity":null,"trusted":false}""")
-        assertTrue(AgentControlsUx.canManage(selfHost, "manage_agents"))
-        assertTrue(AgentControlsUx.canManage(null, "manage_agents"))
-        val notMember = json.decodeFromString<MeDto>("""{"identity":null,"trusted":true}""")
-        assertFalse(AgentControlsUx.canManage(notMember, "manage_agents"))
-        val member = json.decodeFromString<MeDto>("""{"trusted":true,"identity":{"agent_id":"x","member_role":"member","grants":["manage_autonomy"]}}""")
-        assertTrue(AgentControlsUx.canManage(member, "manage_autonomy"))
-        assertFalse(AgentControlsUx.canManage(member, "manage_agents"))
-        val viewer = json.decodeFromString<MeDto>("""{"trusted":true,"identity":{"agent_id":"x","member_role":"viewer","grants":["manage_agents"]}}""")
-        assertFalse(AgentControlsUx.canManage(viewer, "manage_agents"))
-        val owner = json.decodeFromString<MeDto>("""{"trusted":true,"identity":{"agent_id":"x","member_role":"owner","grants":[]}}""")
-        assertTrue(AgentControlsUx.canManage(owner, "manage_agents"))
     }
 
     @Test

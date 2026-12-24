@@ -73,14 +73,12 @@ class AgentInsightsTest {
     }
 
     @Test
-    fun overrideOnlyForOwnPauseAndNonViewers() {
+    fun overrideOnlyForTheAgentsOwnPause() {
         val paused = AgentBudgetDto(paused = true, blockedBy = "agent", state = "exceeded")
-        assertTrue(AgentInsights.canGrantOverride(paused, "owner"))
-        assertTrue(AgentInsights.canGrantOverride(paused, null))
-        assertFalse(AgentInsights.canGrantOverride(paused, "viewer"))
-        assertFalse(AgentInsights.canGrantOverride(paused.copy(blockedBy = "project"), "owner"))
-        assertFalse(AgentInsights.canGrantOverride(paused.copy(override = BudgetOverride(active = true)), "owner"))
-        assertFalse(AgentInsights.canGrantOverride(paused.copy(paused = false), "owner"))
+        assertTrue(AgentInsights.canGrantOverride(paused))
+        assertFalse(AgentInsights.canGrantOverride(paused.copy(blockedBy = "project")))
+        assertFalse(AgentInsights.canGrantOverride(paused.copy(override = BudgetOverride(active = true))))
+        assertFalse(AgentInsights.canGrantOverride(paused.copy(paused = false)))
         assertEquals("Paused for new runs — project budget reached", AgentInsights.pausedTitle(paused.copy(blockedBy = "project")))
     }
 

@@ -54,8 +54,10 @@ import io.openorcha.mobile.data.ModelDto
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TurnDto
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.OrchaSelectors
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.components.Avatar
 import io.openorcha.mobile.ui.components.AvatarSize
@@ -118,14 +120,9 @@ fun AgentDetailScreen(
     val dead = agent?.status == "terminated" || agent?.terminatedAt != null
     var historyOpen by remember { mutableStateOf(false) }
     val baseUrl = state.selectedContainer?.baseUrl
-    val containerId = state.selectedContainer?.id
-    LaunchedEffect(baseUrl, containerId) {
-        if (baseUrl != null && containerId != null) io.openorcha.mobile.ui.AgentSliceStore.refreshMe(baseUrl, containerId)
-    }
-    val meByProject by io.openorcha.mobile.ui.AgentSliceStore.me.collectAsState()
-    val me = containerId?.let { meByProject[it] }
-    val canManageAgents = io.openorcha.mobile.domain.AgentControlsUx.canManage(me, "manage_agents")
-    val canManageAutonomy = io.openorcha.mobile.domain.AgentControlsUx.canManage(me, "manage_autonomy")
+    val access = LocalAccess.current
+    val canManageAgents = access.canManage(Grant.MANAGE_AGENTS)
+    val canManageAutonomy = access.canManage(Grant.MANAGE_AUTONOMY)
 
     Scaffold(
         containerColor = p.bg,
@@ -139,7 +136,7 @@ fun AgentDetailScreen(
                         IconButton(onClick = { menuOpen = true }) { Icon(OrchaIcons.MoreVert, "More actions", tint = p.accent) }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Refresh") }, onClick = { menuOpen = false; onRefresh() })
-                            if (agent?.kind == "ai" && !dead) {
+                            if (agent?.kind == "ai" && !dead && canManageAgents) {
                                 DropdownMenuItem(
                                     text = { Text("Rename") },
                                     onClick = { menuOpen = false; newAlias = agent.alias; renaming = true },
@@ -187,6 +184,7 @@ fun AgentDetailScreen(
                 onOpenHistory = if (agent.kind == "ai" && baseUrl != null) ({ historyOpen = true }) else null,
                 canManageAgents = canManageAgents,
                 canManageAutonomy = canManageAutonomy,
+                canManageBudget = canManageAutonomy && !access.readsOnly,
             )
         }
     }

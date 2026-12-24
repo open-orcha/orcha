@@ -78,6 +78,11 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
     )
     val uiState: StateFlow<OrchaUiState> = _uiState
 
+    override fun refreshAccess() {
+        val open = _uiState.value.selectedContainer ?: return
+        scope.launch { AgentSliceStore.refreshMe(api, open.baseUrl, open.id) }
+    }
+
     private val alerts = NeedsYouAlerts(application, store)
 
     /** The Settings switch. The caller has the permission when [on] is true. */

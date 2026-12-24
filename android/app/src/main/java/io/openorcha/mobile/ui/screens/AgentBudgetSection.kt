@@ -66,11 +66,11 @@ internal fun AgentBudgetSection(
     agentId: String,
     alias: String,
     actorId: String?,
-    memberRole: String?,
-    canEditLimits: Boolean = false,
+    /** The acting person may change budgets (owner or 'manage autonomy'): limits and the override. */
+    canManageBudget: Boolean = false,
 ) {
     val p = Orcha.palette
-    val canEdit = canEditLimits && actorId != null && memberRole?.lowercase() != "viewer"
+    val canEdit = canManageBudget && actorId != null
     var editOpen by remember { mutableStateOf(false) }
     val cached by AgentSliceStore.budgets.collectAsState()
     var budget by remember(agentId) { mutableStateOf(cached[agentId]) }
@@ -99,7 +99,7 @@ internal fun AgentBudgetSection(
                 Banner(
                     BannerKind.Danger,
                     AgentInsights.pausedTitle(b) + (b.reason?.let { "\n$it" } ?: ""),
-                    action = if (actorId != null && AgentInsights.canGrantOverride(b, memberRole)) "Grant override" else null,
+                    action = if (canEdit && AgentInsights.canGrantOverride(b)) "Grant override" else null,
                     onAction = { writeError = null; overrideOpen = true },
                 )
             }

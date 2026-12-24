@@ -138,8 +138,8 @@ object AgentInsights {
         if (b.blockedBy == "project") "Paused for new runs — project budget reached" else "Paused for new runs"
 
     /** Only the agent's own budget can be overridden here; the project cap lives on the web. */
-    fun canGrantOverride(b: AgentBudgetDto, memberRole: String?): Boolean =
-        b.paused && b.blockedBy == "agent" && !b.override.active && memberRole?.lowercase() != "viewer"
+    fun canGrantOverride(b: AgentBudgetDto): Boolean =
+        b.paused && b.blockedBy == "agent" && !b.override.active
 
     // ---------------- live changes ----------------
 
@@ -315,18 +315,6 @@ object AgentControlsUx {
 
     /** "1250.00" for the editor's initial text; blank when unset. */
     fun usdField(v: Double?): String = v?.let { String.format(Locale.US, "%.2f", it) }.orEmpty()
-
-    /**
-     * Owner-or-grant gate over `/api/me` (honest UI only; the server still enforces 403).
-     * Unknown / trust-off = permissive (the paired-human convention); not a member or a
-     * viewer = no management writes.
-     */
-    fun canManage(me: io.openorcha.mobile.data.MeDto?, grant: String): Boolean {
-        if (me == null || !me.trusted) return true
-        val id = me.identity ?: return false
-        if (id.memberRole == "viewer") return false
-        return id.memberRole == "owner" || grant in id.grants
-    }
 
     /** Headless + resident runs, de-duplicated, newest first (iOS `loadAgentDetail`). */
     fun mergeRuns(

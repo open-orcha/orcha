@@ -312,6 +312,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                 )
             }
             startPolling()
+            refreshAccess()
             true
         },
         onFailure = { err ->
@@ -404,6 +405,7 @@ override fun refreshSelected() {
                     loading = false,
                 )
             }
+            refreshAccess()
         }.onFailure { err ->
             if (!isStillSelected()) return@onFailure
             attemptRemoteFailover(selected, err)

@@ -36,11 +36,12 @@ internal object AgentSliceStore {
 
     private val _me = MutableStateFlow<Map<String, MeDto>>(emptyMap())
 
-    /** `/api/me` per project id: role + grants gate History restore, budget and org edits. */
+    /** `/api/me` per project id; [LocalAccess] is made from it. */
     val me: StateFlow<Map<String, MeDto>> = _me
 
-    suspend fun refreshMe(baseUrl: String, containerId: String) {
-        val row = runCatching { api.getMe(baseUrl, containerId) }.getOrNull() ?: return
+    /** Asked again after each project load. A failed answer keeps the last one (iOS `refreshIdentity`). */
+    suspend fun refreshMe(client: OrchaApiClient, baseUrl: String, containerId: String) {
+        val row = runCatching { client.getMe(baseUrl, containerId) }.getOrNull() ?: return
         _me.update { it + (containerId to row) }
     }
 

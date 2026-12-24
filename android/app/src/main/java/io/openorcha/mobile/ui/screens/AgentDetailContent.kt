@@ -82,6 +82,7 @@ internal fun LazyListScope.AgentDetailContent(
     onOpenHistory: (() -> Unit)? = null,
     canManageAgents: Boolean = true,
     canManageAutonomy: Boolean = true,
+    canManageBudget: Boolean = canManageAutonomy,
 ) {
     val p = palette
     if (dead) {
@@ -195,15 +196,15 @@ internal fun LazyListScope.AgentDetailContent(
                 LCard(Modifier.alpha(if (dead) 0.55f else 1f), padding = 0.dp) {
                     LRow(
                         title = "Model",
-                        subtitle = "Applies at the next wake",
-                        onClick = if (dead) null else onOpenModel,
+                        subtitle = if (canManageAgents) "Applies at the next wake" else "Needs the 'manage agents' permission",
+                        onClick = if (dead || !canManageAgents) null else onOpenModel,
                         trailing = { io.openorcha.mobile.ui.components.ModelTag(agent.model) },
                     )
                     LDivider(inset = LSpace.m)
                     LRow(
                         title = "Auto-wake",
-                        subtitle = "Clock-driven wakes while idle",
-                        onClick = if (dead) null else onOpenWake,
+                        subtitle = if (canManageAutonomy) "Clock-driven wakes while idle" else "Needs the 'manage autonomy' permission",
+                        onClick = if (dead || !canManageAutonomy) null else onOpenWake,
                         trailing = { LTag(agent.autoWakeIntervalSecs?.let { formatCadence(it) } ?: "Off") },
                     )
                     LDivider(inset = LSpace.m)
@@ -229,9 +230,7 @@ internal fun LazyListScope.AgentDetailContent(
     val baseUrl = state.selectedContainer?.baseUrl
     if (baseUrl != null && agent.kind == "ai" && !dead) {
         item(key = "agent-budget") {
-            val me = state.selectedContainer?.humanAgentId
-            val myRole = state.snapshot?.agents?.firstOrNull { it.id == me }?.memberRole
-            AgentBudgetSection(baseUrl, agent.id, agent.alias, actorId = me, memberRole = myRole, canEditLimits = canManageAutonomy)
+            AgentBudgetSection(baseUrl, agent.id, agent.alias, actorId = state.selectedContainer?.humanAgentId, canManageBudget = canManageBudget)
         }
     }
     if (baseUrl != null) {

@@ -148,6 +148,16 @@ class FollowAlertsTest {
         assertEquals(emptySet(), shown())
     }
 
+    /** A test alert that names no project does not go when a project goes. */
+    @Test fun aTestAlertWithoutAProjectStays() {
+        alerts.sendTest(null, null)
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+        alerts.forgetAllExcept(listOf(StoredContainer("b", "Beta", "http://b")))
+        assertEquals(setOf("test"), shown())
+        alerts.forgetAllExcept(emptyList())
+        assertEquals(setOf("test"), shown())
+    }
+
     @Test fun aPersonWhoWaitsOnHomeGetsTheItem() = following {
         show(snap("1"))
         vm.openFromAlert(AlertTarget("a", AlertTarget.Kind.Request, "9"))
