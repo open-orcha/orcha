@@ -26,7 +26,7 @@ from typing import Any, Optional
 from fastapi import HTTPException
 
 from portal_backend import qa_store as qs
-from portal_backend import sql
+from portal_backend import sql, task_pause
 from portal_backend.database import db_cursor
 
 #: Worst first: what the UI's severity dialog offers. `trivial` is what the screens call cosmetic.
@@ -108,13 +108,16 @@ def claim_queued(cur, cid: str, who: dict, *, kind: str, platform: str, task_id:
 
 
 def require_runnable_task(cur, cid: str, task_id: str) -> None:
-    """Cancellation also fences a new worker when no queued session remains."""
-    cur.execute("SELECT status FROM tasks WHERE id=%s AND container_id=%s" + sql.for_update(), (task_id, cid))
+    """Cancellation, and a person's pause, also fence a new worker when no queued session remains."""
+    from portal_backend.qa_handoff import PAUSED_QA_TASK
+
+    cur.execute("SELECT status, paused_at FROM tasks WHERE id=%s AND container_id=%s" + sql.for_update(), (task_id, cid))
     task = cur.fetchone()
     if not task:
         raise HTTPException(404, "This QA task no longer exists.")
     if task['status'] in ('cancelled', 'completed'):
         raise HTTPException(409, "This QA task already ended. Start a new run from Quality.")
+    task_pause.refuse_if_paused(task, PAUSED_QA_TASK)
 
 
 def cancel_sessions(cur, sessions: list[dict], actor_id: Optional[str], why: str) -> None:
@@ -349,11 +352,14 @@ def again_plan(cur, cid: str, task_id: Optional[str]) -> dict:
 
     task = None
     if task_id:
-        cur.execute("SELECT id, status, workflow_id FROM tasks WHERE id=%s AND container_id=%s", (str(task_id), cid))
+        cur.execute("SELECT id, status, workflow_id, paused_at FROM tasks WHERE id=%s AND container_id=%s", (str(task_id), cid))
         task = cur.fetchone()
     resumable = bool(task and task["status"] in OPEN_TASK and not task["workflow_id"])
     agent = active_assignee(cur, str(task["id"])) if resumable else None
     qa_id = qa_handoff.qa_agent_id(cur, cid)
+    if resumable and task_pause.holds(task):
+        return {"mode": "resume", "task_id": str(task["id"]), "agent_alias": agent["alias"] if agent else None,
+                "says": "The task of this run is paused. Resume the task first, then run again."}
     if resumable and agent:
         return {"mode": "resume", "task_id": str(task["id"]), "agent_alias": agent["alias"],
                 "says": f"Run again wakes {agent['alias']} on the same task, so no second task is made."}
@@ -390,6 +396,7 @@ def resume_task(cur, cid: str, tid: str, plan: dict, who: dict) -> None:
 
     if plan["mode"] != "resume":
         return
+    require_runnable_task(cur, cid, tid)
     agent = active_assignee(cur, tid)
     aid = str(agent["id"]) if agent else qa_handoff.qa_agent_id(cur, cid)
     if not agent:

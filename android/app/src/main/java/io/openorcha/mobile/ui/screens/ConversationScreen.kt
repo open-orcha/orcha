@@ -2,11 +2,6 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns agent conversation history, presence, composer, and end confirmation. */
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -17,14 +12,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.openorcha.mobile.ui.LocalAccess
+import io.openorcha.mobile.ui.components.DictationMicButton
 import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
@@ -148,19 +139,6 @@ fun ConversationScreen(
         if (last >= 0 && (imeVisible || state.turns.isNotEmpty())) listState.animateScrollToItem(last)
     }
 
-    // Mic: the system speech recognizer (no RECORD_AUDIO permission needed) — the
-    // transcript lands in the composer for review before sending.
-    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (result.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) {
-            draft = if (draft.isBlank()) heard else "${draft.trimEnd()} $heard"
-        }
-    }
-    val context = LocalContext.current
-    val canDictate = remember {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(context.packageManager) != null
-    }
-
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -279,14 +257,6 @@ fun ConversationScreen(
                 placeholder = "Message ${agent?.alias ?: "the agent"}…",
                 canSend = draft.isNotBlank() && sendFlow.canBegin,
                 onSend = { onSend(draft.trim()); draft = "" },
-                onMic = if (canDictate) {
-                    {
-                        speech.launch(
-                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM),
-                        )
-                    }
-                } else null,
             )
         }
     }
@@ -312,13 +282,12 @@ private fun ChatReadOnlyNote(reason: String) {
 
 /** Composer: one rounded surface field with mic + circular send inside (web / iOS chat). */
 @Composable
-private fun ChatComposer(
+internal fun ChatComposer(
     draft: String,
     onDraft: (String) -> Unit,
     placeholder: String,
     canSend: Boolean,
     onSend: () -> Unit,
-    onMic: (() -> Unit)?,
 ) {
     val p = Orcha.palette
     val shape = RoundedCornerShape(22.dp)
@@ -342,9 +311,7 @@ private fun ChatComposer(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
         }
-        onMic?.let {
-            IconButton(onClick = it) { Icon(MicIcon, "Dictate a message", tint = p.muted, modifier = Modifier.size(20.dp)) }
-        }
+        DictationMicButton(draft, onDraft)
         IconButton(onClick = onSend, enabled = canSend) {
             Box(
                 Modifier.size(32.dp).background(if (canSend) p.accent else p.surface2, CircleShape),
@@ -354,28 +321,4 @@ private fun ChatComposer(
             }
         }
     }
-}
-
-/** Microphone glyph (24dp viewport) — the icon set has none. */
-private val MicIcon: ImageVector by lazy {
-    ImageVector.Builder("Mic", 24.dp, 24.dp, 24f, 24f).apply {
-        path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-            // capsule
-            moveTo(12f, 3f)
-            curveTo(10.34f, 3f, 9f, 4.34f, 9f, 6f)
-            lineTo(9f, 12f)
-            curveTo(9f, 13.66f, 10.34f, 15f, 12f, 15f)
-            curveTo(13.66f, 15f, 15f, 13.66f, 15f, 12f)
-            lineTo(15f, 6f)
-            curveTo(15f, 4.34f, 13.66f, 3f, 12f, 3f)
-            close()
-            // cradle
-            moveTo(5.5f, 11f)
-            curveTo(5.5f, 14.6f, 8.4f, 17.5f, 12f, 17.5f)
-            curveTo(15.6f, 17.5f, 18.5f, 14.6f, 18.5f, 11f)
-            // stem
-            moveTo(12f, 17.5f)
-            lineTo(12f, 21f)
-        }
-    }.build()
 }

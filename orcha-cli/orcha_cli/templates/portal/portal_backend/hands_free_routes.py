@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
-from portal_backend import hands_free, hands_free_agents, project_defaults, qa_handoff, task_intents
+from portal_backend import hands_free, hands_free_agents, project_defaults, qa_handoff, task_intents, task_pause
 from portal_backend import qa_store as qs
 from portal_backend.agent_status import log_event
 from portal_backend.application import app
@@ -238,6 +238,7 @@ def create_agent_for_task(tid: str, body: TaskAgentCreate, request: Request):
     (409 agent_limit: then the work waits)."""
     with db_cursor() as (conn, cur):
         task = _mine(cur, tid, body.agent_id, request)
+        task_pause.refuse_if_paused(task, "A person paused this task, so it gets no new agent. Stop here: you are woken when it is resumed.")
         out = hands_free_agents.create_for_task(cur, task, body.agent_id, alias=body.alias, role=body.role, prompt=body.prompt, why=body.why)
         conn.commit()
     return {"task_id": tid, **out}

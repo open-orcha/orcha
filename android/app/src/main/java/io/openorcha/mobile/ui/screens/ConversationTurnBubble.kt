@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TurnDto
+import io.openorcha.mobile.domain.ChatSendFlow
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LChip
@@ -155,15 +156,7 @@ internal fun AgentTurn(
 ) {
     val p = Orcha.palette
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            Modifier.semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(LSpace.s),
-        ) {
-            LAvatar(alias, isAI = true, size = 20.dp)
-            Text(alias, style = ltype(LType.BodyEmph), color = p.text)
-            time?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
-        }
+        AgentTurnHeader(alias, time)
         MarkdownText(body, tasks = tasks, onOpenTask = onOpenTask)
         // iOS TurnFooter parity: "Worked for …" + the work-log link on one compact row
         if (workedFor != null || onWorkLog != null) {
@@ -182,9 +175,43 @@ internal fun AgentTurn(
                         Text(it, style = ltype(LType.Micro), color = p.faint)
                     }
                 }
-                onWorkLog?.let { LChip("Work log ›", icon = OrchaIcons.Terminal, onClick = it) }
+                onWorkLog?.let { WorkLogChip(it) }
             }
         }
+    }
+}
+
+@Composable
+private fun AgentTurnHeader(alias: String, time: String?) {
+    val p = Orcha.palette
+    Row(
+        Modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LSpace.s),
+    ) {
+        LAvatar(alias, isAI = true, size = 20.dp)
+        Text(alias, style = ltype(LType.BodyEmph), color = p.text)
+        time?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
+    }
+}
+
+@Composable
+private fun WorkLogChip(onClick: () -> Unit) = LChip("Work log ›", icon = OrchaIcons.Terminal, onClick = onClick)
+
+/**
+ * An agent turn without text: the session restarted in the middle of a reply and no output was kept.
+ * It never shows as an empty message (iOS `EmptyReplyNotice`).
+ */
+@Composable
+private fun EmptyReplyNotice(alias: String, time: String?, onWorkLog: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AgentTurnHeader(alias, time)
+        Text(
+            "No reply captured — $alias's session may have restarted.",
+            style = ltype(LType.Meta),
+            color = Orcha.palette.muted,
+        )
+        onWorkLog?.let { WorkLogChip(it) }
     }
 }
 
@@ -201,22 +228,26 @@ internal fun TurnBubble(
 ) {
     val p = Orcha.palette
     val mine = turn.authorAgentId == humanId || turn.role == "human"
+    val onWorkLog = turn.runId?.let { rid -> { onOpenRun(RunDto(runId = rid, agentId = agentId, status = "exited")) } }
     when {
-        turn.role == "system" -> Text(
+        turn.role == "system" -> LinkifiedText(
             turn.content,
-            style = ltype(LType.Meta),
-            color = p.muted,
+            tasks,
+            onOpenTask,
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = ltype(LType.Meta).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            color = p.muted,
         )
         mine -> MineBubble(turn.content, MobileUx.agoLabel(turn.createdAt), tasks, onOpenTask)
+        ChatSendFlow.isBlankReply(turn.content) ->
+            EmptyReplyNotice(agentAlias ?: "agent", MobileUx.agoLabel(turn.createdAt), onWorkLog)
         else -> AgentTurn(
             alias = agentAlias ?: "agent",
             time = MobileUx.agoLabel(turn.createdAt),
             body = turn.content,
             tasks = tasks,
             onOpenTask = onOpenTask,
-            onWorkLog = turn.runId?.let { rid -> { onOpenRun(RunDto(runId = rid, agentId = agentId, status = "exited")) } },
+            onWorkLog = onWorkLog,
             workedFor = workedFor,
         )
     }

@@ -135,33 +135,9 @@ def _confirm_worker_stopped(aid: str, rid: str, body: WorkflowStopObserved, requ
         schedule(cur, e["id"], aid)
         cur.execute("SELECT state FROM workflow_executions WHERE id=%s", (e["id"],))
         result["state"] = cur.fetchone()["state"]
-        cur.execute("""SELECT id FROM workflow_review_handoffs
-            WHERE (source_task_id=%s AND source_work_revision=%s)
-               OR (review_task_id=%s AND review_work_revision=%s)
-               OR ((source_task_id=%s OR review_task_id=%s) AND phase='cancelled')
-            LIMIT 1""", (
-                task['id'], current_task['work_revision'],
-                task['id'], current_task['work_revision'],
-                task['id'], task['id'],
-            ))
-        has_handoff = cur.fetchone() is not None
-        if (
-            not has_handoff and
-            current_task["status"] == "needs_verification"
-            and current_task.get("autonomy") == "on"
-            and current_execution["evidence_state"] == "saved"
-            and current_execution["current_evidence_set_id"]
-        ):
-            from portal_backend.workflow_evidence_service import evidence_reference
-
-            detail = svc.accept_task(
-                str(task["id"]),
-                WorkflowActor(aid, True, True),
-                evidence_reference(cur, current_execution["current_evidence_set_id"]),
-                expected_revision=w["revision"],
-                expected_work_revision=current_task["work_revision"],
-                idempotency_key=f"auto-accept:{e['id']}:{e['generation']}",
-            )
+        from portal_backend.pause_completion import finish_step
+        detail = finish_step(cur, svc, w, current_task, current_execution)
+        if detail is not None:
             result = {**result, "task_status": "completed", "workflow": detail}
         else:
             svc.reconcile(str(w["id"]))

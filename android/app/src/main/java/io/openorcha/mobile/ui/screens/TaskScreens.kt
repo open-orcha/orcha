@@ -78,7 +78,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -98,6 +97,7 @@ import io.openorcha.mobile.domain.CommentAttachments
 import io.openorcha.mobile.domain.CommentExpansion
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.ui.OrchaUiState
+import io.openorcha.mobile.ui.components.DictationMicButton
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.ExpandableCommentText
 import io.openorcha.mobile.ui.components.commentRevealTarget
@@ -123,6 +123,7 @@ import io.openorcha.mobile.ui.components.lPrimaryFill
 import io.openorcha.mobile.ui.components.lPrimaryText
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.components.priorityLabel
+import io.openorcha.mobile.ui.components.textLinkStyles
 import io.openorcha.mobile.ui.components.ExpandableText
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
@@ -801,8 +802,8 @@ internal fun inlineMarkdown(text: String): AnnotatedString {
     return buildAnnotatedString {
         spans.forEach { s ->
             when {
-                s.link != null -> withLink(
-                    LinkAnnotation.Url(s.link, TextLinkStyles(style = SpanStyle(color = p.accent))),
+                s.link != null && !s.link.startsWith("/") -> withLink(
+                    LinkAnnotation.Url(s.link, textLinkStyles(p.accent)),
                 ) { append(s.text) }
                 s.code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = p.text, background = p.surface2)) { append(s.text) }
                 else -> withStyle(
@@ -1142,6 +1143,7 @@ internal fun TaskCommentComposer(
                     )
                 }
             }
+            if (onSend != null) DictationMicButton(draft, setDraft)
             IconButton(
                 onClick = {
                     if (onSend == null) onOpenThread() else {
