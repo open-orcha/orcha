@@ -44,7 +44,23 @@ final class WorkflowPageModel {
         detail = flows.loaded.first { $0.id == place.id }
         openTask = place.task
         part = place.part ?? .tasks
+        flows.watch(self)
     }
+
+    /// The sheet over the page: the list of actions, then the action that the person takes from it.
+    enum Sheet {
+        case actions
+        case action(WorkflowActionModel)
+    }
+
+    var sheet: Sheet?
+
+    var saves: WorkflowSaves { flows.saves }
+    var hasHuman: Bool { project?.humanAgentId != nil }
+    /// Nothing can change while a save is open or the data is old.
+    var frozen: Bool { stale || saves.busy }
+
+    func choose(_ action: WorkflowUx.MenuAction) { sheet = .action(WorkflowActionModel(action, page: self)) }
 
     /// The state of one task's sheet.
     func task(_ id: String) -> WorkflowTaskModel { WorkflowTaskModel(id: id, page: self, api: api) }
@@ -88,22 +104,11 @@ final class WorkflowPageModel {
 
     private func readDetail() async -> Bool {
         guard let project else { return false }
-        reads += 1
-        let mine = reads
-        reading = true
         do {
-            let fresh = try await api.workflow(project.baseUrl, id, actor: project.humanAgentId)
-            guard mine == reads else { return false }
-            reading = false
-            detail = fresh
-            error = nil
-            stale = false
+            guard let fresh = try await read(in: project) else { return false }
             flows.replace(fresh)
-            if !showsTask { openTask = nil }
             return true
         } catch {
-            guard mine == reads else { return false }
-            reading = false
             if detail == nil {
                 self.error = Self.message(error)
             } else {
@@ -112,6 +117,43 @@ final class WorkflowPageModel {
             }
             return false
         }
+    }
+
+    /// The newest workflow for the check of an action. When it cannot be read, the page stays as it
+    /// is and the sheet shows the error.
+    func readForCheck() async throws {
+        guard let project else { return }
+        // A read that starts after this one is newer: the check takes its place again.
+        while true {
+            guard let fresh = try await read(in: project) else { continue }
+            return flows.replace(fresh)
+        }
+    }
+
+    /// nil when another read started after this one: that one counts.
+    private func read(in project: StoredContainer) async throws -> WorkflowDto? {
+        reads += 1
+        let mine = reads
+        reading = true
+        do {
+            let fresh = try await flows.read(id, project)
+            guard mine == reads else { return nil }
+            reading = false
+            show(fresh)
+            return fresh
+        } catch {
+            guard mine == reads else { return nil }
+            reading = false
+            throw error
+        }
+    }
+
+    /// A newer copy of the workflow, from a read or from a change.
+    func show(_ fresh: WorkflowDto) {
+        detail = fresh
+        error = nil
+        stale = false
+        if !showsTask { openTask = nil }
     }
 
     private func readActivity(from next: (at: String, id: String?)?) async {

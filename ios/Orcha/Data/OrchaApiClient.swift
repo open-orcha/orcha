@@ -392,12 +392,18 @@ struct OrchaApiClient {
         return (data, http)
     }
 
-    /// One GET with extra headers and its own time limit, for routes that map their own errors
+    /// One call with extra headers and its own time limit, for routes that map their own errors
     /// (workflows): the status and the whole body come back. Only a sign-in wall throws here.
+    /// A `json` body makes it a POST.
     func exchange(_ base: String, _ path: String, headers: [String: String],
-                  timeout: TimeInterval) async throws -> (Data, Int) {
+                  timeout: TimeInterval, json: Data? = nil) async throws -> (Data, Int) {
         var request = try makeRequest(base, path)
         request.timeoutInterval = timeout
+        if let json {
+            request.httpMethod = "POST"
+            request.httpBody = json
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }

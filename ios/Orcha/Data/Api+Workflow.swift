@@ -79,26 +79,43 @@ extension OrchaApiClient {
         return found.selected.first { $0.id == tid }?.workflowId
     }
 
-    /// Maps every failure to `WorkflowApiError`. A cancelled call stays a cancellation.
+    /// Sends one change; the server answers with the whole workflow after it.
+    func sendWorkflowWrite(_ base: String, _ write: WorkflowWrite, actor: String) async throws -> WorkflowDto {
+        try await workflowCall(base, write.path, actor: actor, json: write.body)
+    }
+
+    /// What the server saved for a change that got no reply.
+    func workflowReceipt(_ base: String, _ cid: String, _ write: WorkflowWrite, actor: String) async throws -> WorkflowReceiptDto {
+        try await workflowGet(base, "/api/containers/\(cid)/workflow-operations/\(write.key)"
+            + query(["operation": write.operation]), actor: actor)
+    }
+
     func workflowGet<T: Decodable>(_ base: String, _ path: String, actor: String?) async throws -> T {
+        try await workflowCall(base, path, actor: actor, json: nil)
+    }
+
+    /// Maps every failure to `WorkflowApiError`. A cancelled call stays a cancellation. A call with a
+    /// body is a change: without a readable reply it is uncertain if the server saved it.
+    private func workflowCall<T: Decodable>(_ base: String, _ path: String, actor: String?, json: Data?) async throws -> T {
+        let change = json != nil
         var headers: [String: String] = [:]
         if let actor, !actor.isEmpty { headers[Self.workflowActorHeader] = actor }
         let data: Data, status: Int
         do {
-            (data, status) = try await exchange(base, path, headers: headers, timeout: Self.workflowTimeout)
+            (data, status) = try await exchange(base, path, headers: headers, timeout: Self.workflowTimeout, json: json)
         } catch is OrchaAuthRequiredError {
             throw WorkflowApiError(message: WorkflowApiError.signIn, status: 401, code: "auth_required")
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
-            throw WorkflowApiError(message: WorkflowApiError.connection, code: "connection")
+            throw WorkflowApiError(message: WorkflowApiError.connection, code: "connection", uncertain: change)
         }
         guard (200..<300).contains(status) else {
-            throw WorkflowApiError.from(status: status, body: data, mutation: false)
+            throw WorkflowApiError.from(status: status, body: data, mutation: change)
         }
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw WorkflowApiError(message: WorkflowApiError.unreadable, code: "invalid_response")
+            throw WorkflowApiError(message: WorkflowApiError.unreadable, code: "invalid_response", uncertain: change)
         }
     }
 }

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The page of one workflow (Android: `WorkflowDetailScreen.kt`): the header, what is wrong with the
-/// data, and the parts Tasks, Route, Review and Activity. It only reads. A task opens in a sheet.
+/// data, and the parts Tasks, Route, Review and Activity. A task opens in a sheet, and so do the
+/// actions of the workflow.
 struct WorkflowPageView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -17,13 +18,14 @@ struct WorkflowPageView: View {
         List {
             if let w = page.detail {
                 Group {
-                    WorkflowHeader(workflow: w, ownerName: name(w.ownerHumanId), stale: page.stale)
+                    WorkflowHeader(page: page, workflow: w, ownerName: name(w.ownerHumanId))
                     if page.stale {
                         Banner(kind: .warn, text: WorkflowUx.staleText, action: "Retry") { Task { await page.refresh() } }
                     }
                     if let reason = page.readOnlyReason(hasHuman: model.humanId != nil) {
                         Banner(kind: .info, text: reason)
                     }
+                    if page.saves.operation != nil { WorkflowSaveNotice(saves: page.saves) }
                     LSegmented(WorkflowPagePart.allCases.map { ($0, $0.label(w)) },
                                selection: Binding(get: { page.part }, set: { showsGraph = false; page.choose($0) }))
                 }
@@ -47,11 +49,23 @@ struct WorkflowPageView: View {
         .environment(\.defaultMinListRowHeight, 1)
         .background(p.bg)
         .refreshable { await page.refresh() }
+        .workflowNotice(page.saves, shown: isOnTop && page.sheet == nil && !page.showsTask)
         .navigationTitle(page.detail?.title ?? "Workflow")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if page.detail != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("More workflow actions", systemImage: "ellipsis") { page.sheet = .actions }
+                        .labelStyle(.iconOnly)
+                }
+            }
+        }
         .task(id: [model.selectedContainer?.baseUrl, model.humanId]) { await page.open(in: model.selectedContainer) }
         .sheet(isPresented: Binding(get: { page.showsTask }, set: { if !$0 { page.openTask = nil } })) {
             WorkflowTaskSheet(page: page)
+        }
+        .sheet(isPresented: Binding(get: { page.sheet != nil }, set: { if !$0 { page.sheet = nil } })) {
+            WorkflowPageSheet(page: page)
         }
         .onChange(of: page.stale) { _, stale in
             if stale { AccessibilityNotification.Announcement(WorkflowUx.staleText).post() }
@@ -59,6 +73,11 @@ struct WorkflowPageView: View {
     }
 
     private func name(_ id: String?) -> String? { model.snapshot?.agents.first { $0.id == id }?.alias }
+
+    /// No other page is over this one.
+    private var isOnTop: Bool {
+        if case let .workflow(place)? = model.workflowsPath.last { place.id == page.id } else { false }
+    }
 
     // MARK: tasks
 
@@ -92,12 +111,13 @@ struct WorkflowPageView: View {
     }
 }
 
-/// Title, status, owner, mode, what is accepted, the goal and its state, the agent turns.
+/// Title, status, owner, mode, what is accepted, the goal and its state, the agent turns, and the
+/// main button.
 private struct WorkflowHeader: View {
     @Environment(\.palette) private var p
+    let page: WorkflowPageModel
     let workflow: WorkflowDto
     let ownerName: String?
-    let stale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.s) {
@@ -122,7 +142,7 @@ private struct WorkflowHeader: View {
                 if WorkflowUx.goalAccepted(workflow) {
                     LTag("Goal accepted", tint: p.ok, wraps: true)
                 } else {
-                    LTag("Goal needs acceptance", tint: stale ? nil : p.warn, wraps: true)
+                    LTag("Goal needs acceptance", tint: page.frozen ? nil : p.warn, wraps: true)
                 }
                 if workflow.semanticsVersion >= 2 {
                     fact("Agent turns \(workflow.turnsUsed) of \(workflow.turnAllowance)")
@@ -132,6 +152,11 @@ private struct WorkflowHeader: View {
                 ExpandableText(collapsedLines: 2) {
                     Text(workflow.goal).ltype(.body).foregroundStyle(p.text2)
                 }
+            }
+            if let action = WorkflowUx.mainAction(workflow, hasHuman: page.hasHuman) {
+                Button { page.choose(action) } label: { WorkflowButtonLabel(action.label) }
+                    .buttonStyle(LButtonStyle(kind: .primary, outlineWhenOff: true))
+                    .disabled(page.frozen)
             }
         }
     }

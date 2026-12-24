@@ -57,6 +57,29 @@ struct WorkflowBlockerDto: Decodable, Equatable, Sendable {
     }
 }
 
+/// One action of a workflow or a task: allowed for this person now, or why not.
+struct WorkflowAvailableActionDto: Decodable, Equatable, Sendable {
+    var action = ""
+    var enabled = false
+    /// A code of the server; the app has a sentence for it (`WorkflowUx.actionMessages`).
+    var reason: String?
+
+    enum CodingKeys: String, CodingKey { case action, enabled, reason }
+
+    init(action: String = "", enabled: Bool = false, reason: String? = nil) {
+        self.action = action
+        self.enabled = enabled
+        self.reason = reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        action = try c.value(.action, or: "")
+        enabled = try c.value(.enabled, or: false)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+    }
+}
+
 struct WorkflowCompletionDto: Decodable, Equatable, Sendable {
     var canFinish = false
     var blockers: [WorkflowBlockerDto] = []
@@ -408,6 +431,9 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var launchEnabled = false
     var hidden = false
     var capability = WorkflowCapabilityDto()
+    var availableActions: [WorkflowAvailableActionDto] = []
+    /// Goes up with each change. A write names the revision that the person saw.
+    var revision = 0
     var goalRevision = 0
     var goalAcceptedRevision: Int?
     var roundLimit = 0
@@ -423,7 +449,8 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var reviewRounds: [WorkflowReviewRoundDto] = []
 
     enum CodingKeys: String, CodingKey {
-        case id, title, goal, status, hidden, capability, progress, completion, tasks
+        case id, title, goal, status, hidden, capability, revision, progress, completion, tasks
+        case availableActions = "available_actions"
         case goalRevision = "goal_revision"
         case goalAcceptedRevision = "goal_accepted_revision"
         case roundLimit = "round_limit"
@@ -453,6 +480,8 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         launchEnabled = try c.value(.launchEnabled, or: false)
         hidden = try c.value(.hidden, or: false)
         capability = try c.value(.capability, or: WorkflowCapabilityDto())
+        availableActions = try c.value(.availableActions, or: [])
+        revision = try c.value(.revision, or: 0)
         goalRevision = try c.value(.goalRevision, or: 0)
         goalAcceptedRevision = try c.decodeIfPresent(Int.self, forKey: .goalAcceptedRevision)
         roundLimit = try c.value(.roundLimit, or: 0)
@@ -483,5 +512,20 @@ struct WorkflowListDto: Decodable, Equatable, Sendable {
         workflows = try c.value(.workflows, or: [])
         capability = try c.value(.capability, or: WorkflowCapabilityDto())
         nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
+    }
+}
+
+/// What the server saved for one write, found by its idempotency key.
+struct WorkflowReceiptDto: Decodable, Sendable {
+    /// "saved" or "not_found".
+    var status = ""
+    var result: WorkflowDto?
+
+    enum CodingKeys: String, CodingKey { case status, result }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.value(.status, or: "")
+        result = try c.decodeIfPresent(WorkflowDto.self, forKey: .result)
     }
 }

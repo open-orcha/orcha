@@ -1,0 +1,420 @@
+import Foundation
+import Testing
+@testable import Orcha
+
+/// What a person can do with a workflow: the reasons (the same as Android's `WorkflowLogic`), and the
+/// way of one change through check, confirm, a lost reply and a refusal, against a real HTTP answer.
+@Suite struct WorkflowActionRulesTests {
+    private func workflow(_ actions: String = "", more: String = "") throws -> WorkflowDto {
+        try JSONDecoder().decode(WorkflowDto.self, from: Data("""
+        {"id":"w1","title":"Ship","revision":12,"capability":{"workflow_read":true,"workflow_human_write":true},
+         "available_actions":[\(actions)]\(more)}
+        """.utf8))
+    }
+
+    private let active = #"{"action":"pause","enabled":true},{"action":"resume","enabled":false,"reason":"workflow_not_paused"}"#
+    private let paused = #"{"action":"pause","enabled":false,"reason":"workflow_not_active"},{"action":"resume","enabled":true}"#
+
+    @Test func theServersAnswerDecidesAndItsReasonIsASentence() throws {
+        let w = try workflow(active)
+        #expect(WorkflowUx.menuReason(w, .pause, hasHuman: true) == nil)
+        #expect(WorkflowUx.menuReason(w, .resume, hasHuman: true) == "The workflow is not paused.")
+        #expect(WorkflowUx.menuReason(w, .pause, hasHuman: false) == "Choose a current human member of this project to make this change.")
+        // A code that the app does not know, and an action that the server does not list.
+        let odd = try workflow(#"{"action":"pause","enabled":false,"reason":"new_code"}"#)
+        #expect(WorkflowUx.menuReason(odd, .pause, hasHuman: true) == WorkflowUx.unavailable)
+        #expect(WorkflowUx.menuReason(odd, .resume, hasHuman: true) == WorkflowUx.unavailable)
+    }
+
+    @Test func aHiddenWorkflowAndAnOlderServerHaveTheirOwnReason() throws {
+        #expect(WorkflowUx.menuReason(try workflow(active, more: #","hidden":true"#), .pause, hasHuman: true)
+            == "Restore this hidden workflow before making changes.")
+        var old = try workflow(active)
+        old.capability.workflowHumanWrite = false
+        old.capability.reason = "local_workflow_writes_unavailable"
+        #expect(WorkflowUx.menuReason(old, .pause, hasHuman: true)
+            == "Workflow changes are unavailable on this older server. Update Orcha and try again.")
+        old.capability.reason = "workflow_owner_required"
+        #expect(WorkflowUx.menuReason(old, .pause, hasHuman: true) == nil)
+    }
+
+    @Test func theMainButtonIsNotInTheListToo() throws {
+        let running = try workflow(active), stopped = try workflow(paused)
+        #expect(WorkflowUx.mainAction(running, hasHuman: true) == nil)
+        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.pause, .resume]])
+        #expect(WorkflowUx.mainAction(stopped, hasHuman: true) == .resume)
+        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.pause]])
+        #expect(WorkflowUx.mainAction(stopped, hasHuman: false) == nil)
+    }
+
+    @Test func aWriteNamesTheRevisionAndTheKeyAndLeavesOutAnEmptyReason() throws {
+        let w = try workflow(active)
+        let write = WorkflowWrite.workflow(w.id, "pause", revision: w.revision, key: "ios-1", reason: "  Release is frozen \n")
+        #expect(write.path == "/api/workflows/w1/pause" && write.operation == "pause" && write.key == "ios-1")
+        #expect(String(decoding: write.body, as: UTF8.self)
+            == #"{"expected_revision":12,"idempotency_key":"ios-1","reason":"Release is frozen"}"#)
+        #expect(String(decoding: WorkflowWrite.workflow("w1", "resume", revision: 12, key: "ios-1", reason: " \n").body, as: UTF8.self)
+            == #"{"expected_revision":12,"idempotency_key":"ios-1"}"#)
+        #expect(WorkflowWrite.newKey().hasPrefix("ios-") && WorkflowWrite.newKey() != WorkflowWrite.newKey())
+    }
+}
+
+/// A laptop with one workflow that a person can pause and resume.
+private final class Laptop: @unchecked Sendable {
+    enum Reply { case normal, refuse, fault, faultButSaved }
+
+    private let lock = NSLock()
+    private var state = (paused: false, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true)
+    private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
+    private(set) var server: StubServer!
+
+    init() async throws {
+        server = try await StubServer { [weak self] in self?.answer($0) ?? .init(status: 503) }
+    }
+
+    var reply: Reply {
+        get { lock.withLock { state.reply } }
+        set { lock.withLock { state.reply = newValue } }
+    }
+
+    /// The first page of the list has the workflow.
+    var listed: Bool {
+        get { lock.withLock { state.listed } }
+        set { lock.withLock { state.listed = newValue } }
+    }
+
+    /// Another person made this change.
+    func set(paused: Bool) { lock.withLock { state.paused = paused; state.revision += 1 } }
+
+    /// The next `calls` answers for this method and path are made now, but go out only after `open`.
+    @discardableResult
+    func hold(_ call: String, calls: Int = 1) -> DispatchSemaphore {
+        let gate = DispatchSemaphore(value: 0)
+        lock.withLock { gates[call] = (gate, calls) }
+        return gate
+    }
+    func open(_ call: String, calls: Int = 1) {
+        let gate = lock.withLock { gates.removeValue(forKey: call) }?.gate
+        for _ in 0..<calls { gate?.signal() }
+    }
+
+    func calls(_ method: String) -> [StubServer.Request] { server.requests.filter { $0.method == method } }
+
+    private var workflow: String {
+        """
+        {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.paused ? "paused" : "active")","launch_enabled":true,
+         "revision":\(state.revision),"capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build"}],
+         "available_actions":[{"action":"pause","enabled":\(!state.paused),"reason":"workflow_not_active"},
+                              {"action":"resume","enabled":\(state.paused),"reason":"workflow_not_paused"}]}
+        """
+    }
+
+    private func answer(_ request: StubServer.Request) -> StubServer.Response {
+        let path = request.path.components(separatedBy: "?")[0]
+        let (made, gate) = lock.withLock { () -> (StubServer.Response, DispatchSemaphore?) in
+            let call = "\(request.method) \(path)"
+            let held = gates[call].flatMap { $0.calls > 0 ? $0.gate : nil }
+            gates[call]?.calls -= 1
+            return (make(request, path), held)
+        }
+        _ = gate?.wait(timeout: .now() + 10)
+        return made
+    }
+
+    private func make(_ request: StubServer.Request, _ path: String) -> StubServer.Response {
+        if path.hasSuffix("/capability") { return .init(json: #"{"workflow_read":true,"workflow_human_write":true}"#) }
+        if path.contains("/workflow-operations/") {
+            return .init(json: state.receipt.map { #"{"status":"saved","result":\#($0)}"# } ?? #"{"status":"not_found"}"#)
+        }
+        if path.hasSuffix("/workflows") { return .init(json: #"{"workflows":[\#(state.listed ? workflow : "")],"next_cursor":null}"#) }
+        guard request.method == "POST" else { return .init(json: workflow) }
+        if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
+        if state.reply == .fault { return .init(status: 503) }
+        state.paused = path.hasSuffix("/pause")
+        state.revision += 1
+        state.receipt = workflow
+        return state.reply == .faultButSaved ? .init(status: 500) : .init(json: workflow)
+    }
+}
+
+@MainActor @Suite struct WorkflowSaveTests {
+    private func project(_ base: String, id: String = "p1", human: String? = "h1") -> StoredContainer {
+        StoredContainer(id: id, displayName: "P", baseUrl: base, humanAgentId: human, humanAlias: nil,
+                        pairingToken: nil, remoteBaseUrl: nil)
+    }
+
+    private func open(_ laptop: Laptop, human: String? = "h1") async -> (WorkflowsModel, WorkflowPageModel) {
+        let api = OrchaApiClient()
+        let defaults = UserDefaults(suiteName: "workflow-saves-\(UUID().uuidString)")!
+        let flows = WorkflowsModel(api: api, store: ContainerStore(defaults: defaults))
+        await flows.bind(project(laptop.server.base, human: human))
+        let page = WorkflowPageModel(WorkflowPlace(id: "w1"), api: api, flows: flows)
+        await page.open(in: project(laptop.server.base, human: human))
+        return (flows, page)
+    }
+
+    /// The open action sheet after a check that passed.
+    private func checked(_ page: WorkflowPageModel, _ action: WorkflowUx.MenuAction = .pause) async throws -> WorkflowActionModel {
+        page.choose(action)
+        guard case let .action(sheet)? = page.sheet else { throw CancellationError() }
+        await sheet.check()
+        #expect(sheet.checked && sheet.canConfirm)
+        return sheet
+    }
+
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(done())
+    }
+
+    @Test func aChangeIsCheckedThenConfirmedAndTheNewStateIsEverywhere() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let other = WorkflowPageModel(WorkflowPlace(id: "w1"), api: OrchaApiClient(), flows: flows)
+        await flows.check("t1", in: flows.container)
+        page.choose(.pause)
+        guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }
+        #expect(sheet.hint == "Run the check first." && !sheet.canConfirm && sheet.checkedNote == nil)
+        sheet.confirm()
+        #expect(laptop.calls("POST").isEmpty)
+        sheet.reason = "Release is frozen"
+        await sheet.check()
+        #expect(sheet.checkedNote == "Checked against revision 12." && sheet.hint == nil)
+        sheet.confirm()
+        #expect(flows.saves.operation == .sending("Pause new starts") && sheet.locked && !sheet.canConfirm && !sheet.canCheck && page.frozen)
+        try await wait { !flows.saves.busy }
+        #expect(flows.saves.operation == nil && flows.saves.notice?.text == "Pause new starts saved")
+        #expect(page.sheet == nil && page.detail?.status == "paused" && other.detail?.status == "paused")
+        #expect(flows.loaded.map(\.status) == ["paused"] && flows.membership(of: "t1").workflow?.status == "paused")
+        let post = try #require(laptop.calls("POST").first)
+        #expect(post.path == "/api/workflows/w1/pause" && post.header("X-Orcha-Local-Actor") == "h1")
+        #expect(post.body.contains(#""expected_revision":12"#) && post.body.contains(#""reason":"Release is frozen""#))
+    }
+
+    @Test func aCheckThatFailsSaysWhyAndKeepsThePage() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        let sheet = try await checked(page)
+        // Another person paused it first.
+        laptop.set(paused: true)
+        await sheet.check()
+        #expect(sheet.checkError == "The workflow must be active before this action is available.")
+        #expect(!sheet.checked && sheet.hint == "Run the check first." && page.detail?.status == "paused")
+        // The laptop does not answer.
+        await page.open(in: project("http://127.0.0.1:1"))
+        await sheet.check()
+        #expect(sheet.checkError == "Could not reach Orcha. Check your connection and try again." && !page.stale && !sheet.checking)
+    }
+
+    @Test func aCheckThatPassesMakesOldDataNew() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        let sheet = try await checked(page)
+        await page.open(in: project("http://127.0.0.1:1"))
+        await page.refresh()
+        #expect(page.stale && page.frozen && sheet.hint == "Refresh the workflow before making changes." && !sheet.canConfirm)
+        await page.open(in: project(laptop.server.base))
+        await sheet.check()
+        #expect(!page.stale && sheet.canConfirm)
+    }
+
+    @Test func aChangedWorkflowThatWasNotInTheListJoinsIt() async throws {
+        let laptop = try await Laptop()
+        laptop.listed = false
+        let (flows, page) = await open(laptop)
+        #expect(flows.loaded.isEmpty)
+        let sheet = try await checked(page)
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        #expect(flows.loaded.map(\.id) == ["w1"] && flows.loaded.first?.status == "paused")
+    }
+
+    @Test func aChangeNamesTheRevisionThatThePersonChecked() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        let sheet = try await checked(page)
+        // Another change comes after the check, and the page reads it.
+        laptop.set(paused: false)
+        await page.refresh()
+        #expect(page.detail?.revision == 13 && sheet.canConfirm)
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        #expect(laptop.calls("POST").first?.body.contains(#""expected_revision":12"#) == true)
+    }
+
+    @Test func aRefusedChangeStaysInTheSheetUntilItIsSentAgain() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        laptop.reply = .refuse
+        sheet.confirm()
+        try await wait { !flows.saves.busy }
+        #expect(flows.saves.operation == .refused("The workflow changed.") && page.sheet != nil && sheet.canConfirm && !page.frozen)
+        #expect(flows.saves.notice == nil && page.detail?.status == "active")
+        flows.saves.dismiss()
+        #expect(flows.saves.operation == nil)
+        laptop.reply = .normal
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        // One sheet, one key.
+        let posts = laptop.calls("POST")
+        #expect(posts.count == 2 && posts[0].body == posts[1].body && page.detail?.status == "paused")
+        #expect(laptop.calls("GET").allSatisfy { !$0.path.contains("/workflow-operations/") })
+    }
+
+    @Test func aLostReplyIsLookedUpBeforeThePersonIsAsked() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        laptop.reply = .faultButSaved
+        sheet.confirm()
+        try await wait { !flows.saves.busy }
+        #expect(flows.saves.notice?.text == "Pause new starts saved" && page.sheet == nil && page.detail?.status == "paused")
+        let lookup = try #require(laptop.calls("GET").last)
+        #expect(lookup.path.hasPrefix("/api/containers/p1/workflow-operations/ios-") && lookup.path.hasSuffix("?operation=pause"))
+        #expect(lookup.header("X-Orcha-Local-Actor") == "h1")
+    }
+
+    @Test func anUnclearChangeHoldsBackTheOthersUntilItIsKnown() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        laptop.reply = .fault
+        sheet.confirm()
+        func unclear(_ text: String) -> Bool {
+            if case let .unclear(label, message, _)? = flows.saves.operation { label == "Pause new starts" && message == text } else { false }
+        }
+        try await wait { unclear(WorkflowSaves.noReply) }
+        #expect(flows.saves.busy && sheet.locked && page.frozen && page.sheet != nil)
+        // Nothing else goes out, and only a refusal can be dismissed.
+        flows.saves.send(.workflow("w1", "resume", revision: 12, key: "other", reason: ""), label: "Resume", notice: "")
+        flows.saves.dismiss()
+        #expect(laptop.calls("POST").count == 1 && unclear(WorkflowSaves.noReply))
+
+        flows.saves.checkSaved()
+        #expect(flows.saves.operation == .sending("Pause new starts"))
+        try await wait { unclear(WorkflowSaves.nothingSaved) }
+
+        laptop.reply = .normal
+        flows.saves.retrySame()
+        try await wait { !flows.saves.busy }
+        // As on Android, the sheet stays open after the unclear save is saved.
+        #expect(flows.saves.notice?.text == "Saved" && page.sheet != nil && !sheet.locked && page.detail?.status == "paused")
+        let posts = laptop.calls("POST")
+        #expect(posts.count == 2 && posts[0].body == posts[1].body)
+    }
+
+    @Test func theSavedResultIsFoundOnTheOtherAddress() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        await flows.bind(project("http://127.0.0.1:1"))
+        sheet.confirm()
+        try await wait { if case .unclear? = flows.saves.operation { true } else { false } }
+        // The same project on its other address keeps the unclear save. The laptop had saved it.
+        laptop.reply = .faultButSaved
+        flows.saves.open(project(laptop.server.base))
+        flows.saves.retrySame()
+        try await wait { !flows.saves.busy }
+        #expect(page.detail?.status == "paused")
+    }
+
+    @Test func aReadThatStartedBeforeTheChangeDoesNotBringTheOldStateBack() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        laptop.hold("GET /api/workflows/w1", calls: 2)
+        laptop.hold("GET /api/containers/p1/workflows")
+        let before = laptop.calls("GET").count
+        async let pageRead: Void = page.refresh()
+        async let listRead: Void = flows.refresh()
+        async let taskRead: Void = flows.check("t1", in: flows.container)
+        try await wait { laptop.calls("GET").count == before + 3 }
+        sheet.confirm()
+        try await wait { page.detail?.status == "paused" }
+        laptop.open("GET /api/workflows/w1", calls: 2)
+        laptop.open("GET /api/containers/p1/workflows")
+        await pageRead; await listRead; await taskRead
+        #expect(page.detail?.status == "paused" && flows.loaded.map(\.status) == ["paused"])
+        #expect(flows.membership(of: "t1").workflow?.status == "paused")
+        // A read that starts now is newer than the change.
+        laptop.set(paused: false)
+        await page.refresh()
+        #expect(page.detail?.status == "active")
+    }
+
+    @Test func aRefreshThatIsOnItsWayDoesNotReplaceTheCheck() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        page.choose(.pause)
+        guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }
+        laptop.hold("GET /api/workflows/w1")
+        let before = laptop.calls("GET").count
+        async let old: Void = page.refresh()
+        try await wait { laptop.calls("GET").count == before + 1 }
+        laptop.set(paused: true)
+        await sheet.check()
+        #expect(page.detail?.status == "paused")
+        laptop.open("GET /api/workflows/w1")
+        await old
+        #expect(page.detail?.status == "paused" && sheet.checkError != nil && !sheet.checked)
+    }
+
+    @Test func aCheckAsksAgainWhenANewerReadTakesItsPlace() async throws {
+        let laptop = try await Laptop()
+        let (_, page) = await open(laptop)
+        page.choose(.pause)
+        guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }
+        let before = laptop.calls("GET").count
+        let old = laptop.hold("GET /api/workflows/w1")
+        async let check: Void = sheet.check()
+        try await wait { laptop.calls("GET").count == before + 1 }
+        laptop.set(paused: true)
+        let newer = laptop.hold("GET /api/workflows/w1")
+        async let refresh: Void = page.refresh()
+        try await wait { laptop.calls("GET").count == before + 2 }
+        // The answer of the check is not the newest any more: it does not count, and the check asks again.
+        old.signal()
+        await check
+        #expect(sheet.checkError == "The workflow must be active before this action is available." && !sheet.checked)
+        newer.signal()
+        await refresh
+    }
+
+    @Test func anotherProjectOrPersonStartsWithoutTheSaveOfTheOneBefore() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop)
+        let sheet = try await checked(page)
+        laptop.hold("POST /api/workflows/w1/pause")
+        sheet.confirm()
+        try await wait { laptop.calls("POST").count == 1 }
+        await flows.bind(project(laptop.server.base, id: "p2"))
+        #expect(flows.saves.operation == nil && !flows.saves.busy)
+        laptop.open("POST /api/workflows/w1/pause")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(flows.saves.operation == nil && flows.saves.notice == nil && flows.saves.count == 0)
+    }
+
+    @Test func withoutAPersonNothingIsSent() async throws {
+        let laptop = try await Laptop()
+        let (flows, page) = await open(laptop, human: nil)
+        flows.saves.send(.workflow("w1", "pause", revision: 12, key: "k", reason: ""), label: "Pause", notice: "")
+        #expect(flows.saves.operation == .refused(WorkflowSaves.noHuman) && laptop.calls("POST").isEmpty)
+        page.choose(.pause)
+        guard case let .action(sheet)? = page.sheet else { Issue.record("no sheet"); return }
+        await sheet.check()
+        #expect(sheet.checkError == "Choose a current human member of this project to make this change." && !sheet.canConfirm)
+    }
+
+    @Test func aNoticeGoesAwayButNotTheNextOne() async throws {
+        let laptop = try await Laptop()
+        let (flows, _) = await open(laptop)
+        flows.saves.say(WorkflowSaves.stillSaving)
+        let first = try #require(flows.saves.notice)
+        flows.saves.say(WorkflowSaves.stillSaving)
+        flows.saves.clear(first)
+        #expect(flows.saves.notice?.text == "Still saving — keep this sheet open.")
+        flows.saves.clear(try #require(flows.saves.notice))
+        #expect(flows.saves.notice == nil)
+    }
+}
