@@ -13,9 +13,13 @@ final class WorkflowDecisionModel: WorkflowActionModel {
     var decision: WorkflowDecisionCase { page.detail.flatMap { w in w.tasks.first { $0.id == opened.task.id }.flatMap { WorkflowDecisionCase($0, in: w) } } ?? opened }
 
     private var chosen: Choice?
-    /// A choice that the case does not have any more goes back to the first one.
+    /// A choice that the case does not have any more goes back to the first one. When the first one is
+    /// off, the person chooses.
     var choice: Choice? {
-        get { chosen.flatMap { decision.choices.contains($0) ? $0 : nil } ?? decision.choices.first }
+        get {
+            let choice = chosen.flatMap { decision.choices.contains($0) ? $0 : nil } ?? decision.choices.first
+            return choice.flatMap { decision.offReason($0) == nil ? $0 : nil }
+        }
         set { chosen = newValue }
     }
     private(set) var extra = 2
@@ -63,7 +67,7 @@ final class WorkflowDecisionModel: WorkflowActionModel {
     }
 
     override func isOver(in fresh: WorkflowDto) -> Bool {
-        fresh.tasks.first { $0.id == opened.task.id }?.awaitingLoopDecision == nil
+        fresh.tasks.first { $0.id == opened.task.id }.flatMap(fresh.decisionWait) == nil
     }
 
     /// The next try is for the newest workflow.

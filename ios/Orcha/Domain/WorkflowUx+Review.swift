@@ -35,7 +35,7 @@ extension WorkflowUx {
             let from = [known?.assignees.first.map { "from \($0)" } ?? "", age(known.flatMap(since), now: now)]
             return InputItem(kind: kind, taskId: task.id, title: task.title, from: from.filter { !$0.isEmpty }.joined(separator: " · "))
         }
-        let decisions = w.tasks.filter { $0.awaitingLoopDecision != nil }
+        let decisions = w.tasks.filter { w.decisionWait(of: $0) != nil }
             .map { InputItem(kind: .decision, taskId: $0.id, title: $0.title, from: "") }
         let finished = w.tasks.filter { $0.status == "needs_verification" && $0.withdrawnAt == nil }
         let plans = w.tasks.filter { task in task.autonomy == "off" && tasks.contains { $0.id == task.id && $0.waitsForPlanApproval } }

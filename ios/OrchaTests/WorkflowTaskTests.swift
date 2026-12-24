@@ -52,16 +52,16 @@ import Testing
         #expect(WorkflowUx.holdLine(t) { _ in nil } == "On hold: Waiting for the legal review")
         let plain = try task(#"{"id":"a"}"#)
         #expect(WorkflowUx.releaseLine(plain) == nil && WorkflowUx.releaseFrom(plain) == nil)
-        #expect(WorkflowUx.holdLine(plain) { _ in nil } == nil && WorkflowUx.decisionLine(plain, isOwner: true) == nil)
+        #expect(WorkflowUx.holdLine(plain) { _ in nil } == nil && WorkflowUx.decisionLine(plain, in: WorkflowDto(), isOwner: true) == nil)
     }
 
     @Test func aWaitingDecisionNamesTheOwnerOnlyForOtherPeople() throws {
         let t = try task(#"{"id":"a","awaiting_loop_decision":"limit_reached"}"#)
-        #expect(WorkflowUx.decisionLine(t, isOwner: true) == "The loop reached its round limit.")
-        #expect(WorkflowUx.decisionLine(t, isOwner: false)
+        #expect(WorkflowUx.decisionLine(t, in: WorkflowDto(), isOwner: true) == "The loop reached its round limit.")
+        #expect(WorkflowUx.decisionLine(t, in: WorkflowDto(), isOwner: false)
             == "The loop reached its round limit. The workflow owner decides what happens next.")
         let other = try task(#"{"id":"a","awaiting_loop_decision":"something_new"}"#)
-        #expect(WorkflowUx.decisionLine(other, isOwner: true) == "Waiting for the owner.")
+        #expect(WorkflowUx.decisionLine(other, in: WorkflowDto(), isOwner: true) == "Waiting for the owner.")
     }
 
     @Test func theRoundSaysWhyItRunsAndWhatCameBack() throws {

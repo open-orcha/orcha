@@ -177,7 +177,8 @@ struct HomeTabView: View {
             async let snapshot: Void = model.refresh()
             async let plan: Void = model.planUsage.refresh(bases: pairedBases)
             async let quality: Void = refreshQuality()
-            _ = await (snapshot, plan, quality)
+            async let workflows: Void = model.workflows.refreshForHome()
+            _ = await (snapshot, plan, quality, workflows)
         }
     }
 

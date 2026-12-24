@@ -21,7 +21,8 @@ struct WorkflowDecisionFields: View {
             VStack(spacing: LSpace.s) {
                 ForEach(decision.choices, id: \.self) { choice in
                     WorkflowRadioRow(title: decision.label(choice, extra: sheet.extra), note: decision.consequence(choice),
-                                     danger: choice == .stop, on: sheet.choice == choice, inset: LSpace.m) { sheet.choice = choice }
+                                     danger: choice == .stop, off: decision.offReason(choice) != nil, on: sheet.choice == choice,
+                                     inset: LSpace.m) { sheet.choice = choice }
                         .background(p.surface, in: shape)
                         .overlay(shape.strokeBorder(p.border, lineWidth: 1))
                 }

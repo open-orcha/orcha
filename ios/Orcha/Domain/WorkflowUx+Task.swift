@@ -20,8 +20,8 @@ extension WorkflowUx {
     }
 
     /// What the task waits for, and who decides when it is another person.
-    static func decisionLine(_ t: WorkflowTaskDto, isOwner: Bool) -> String? {
-        guard let decision = t.awaitingLoopDecision else { return nil }
+    static func decisionLine(_ t: WorkflowTaskDto, in w: WorkflowDto, isOwner: Bool) -> String? {
+        guard let decision = w.decisionWait(of: t) else { return nil }
         let heading = WorkflowDecisionCase.heading(decision) ?? "Waiting for the owner"
         return heading + (isOwner ? "." : ". The workflow owner decides what happens next.")
     }

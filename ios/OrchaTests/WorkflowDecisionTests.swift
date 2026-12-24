@@ -88,6 +88,32 @@ import Testing
         #expect(problem(.accept) == nil && problem(.stop) == nil)
     }
 
+    /// The server cannot start round 21.
+    @Test func aLoopThatUsedAllItsRoundsCanOnlyMoveOnOrStop() throws {
+        let d = try decision(workflow("limit_reached", round: 20, of: 20))
+        let why = "This loop used all 20 rounds that a loop can have."
+        #expect(d.choices.map(d.offReason) == [why, why, nil, nil])
+        #expect(d.label(.raiseLimit, extra: 2) == "Allow more rounds" && d.consequence(.raiseLimit) == why && d.consequence(.reassign) == why)
+        #expect(d.problem(.raiseLimit, extra: 1, assignee: nil, outcome: nil, note: false) == why)
+        #expect(d.problem(.reassign, extra: 1, assignee: "a1", outcome: nil, note: false) == why)
+        #expect(d.problem(.accept, extra: 1, assignee: nil, outcome: nil, note: false) == nil)
+        let before = try decision(workflow("limit_reached", round: 19, of: 19))
+        #expect(before.choices.allSatisfy { before.offReason($0) == nil } && before.mayAllow(1))
+    }
+
+    /// The server keeps the wait of the task when the workflow is over, and refuses each decision.
+    @Test func aWorkflowThatIsOverAsksForNoDecision() throws {
+        for (status, asks) in [("active", true), ("paused", true), ("completed", false), ("cancelled", false)] {
+            var w = try workflow("limit_reached")
+            w.status = status
+            #expect((WorkflowDecisionCase(w) != nil) == asks && (WorkflowDecisionCase(w.tasks[1], in: w) != nil) == asks)
+            #expect(NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: nil, workflows: [w]).isEmpty != asks)
+            #expect(WorkflowUx.inputItems(w, tasks: []).isEmpty != asks)
+            #expect((WorkflowUx.decisionTag(w) != nil) == asks)
+            #expect((WorkflowUx.decisionLine(w.tasks[1], in: w, isOwner: true) != nil) == asks)
+        }
+    }
+
     @Test func theChangeHasOnlyTheFieldsOfItsChoice() {
         func body(_ choice: WorkflowDecisionCase.Choice, rounds: Int? = nil, assignee: String? = nil, outcome: String? = nil, note: String = " ") -> String {
             let write = WorkflowWrite.decision("w1", choice, task: "check", maxRounds: rounds, assignee: assignee, outcome: outcome, note: note, revision: 12, key: "k")
@@ -226,6 +252,45 @@ extension WorkflowSaveTests {
         #expect(page.sheet == nil && page.taskAction == nil && page.showsTask)
         page.decide("t1")
         #expect(page.sheet == nil)
+    }
+
+    /// The server refuses each decision in a cancelled workflow, but still names the wait of the task.
+    @Test func aCancelledWorkflowClosesTheSheet() async throws {
+        let laptop = try await Laptop()
+        let (_, page, _) = try await decide(laptop, "limit_reached")
+        laptop.set(status: "cancelled")
+        await page.refresh()
+        #expect(page.detail?.status == "cancelled" && page.detail?.tasks.first?.awaitingLoopDecision == "limit_reached" && page.sheet == nil)
+        page.decide("t1")
+        #expect(page.sheet == nil)
+    }
+
+    @Test func aLoopWithNoRoundLeftHasNoChoiceYet() async throws {
+        let laptop = try await Laptop()
+        let (_, page, sheet) = try await decide(laptop, "limit_reached", round: 19)
+        sheet.assignee = "a2"
+        sheet.choice = .reassign
+        #expect(sheet.canConfirm)
+        laptop.groups = group(20, of: 20)
+        await page.refresh()
+        #expect(sheet.choice == nil && !sheet.canConfirm && sheet.hint == "Choose what happens next." && sheet.confirmLabel == "Decide")
+        sheet.choice = .accept
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        #expect(sent(laptop).contains(#""kind":"accept_override""#))
+    }
+
+    @Test func aPullOnHomeReadsTheWorkflows() async throws {
+        let laptop = try await Laptop()
+        let (flows, _) = await open(laptop)
+        func rows() -> Int { NeedsYou.items(tasks: [], requests: [], humanId: "h1", qa: nil, workflows: flows.loaded).count }
+        #expect(rows() == 0)
+        laptop.task = #""awaiting_loop_decision":"limit_reached""#
+        await flows.refreshForHome()
+        #expect(rows() == 1)
+        laptop.set(status: "cancelled")
+        await flows.refreshForHome()
+        #expect(rows() == 0)
     }
 
     @Test func aChoiceThatIsNotThereAnyMoreIsNotSent() async throws {

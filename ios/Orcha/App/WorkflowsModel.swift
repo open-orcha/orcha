@@ -135,6 +135,10 @@ final class WorkflowsModel {
         await load(support == .supported ? loadFirstPage : readSupport)
     }
 
+    /// Pull to refresh on Home: its rows about workflows follow the server. A server without workflows
+    /// is not asked again.
+    func refreshForHome() async { if support != .unsupported { await refresh() } }
+
     func select(_ next: WorkflowUx.Filter) async {
         let ask = next.serverStatus != filter.serverStatus
         filter = next

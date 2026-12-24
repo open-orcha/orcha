@@ -1,5 +1,13 @@
 import Foundation
 
+extension WorkflowDto {
+    /// What the task waits for from the owner, or nil. A completed or cancelled workflow takes no
+    /// decision any more, but the server keeps the wait of its tasks.
+    func decisionWait(of task: WorkflowTaskDto) -> String? {
+        ["completed", "cancelled"].contains(status) ? nil : task.awaitingLoopDecision
+    }
+}
+
 /// What waits for the owner: a loop at its limit, a stalled loop, a step that was accepted without an
 /// outcome, or a rule that asks the owner (Android: `WorkflowDecisionSheet.kt` and `WorkflowLogic.kt`),
 /// word for word.
@@ -23,7 +31,7 @@ struct WorkflowDecisionCase: Equatable, Sendable {
 
     /// nil when the task waits for no decision.
     init?(_ task: WorkflowTaskDto, in w: WorkflowDto) {
-        guard let wait = task.awaitingLoopDecision else { return nil }
+        guard let wait = w.decisionWait(of: task) else { return nil }
         self.task = task
         self.wait = wait
         group = w.repeatGroups.first { $0.reviewTask == task.id } ?? w.repeatGroups.first { $0.id == task.repeatGroupId }
@@ -33,7 +41,7 @@ struct WorkflowDecisionCase: Equatable, Sendable {
 
     /// The first task of the workflow that waits.
     init?(_ w: WorkflowDto) {
-        guard let task = w.tasks.first(where: { $0.awaitingLoopDecision != nil }) else { return nil }
+        guard let task = w.tasks.first(where: { w.decisionWait(of: $0) != nil }) else { return nil }
         self.init(task, in: w)
     }
 
@@ -51,6 +59,12 @@ struct WorkflowDecisionCase: Equatable, Sendable {
         case "missing_outcome", "ask_owner": [.pick, .stop]
         default: []
         }
+    }
+
+    /// Why the server cannot take this choice, or nil: another round is more than a loop can have.
+    func offReason(_ choice: Choice) -> String? {
+        [.raiseLimit, .reassign, .resume].contains(choice) && used >= Self.mostRounds
+            ? "This loop used all \(Self.mostRounds) rounds that a loop can have." : nil
     }
 
     // MARK: words
@@ -103,6 +117,7 @@ struct WorkflowDecisionCase: Equatable, Sendable {
 
     func label(_ choice: Choice, extra: Int) -> String {
         switch choice {
+        case .raiseLimit where offReason(choice) != nil: "Allow more rounds"
         case .raiseLimit: "Allow \(Self.plural(extra, "more round")) (new maximum \(used + extra), \(used) used)"
         case .reassign: wait == "stalled" ? "Reassign \(worker) and resume" : "Reassign \(worker), then allow 1 more round"
         case .accept: "Accept the work as it is and move on"
@@ -114,6 +129,7 @@ struct WorkflowDecisionCase: Equatable, Sendable {
 
     func consequence(_ choice: Choice) -> String {
         let next = used + 1
+        if let off = offReason(choice) { return off }
         switch choice {
         case .raiseLimit:
             return "Round \(next) starts with the last review" + (findings.isEmpty ? "" : " and \(Self.plural(findings.count, "open finding"))")
@@ -187,8 +203,9 @@ struct WorkflowDecisionCase: Equatable, Sendable {
     func problem(_ choice: Choice?, extra: Int, assignee: String?, outcome: String?, note: Bool) -> String? {
         switch choice {
         case nil: "Choose what happens next."
+        case let choice? where offReason(choice) != nil: offReason(choice)
         case .raiseLimit where !mayAllow(extra):
-            "Allow between 1 and \(max(Self.mostRounds - used, 1)) more rounds (at most \(Self.mostRounds) in all)."
+            "Allow between 1 and \(Self.mostRounds - used) more rounds (at most \(Self.mostRounds) in all)."
         case .reassign where assignee == nil: "Choose who takes the step."
         case .pick where outcome.map(outcomes.contains) != true: "Choose an outcome."
         case .resume where !note: "Write the guidance the next round should follow."

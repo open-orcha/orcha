@@ -141,6 +141,8 @@ struct WorkflowRadioRow: View {
     var spoken: String?
     var note: String?
     var danger = false
+    /// The note says why.
+    var off = false
     let on: Bool
     var inset: CGFloat = 0
     let choose: () -> Void
@@ -152,7 +154,7 @@ struct WorkflowRadioRow: View {
                     .foregroundStyle(on ? p.accent : p.muted)
                     .ltype(.title)
                 VStack(alignment: .leading, spacing: 2) {
-                    WorkflowFormLine(title, .body, danger ? p.danger : p.text)
+                    WorkflowFormLine(title, .body, off ? p.text2 : danger ? p.danger : p.text)
                     if let note { WorkflowFormLine(note, .meta, p.text2) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,6 +165,7 @@ struct WorkflowRadioRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.lRow)
+        .disabled(off)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([spoken ?? title, note].compactMap { $0 }.joined(separator: ". "))
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

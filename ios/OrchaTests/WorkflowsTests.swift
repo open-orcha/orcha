@@ -213,6 +213,10 @@ import Testing
         #expect(flows.support == .unsupported)
         // The app opens the Tasks part, and does not save it as the person's choice.
         #expect(flows.part == .tasks)
+        // A pull on Home does not ask it again.
+        let asked = server.requests.count
+        await flows.refreshForHome()
+        #expect(server.requests.count == asked)
         status.value = 403
         await flows.bind(project(server.base, id: "p2"))
         #expect(flows.support == .forbidden("Not a member.") && flows.part == .workflows)
