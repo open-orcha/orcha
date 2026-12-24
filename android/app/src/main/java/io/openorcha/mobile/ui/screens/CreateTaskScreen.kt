@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.PriorityBand
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
@@ -95,6 +96,8 @@ fun CreateTaskScreen(
     var submitting by remember { mutableStateOf(false) }
     LaunchedEffect(state.actionInFlight) { if (!state.actionInFlight) submitting = false }
 
+    val canWrite = LocalAccess.current.canWrite
+
     val dirty = title.isNotBlank() || description.isNotBlank() || dod.isNotBlank() || assignee != null || parked || dependsOn.isNotEmpty()
     val valid = title.isNotBlank() && dod.isNotBlank()
     val agents = state.snapshot?.agents.orEmpty().filter { it.kind == "ai" && it.terminatedAt == null }
@@ -104,7 +107,7 @@ fun CreateTaskScreen(
     BackHandler(enabled = dirty) { requestClose() }
 
     val submit: () -> Unit = submit@{
-        if (submitting || state.actionInFlight) return@submit
+        if (submitting || state.actionInFlight || !canWrite) return@submit
         triedSubmit = true
         if (valid) {
             submitting = true
@@ -127,7 +130,7 @@ fun CreateTaskScreen(
                 LButton(
                     "Create", submit,
                     kind = LButtonKind.Primary, size = LSize.Small,
-                    enabled = valid && !submitting && !state.actionInFlight,
+                    enabled = canWrite && valid && !submitting && !state.actionInFlight,
                     modifier = Modifier.padding(end = LSpace.s),
                 )
             }
@@ -140,6 +143,7 @@ fun CreateTaskScreen(
             contentPadding = PaddingValues(LSpace.l),
             verticalArrangement = Arrangement.spacedBy(LSpace.l),
         ) {
+            if (!canWrite) item(key = "denial") { WriteDenialNote() }
             item {
                 OrchaField(
                     title, { title = it }, label = "Title",

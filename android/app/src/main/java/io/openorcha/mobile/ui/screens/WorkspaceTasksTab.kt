@@ -49,6 +49,7 @@ import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.domain.TaskInsightsUx
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.rememberTaskInsights
@@ -117,8 +118,7 @@ internal fun TasksTab(
     val insights = rememberTaskInsights()
     val ins by insights.state.collectAsState()
     var reassigning by remember { mutableStateOf<TaskDto?>(null) }
-    val canWrite = container?.humanAgentId != null &&
-        agents.firstOrNull { it.id == container.humanAgentId }?.memberRole != "viewer"
+    val canWrite = container?.humanAgentId != null && !LocalAccess.current.readsOnly
     LaunchedEffect(ins.notice) {
         if (ins.notice != null) { kotlinx.coroutines.delay(4_000); insights.clearNotice() }
     }

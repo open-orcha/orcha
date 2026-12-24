@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns task detail presentation and its approval and close entry points. */
 
+import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.inQa
 import io.openorcha.mobile.domain.needsVerify
 import io.openorcha.mobile.domain.qaStoppedReason
@@ -55,6 +56,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import io.openorcha.mobile.domain.TaskInsightsUx
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.rememberTaskInsights
 import io.openorcha.mobile.ui.rememberTaskDeliverables
 import io.openorcha.mobile.domain.DeliverablesUx
@@ -223,8 +225,9 @@ fun TaskDetailScreen(
         if (task != null && container != null) deliverables.upload(container, task.id, name, mime, read)
     }
     val afterChange: () -> Unit = { sheet = null; onTaskChanged?.invoke() ?: onRefresh() }
-    val actingHuman = agents.firstOrNull { it.id == container?.humanAgentId }
-    val canAssignReviewer = container?.humanAgentId != null && actingHuman?.memberRole != "viewer"
+    val access = LocalAccess.current
+    val hasHuman = container?.humanAgentId != null
+    val canAssignReviewer = hasHuman && !access.readsOnly && access.canManage(Grant.ASSIGN_REVIEWERS)
 
     Scaffold(
         containerColor = p.bg,
@@ -247,7 +250,7 @@ fun TaskDetailScreen(
                         )
                         if (task != null && closable) {
                             // Same rule as iOS and the server: no reassign while it awaits review.
-                            val canReassign = TaskInsightsUx.canReassign(task.isRoot, task.status)
+                            val canReassign = access.canWrite && TaskInsightsUx.canReassign(task.isRoot, task.status)
                             DropdownMenuItem(
                                 enabled = canReassign,
                                 text = { Text("Reassign…", style = ltype(LType.Body), color = if (canReassign) p.text else p.faint) },
@@ -255,8 +258,11 @@ fun TaskDetailScreen(
                             )
                         }
                         if (task != null && !task.isRoot) {
+                            // A routine needs "manage agents", as on the Routines screen (iOS: off, not hidden).
+                            val canRepeat = access.canManage(Grant.MANAGE_AGENTS)
                             DropdownMenuItem(
-                                text = { Text("Make recurring…", style = ltype(LType.Body), color = p.text) },
+                                enabled = canRepeat,
+                                text = { Text("Make recurring…", style = ltype(LType.Body), color = if (canRepeat) p.text else p.faint) },
                                 onClick = { menuOpen = false; insights.clearError(); sheet = InsightSheetKind.Recurring },
                             )
                         }
@@ -388,7 +394,7 @@ fun TaskDetailScreen(
                             onDone = qaRes.value?.onDone,
                             controller = taskRun,
                             hasHuman = container.humanAgentId != null,
-                            memberRole = actingHuman?.memberRole,
+                            memberRole = access.actingRole,
                             onAutonomySaved = {
                                 onTaskChanged?.invoke() ?: onRefresh()
                                 // Autonomy changes Send to QA on the server: read it again.
@@ -452,7 +458,7 @@ fun TaskDetailScreen(
                 item(key = "deliverables") {
                     TaskDeliverablesSection(
                         state = dlv,
-                        canAttach = DeliverablesUx.canAttach(task, container?.humanAgentId != null && actingHuman?.memberRole != "viewer"),
+                        canAttach = DeliverablesUx.canAttach(task, hasHuman && !access.readsOnly),
                         onAttach = attachDeliverable,
                         onOpen = { openDeliverable = it },
                     )
@@ -710,6 +716,7 @@ private fun VerificationCard(
     proof: @Composable () -> Unit = {},
 ) {
     val p = Orcha.palette
+    val canWrite = LocalAccess.current.canWrite
     LCard(padding = LSpace.l) {
         Column(verticalArrangement = Arrangement.spacedBy(LSpace.m)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
@@ -735,8 +742,8 @@ private fun VerificationCard(
                 modifier = Modifier.clickable(onClick = onReview).heightIn(min = 48.dp).padding(vertical = 14.dp),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
-                LButton("Reject…", onReject, kind = LButtonKind.Secondary, enabled = !busy)
-                LButton("Accept", onAccept, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = !busy)
+                LButton("Reject…", onReject, kind = LButtonKind.Secondary, enabled = canWrite && !busy)
+                LButton("Accept", onAccept, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = canWrite && !busy)
             }
         }
     }
@@ -1098,6 +1105,12 @@ internal fun TaskCommentComposer(
     val canSend = draft.isNotBlank() && !busy && onSend != null
     Column(Modifier.fillMaxWidth().background(p.surface).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         LDivider()
+        val denial = LocalAccess.current.writeDenialReason
+        if (denial != null) {
+            // A viewer or a non-member reads why there is no comment box (iOS composer).
+            Text(denial, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.fillMaxWidth().padding(LSpace.m))
+            return@Column
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = LSpace.m, vertical = LSpace.xs),
             verticalAlignment = Alignment.Bottom,

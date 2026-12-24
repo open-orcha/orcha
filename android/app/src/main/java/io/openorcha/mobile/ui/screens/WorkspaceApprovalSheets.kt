@@ -1,6 +1,7 @@
 package io.openorcha.mobile.ui.screens
 
 import io.openorcha.mobile.domain.qaStoppedReason
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,12 @@ private fun SheetCaption(text: String) {
     Text(text, style = ltype(LType.Meta), color = Orcha.palette.faint, modifier = Modifier.semantics { heading() })
 }
 
+/** Why a viewer or a non-member cannot decide or create here; nothing for everyone else (iOS info banner). */
+@Composable
+internal fun WriteDenialNote() {
+    LocalAccess.current.writeDenialReason?.let { Banner(BannerKind.Info, it) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanApprovalSheet(
@@ -74,6 +81,7 @@ fun PlanApprovalSheet(
     val p = Orcha.palette
     var rejecting by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
+    val canWrite = LocalAccess.current.canWrite
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberSubmitSheetState(busy),
@@ -96,6 +104,7 @@ fun PlanApprovalSheet(
             LCard {
                 MarkdownText(task.planMessage?.body ?: "No plan text found on the thread.")
             }
+            WriteDenialNote()
             if (rejecting) {
                 OrchaField(
                     reason, { reason = it }, label = "What should change?", minLines = 3,
@@ -103,12 +112,12 @@ fun PlanApprovalSheet(
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
                     LButton("Cancel", { rejecting = false }, kind = LButtonKind.Ghost, enabled = !busy)
-                    LButton("Send back with changes", { onDecide(false, reason.trim()) }, kind = LButtonKind.Danger, enabled = reason.isNotBlank() && !busy)
+                    LButton("Send back with changes", { onDecide(false, reason.trim()) }, kind = LButtonKind.Danger, enabled = canWrite && reason.isNotBlank() && !busy)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
-                    LButton("Request changes…", { rejecting = true }, kind = LButtonKind.Secondary, enabled = !busy)
-                    LButton("Approve plan", { onDecide(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = !busy)
+                    LButton("Request changes…", { rejecting = true }, kind = LButtonKind.Secondary, enabled = canWrite && !busy)
+                    LButton("Approve plan", { onDecide(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = canWrite && !busy)
                 }
             }
             SheetError(error)
@@ -130,6 +139,7 @@ fun VerifySheet(
     val p = Orcha.palette
     var rejecting by remember { mutableStateOf(startRejecting) }
     var feedback by remember { mutableStateOf("") }
+    val canWrite = LocalAccess.current.canWrite
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberSubmitSheetState(busy),
@@ -158,16 +168,17 @@ fun VerifySheet(
                 SheetCaption("Claimed result")
                 LCard { MarkdownText(it) }
             }
+            WriteDenialNote()
             if (rejecting) {
                 OrchaField(feedback, { feedback = it }, label = "What's missing?", minLines = 3, supporting = "Returns the task to in progress — required.")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
                     LButton("Cancel", { rejecting = false }, kind = LButtonKind.Ghost, enabled = !busy)
-                    LButton("Send back", { onVerify(false, feedback.trim()) }, kind = LButtonKind.Danger, enabled = feedback.isNotBlank() && !busy)
+                    LButton("Send back", { onVerify(false, feedback.trim()) }, kind = LButtonKind.Danger, enabled = canWrite && feedback.isNotBlank() && !busy)
                 }
             } else {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
-                    LButton("Reject…", { rejecting = true }, kind = LButtonKind.Secondary, enabled = !busy)
-                    LButton("Accept", { onVerify(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = !busy)
+                    LButton("Reject…", { rejecting = true }, kind = LButtonKind.Secondary, enabled = canWrite && !busy)
+                    LButton("Accept", { onVerify(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = canWrite && !busy)
                 }
             }
             SheetError(error)
