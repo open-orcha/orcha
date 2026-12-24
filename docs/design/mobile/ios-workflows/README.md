@@ -263,6 +263,10 @@ Behaviour and wording are the same. These are the places where the iPhone looks 
 | 29 | Cards and strip rows | Surface fill, no border | The 1 px border of the iPhone card | iPhone card that exists |
 | 30 | Notice after Accept objective and Accept goal (row 375) | Snackbar | A line at the top of the Finish checklist sheet | The sheet covers the page, so a pill over the tab bar is not visible |
 | 31 | A button, link or tag that is off | The label is drawn at 45% (`ui/components/Linear.kt:353-360`) | Button: muted label on a second-level fill with a dashed border. Link: the same link in grey. Goal state tag: the neutral tag, without its warn colour. The text stays at 4.5:1 or more | A label at 45% is under 4.5:1 |
+| 32 | Moving the route graph | The panel can become empty | One task box always stays in view | A person cannot lose the graph |
+| 33 | Lost-worker time | The clock time of the server text, which is UTC, with no mark (`WorkflowDetailScreen.kt`, `shortTime`) | The time of the phone | The Android time is a fault (GitHub issue 512) |
+| 34 | Withdrawn task row | Drawn at 55% (`WorkflowDetailScreen.kt`, `alpha`) | Not dimmed; the words "Withdrawn by" say it | Text at 55% is hard to read |
+| 35 | Length of a task title in a row | 2 lines at every text size | 2 lines; no limit at the accessibility text sizes | The title is the name of the row |
 
 ## 7. Faults that both apps have today
 
