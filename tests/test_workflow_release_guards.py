@@ -305,10 +305,40 @@ async def test_only_the_steps_person_or_the_workflow_owner_settles_a_watch(clien
     await p.call("POST", f"{url}/resolve", {"state": "live"}, headers=as_theirs)
 
 
+# ---- copies ------------------------------------------------------------------------------
+
+
 GATE = {"client_key": "go", "title": "Go or no-go", "definition_of_done": "Decided",
         "outcomes": [{"name": "go", "kind": "success"}, {"name": "no_go", "kind": "failure"}],
         "routes": [{"outcome": "go", "destination": "next"}, {"outcome": "no_go", "destination": "stop"}],
         "step": {"kind": "gate"}}
+
+
+@pytest.mark.asyncio
+async def test_run_again_keeps_the_gate_and_the_step_it_guards(client):
+    p = Project(client)
+    body = {"title": "Ship", "goal": "Ship", "idempotency_key": uid(), "semantics_version": 2, "tasks": [
+        GATE, {"client_key": "ship", "title": "Ship it", "definition_of_done": "Shipped", "assignee_id": p.rel,
+               "depends_on": ["go"], "step": {"kind": "agent", "irreversible": True}}]}
+    w = await p.call("POST", f"/api/containers/{p.cid}/workflows", body, 201)
+    run("UPDATE workflows SET status='completed' WHERE id=%s", w["id"])
+    copy = await p.call("POST", f"/api/workflows/{w['id']}/run_again", mutation(w))
+    tasks = by_key(copy)
+    assert copy["id"] != w["id"] and tasks["go"]["step"]["kind"] == "gate" and tasks["ship"]["step"]["irreversible"]
+    started = await p.call("POST", f"/api/workflows/{copy['id']}/launch", mutation(copy))
+    ship = by_key(started)["ship"]
+    assert not ship["can_start"] and "gate_required" in {b["code"] for b in ship["blockers"]}
+
+
+@pytest.mark.asyncio
+async def test_a_release_runs_again_from_its_template_with_a_new_version(client):
+    p = Project(client)
+    w = await p.call("POST", f"/api/containers/{p.cid}/workflows/from-template", {
+        "key": "mobile_app_release", "params": {**PARAMS, "platforms": ["android"]}, "start": False,
+        "roles": {"engineer": p.eng, "release": p.rel, "qa": p.qa}, "idempotency_key": uid()})
+    run("UPDATE workflows SET status='completed' WHERE id=%s", w["id"])
+    out = await p.call("POST", f"/api/workflows/{w['id']}/run_again", mutation(w), 409)
+    assert out["detail"]["code"] == "run_again_from_template"
 
 
 # ---- Autonomy and Send to QA -----------------------------------------------------------------

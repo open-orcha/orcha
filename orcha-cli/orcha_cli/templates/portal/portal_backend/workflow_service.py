@@ -1950,7 +1950,8 @@ class WorkflowService:
                 routing.save_block(self.cur, tid, spec["block"])
             if spec.get("step"):
                 workflow_steps.save_step(
-                    self.cur, tid, {**spec["step"], "key": spec["client_key"]}
+                    # A copy keeps the template's key: the proof pack and Run again look for it.
+                    self.cur, tid, {**spec["step"], "key": spec["step"].get("key") or spec["client_key"]}
                 )
             if spec.get("assignee_id"):
                 self.assign(self.task(w["id"], tid), spec["assignee_id"])

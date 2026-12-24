@@ -1,6 +1,7 @@
 """Copy only the setup of a completed workflow into the ordinary creation path."""
 
 from portal_backend import workflow_routing as routing
+from portal_backend import workflow_steps
 from portal_backend.workflow_graph import conflict
 
 
@@ -8,6 +9,11 @@ def completed_setup(svc, source, person):
     # Completed rows retain the final setup. Definition snapshots omit descriptions,
     # objectives and limits, and older workflows have no snapshot at all.
     wid, cid = source["id"], source["container_id"]
+    template = workflow_steps.template_of(source)
+    if template and not source.get("dry_run") and {"version", "build"} & set(template.get("params") or {}):
+        # A plain copy would ship, and watch, the version that already went out.
+        conflict("run_again_from_template", "This is a release. Open it on the Workflows page in the web portal "
+                 "and choose Run again there, so that it gets its next version and build.")
     tasks = svc.rows(
         "SELECT * FROM tasks WHERE workflow_id=%s ORDER BY priority,created_at,id", (wid,)
     )
@@ -59,6 +65,7 @@ def completed_setup(svc, source, person):
             "priority": t["priority"], "assignee_id": kept[-1] if kept else None,
             "depends_on": deps[t["id"]], "outcomes": outcomes.get(t["id"], []),
             "routes": routes.get(t["id"], []), "qa": routing.qa_spec(t), "block": routing.block_of(t),
+            "step": workflow_steps.spec_of(t),
         })
         # Enabling autonomy is reserved to the project owner, including on a copy.
         if t["autonomy"] == "on":
@@ -81,6 +88,7 @@ def completed_setup(svc, source, person):
     draft = {
         "title": source["title"][:188] + " (run again)", "goal": source["goal"],
         "execution_mode": source["execution_mode"], "semantics_version": source["semantics_version"],
+        "dry_run": bool(source.get("dry_run")), "template": template,
         "turn_allowance": source["turn_allowance"], "tasks": specs, "repeat_groups": copied_groups,
         "objectives": svc.rows("SELECT title,criteria FROM workflow_objectives WHERE workflow_id=%s ORDER BY id", (wid,)),
     }
