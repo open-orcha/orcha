@@ -25,6 +25,7 @@ import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.data.TurnDto
+import io.openorcha.mobile.domain.ConnectionErrorCopy
 import io.openorcha.mobile.domain.PairedPerson
 import io.openorcha.mobile.domain.Paging
 import io.openorcha.mobile.domain.RunFeed
@@ -85,43 +86,81 @@ fun renameContainer(id: String, name: String) {
     }
 }
 
-/** Flow 04: per-card reachability probe + glance counts, non-blocking per card. */
+/**
+ * The projects list opened or was refreshed: reads each server's project list again (projects made
+ * after the pairing appear here), then the per-card health. iOS `probeContainers` parity.
+ */
 fun probeContainers() {
-    val targets = _uiState.value.containers
-    targets.forEach { stored ->
+    discoverProjects()
+    _uiState.value.containers.forEach(::probeHealth)
+}
+
+/**
+ * One `GET /api/containers` for each address in use. A project that the phone does not have is saved
+ * with the address and sign-in of its server. Nothing is removed here: a server that does not answer,
+ * or a project that is no longer in the answer, stays until the person disconnects it.
+ */
+private fun discoverProjects() {
+    _uiState.value.containers.map { it.baseUrl }.distinct().forEach { address ->
         scope.launch {
-            _uiState.update { it.copy(containerHealth = it.containerHealth + (stored.id to (it.containerHealth[stored.id]?.copy(state = "probing") ?: ContainerHealth("probing")))) }
-            // issue 4: the home cards need counts only — fetch a slim snapshot window
-            // (server orders needs-attention rows first, so needsYou stays accurate)
-            // and read totals from task_total/request_total instead of row counts.
-            val health = runCatching { api.getSnapshot(stored.baseUrl, stored.id, taskLimit = PROBE_LIMIT, requestLimit = PROBE_LIMIT) }
-                .map { snap ->
-                    // iOS probeHealth parity: needs-you = undecided plans + tasks
-                    // awaiting verification + open requests routed to THIS human (or
-                    // unrouted) — not every open request on the box; tasks = the
-                    // server's open (non-terminal) total, never the capped row count.
-                    val plans = snap.tasks.count { it.needsPlanDecision }
-                    val verifs = snap.tasks.count { it.needsVerify }
-                    // A project that was never opened has no saved person yet: find them here too.
-                    val me = PairedPerson.withPerson(stored, snap, _uiState.value.containers).humanAgentId
-                    val reqs = snap.requests.count { it.status == "open" && (it.targetId == me || it.targetId == null) }
-                    ContainerHealth(
-                        "polling", snap.agents.size, snap.taskOpenTotal,
-                        needsYou = plans + verifs + reqs,
-                        githubRepo = snap.container.githubRepo,
-                        icon = snap.container.projectIcon,
-                    )
-                }
-                .getOrElse { err ->
-                    // An auth bounce is not "unreachable" — the box answered; the phone's
-                    // token is missing/stale. Rendered as its own chip + card copy.
-                    ContainerHealth(
-                        if (isAuthRequired(err)) "signin" else "unreachable",
-                        icon = _uiState.value.containerHealth[stored.id]?.icon, // keep the last known icon
-                    )
-                }
-            _uiState.update { it.copy(containerHealth = it.containerHealth + (stored.id to health)) }
+            val listed = runCatching { api.listContainers(address).containers }.getOrNull() ?: return@launch
+            // The person can disconnect this server, or connect it again, while the answer is out.
+            val paired = _uiState.value.containers
+            val server = paired.filter { address in it.addresses }
+            val sibling = server.firstOrNull() ?: return@launch
+            val added = listed.filter { dto -> paired.none { it.id == dto.id } }.map { dto ->
+                StoredContainer(
+                    id = dto.id,
+                    displayName = dto.name,
+                    baseUrl = sibling.baseUrl,
+                    lastOpenedAt = 0, // below the projects in use, and never the one the app starts in
+                    remoteBaseUrl = sibling.remoteBaseUrl,
+                    accessToken = server.firstNotNullOfOrNull { it.accessToken },
+                )
+            }
+            if (added.isEmpty()) return@launch
+            // A save puts its project above the others that were never opened: the last one goes first.
+            val containers = added.asReversed().map(::persistContainer).last()
+            _uiState.update { it.copy(containers = containers) }
+            added.forEach(::probeHealth)
         }
+    }
+}
+
+/** Flow 04: one card's reachability probe + glance counts. */
+private fun probeHealth(stored: StoredContainer) {
+    scope.launch {
+        _uiState.update { it.copy(containerHealth = it.containerHealth + (stored.id to (it.containerHealth[stored.id]?.copy(state = "probing") ?: ContainerHealth("probing")))) }
+        // issue 4: the home cards need counts only — fetch a slim snapshot window
+        // (server orders needs-attention rows first, so needsYou stays accurate)
+        // and read totals from task_total/request_total instead of row counts.
+        val health = runCatching { api.getSnapshot(stored.baseUrl, stored.id, taskLimit = PROBE_LIMIT, requestLimit = PROBE_LIMIT) }
+            .map { snap ->
+                // iOS probeHealth parity: needs-you = undecided plans + tasks
+                // awaiting verification + open requests routed to THIS human (or
+                // unrouted) — not every open request on the box; tasks = the
+                // server's open (non-terminal) total, never the capped row count.
+                val plans = snap.tasks.count { it.needsPlanDecision }
+                val verifs = snap.tasks.count { it.needsVerify }
+                // A project that was never opened has no saved person yet: find them here too.
+                val me = PairedPerson.withPerson(stored, snap, _uiState.value.containers).humanAgentId
+                val reqs = snap.requests.count { it.status == "open" && (it.targetId == me || it.targetId == null) }
+                ContainerHealth(
+                    "polling", snap.agents.size, snap.taskOpenTotal,
+                    needsYou = plans + verifs + reqs,
+                    githubRepo = snap.container.githubRepo,
+                    icon = snap.container.projectIcon,
+                )
+            }
+            .getOrElse { err ->
+                // An auth bounce is not "unreachable" — the box answered; the phone's
+                // token is missing/stale. Rendered as its own chip + card copy.
+                ContainerHealth(
+                    if (isAuthRequired(err)) "signin" else "unreachable",
+                    icon = _uiState.value.containerHealth[stored.id]?.icon, // keep the last known icon
+                )
+            }
+        _uiState.update { it.copy(containerHealth = it.containerHealth + (stored.id to health)) }
     }
 }
 
@@ -136,11 +175,11 @@ fun backToTaskDetail() {
 }
 
 fun showAddContainer() {
-    _uiState.update { it.copy(route = AppRoute.AddContainer, error = null) }
+    _uiState.update { it.copy(route = AppRoute.AddContainer, error = null, connectFailure = null) }
 }
 
 fun showScanner() {
-    _uiState.update { it.copy(route = AppRoute.Scanner, error = null) }
+    _uiState.update { it.copy(route = AppRoute.Scanner, error = null, connectFailure = null) }
 }
 
 /**
@@ -202,6 +241,17 @@ fun connectManual(rawBaseUrl: String, accessToken: String? = null) {
     scope.launch { connectWithToken(rawBaseUrl, accessToken) }
 }
 
+/** "Try again" on the can't-reach checklist. */
+fun retryConnect() {
+    val failure = _uiState.value.connectFailure ?: return
+    connectManual(failure.draft, failure.accessToken)
+}
+
+/** "Back" on the can't-reach checklist: the form again. */
+fun dismissConnectFailure() {
+    _uiState.update { it.copy(connectFailure = null) }
+}
+
 /**
  * Device-token auth (cloud unification): probe+pair [rawBaseUrl] with an explicit
  * bearer token (or none). One pairing stores EVERY project the token is good for
@@ -214,7 +264,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     val baseUrl = try {
         OrchaServerAddress.normalize(pairingBaseUrl(rawBaseUrl))
     } catch (err: IllegalArgumentException) {
-        _uiState.update { it.copy(error = err.message ?: friendlyConnectionError(), connectNeedsToken = false) }
+        _uiState.update { it.copy(error = err.message ?: friendlyConnectionError(), connectNeedsToken = false, connectFailure = null) }
         return false
     }
     // LAN↔remote failover pairing: an `orcha-pair` QR may carry a second address
@@ -229,7 +279,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
         } else {
             api.listContainers(baseUrl).containers
         }
-        if (listed.isEmpty()) error("No Embodent container was found at this address.")
+        require(listed.isNotEmpty()) { "No Embodent container was found at this address." }
         // The QR is a capability for ONE project (iOS `payload.containerId` parity):
         // select it as primary; manual entry has no id and takes the first. Taking
         // `first()` unconditionally made scanning a second project on the same box
@@ -262,7 +312,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             // One pairing stores EVERY project the portal lists (iOS `for dto in listed`
             // parity — "Every project on a paired Embodent appears here automatically"),
             // preserving local edits (rename, remote, resolved human) on re-pair.
-            // Primary upserts last so it sorts to the top of the containers list.
+            // Primary is opened now, so it sorts to the top of the containers list.
             val existingById = _uiState.value.containers.associateBy { it.id }
             var containers = _uiState.value.containers
             fun project(dto: ContainerDto): StoredContainer {
@@ -274,8 +324,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                     baseUrl = baseUrl,
                     humanAgentId = prev?.humanAgentId,
                     humanAlias = prev?.humanAlias,
-                    lastOpenedAt = if (isPrimary) System.currentTimeMillis()
-                        else prev?.lastOpenedAt ?: System.currentTimeMillis(),
+                    lastOpenedAt = if (isPrimary) System.currentTimeMillis() else prev?.lastOpenedAt ?: 0,
                     remoteBaseUrl = remoteUrl ?: prev?.remoteBaseUrl,
                     accessToken = trimmedToken ?: prev?.accessToken,
                     personSource = prev?.personSource,
@@ -292,7 +341,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             val name = primaryStored.humanAlias.takeIf {
                 primaryStored.personSource == PersonSource.Confirmed || primaryStored.personSource == PersonSource.NameMatch
             }
-            for (stored in others) {
+            for (stored in others.asReversed()) {
                 containers = persistContainer(
                     corrected[stored.id]
                         ?: if (stored.humanAgentId == null && stored.humanAlias == null) stored.copy(humanAlias = name) else stored,
@@ -308,6 +357,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                     connecting = false,
                     connectNeedsToken = false,
                     connectDraft = null,
+                    connectFailure = null,
                     selectedTab = WorkspaceTab.Home,
                 )
             }
@@ -323,6 +373,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                         connecting = false,
                         connectNeedsToken = true,
                         connectDraft = rawBaseUrl,
+                        connectFailure = null,
                         error = if (trimmedToken == null) {
                             "This Embodent is protected — sign in with GitHub or enter its access token to connect."
                         } else {
@@ -332,7 +383,15 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                 }
             } else {
                 android.util.Log.w("OrchaApp", "connect failed", err)
-                _uiState.update { it.copy(connecting = false, error = friendlyConnectionError(err)) }
+                val reason = ConnectionErrorCopy.knownReason(err)
+                _uiState.update {
+                    it.copy(
+                        connecting = false,
+                        error = reason ?: friendlyConnectionError(),
+                        connectFailure = if (reason != null) null
+                            else ConnectFailure(pairingBaseUrl(rawBaseUrl), rawBaseUrl, trimmedToken),
+                    )
+                }
             }
             false
         },

@@ -11,18 +11,24 @@ package io.openorcha.mobile.domain
  */
 object ConnectionErrorCopy {
 
-    fun friendly(err: Throwable?): String {
-        if (err is IllegalArgumentException && !err.message.isNullOrBlank()) {
-            return err.message.orEmpty()
-        }
+    /**
+     * The reason of a failed connect, when the app knows it: a code or address it can't use, or a
+     * reply it can't read. Null for every other failure: then Embodent didn't answer at the address,
+     * and the connect screen shows its checklist.
+     */
+    fun knownReason(err: Throwable?): String? {
         // A data-shape mismatch (the phone reached Orcha but couldn't read part of the
         // reply) must NOT be dressed up as a "reach" failure — that sends the user
         // chasing their network (or, for a cloud address, nothing at all) for an
-        // app-side problem. Keep the word "reach" out of this copy so the connect
-        // screen shows a plain banner, not the unreachable checklist.
+        // app-side problem.
         if (isDataShapeError(err)) {
             return "This app version couldn't read part of Embodent's reply. Your Embodent and network are fine — update the app to the latest version."
         }
+        return (err as? IllegalArgumentException)?.message?.takeIf { it.isNotBlank() }
+    }
+
+    fun friendly(err: Throwable?): String {
+        knownReason(err)?.let { return it }
         val message = err?.message.orEmpty()
         return when {
             message.contains("403") -> "This action is not allowed for the paired human."

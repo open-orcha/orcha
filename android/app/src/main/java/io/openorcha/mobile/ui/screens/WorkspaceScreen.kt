@@ -3,7 +3,10 @@ package io.openorcha.mobile.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -150,14 +153,15 @@ fun WorkspaceScreen(
             snapshot == null -> StateLayout(
                 title = "Can't reach this project",
                 sub = "${selected?.baseUrl ?: "The container"} didn't answer. Your work is safe — the phone just can't see it right now.",
-                modifier = Modifier.padding(padding),
+                // Large text makes this taller than the screen.
+                modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
                 danger = true,
                 glyph = { Icon(OrchaIcons.WifiOff, null, tint = Orcha.palette.danger) },
             ) {
                 io.openorcha.mobile.ui.components.LCard {
                     Text("1  Are you online? The portal needs an internet connection.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
                     Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
-                    Text("3  Access token rotated? Update it in Settings → Containers.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
+                    Text("3  Access token rotated? Update it in Settings → Devices and pairing.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
                 }
                 io.openorcha.mobile.ui.components.LButton("Try again", onRefresh)
             }

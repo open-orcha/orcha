@@ -53,8 +53,9 @@ object PairedPerson {
 
     /** The other projects of [stored]'s server. */
     fun onSameServer(stored: StoredContainer, paired: List<StoredContainer>): List<StoredContainer> {
-        val here = addresses(stored)
-        return paired.filter { it.id != stored.id && addresses(it).any(here::contains) }
+        // A project that moved to its second address still belongs to the same server.
+        val here = stored.addresses
+        return paired.filter { it.id != stored.id && it.addresses.any(here::contains) }
     }
 
     /** The names this phone uses in the server's other projects: the confirmed ones, else what is saved. */
@@ -66,10 +67,6 @@ object PairedPerson {
 
     private fun names(stored: StoredContainer, paired: List<StoredContainer>, counts: (PersonSource?) -> Boolean): Set<String> =
         onSameServer(stored, paired).filter { counts(it.personSource) }.mapNotNull { it.humanAlias }.toSet()
-
-    // A project that moved to its second address still belongs to the same server.
-    private fun addresses(stored: StoredContainer): Set<String> =
-        setOfNotNull(stored.baseUrl, stored.remoteBaseUrl?.takeIf { it.isNotBlank() })
 
     /**
      * A saved person that can be wrong: older apps saved the FIRST human of a project with several

@@ -124,6 +124,25 @@ class SafeSavesContainerActionsTest {
         assertEquals("tok-2", BearerTokens.token("http://10.0.2.2:19000"))
     }
 
+    /** One project went to the remote address, the others did not: it is still one server. */
+    @Test
+    fun forgetContainerRemovesTheServersProjectsOnBothAddresses() = runTest {
+        val alpha = stored("alpha", "http://ts:8001", remote = "http://lan:8001")
+        val beta = stored("beta", "http://lan:8001")
+        val delta = stored("delta", "http://ts:8001")
+        val other = stored("gamma", "http://other:8001", remote = " ")
+        val blank = stored("epsilon", "http://third:8001", remote = " ")
+        for (id in listOf("alpha", "beta", "delta")) {
+            val vm = FakeNavActions(
+                this,
+                OrchaUiState(route = AppRoute.Settings, containers = listOf(beta, alpha, delta, other, blank), selectedContainer = delta),
+            )
+            vm.forgetContainer(id)
+            assertEquals(listOf("gamma", "epsilon"), vm._uiState.value.containers.map { it.id }, "disconnected $id")
+            assertNull(vm._uiState.value.selectedContainer)
+        }
+    }
+
     @Test
     fun forgetSelectedContainerFromWorkspaceClearsSelectionStopsPollingAndReturnsHome() = runTest {
         val alpha = stored("alpha", "http://10.0.2.2:18491")

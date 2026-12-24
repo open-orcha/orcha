@@ -97,6 +97,9 @@ data class AgentExtras(
     val outboxAnswered: Int? = null,
 )
 
+/** A connect that got no answer at [address]. "Try again" sends the same [draft] (typed address or scanned code) and token. */
+data class ConnectFailure(val address: String, val draft: String, val accessToken: String?)
+
 data class OrchaUiState(
     val route: AppRoute = AppRoute.Containers,
     /** Where Settings was opened from, so Done/back returns there (workspace or projects). */
@@ -158,6 +161,8 @@ data class OrchaUiState(
     /** The raw address/QR payload whose probe needed a token, kept so the GitHub
      *  sign-in flow (or a manually pasted token) can retry the SAME draft. */
     val connectDraft: String? = null,
+    /** The last connect got no answer: the connect screen shows its checklist. Stays while "Try again" runs. */
+    val connectFailure: ConnectFailure? = null,
     /** The GitHub sign-in options sheet's state machine. */
     val deviceAuth: DeviceAuthFlow = DeviceAuthFlow(),
     // GitHub hub (Android parity of iOS AppModel+GitHubHub.swift)

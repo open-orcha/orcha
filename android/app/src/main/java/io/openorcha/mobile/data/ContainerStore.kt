@@ -12,6 +12,7 @@ data class StoredContainer(
     val baseUrl: String,
     val humanAgentId: String? = null,
     val humanAlias: String? = null,
+    /** 0 = never opened. The list and the project the app starts in follow this. */
     val lastOpenedAt: Long = System.currentTimeMillis(),
     /**
      * LAN↔remote failover (iOS `AppModel.swift` parity, e.g. a Tailscale address):
@@ -31,7 +32,10 @@ data class StoredContainer(
     val accessToken: String? = null,
     /** How [humanAgentId] was found. Null: by an older app, which could guess the first human of the project. */
     val personSource: PersonSource? = null,
-)
+) {
+    /** Both addresses of the server. After a failover, [remoteBaseUrl] is the first one. */
+    val addresses: Set<String> get() = setOfNotNull(baseUrl, remoteBaseUrl?.takeIf { it.isNotBlank() })
+}
 
 /** How the phone found the person it acts as in a project (`PairedPerson`). */
 @Serializable
@@ -57,18 +61,17 @@ class ContainerStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    fun save(containers: List<StoredContainer>) {
+    /** Returns the projects in the saved order: the last opened one first. */
+    fun save(containers: List<StoredContainer>): List<StoredContainer> {
         val ordered = containers.distinctBy { it.id }.sortedByDescending { it.lastOpenedAt }
         prefs.edit()
             .putString(KEY, json.encodeToString(ListSerializer(StoredContainer.serializer()), ordered))
             .apply()
+        return ordered
     }
 
-    fun upsert(container: StoredContainer): List<StoredContainer> {
-        val next = listOf(container) + load().filterNot { it.id == container.id }
-        save(next)
-        return next
-    }
+    fun upsert(container: StoredContainer): List<StoredContainer> =
+        save(listOf(container) + load().filterNot { it.id == container.id })
 
     fun remove(id: String): List<StoredContainer> {
         val next = load().filterNot { it.id == id }
@@ -78,7 +81,7 @@ class ContainerStore(context: Context) {
 
     /**
      * Cloud multi-project: disconnecting a project removes its whole server connection —
-     * every project sharing the same base URL (matching iOS `ContainerStore.removeConnection(of:)`).
+     * every project of that server (matching iOS `ContainerStore.removeConnection(of:)`).
      */
     fun removeConnection(id: String): List<StoredContainer> {
         val next = removeConnectionFrom(load(), id)
@@ -154,10 +157,19 @@ class ContainerStore(context: Context) {
         private const val ALERTS_KEY = "needs_you_alerts"
         private const val SEEN_ALERTS_KEY = "seen_alerts"
 
-        /** Pure removal rule for [removeConnection]: drops every project sharing [id]'s base URL. */
+        /**
+         * Pure removal rule for [removeConnection]: drops every project of [id]'s server. After a
+         * failover one project can use the remote address and another the local one. A project that
+         * stays would bring the whole server back at the next read of its project list.
+         */
         internal fun removeConnectionFrom(all: List<StoredContainer>, id: String): List<StoredContainer> {
-            val base = all.firstOrNull { it.id == id }?.baseUrl ?: return all
-            return all.filterNot { it.baseUrl == base }
+            var gone = all.filter { it.id == id }
+            while (true) {
+                val addresses = gone.flatMap { it.addresses }.toSet()
+                val next = all.filter { it.id == id || it.addresses.any(addresses::contains) }
+                if (next.size == gone.size) return all - next.toSet()
+                gone = next
+            }
         }
     }
 }

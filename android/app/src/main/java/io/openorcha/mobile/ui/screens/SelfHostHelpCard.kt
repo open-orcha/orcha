@@ -40,7 +40,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.openorcha.mobile.ui.components.BrandMark
 import io.openorcha.mobile.ui.components.LCard
 import io.openorcha.mobile.ui.components.LSpace
@@ -168,7 +170,9 @@ internal fun PairingDisclosure(title: String, icon: ImageVector, expanded: Boole
 internal fun NumberedLine(n: Int, text: String) {
     val p = Orcha.palette
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Box(Modifier.size(18.dp).background(p.surface2, CircleShape).border(1.dp, p.border, CircleShape), contentAlignment = Alignment.Center) {
+        // The circle grows with the text, or large text cuts the number.
+        val circle = with(LocalDensity.current) { 18.sp.toDp() }
+        Box(Modifier.size(circle).background(p.surface2, CircleShape).border(1.dp, p.border, CircleShape), contentAlignment = Alignment.Center) {
             Text("$n", style = ltype(LType.Micro), color = p.text2)
         }
         Text(text, style = ltype(LType.Meta), color = p.text2, modifier = Modifier.weight(1f))
