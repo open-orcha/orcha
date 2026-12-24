@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -70,7 +69,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -117,6 +115,7 @@ import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LType
+import io.openorcha.mobile.ui.components.MessageField
 import io.openorcha.mobile.ui.components.MarkdownText
 import io.openorcha.mobile.ui.components.linkedInlineMarkdown
 import io.openorcha.mobile.ui.components.lPrimaryFill
@@ -1133,14 +1132,7 @@ internal fun TaskCommentComposer(
                     Text(placeholder, style = ltype(LType.Body), color = p.faint)
                 } else {
                     if (draft.isEmpty()) Text(placeholder, style = ltype(LType.Body), color = p.faint)
-                    BasicTextField(
-                        value = draft,
-                        onValueChange = setDraft,
-                        textStyle = ltype(LType.Body).copy(color = p.text),
-                        cursorBrush = SolidColor(p.accent),
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Comment to ${assignee ?: "the thread"}" },
-                    )
+                    MessageField(draft, setDraft, label = "Comment to ${assignee ?: "the thread"}")
                 }
             }
             if (onSend != null) DictationMicButton(draft, setDraft)
