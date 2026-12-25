@@ -186,7 +186,7 @@ private struct DodList: View {
                     .foregroundStyle(tint(item.status))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.text).ltype(.body).foregroundStyle(p.text)
+                    ChatInlineText(text: item.text).ltype(.body).foregroundStyle(p.text)
                     Text(item.evidence ?? "\(EvidenceUx.dodStatusLabel(item.status)) — no machine evidence")
                         .ltype(.meta)
                         .foregroundStyle(p.text2)
@@ -199,7 +199,7 @@ private struct DodList: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(EvidenceUx.dodStatusLabel(item.status)): \(item.text). \(item.evidence ?? "")")
+            .accessibilityLabel("\(EvidenceUx.dodStatusLabel(item.status)): \(String(ChatMarkdown.inline(item.text).characters)). \(item.evidence ?? "")")
         }
     }
 

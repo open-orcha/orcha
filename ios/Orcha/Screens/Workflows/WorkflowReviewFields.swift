@@ -145,11 +145,12 @@ struct VerifyTaskSheet: View {
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
     let task: TaskDto
+    var late: ((String) -> Void)?
 
     var body: some View {
         Group {
             switch model.workflows.membership(of: task.id) {
-            case .none: VerifySheet(task: task)
+            case .none: VerifySheet(task: task, late: late)
             case .checking: waiting { WorkflowFormLine(WorkflowUx.checkingTask, .meta, p.muted) }
             case let .failed(message):
                 waiting { Banner(kind: .warn, text: WorkflowUx.checkFailed(message), action: "Try again") { Task { await check() } } }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Chat-scale markdown for agent-authored turn content (web `mdText` parity, the
 /// subset the portal renders: headings, bold/italic, inline code, fenced blocks,
-/// lists, links, horizontal rules, paragraphs).
+/// lists, tick boxes, pipe tables, links, horizontal rules, paragraphs).
 ///
 /// Approach — the most maintainable native split:
 ///   * BLOCK segmentation is a small custom pass (fenced code, headings, rules,
@@ -23,13 +23,33 @@ enum ChatMarkdown {
         case paragraph(String)
         case code(String)
         case listItem(depth: Int, marker: String, text: String)
+        case task(checked: Bool, depth: Int, text: String)
+        case table(Table)
         case rule
+    }
+
+    /// A pipe table. Each row has as many cells as the header.
+    struct Table: Equatable {
+        enum Align: Equatable { case leading, center, trailing }
+        var header: [String]
+        var aligns: [Align]
+        var rows: [[String]]
+
+        /// The longest text of each column as it is drawn, without the marks.
+        var longest: [Int] {
+            header.indices.map { c in
+                ([header] + rows).map { ChatMarkdown.inline($0[c]).characters.count }.max() ?? 0
+            }
+        }
     }
 
     // MARK: block segmentation
 
     private static let headingRe = /^ {0,3}(#{1,6})\s+(.+)$/
     private static let ruleRe = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/
+    /// The line under a table's header: `| --- | :---: | ---: |`, two columns or more.
+    private static let tableRuleRe = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/
+    private static let taskRe = /^(\s*)[-*+]\s+\[([ xX])\]\s+(\S.*)$/
     private static let listRe = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(\S.*)$/
 
     static func blocks(_ src: String) -> [Block] {
@@ -67,6 +87,22 @@ enum ChatMarkdown {
                 i += 1
                 continue
             }
+            if line.contains("|"), i + 1 < lines.count, lines[i + 1].wholeMatch(of: tableRuleRe) != nil {
+                flushParagraph()
+                let header = cells(line)
+                let rules = cells(lines[i + 1])
+                var rows: [[String]] = []
+                var j = i + 2
+                while j < lines.count, lines[j].contains("|") {
+                    let row = cells(lines[j])
+                    rows.append(header.indices.map { $0 < row.count ? row[$0] : "" })
+                    j += 1
+                }
+                let aligns = header.indices.map { $0 < rules.count ? align(rules[$0]) : .leading }
+                out.append(.table(Table(header: header, aligns: aligns, rows: rows)))
+                i = j
+                continue
+            }
             if let m = line.wholeMatch(of: headingRe) {
                 flushParagraph()
                 // h5/h6 clamp to chat-scale h4, matching the portal.
@@ -81,11 +117,16 @@ enum ChatMarkdown {
                 i += 1
                 continue
             }
+            if let m = line.wholeMatch(of: taskRe) {
+                flushParagraph()
+                out.append(.task(checked: m.2 != " ", depth: depth(m.1), text: String(m.3)))
+                i += 1
+                continue
+            }
             if let m = line.wholeMatch(of: listRe) {
                 flushParagraph()
-                let indent = m.1.replacingOccurrences(of: "\t", with: "  ").count
                 let marker = m.3.map { "\($0)." } ?? "•"
-                out.append(.listItem(depth: indent / 2, marker: marker, text: String(m.4)))
+                out.append(.listItem(depth: depth(m.1), marker: marker, text: String(m.4)))
                 i += 1
                 continue
             }
@@ -96,7 +137,37 @@ enum ChatMarkdown {
         return out
     }
 
+    /// Two spaces (or one tab) before the marker nest an item one step.
+    private static func depth(_ indent: Substring) -> Int {
+        indent.replacingOccurrences(of: "\t", with: "  ").count / 2
+    }
+
+    /// The cells of one table line; `\|` is a bar in the text.
+    private static func cells(_ line: String) -> [String] {
+        var row = line.replacingOccurrences(of: "\\|", with: "\u{0}").trimmingCharacters(in: .whitespaces)
+        if row.hasPrefix("|") { row.removeFirst() }
+        if row.hasSuffix("|") { row.removeLast() }
+        return row.components(separatedBy: "|").map {
+            $0.replacingOccurrences(of: "\u{0}", with: "|").trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    private static func align(_ rule: String) -> Table.Align {
+        guard rule.hasSuffix(":") else { return .leading }
+        return rule.hasPrefix(":") ? .center : .trailing
+    }
+
     // MARK: inline formatting
+
+    /// The plan preview of the task page's "Plan waiting for approval" card (Android parity,
+    /// `TaskScreens.kt` plan card): each line loses its leading heading marks, so "## Plan" reads
+    /// "Plan"; the result then goes through inline formatting like any other preview.
+    static func planPreview(_ body: String) -> String {
+        body.components(separatedBy: "\n").map { line in
+            let start = line.drop { $0.isWhitespace }
+            return String(start.drop { $0 == "#" }.drop { $0.isWhitespace })
+        }.joined(separator: "\n")
+    }
 
     /// Inline markdown (bold / italic / `code` / links) via Foundation's parser;
     /// a malformed span degrades to the plain text, never an error.

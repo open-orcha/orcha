@@ -15,8 +15,8 @@ struct TasksTabView: View {
     @State private var shown = TASKS_PAGE
     @State private var verifySheetTask: TaskDto?
     @State private var planSheetTask: TaskDto?
-    /// Why the answer to a plan was not saved, after its sheet was closed.
-    @State private var planError: String?
+    /// Why the answer to a plan or to finished work was not saved, after its sheet was closed.
+    @State private var answerError: String?
     @State private var reassignSheetTask: TaskDto?
 
     private static let TASKS_PAGE = 30
@@ -41,8 +41,8 @@ struct TasksTabView: View {
                 Button("Create task", systemImage: "plus") { showCreateTask = true }
             }
         }
-        .sheet(item: $verifySheetTask) { VerifyTaskSheet(task: $0) }
-        .sheet(item: $planSheetTask) { PlanApprovalSheet(task: $0, late: { planError = $0 }) }
+        .sheet(item: $verifySheetTask) { VerifyTaskSheet(task: $0, late: { answerError = $0 }) }
+        .sheet(item: $planSheetTask) { PlanApprovalSheet(task: $0, late: { answerError = $0 }) }
         .sheet(item: $reassignSheetTask) { ReassignTaskSheet(task: $0) }
     }
 
@@ -106,7 +106,7 @@ struct TasksTabView: View {
         return List {
             Group {
                 ConnectionBanners()
-                if let planError { Banner(kind: .danger, text: planError, action: "Dismiss") { self.planError = nil } }
+                if let answerError { Banner(kind: .danger, text: answerError, action: "Dismiss") { self.answerError = nil } }
                 WorkflowsPartPills()
                 LSearchField("Search tasks", text: $query)
                 LSegmented(options, selection: $scope)
@@ -184,6 +184,7 @@ struct TasksTabView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if task.waitsForVerification, model.access.canWrite {
                 Button("Verify", systemImage: "checkmark.circle") {
+                    answerError = nil
                     if !model.reviewInWorkflow(task) { verifySheetTask = task }
                 }
                     .tint(p.ok)
@@ -191,7 +192,7 @@ struct TasksTabView: View {
             if isPlanWaiting(task), model.access.canWrite {
                 Button("Review plan", systemImage: "doc.text.magnifyingglass") {
                     // The reason of an earlier try is not about the next answer.
-                    planError = nil
+                    answerError = nil
                     planSheetTask = task
                 }
                     .tint(p.accent)

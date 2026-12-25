@@ -466,53 +466,13 @@ private struct PlanWaitingCard: View {
                     }
                 }
                 ExpandableText(collapsedLines: 4) {
-                    Text(task.planMessage?.body ?? "")
+                    ChatInlineText(text: ChatMarkdown.planPreview(task.planMessage?.body ?? ""))
                         .ltype(.body)
                         .foregroundStyle(p.text2)
                 }
                 HStack {
                     Spacer()
                     LButton("Review plan", kind: .primary, size: .small, action: onReview)
-                }
-            }
-        }
-    }
-}
-
-/// "Done when" — the definition of done as green-check lines.
-private struct DoneWhenBlock: View {
-    @Environment(\.palette) private var p
-    let definitionOfDone: String?
-    var compact = false
-
-    private var lines: [String] {
-        (definitionOfDone ?? "")
-            .split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .map { $0.hasPrefix("- ") ? String($0.dropFirst(2)) : $0 }
-            .filter { !$0.isEmpty }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Done when")
-                .ltype(compact ? .micro : .meta)
-                .foregroundStyle(p.faint)
-                .accessibilityAddTraits(.isHeader)
-            if lines.isEmpty {
-                Text("No definition of done was provided.")
-                    .ltype(.body)
-                    .foregroundStyle(p.faint)
-            }
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: LSpace.s) {
-                    Image(systemName: "checkmark.circle")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(p.ok)
-                        .accessibilityHidden(true)
-                    Text(line)
-                        .ltype(.body)
-                        .foregroundStyle(p.text)
                 }
             }
         }
