@@ -14,6 +14,7 @@ struct SettingsScreen: View {
     @State private var showProjectIcon = false
     @State private var showConnectRepo = false
     @State private var addingServer = false
+    @State private var typingAddress = false
     @State private var newTasks = NewTasksModel()
     /// The result of a change under Devices and pairing, shown below the servers. It is kept
     /// here, not in `model.error`: the 30-second refresh clears that one.
@@ -89,7 +90,7 @@ struct SettingsScreen: View {
             .sheet(isPresented: $showConnectRepo) {
                 ConnectRepoSheet()
             }
-            .pairingFlow(scanning: $addingServer)
+            .pairingFlow(scanning: $addingServer, typing: $typingAddress)
             // A server added here opens its project: Settings goes, so that the project shows.
             .onChange(of: model.selectedContainer?.id) { _, opened in
                 if opened != nil { dismiss() }

@@ -36,7 +36,7 @@ struct ContainersHomeScreen: View {
         }
         .task { model.probeContainers() }
         .refreshable { model.probeContainers() }
-        .pairingFlow(scanning: $showScanner)
+        .pairingFlow(scanning: $showScanner, typing: $showManualEntry)
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
         }
