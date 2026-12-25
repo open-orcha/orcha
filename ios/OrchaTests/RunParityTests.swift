@@ -35,6 +35,8 @@ struct RunParityTests {
         """)
         #expect(c.files[0].origPath == "docs/winter-notes.md")
         #expect(c.files[1].origPath == nil)
+        #expect(c.files[0].binary == nil)
+        #expect(c.files[1].binary == true)
     }
 
     @Test func fileLineMatchesAndroid() {
@@ -54,6 +56,23 @@ struct RunParityTests {
         #expect(AgentChangesUx.binaryLabel("photos/garden.heif") == "Image")
         #expect(AgentChangesUx.binaryLabel("build/app.zip") == "Binary")
         #expect(AgentChangesUx.binaryLabel("Makefile") == "Binary")
+    }
+
+    // Code Reviewer, PR #536 round 1: the server sends no counts and no `binary` flag for a
+    // new file over 512 KB, a new symlink and each new file after the 200th
+    // (run_changes_routes.py:320-339). Android shows no word for them; only a flagged file
+    // says "Image" or "Binary".
+    @Test func onlyAFileTheServerMarksBinaryGetsTheWord() throws {
+        let c = try decode(RunChangesDto.self, """
+        {"available":true,"running":true,"source":"live",
+         "files":[{"path":"exports/export.csv","status":"??","additions":null,"deletions":null},
+                  {"path":"links/current","status":"??","additions":null,"deletions":null},
+                  {"path":"assets/leaf.png","status":"M","additions":null,"deletions":null,"binary":true},
+                  {"path":"build/app.zip","status":"A","additions":null,"deletions":null,"binary":true},
+                  {"path":"src/garden.py","status":"M","additions":3,"deletions":1}],
+         "summary":{"files":5,"additions":3,"deletions":1},"truncated":false,"version":"v1"}
+        """)
+        #expect(c.files.map(AgentChangesUx.countsWord) == [nil, nil, "Image", "Binary", nil])
     }
 
     // MARK: row 308 — an open diff follows the live run

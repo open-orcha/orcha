@@ -32,10 +32,16 @@ enum AgentChangesUx {
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The word in place of +/− counts for a file without line counts, as Android writes
-    /// it: "Image" for an image the app can preview, "Binary" for any other file.
+    /// The word for a binary file, as Android writes it: "Image" for an image the app can
+    /// preview, "Binary" for any other file.
     static func binaryLabel(_ path: String) -> String {
         isImage(path) ? "Image" : "Binary"
+    }
+
+    /// The word in place of +/− counts: only for a file the server marks `binary`, as on
+    /// Android (RunLiveChanges.kt:201). A file with no counts and no flag shows nothing.
+    static func countsWord(_ file: RunChangedFile) -> String? {
+        file.binary == true ? binaryLabel(file.path) : nil
     }
 
     /// Plain copy for an unavailable payload's reason.

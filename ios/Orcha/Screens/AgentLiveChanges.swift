@@ -156,8 +156,8 @@ private struct RunChangedFileRow: View {
     @ViewBuilder private var counts: some View {
         if let a = file.additions, let d = file.deletions {
             DiffCounts(adds: a, dels: d, compact: true)
-        } else {
-            Text(AgentChangesUx.binaryLabel(file.path)).ltype(.micro).foregroundStyle(p.faint)
+        } else if let word = AgentChangesUx.countsWord(file) {
+            Text(word).ltype(.micro).foregroundStyle(p.faint)
         }
     }
 }
