@@ -67,7 +67,9 @@ it("opens the task's page, and its autonomy switch saves", async () => {
   const toggle = () => screen.getByRole("switch", { name: "Task autonomy" });
   await waitFor(() => expect(toggle()).toBeEnabled());
   fireEvent.click(toggle());
-  fireEvent.click(screen.getByRole("button", { name: "Save ON" }));
+  const save = () => screen.getByRole("button", { name: "Save ON" });
+  await waitFor(() => expect(save()).toBeEnabled()); // locked while the page checks workflow membership
+  fireEvent.click(save());
   await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
   expect(writes).toEqual([{ url: "/api/tasks/past-cap/autonomy", body: { autonomy: "on", actor_agent_id: "h1" } }]);
 });
@@ -94,6 +96,19 @@ it("keeps an open task on screen when it leaves the loaded list", async () => {
   await waitFor(() => expect(reads).toContain("in-list"));
   expect(pane()?.querySelector(".td-title")?.textContent).toContain("In the list");
   expect(screen.queryByText("Task not found")).toBeNull();
+});
+
+it("keeps an open task on screen when it leaves the loaded list and the read by id fails", async () => {
+  open("in-list");
+  await waitFor(() => expect(pane()?.querySelector(".td-title")?.textContent).toContain("In the list"));
+  listStatus = 503;
+  outside = listed.map((t) => ({ ...t, title: "In the list, finished", status: "completed" }));
+  listed = [];
+  await waitFor(() => expect(reads.length).toBeGreaterThan(1)); // the first read has failed by now
+  expect(pane()?.querySelector(".td-title")?.textContent).toContain("In the list");
+  expect(screen.queryByText("Could not load this task")).toBeNull();
+  listStatus = 200;
+  await waitFor(() => expect(pane()?.querySelector(".td-title")?.textContent).toContain("In the list, finished"));
 });
 
 it("says not found only when the project has no such task", async () => {
