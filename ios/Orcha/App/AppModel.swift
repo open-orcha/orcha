@@ -74,6 +74,7 @@ final class AppModel {
         didSet {
             guard oldValue?.id != selectedContainer?.id else { return }
             taskPages.bind(selectedContainer?.id)
+            openCopies = [:]
             rebuildTabRows()
         }
     }
@@ -131,6 +132,10 @@ final class AppModel {
     /// The pages read past the snapshot's 1000 rows. They stay across polls and screens until
     /// the project changes or the person pulls to refresh.
     let taskPages = TaskPages()
+    /// The task pages that are open now, also under another page. A page that closes drops out by itself.
+    @ObservationIgnored private let openTasks = NSHashTable<OpenTask>.weakObjects()
+    /// The last known row of each open task: it can move past the snapshot's 1000 rows while its page is open.
+    private var openCopies: [String: TaskDto] = [:]
     private(set) var homeActive: [TaskDto] = []
     private(set) var homeActivity: [HomeActivityItem] = []
     private(set) var homeTally = ""
@@ -823,11 +828,31 @@ final class AppModel {
         tasksTabRows = TaskPaging.tabRows(tasksOrdered, extra)
     }
 
-    /// A task of the open project: a snapshot row, or a row read with "Load more" past the cap.
+    func opened(_ task: OpenTask) { openTasks.add(task) }
+
+    private var openTaskIds: Set<String> { Set(openTasks.allObjects.map(\.id)) }
+
+    /// Before the rows change: an open page keeps its task until the server sends the new row.
+    private func keepOpenTasks() {
+        let copies = openTaskIds.reduce(into: [:]) { $0[$1] = task($1) }
+        if copies != openCopies { openCopies = copies }
+    }
+
+    /// Changes one task past the snapshot rows in place: its "Load more" row and the copy of its open page.
+    func patchPagedTask(_ id: String, _ change: (inout TaskDto) -> Void) {
+        taskPages.patch(id, change)
+        if var copy = openCopies[id] {
+            change(&copy)
+            openCopies[id] = copy
+        }
+    }
+
+    /// A task of the open project: a snapshot row, a row read with "Load more" past the cap, or the kept
+    /// copy of an open task page.
     func task(_ id: String) -> TaskDto? {
         if let row = snapshot?.tasks.first(where: { $0.id == id }) { return row }
         guard taskPages.containerId == selectedContainer?.id else { return nil }
-        return taskPages.extra.first { $0.id == id }
+        return taskPages.extra.first { $0.id == id } ?? openCopies[id]
     }
 
     /// "Load more (N more)": the next page of tasks after the loaded rows.
@@ -839,6 +864,7 @@ final class AppModel {
     /// A person's pull to refresh on a workspace tab. It also drops the task pages read past the
     /// snapshot cap, back to the first 1000 rows, as on Android.
     func pullToRefresh() async {
+        keepOpenTasks()
         taskPages.reset()
         await refresh()
     }
@@ -872,6 +898,7 @@ final class AppModel {
                 selectedContainer = upgraded
             }
             if changed {
+                keepOpenTasks()
                 snapshot = snap
             } else if upgradedHuman {
                 snapshotDidChange()
@@ -895,8 +922,10 @@ final class AppModel {
             // person looks, or the catch-up card shows after 30 minutes on one screen.
             noteSeen(digest: appliedParts.digest, container: shown)
             if rereadPages {
-                await taskPages.reread(shown, snapshot: snapshot?.tasks ?? [])
+                let open = openTaskIds
+                let rows = await taskPages.reread(shown, snapshot: snapshot?.tasks ?? [], open: open)
                 guard selectedContainer?.id == sel.id else { return }
+                for row in rows where open.contains(row.id) && openCopies[row.id] != row { openCopies[row.id] = row }
             }
             // Collab v1: keep the acting identity fresh on the same cadence the
             // snapshot polls (role/grant changes propagate within a poll).
@@ -915,6 +944,7 @@ final class AppModel {
                 swapped.remoteBaseUrl = sel.baseUrl
                 containers = store.upsert(swapped)
                 selectedContainer = swapped
+                keepOpenTasks()
                 snapshot = snap
                 self.error = nil
                 toast = "Connected via \(remote)"

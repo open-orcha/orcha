@@ -495,3 +495,101 @@ struct TaskPagesAfterWriteTests {
         #expect(model.task("t1000") != nil)
     }
 }
+
+/// Request of CodeCleanupAgent on PR #546: a person accepts or closes a task on its open page. Finished tasks
+/// sort last, so in a project with more than 1000 tasks the task leaves the snapshot rows. No page was read.
+@MainActor
+struct OpenTaskPastTheCapTests {
+    /// 1250 tasks: 1000 snapshot rows, the rest on pages. `t5` is the last task after it is finished.
+    private final class Laptop: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _status = "needs_verification", _pagesDown = false
+        var status: String { get { lock.withLock { _status } } set { lock.withLock { _status = newValue } } }
+        var pagesDown: Bool { get { lock.withLock { _pagesDown } } set { lock.withLock { _pagesDown = newValue } } }
+
+        private var order: [Int] {
+            let others = (0..<1250).filter { $0 != 5 }
+            return status == "needs_verification" ? [5] + others : others + [5]
+        }
+        private func rows(_ ids: ArraySlice<Int>) -> String {
+            ids.map { #"{"id":"t\#($0)","title":"Task \#($0)","status":"\#($0 == 5 ? status : "completed")"}"# }.joined(separator: ",")
+        }
+
+        func answer(_ r: StubServer.Request) -> StubServer.Response {
+            if r.path.hasPrefix("/api/containers/A/tasks?") {
+                if pagesDown { return .init(status: 503, json: #"{"detail":"down"}"#) }
+                let offset = URLComponents(string: r.path)?.queryItems?.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
+                let end = min(offset + 100, 1250)
+                return .init(json: #"{"tasks":[\#(rows(order[min(offset, end)..<end]))],"total":1250,"has_more":\#(end < 1250)}"#)
+            }
+            if r.method == "POST", r.path == "/api/tasks/t5/verify" { status = "completed"; return .init(json: "{}") }
+            if r.method == "POST", r.path == "/api/tasks/t5/cancel" { status = "cancelled"; return .init(json: "{}") }
+            if r.path == "/api/containers/A" {
+                return .init(json: #"{"container":{"id":"A","name":"A","status":"active"},"agents":[],"requests":[],"tasks":[\#(rows(order[..<1000]))],"task_total":1250}"#)
+            }
+            return .init(status: 404, json: #"{"detail":"Not Found"}"#)
+        }
+    }
+
+    private static func open(_ laptop: Laptop) async throws -> (model: AppModel, server: StubServer, page: OpenTask) {
+        let server = try await StubServer { laptop.answer($0) }
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "open-task-\(UUID().uuidString)")!))
+        model.selectedContainer = StoredContainer(id: "A", displayName: "A", baseUrl: server.base, humanAgentId: "h1",
+                                                  humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        await model.refresh()
+        let page = OpenTask()
+        page.id = "t5"
+        model.opened(page)
+        #expect(model.task("t5")?.status == "needs_verification")
+        return (model, server, page)
+    }
+
+    private static func pageReads(_ server: StubServer) -> Int {
+        server.requests.filter { $0.path.hasPrefix("/api/containers/A/tasks?") }.count
+    }
+
+    @Test func anAcceptedTaskShowsItsNewRow() async throws {
+        let (model, server, page) = try await Self.open(Laptop())
+        #expect(await model.verifyTask("t5", approve: true, feedback: nil))
+        #expect(model.snapshot?.tasks.contains { $0.id == "t5" } == false)
+        #expect(model.task("t5")?.status == "completed")
+        // It was looked for up to the last page, and the Tasks tab keeps its 1000 rows.
+        #expect(Self.pageReads(server) == 3)
+        #expect(model.taskPages.extra.isEmpty && model.tasksTabRows.count == 1000)
+        withExtendedLifetime(page) {}
+    }
+
+    @Test func aFailedPageReadKeepsTheOldCopy() async throws {
+        let laptop = Laptop()
+        let (model, server, page) = try await Self.open(laptop)
+        laptop.pagesDown = true
+        #expect(await model.cancelTask("t5", reason: nil))
+        #expect(model.task("t5")?.status == "needs_verification")
+        // The next refresh finds it, and a pull does not lose it.
+        laptop.pagesDown = false
+        await model.pullToRefresh()
+        #expect(model.task("t5")?.status == "cancelled")
+        withExtendedLifetime((page, server)) {}
+    }
+
+    /// Someone else finished it: the 30-second poll reads no pages, and the open page keeps its task.
+    @Test func thePollKeepsTheOpenTask() async throws {
+        let laptop = Laptop()
+        let (model, server, page) = try await Self.open(laptop)
+        laptop.status = "completed"
+        await model.refresh(rereadPages: false)
+        #expect(model.task("t5")?.title == "Task 5")
+        #expect(Self.pageReads(server) == 0)
+        withExtendedLifetime(page) {}
+    }
+
+    @Test func aClosedPageIsNotLookedFor() async throws {
+        let laptop = Laptop()
+        var (model, server, page): (AppModel, StubServer, OpenTask?) = try await Self.open(laptop)
+        page = nil
+        _ = page
+        #expect(await model.verifyTask("t5", approve: true, feedback: nil))
+        #expect(Self.pageReads(server) == 0)
+        _ = (model, server)
+    }
+}
