@@ -253,6 +253,10 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     var humanHoldBy: String?
     var humanHoldReason: String?
     var currentEvidenceSetId: String?
+    /// "missing" when the files of the current result are gone.
+    var evidenceState: String?
+    /// A result from outside Orcha that waits for its review.
+    var outsideResultId: String?
     var acceptance: WorkflowAcceptanceDto?
     /// The step reports one of these outcomes when it ends.
     var outcomes: [Outcome] = []
@@ -297,6 +301,8 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         case humanHoldBy = "human_hold_by"
         case humanHoldReason = "human_hold_reason"
         case currentEvidenceSetId = "current_evidence_set_id"
+        case evidenceState = "evidence_state"
+        case outsideResultId = "outside_result_id"
         case displayState = "display_state"
         case assigneeIds = "assignee_ids"
         case dependsOn = "depends_on"
@@ -334,6 +340,8 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         humanHoldBy = try c.decodeIfPresent(String.self, forKey: .humanHoldBy)
         humanHoldReason = try c.decodeIfPresent(String.self, forKey: .humanHoldReason)
         currentEvidenceSetId = try c.decodeIfPresent(String.self, forKey: .currentEvidenceSetId)
+        evidenceState = try c.decodeIfPresent(String.self, forKey: .evidenceState)
+        outsideResultId = try c.decodeIfPresent(String.self, forKey: .outsideResultId)
         acceptance = try c.decodeIfPresent(WorkflowAcceptanceDto.self, forKey: .acceptance)
         outcomes = try c.value(.outcomes, or: [])
         definitionOfDone = try c.value(.definitionOfDone, or: "")
@@ -538,6 +546,7 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var revision = 0
     var goalRevision = 0
     var goalAcceptedRevision: Int?
+    var taskLimit = 0
     var roundLimit = 0
     var limitReached = false
     /// 2: the workflow has routes, repeat groups and a count of agent turns.
@@ -564,6 +573,7 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         case availableActions = "available_actions"
         case goalRevision = "goal_revision"
         case goalAcceptedRevision = "goal_accepted_revision"
+        case taskLimit = "task_limit"
         case roundLimit = "round_limit"
         case limitReached = "limit_reached"
         case semanticsVersion = "semantics_version"
@@ -598,6 +608,7 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         revision = try c.value(.revision, or: 0)
         goalRevision = try c.value(.goalRevision, or: 0)
         goalAcceptedRevision = try c.decodeIfPresent(Int.self, forKey: .goalAcceptedRevision)
+        taskLimit = try c.value(.taskLimit, or: 0)
         roundLimit = try c.value(.roundLimit, or: 0)
         limitReached = try c.value(.limitReached, or: false)
         semanticsVersion = try c.value(.semanticsVersion, or: 1)

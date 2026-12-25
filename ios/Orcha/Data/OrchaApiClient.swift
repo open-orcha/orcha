@@ -407,11 +407,11 @@ struct OrchaApiClient {
     /// (workflows): the status and the whole body come back. Only a sign-in wall throws here.
     /// A `json` body makes it a POST.
     func exchange(_ base: String, _ path: String, headers: [String: String],
-                  timeout: TimeInterval, json: Data? = nil) async throws -> (Data, Int) {
+                  timeout: TimeInterval, json: Data? = nil, method: String = "POST") async throws -> (Data, Int) {
         var request = try makeRequest(base, path)
         request.timeoutInterval = timeout
         if let json {
-            request.httpMethod = "POST"
+            request.httpMethod = method
             request.httpBody = json
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }

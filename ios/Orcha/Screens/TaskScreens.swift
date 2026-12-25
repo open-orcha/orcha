@@ -25,6 +25,7 @@ struct TaskDetailScreen: View {
     @State private var planSheetTask: TaskDto?
     @State private var reviewerPickerTask: TaskDto?
     @State private var reassignSheetTask: TaskDto?
+    @State private var showsMembership = false
     @State private var recurringSheetTask: TaskDto?
     @State private var acceptTick = 0
     @State private var page = TaskPageModel()
@@ -95,6 +96,9 @@ struct TaskDetailScreen: View {
                             .disabled(!model.access.canManage(Grant.manageAgents))
                     }
                     if inNoWorkflow {
+                        if task?.isRoot == false, model.workflows.links != nil {
+                            Button("Workflow membership…", systemImage: WorkflowUx.symbol) { showsMembership = true }
+                        }
                         Button("Close task…", systemImage: "xmark.circle", role: .destructive) { prepareClose() }
                             .disabled(!closable || loadingImpact)
                     }
@@ -120,6 +124,7 @@ struct TaskDetailScreen: View {
         .sheet(item: $rejectSheetTask) { VerifySheet(task: $0, startRejecting: true) }
         .sheet(item: $planSheetTask) { PlanApprovalSheet(task: $0) }
         .sheet(item: $reviewerPickerTask) { ReviewerPickerSheet(task: $0) }
+        .sheet(isPresented: $showsMembership) { WorkflowMembershipSheet(taskId: taskId) }
         .sheet(item: $reassignSheetTask) { ReassignTaskSheet(task: $0) }
         .sheet(item: $recurringSheetTask, onDismiss: { Task { await readRoutine() } }) { MakeRecurringSheet(task: $0) }
         .sensoryFeedback(.success, trigger: acceptTick)

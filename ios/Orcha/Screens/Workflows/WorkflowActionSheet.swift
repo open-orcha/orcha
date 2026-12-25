@@ -159,6 +159,18 @@ private struct WorkflowActionForm: View {
                     WorkflowAcceptanceFields(sheet: acceptance)
                 } else if let round = sheet as? WorkflowReviewRoundModel {
                     WorkflowReviewRoundFields(sheet: round)
+                } else if let settings = sheet as? WorkflowSettingsModel {
+                    WorkflowSettingsFields(sheet: settings)
+                } else if let objective = sheet as? WorkflowObjectiveModel {
+                    WorkflowObjectiveFields(sheet: objective)
+                } else if let transfer = sheet as? WorkflowTransferModel {
+                    WorkflowTransferFields(sheet: transfer)
+                } else if let move = sheet as? WorkflowMoveModel {
+                    WorkflowMoveFields(sheet: move)
+                } else if let add = sheet as? WorkflowAddTasksModel {
+                    WorkflowAddTasksFields(sheet: add)
+                } else if let existing = sheet as? WorkflowImportModel {
+                    WorkflowImportFields(sheet: existing)
                 } else if let label = sheet.reasonLabel {
                     WorkflowTextField(label: label, text: $sheet.reason)
                 }

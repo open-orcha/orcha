@@ -109,9 +109,21 @@ extension OrchaApiClient {
         return try await workflowCall(base, "/api/tasks/\(tid)/outcome/preview", actor: actor, json: choice)
     }
 
+    /// Up to five tasks that match, and the tasks of `selected`.
+    func workflowTaskSearch(_ base: String, _ cid: String, _ text: String, selected: [String], actor: String?) async throws -> WorkflowTaskSearchDto {
+        let picked = selected.map { "&" + query(["selected": $0]).dropFirst() }.joined()
+        return try await workflowGet(base, "/api/containers/\(cid)/workflow-task-search" + query(["query": text, "limit": "5"]) + picked, actor: actor)
+    }
+
+    /// What adding existing tasks would do. It saves nothing.
+    func workflowImportPreview(_ base: String, _ wid: String, _ tasks: [String], actor: String?) async throws -> WorkflowPreviewDto {
+        struct Ask: Encodable { let task_ids: [String] }
+        return try await workflowCall(base, "/api/workflows/\(wid)/import-preview", actor: actor, json: JSONEncoder().encode(Ask(task_ids: tasks)))
+    }
+
     /// Sends one change; the server answers with the whole workflow after it.
     func sendWorkflowWrite(_ base: String, _ write: WorkflowWrite, actor: String) async throws -> WorkflowDto {
-        try await workflowCall(base, write.path, actor: actor, json: write.body)
+        try await workflowCall(base, write.path, actor: actor, json: write.body, method: write.method)
     }
 
     /// What the server saved for a change that got no reply.
@@ -126,13 +138,13 @@ extension OrchaApiClient {
 
     /// Maps every failure to `WorkflowApiError`. A cancelled call stays a cancellation. A call with a
     /// body is a change: without a readable reply it is uncertain if the server saved it.
-    private func workflowCall<T: Decodable>(_ base: String, _ path: String, actor: String?, json: Data?) async throws -> T {
+    private func workflowCall<T: Decodable>(_ base: String, _ path: String, actor: String?, json: Data?, method: String = "POST") async throws -> T {
         let change = json != nil
         var headers: [String: String] = [:]
         if let actor, !actor.isEmpty { headers[Self.workflowActorHeader] = actor }
         let data: Data, status: Int
         do {
-            (data, status) = try await exchange(base, path, headers: headers, timeout: Self.workflowTimeout, json: json)
+            (data, status) = try await exchange(base, path, headers: headers, timeout: Self.workflowTimeout, json: json, method: method)
         } catch is OrchaAuthRequiredError {
             throw WorkflowApiError(message: WorkflowApiError.signIn, status: 401, code: "auth_required")
         } catch {

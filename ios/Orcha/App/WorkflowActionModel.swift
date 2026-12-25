@@ -151,7 +151,7 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
         switch action {
         case .start, .pause, .resume: "Reason (optional)"
         case .cancel: "Reason"
-        case .hide, .restore, .finish, .reviewRound: nil
+        default: nil
         }
     }
 
@@ -170,7 +170,7 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
             return released.isEmpty ? Self.fillIn : nil
         case .cancel: return hasReason ? nil : Self.fillIn
         // Finish: the check passes only when the server says that the workflow can finish.
-        case .pause, .resume, .hide, .restore, .finish, .reviewRound: return nil
+        default: return nil
         }
     }
 
@@ -178,13 +178,14 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
         switch action {
         case .hide: .init("Workflow hidden", restore: page.id)
         case .restore: .init("Workflow restored.")
-        case .start, .pause, .resume, .cancel, .finish, .reviewRound: super.notice
+        default: super.notice
         }
     }
 
     override func ask() async throws -> (problem: String?, revision: Int) {
         switch action {
-        case .pause, .resume, .reviewRound:
+        // The other actions have their own models (`WorkflowPageModel.choose`).
+        case .pause, .resume, .reviewRound, .addTasks, .importTasks, .move, .settings, .transferOwner:
             let fresh = try await page.readForCheck()
             return (serverReason, fresh.revision)
         case .finish:
