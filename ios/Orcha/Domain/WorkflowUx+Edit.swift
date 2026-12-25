@@ -58,6 +58,7 @@ extension WorkflowUx {
         var instructions = ""
         var assignee: String?
         var dependsOn: [String] = []
+        var type = StepType()
 
         var name: String { WorkflowUx.isBlank(title) ? "Untitled task" : title }
     }
@@ -87,6 +88,7 @@ extension WorkflowUx {
                 if !isDraft, !existing.contains(other) { return "\(name) refers to a task that is no longer in this draft." }
                 if isDraft, waits(drafts, other, for: task.id) { return "\(name): Would create a cycle" }
             }
+            if !task.type.isComplete { return "\(name) needs a status command or web address, and a state that finishes it." }
         }
         return nil
     }

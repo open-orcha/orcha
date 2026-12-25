@@ -150,13 +150,19 @@ struct WorkflowAddTasksFields: View {
     }
 
     private func card(_ draft: Binding<WorkflowUx.NewTaskDraft>, number: Int) -> some View {
-        let task = draft.wrappedValue, choices = sheet.choices(for: task)
+        let task = draft.wrappedValue, choices = sheet.choices(for: task), kind = task.type.kind
         return LCard {
             VStack(alignment: .leading, spacing: LSpace.m) {
-                WorkflowFormLine("Draft · Autonomy OFF", .micro, p.muted)
+                WorkflowFormLine(kind.hasNoAgent ? "Draft" : "Draft · Autonomy OFF", .micro, p.muted)
+                if sheet.hasStepTypes {
+                    WorkflowStepTypePicker(type: draft.type, name: "New task \(number)") { sheet.choose($0, qa: $1, for: task.id) }
+                }
                 WorkflowTextField(label: "New task \(number)", text: draft.title, lines: 1...6)
                 WorkflowTextField(label: "Done when", text: draft.doneWhen)
-                WorkflowAgentPicker(label: "Assignee", task: "New task \(number)", agents: agents, keep: "Keep the current assignment", chosen: draft.assignee)
+                if kind == .watch { WorkflowWatchFields(type: draft.type) }
+                if !kind.hasNoAgent {
+                    WorkflowAgentPicker(label: "Assignee", task: "New task \(number)", agents: agents, keep: kind == .qa ? "Your QA agent" : "Keep the current assignment", chosen: draft.assignee)
+                }
                 if !choices.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         WorkflowFieldLabel("Depends on")

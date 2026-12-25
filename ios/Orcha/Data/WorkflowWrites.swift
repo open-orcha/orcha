@@ -101,6 +101,10 @@ struct WorkflowWrite: Equatable, Sendable {
         var description: String?
         var priority: Int?
         var depends_on: [String]?
+        var outcomes: [WorkflowDraftBody.Outcome]?
+        var routes: [WorkflowDraftBody.Route]?
+        var step: WorkflowDraftBody.Kind?
+        var qa: WorkflowDraftBody.Qa?
     }
 
     /// Records what a review found. With `pair` it also adds a correction and the review of it.

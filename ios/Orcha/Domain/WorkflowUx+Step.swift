@@ -23,6 +23,72 @@ extension WorkflowUx {
         }
     }
 
+    /// The type of a step that a person writes: "New workflow" and "Add new tasks".
+    struct StepType: Equatable, Sendable {
+        private(set) var kind = WorkflowStepKind.agent
+        private(set) var qaWork = "check"
+        /// A QA step: "ios", "android" or "web"; nil: any.
+        var platform: String?
+        /// A watch step: a command or a web address that answers with the status.
+        var source = "" { didSet { if source.count > 2000 { source = String(source.prefix(2000)) } } }
+        /// The states that end a watch step, with commas.
+        var doneStates = "done, live"
+
+        /// False: it was this type already.
+        mutating func choose(_ kind: WorkflowStepKind, qa: String = "check") -> Bool {
+            guard self.kind != kind || qaWork != qa else { return false }
+            self.kind = kind
+            qaWork = qa
+            return true
+        }
+
+        var states: [String] {
+            doneStates.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        }
+
+        /// A watch step says where to look, and what ends it.
+        var isComplete: Bool { kind != .watch || !WorkflowUx.isBlank(source) && !states.isEmpty }
+
+        /// The outcomes, and where each one leads at first (the web's "Add a step"). An agent's step has none.
+        var outcomes: [(name: String, kind: String?, to: String)] {
+            switch kind {
+            case .agent: []
+            case .person, .watch: [("done", "success", "next")]
+            case .gate: [("go", "success", "next"), ("no_go", "failure", "stop")]
+            // The server's own outcomes of a triage.
+            case .qa where qaWork == "triage": [("fix", nil, "ask_owner"), ("clear", nil, "next"), ("needs_person", nil, "ask_owner")]
+            case .qa: [("pass", "success", "next"), ("fail", "failure", "ask_owner")]
+            }
+        }
+
+        /// "Done when" of a step that the person left empty.
+        var doneWhen: String? {
+            switch kind {
+            case .agent: nil
+            case .gate: "You chose Go or No-go."
+            case .person: "You did it and said so."
+            case .watch: "The status says done."
+            case .qa: "Its proof is posted."
+            }
+        }
+
+        var spec: WorkflowDraftBody.Kind? {
+            switch kind {
+            case .agent: return nil
+            case .person, .qa: return .init(kind: kind.rawValue)
+            case .gate: return .init(kind: kind.rawValue, gate: .init())
+            case .watch:
+                let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isAddress = source.lowercased().hasPrefix("http://") || source.lowercased().hasPrefix("https://")
+                return .init(kind: kind.rawValue, watch: .init(adapter: isAddress ? .init(http: source) : .init(command: source),
+                                                               state_map: Dictionary(uniqueKeysWithValues: states.map { ($0, "done") })))
+            }
+        }
+
+        func qa(focus: String) -> WorkflowDraftBody.Qa? { kind == .qa ? .init(kind: qaWork, platform: platform, focus: focus) : nil }
+    }
+
     static func symbol(_ kind: WorkflowStepKind) -> String {
         switch kind {
         case .agent: "cpu"

@@ -202,12 +202,23 @@ final class WorkflowAddTasksModel: WorkflowActionModel {
         if let at = drafts[i].dependsOn.firstIndex(of: other) { drafts[i].dependsOn.remove(at: at) } else { drafts[i].dependsOn.append(other) }
     }
 
+    /// Outcomes, and so the step types, need a workflow of version 2.
+    var hasStepTypes: Bool { (page.detail?.semanticsVersion ?? 1) >= 2 }
+
+    func choose(_ kind: WorkflowStepKind, qa: String, for id: String) {
+        guard let i = drafts.firstIndex(where: { $0.id == id }), drafts[i].type.choose(kind, qa: qa) else { return }
+        if kind.hasNoAgent { drafts[i].assignee = nil }
+    }
+
     func summary(_ draft: WorkflowUx.NewTaskDraft, nameOf: (String?) -> String?) -> String {
         let titles = draft.dependsOn.map { id in
             drafts.first { $0.id == id && !WorkflowUx.isBlank($0.title) }?.title ?? existing.first { $0.id == id }?.title ?? "unavailable prerequisite"
         }
         let after = titles.isEmpty ? "No prerequisites." : "Starts after \(titles.joined(separator: ", ")) is accepted."
-        return "• \(draft.name) — Draft · Autonomy OFF · Start hold · \(nameOf(draft.assignee) ?? "Choose assignee later"). \(after)"
+        let kind = draft.type.kind
+        let who = kind == .agent ? "Autonomy OFF · Start hold · \(nameOf(draft.assignee) ?? "Choose assignee later")"
+            : kind == .qa ? "QA step · Start hold · \(nameOf(draft.assignee) ?? "Your QA agent")" : "\(WorkflowUx.word(kind)) step · Start hold"
+        return "• \(draft.name) — Draft · \(who). \(after)"
     }
 
     override var title: String { WorkflowUx.MenuAction.addTasks.label }
@@ -227,9 +238,13 @@ final class WorkflowAddTasksModel: WorkflowActionModel {
 
     override func write(revision: Int, key: String) -> WorkflowWrite? {
         func text(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-        return .add(page.id, drafts.map {
-            .init(client_key: $0.id, title: text($0.title), definition_of_done: text($0.doneWhen), assignee_id: $0.assignee,
-                  description: text($0.instructions), priority: 100, depends_on: $0.dependsOn)
+        return .add(page.id, drafts.map { draft in
+            let type = draft.type, title = text(draft.title), doneWhen = text(draft.doneWhen), outcomes = type.outcomes
+            return .init(client_key: draft.id, title: title, definition_of_done: doneWhen.isEmpty ? type.doneWhen ?? "" : doneWhen,
+                         assignee_id: draft.assignee, description: text(draft.instructions), priority: 100, depends_on: draft.dependsOn,
+                         outcomes: outcomes.isEmpty ? nil : outcomes.map { .init(name: $0.name, kind: $0.kind) },
+                         routes: outcomes.isEmpty ? nil : outcomes.map { .init(outcome: $0.name, destination: $0.to, destination_task: nil) },
+                         step: type.spec, qa: type.qa(focus: title))
         }, revision: revision, key: key)
     }
 }
