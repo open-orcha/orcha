@@ -118,15 +118,13 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
     }
     // ── title + any body beyond the first line ──
     item(key = "req-title") {
-        androidx.compose.foundation.text.selection.SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
             LinkifiedText(
                 title, knownTasks, onOpenTask,
                 modifier = Modifier.semantics { heading() },
-                style = ltype(LType.Title), color = p.text,
+                style = ltype(LType.Title), color = p.text, selectable = true,
             )
-            if (rest.isNotBlank()) LinkifiedText(rest, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text2)
-        }
+            if (rest.isNotBlank()) LinkifiedText(rest, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text2, selectable = true)
         }
     }
     // The code thread this question came from: always a chip, even when the text has no link (iPhone RequestLinkChips).
@@ -155,9 +153,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
                         Text(if (isTarget) "You" else toAlias ?: "agent", style = ltype(LType.BodyEmph), color = p.text)
                         MobileUx.agoLabel(req.respondedAt)?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
                     }
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        LinkifiedText(answer, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text)
-                    }
+                    LinkifiedText(answer, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text, selectable = true)
                 }
             }
         }

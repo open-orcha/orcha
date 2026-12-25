@@ -285,6 +285,26 @@ class WorkflowSheetsTest {
         rule.onNode(hasSetTextAction() and hasText("New G")).assertExists()
     }
 
+    /** The server takes three: a fourth that another person added keeps the button off, and the sheet says why. */
+    @Test fun aPrerequisiteOfAnotherPersonOverTheLimitKeepsTheButtonOff() {
+        fun w(saved: String) = """{"id":"w","title":"W","revision":7,"owner_human_id":"me","semantics_version":2,"capability":{"workflow_human_write":true},"tasks":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"},{"id":"e","title":"E"},{"id":"t","title":"T","status":"not_ready","depends_on":[$saved],"available_actions":[{"action":"dependencies","enabled":true}]}]}"""
+        open(w(""""a","b""""), WorkflowSheet.TaskAction("t", WorkflowLogic.TaskAction.Dependencies))
+        rule.runOnUiThread { controller.openWorkflow("w") }
+        settle { controller.state.value.detail != null }
+        tap("C")
+        settle { shows("3 of 3 prerequisites") }
+        answers["/api/workflows/w"] = { w(""""a","b","e"""") }
+        tap("Check")
+        settle { shows("4 of 3 prerequisites") }
+        val full = "At most 3 prerequisites. Untick one first."
+        settle { shows(full) }
+        rule.onNodeWithText(full).assertExists()
+        rule.onAllNodesWithText("Edit prerequisites")[1].assertIsNotEnabled()
+        tap("A")
+        settle { !shows(full) }
+        assertEquals(0, sent.size)
+    }
+
     // ---- the answer of a person ----
 
     private fun waiting(step: String) =
@@ -349,7 +369,7 @@ class WorkflowSheetsTest {
     @Test fun goIsNotSentWithAProofThatChanged() {
         goAfter { gate ->
             answers["/api/workflows/w"] = { gate(8, ""","work_revision":2""") }
-            answers["/api/workflows/w/proof"] = { """{"digest":"d2"}""" }
+            answers["/api/workflows/w/proof"] = { """{"digest":"d2","warnings":["No evidence."]}""" }
         }
         settle { shows(changed) && shows("d2") }
         rule.onNodeWithText("d1").assertDoesNotExist()
@@ -367,6 +387,18 @@ class WorkflowSheetsTest {
         assertEquals("""{"choice":"go","proof_digest":"d2"}""", sent.single().second)
     }
 
+    /** The code of the proof covers steps that the sheet does not show: the person must not look for a change. */
+    @Test fun goSaysThatAnotherStepMovedOnWhenTheShownProofIsTheSame() {
+        goAfter { gate ->
+            answers["/api/workflows/w"] = { gate(8, "") }
+            answers["/api/workflows/w/proof"] = { """{"digest":"d2"}""" }
+        }
+        settle { shows("Another step of this workflow moved on. The proof here is the same. Choose again.") }
+        rule.onNodeWithText(changed).assertDoesNotExist()
+        rule.onNodeWithText("Choose an answer.").assertExists()
+        assertEquals(0, sent.size)
+    }
+
     @Test fun closeWhileGoReadsTheProofStopsTheGo() {
         val slow = java.util.concurrent.CountDownLatch(1)
         goAfter { gate -> answers["/api/workflows/w"] = { slow.await(); gate(8, "") } }
@@ -379,6 +411,34 @@ class WorkflowSheetsTest {
         rule.onNodeWithText("Discard").press()
         settle { closed.isNotEmpty() }
         assertEquals(0, sent.size)
+    }
+
+    /** No-go needs its own tap: the read that Go started sends nothing. */
+    @Test fun anotherAnswerWhileGoReadsTheProofStopsTheGo() {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        goAfter { gate -> answers["/api/workflows/w"] = { slow.await(); gate(8, "") } }
+        settle { shows("Reading the proof again…") }
+        rule.onNodeWithText("No-go").performScrollTo().press()
+        slow.countDown()
+        settle { !shows("Reading the proof again…") }
+        repeat(10) { settle { true } }
+        assertEquals(0, sent.size)
+        rule.onNodeWithText("Say No-go").assertExists()
+        rule.onNodeWithText(changed).assertDoesNotExist()
+    }
+
+    /** An alert can open another project while Go reads: this Go is not for that project or its person. */
+    @Test fun anotherProjectWhileGoReadsTheProofStopsTheGo() {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        goAfter { gate -> answers["/api/workflows/w"] = { slow.await(); gate(8, "") } }
+        settle { shows("Reading the proof again…") }
+        rule.runOnUiThread {
+            controller.bind(StoredContainer(id = "q", displayName = "Q", baseUrl = "http://0.0.0.0:${server.localPort}", humanAgentId = "other"))
+        }
+        slow.countDown()
+        repeat(20) { settle { true } }
+        assertEquals(0, sent.size)
+        assertEquals(null, controller.state.value.detail)
     }
 
     @Test fun goIsNotSentWhenTheProofCannotBeReadAgain() {

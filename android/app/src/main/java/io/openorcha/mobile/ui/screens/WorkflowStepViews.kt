@@ -151,8 +151,6 @@ private fun WatchReadings(watch: WorkflowWatchDto, waiting: Boolean) {
 @Composable
 private fun is24Hour() = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
 
-private const val PROOF_CHANGED = "The proof changed after you opened it. Read it again, then choose."
-
 /** A person answers a step that waits for them. The gate shows the proof of the newest work first. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -186,30 +184,33 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
     }
     val proofNow = proof?.takeIf { proofOf == d.revision }
     /** The last Go was not sent: the proof was not the one that the person saw. */
-    var goStopped by remember { mutableStateOf(false) }
+    var goStopped by remember { mutableStateOf<String?>(null) }
 
     /**
      * The page does not follow the work by itself, and a Go can release to a store. So a Go reads the workflow
      * and the proof again first, and it is sent only when the proof is still the one on the screen (row 481).
      */
     suspend fun goIsForThisProof(): Boolean {
-        val seen = proofNow?.digest ?: return false
-        goStopped = false
+        val seen = proofNow ?: return false
+        goStopped = null
         var fresh: WorkflowDetailDto? = null
         var again: WorkflowProofDto? = null
         var error = checkRead({ repo.detail(d.id) }) { fresh = it }
         val answered = fresh?.let { w -> w.tasks.firstOrNull { it.id == taskId }?.let(WorkflowStepUx::asks) != true } == true
         if (!answered && error == null) error = checkRead({ repo.proof(d.id, taskId) }) { again = it }
+        // An alert can open another project during the read: this Go is not for that one.
+        if (controller.repository !== repo) return false
         fresh?.let(controller::applyDetail)
         if (answered) { onClose(); return false }
         proof = again
         proofOf = again?.let { (controller.state.value.detail ?: d).revision }
         proofError = error
+        // The person chose another answer in the meantime: that one needs its own tap.
         if (error != null || choice != "go") return false
-        goStopped = again?.digest != seen
+        goStopped = again?.let { WorkflowStepUx.goStopped(seen, it) }
         // The old answer was for the old proof: a second tap must not send it (row 481).
-        if (goStopped) choice = null
-        return !goStopped
+        if (goStopped != null) choice = null
+        return goStopped == null
     }
     val back = WorkflowStepUx.backTo(t, d)
     val sendTo = back.firstOrNull { it.id == target } ?: back.firstOrNull()
@@ -238,9 +239,9 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
             }
         },
     ) {
-        if (goStopped) {
+        goStopped?.let { why ->
             val view = remember { BringIntoViewRequester() }
-            Box(Modifier.bringIntoViewRequester(view).semantics { liveRegion = LiveRegionMode.Assertive }) { Banner(BannerKind.Warn, PROOF_CHANGED) }
+            Box(Modifier.bringIntoViewRequester(view).semantics { liveRegion = LiveRegionMode.Assertive }) { Banner(BannerKind.Warn, why) }
             LaunchedEffect(Unit) { view.bringIntoView() }
         }
         if (gate) {
