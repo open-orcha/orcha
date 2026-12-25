@@ -5,6 +5,7 @@ import re, sys, xml.etree.ElementTree as ET
 MAP = {  # Compose property name -> (lucide file, autoMirror)
     "ArrowBack": ("arrow-left", True),
     "ArrowForward": ("arrow-right", True),
+    "Flag": ("flag", False),
     "Send": ("send", True),
     "Add": ("plus", False),
     "Remove": ("minus", False),

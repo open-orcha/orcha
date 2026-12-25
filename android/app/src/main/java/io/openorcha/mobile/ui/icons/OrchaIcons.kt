@@ -43,6 +43,11 @@ object OrchaIcons {
         "m12 19-7-7 7-7",
         "M19 12H5",
     ) }
+    val Flag: ImageVector by lazy { lucide(
+        "flag", false,
+        "M4 15s1-1 4-1 4 2 8 2 4-1 4-1V3s-1 1-4 1-4-2-8-2-4 1-4 1z",
+        "M4 22L4 15",
+    ) }
     val ArrowForward: ImageVector by lazy { lucide(
         "arrow-right", true,
         "M5 12h14",
