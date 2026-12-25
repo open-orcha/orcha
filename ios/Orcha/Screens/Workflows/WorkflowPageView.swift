@@ -350,6 +350,7 @@ private struct WorkflowRoutePart: View {
                     LStatusGlyph(status: task.status)
                     Text(task.title).ltype(.body).foregroundStyle(p.text)
                 }
+                if task.kind != .agent { WorkflowKindTag(kind: task.kind) }
                 ForEach(Array(([depends] + routes).enumerated()), id: \.offset) { _, line in
                     Text(line).ltype(.meta).foregroundStyle(p.text2)
                 }
@@ -357,7 +358,7 @@ private struct WorkflowRoutePart: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([task.title, task.displayState.label, depends] + routes.map(WorkflowUx.spokenRoute))
+        .accessibilityLabel(([task.title, task.kind == .agent ? "" : "\(WorkflowUx.word(task.kind)) step", task.displayState.label, depends] + routes.map(WorkflowUx.spokenRoute))
             .filter { !$0.isEmpty }.joined(separator: ", "))
     }
 

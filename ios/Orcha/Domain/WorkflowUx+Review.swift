@@ -68,13 +68,13 @@ extension WorkflowUx {
     /// Who reported which outcome (web: `WorkflowTaskDecision.tsx`). The second sentence is for a person
     /// who can report another one.
     static func reportedLine(_ reported: WorkflowTaskDto.Reported, canChange: Bool) -> String {
-        "\(reported.reporterKind == "human" ? "A person" : "The step") reported “\(reported.outcome)”."
+        "\(reported.reporterKind == "human" ? "A person" : "The step") reported “\(sentence(reported.outcome))”."
             + (canChange ? " Change it here if the result says otherwise." : "")
     }
 
     /// "Changes needed ↺ Build the comments API (round)", or only the name for an outcome with no route.
     static func outcomeSentence(_ name: String, of task: WorkflowTaskDto, titleOf: (String?) -> String?) -> String {
-        guard var route = task.routes.first(where: { $0.outcome.caseInsensitiveCompare(name) == .orderedSame }) else { return name }
+        guard var route = task.routes.first(where: { $0.outcome.caseInsensitiveCompare(name) == .orderedSame }) else { return sentence(name) }
         route.outcome = name
         return routeSentence(route, titleOf: titleOf)
     }

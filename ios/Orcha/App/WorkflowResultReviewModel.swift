@@ -106,7 +106,7 @@ final class WorkflowResultReviewModel: WorkflowActionModel {
         switch decision {
         case .accept: "Accept result"
         case .reject: "Request changes"
-        case .outcome: "Report \(outcome ?? "outcome")"
+        case .outcome: "Report \(outcome.map(WorkflowUx.sentence) ?? "outcome")"
         }
     }
 

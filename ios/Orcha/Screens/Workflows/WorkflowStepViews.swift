@@ -31,7 +31,9 @@ struct WorkflowStepPart: View {
     private var mine: Bool { WorkflowUx.mayAnswer(task, in: workflow, me) }
 
     var body: some View {
-        if task.kind != .agent || WorkflowUx.outwardLine(task) != nil {
+        let answer = WorkflowUx.answerLines(task)
+        // A gate or a person step that nobody asks about now has nothing to show before its answer.
+        if task.qa != nil || task.watch != nil || WorkflowUx.asks(task) || WorkflowUx.outwardLine(task) != nil || !answer.isEmpty {
             WorkflowTaskPart("\(WorkflowUx.word(task.kind)) step") {
                 if let line = WorkflowUx.outwardLine(task) {
                     WorkflowTaskLine(text: line + ". It can't be undone.", type: .body, color: p.warn)
@@ -39,6 +41,9 @@ struct WorkflowStepPart: View {
                 if let qa = task.qa { WorkflowTaskLine(text: WorkflowUx.qaLine(qa), type: .body, color: p.text) }
                 if let watch = task.watch { readings(watch) }
                 if WorkflowUx.asks(task) { ask }
+                ForEach(Array(answer.enumerated()), id: \.offset) { i, line in
+                    WorkflowTaskLine(text: line, type: .body, color: i == 0 ? p.text : p.text2)
+                }
                 if task.kind == .watch, task.status == "ready", mine {
                     Button { page.checkNow(task) } label: { WorkflowButtonLabel("Check now") }
                         .buttonStyle(LButtonStyle(outlineWhenOff: true))
@@ -46,7 +51,7 @@ struct WorkflowStepPart: View {
                 }
             }
         }
-        if task.history.count > 1 || (task.history.count == 1 && task.routeState == "not_selected") {
+        if WorkflowUx.showsRounds(task) {
             WorkflowTaskPart("Rounds") {
                 ForEach(Array(task.history.enumerated()), id: \.offset) { index, report in
                     VStack(alignment: .leading, spacing: 2) {
