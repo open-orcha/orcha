@@ -167,10 +167,13 @@ struct RunChangedFile: Decodable, Identifiable, Equatable {
     var deletions: Int?
     /// A renamed file's old path (`orig_path`); nil for every other change.
     var origPath: String?
+    /// The server read the file as binary (`binary?` in `/openapi.json`). No counts without
+    /// this flag (a big new file, a symlink, a file after the 200th) is not binary.
+    var binary: Bool?
     var id: String { path }
 
     enum CodingKeys: String, CodingKey {
-        case path, status, additions, deletions
+        case path, status, additions, deletions, binary
         case origPath = "orig_path"
     }
 }
