@@ -132,14 +132,15 @@ extension WorkflowUx {
     static let routeNote = "Routes and the repeat group were set when this workflow was created. Drawing the graph stays on the laptop."
 
     static func routeSentence(_ r: WorkflowRouteDto, titleOf: (String?) -> String?) -> String {
-        switch r.destination {
-        case "next": "\(r.outcome) → next step"
-        case "step": "\(r.outcome) → \(titleOf(r.destinationTask) ?? "a step")"
-        case "return": "\(r.outcome) ↺ \(titleOf(r.destinationTask) ?? "an earlier step") (round)"
-        case "ask_owner": "\(r.outcome) → ask the owner"
-        case "exit_group": "\(r.outcome) → leave the repeat group"
-        case "stop": "\(r.outcome) → end of route"
-        default: "\(r.outcome) → \(r.destination)"
+        let outcome = sentence(r.outcome)
+        return switch r.destination {
+        case "next": "\(outcome) → next step"
+        case "step": "\(outcome) → \(titleOf(r.destinationTask) ?? "a step")"
+        case "return": "\(outcome) ↺ \(titleOf(r.destinationTask) ?? "an earlier step") (round)"
+        case "ask_owner": "\(outcome) → ask the owner"
+        case "exit_group": "\(outcome) → leave the repeat group"
+        case "stop": "\(outcome) → end of route"
+        default: "\(outcome) → \(r.destination)"
         }
     }
 

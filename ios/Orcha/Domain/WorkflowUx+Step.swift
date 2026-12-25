@@ -136,7 +136,20 @@ extension WorkflowUx {
          "halted": "It was halted", "released": "I released it", "valid": "It's valid", "invalid": "It's invalid"][name] ?? sentence(name)
     }
 
+    /// A step that ran more than one time, or that is not selected now, shows each report under "Rounds".
+    static func showsRounds(_ t: WorkflowTaskDto) -> Bool {
+        t.history.count > 1 || (t.history.count == 1 && t.routeState == "not_selected")
+    }
+
+    /// What a person answered on a gate or a person step that is over: "Go", and the note.
+    static func answerLines(_ t: WorkflowTaskDto) -> [String] {
+        guard [.gate, .person].contains(t.kind), !asks(t), !showsRounds(t), let last = t.history.last, !last.outcome.isEmpty else { return [] }
+        return ["Answer: \(sentence(last.outcome))"] + (last.note.isEmpty ? [] : [last.note])
+    }
+
+    /// An outcome or a state as words. The server's code for a No-go is "no_go".
     static func sentence(_ code: String) -> String {
+        if code == "no_go" { return "No-go" }
         let text = code.replacingOccurrences(of: "_", with: " ")
         return text.prefix(1).uppercased() + text.dropFirst()
     }

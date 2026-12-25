@@ -43,6 +43,24 @@ import Testing
         #expect(lines("h1") == ["Go-ahead: the proof is ready for your decision."] && lines("h2") == lines("h1") && lines("h3").isEmpty)
     }
 
+    /// Seen on the real server: the sheet of a finished gate had only its heading, and a route said "no_go".
+    @Test func aFinishedGateShowsItsAnswer() throws {
+        func gate(_ more: String, kind: String = "gate") throws -> WorkflowTaskDto {
+            try workflow(#"{"id":"g","step":{"kind":"\#(kind)"},\#(more)}"#).tasks[0]
+        }
+        let no = #"{"outcome":"no_go","note":"The price is wrong."}"#
+        #expect(WorkflowUx.answerLines(try gate(#""status":"completed","history":[\#(no)]"#)) == ["Answer: No-go", "The price is wrong."])
+        #expect(WorkflowUx.answerLines(try gate(#""status":"completed","history":[{"outcome":"done"}]"#, kind: "person")) == ["Answer: Done"])
+        // It asks again, it did not run, a watch has its readings, and two rounds have their own part.
+        for (more, kind) in [(#""status":"ready","history":[\#(no)]"#, "gate"), (#""status":"pending""#, "gate"), (#""status":"completed","history":[\#(no)]"#, "watch"),
+                             (#""status":"completed","history":[\#(no),{"outcome":"go"}]"#, "gate")] {
+            #expect(WorkflowUx.answerLines(try gate(more, kind: kind)).isEmpty)
+        }
+        let task = try gate(#""status":"ready","routes":[{"outcome":"no_go","destination":"stop"},{"outcome":"needs_person","destination":"ask_owner"}]"#)
+        #expect(task.routes.map { WorkflowUx.routeSentence($0) { _ in nil } } == ["No-go → end of route", "Needs person → ask the owner"])
+        #expect(WorkflowUx.outcomeSentence("no_go", of: try gate(#""status":"ready""#)) { _ in nil } == "No-go")
+    }
+
     @Test func theReadingsOfAWatchAreOneLine() throws {
         let json = #"{"id":"w","step":{"kind":"watch"},"watch":{"observations":[{"state":"waiting","observed_at":"2026-12-25T10:00:00Z"},"#
             + #"{"state":"waiting","observed_at":"2026-12-25T10:05:00Z"},{"state":"in_review","created_at":"2026-12-25T10:10:00Z"}],"#
