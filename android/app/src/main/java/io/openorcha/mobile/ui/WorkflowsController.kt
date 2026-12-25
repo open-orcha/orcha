@@ -290,12 +290,23 @@ class WorkflowsController(
         return _state.value.memberships[taskId] ?: TaskMembership.Checking
     }
 
+    /**
+     * A failed read keeps a known answer (member or not a member), as on iPhone
+     * (`WorkflowsModel` catch). Only no answer, Checking or an earlier failure becomes [failed].
+     */
+    private fun keepKnownOr(known: TaskMembership?, failed: TaskMembership.Failed): TaskMembership =
+        when (known) {
+            is TaskMembership.Member -> known
+            TaskMembership.None -> TaskMembership.None
+            else -> failed
+        }
+
     /** W16 section refresh: re-reads the member's workflow and updates both the list entry and the membership. */
     fun refreshMembershipWorkflow(workflowId: String, taskId: String): Job? {
         val repo = repository ?: return null
         return scope.launch {
             val d = try { repo.detail(workflowId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                _state.update { it.copy(memberships = it.memberships + (taskId to TaskMembership.Failed(e.message ?: "Couldn't refresh the workflow."))) }
+                _state.update { it.copy(memberships = it.memberships + (taskId to keepKnownOr(it.memberships[taskId], TaskMembership.Failed(e.message ?: "Couldn't refresh the workflow.")))) }
                 return@launch
             }
             val m = if (d.tasks.any { it.id == taskId }) TaskMembership.Member(d) else TaskMembership.None
@@ -332,7 +343,9 @@ class WorkflowsController(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                TaskMembership.Failed(e.message ?: "Couldn't check whether this task is in a workflow.")
+                val failed = TaskMembership.Failed(e.message ?: "Couldn't check whether this task is in a workflow.")
+                _state.update { it.copy(memberships = it.memberships + (taskId to keepKnownOr(it.memberships[taskId], failed))) }
+                return@launch
             }
             _state.update { it.copy(memberships = it.memberships + (taskId to result)) }
         }
