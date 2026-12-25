@@ -198,7 +198,7 @@ struct TasksTabView: View {
                     answerError = nil
                     if !model.reviewInWorkflow(task) { verifySheetTask = task }
                 }
-                    .tint(p.ok)
+                    .tint(p.ok.whiteLabelFill)
             }
             if isPlanWaiting(task), model.access.canWrite {
                 Button("Review plan", systemImage: "doc.text.magnifyingglass") {
@@ -206,13 +206,13 @@ struct TasksTabView: View {
                     answerError = nil
                     planSheetTask = task
                 }
-                    .tint(p.accent)
+                    .tint(p.accent.whiteLabelFill)
             }
         }
         .swipeActions(edge: .leading) {
             if ReassignUx.canReassign(task), model.access.canWrite {
                 Button("Reassign", systemImage: "person.crop.circle.badge.arrow.forward") { reassignSheetTask = task }
-                    .tint(p.violet)
+                    .tint(p.violet.whiteLabelFill)
             }
         }
     }

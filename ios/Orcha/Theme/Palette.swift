@@ -488,6 +488,23 @@ struct Palette {
 }
 
 extension Color {
+    /// Row 447: iOS draws the label of a swipe action white. In the dark skins the status colours are too
+    /// light for that, so this is the same colour, darker step by step, until white text on it reads (4.5:1).
+    var whiteLabelFill: Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(self).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return self }
+        while Self.whiteContrast(red, green, blue) < 4.5 {
+            red *= 0.97; green *= 0.97; blue *= 0.97
+        }
+        return Color(.sRGB, red: red, green: green, blue: blue, opacity: 1)
+    }
+
+    /// The WCAG contrast of white text on this colour.
+    static func whiteContrast(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CGFloat {
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 1.05 / (0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) + 0.05)
+    }
+
     init(hex: UInt32, alpha: Double = 1.0) {
         self.init(
             .sRGB,

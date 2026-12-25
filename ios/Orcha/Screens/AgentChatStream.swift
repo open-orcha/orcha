@@ -106,6 +106,16 @@ final class ChatRunStream {
         return pickLiveRun(runs, conversationId: conversationId)
     }
 
+    /// The seconds in the header. Live: since the run started. Ended (row 458): since the person's message that
+    /// this run answers, the same span as the "Worked for" line of the reply, so the number stays when it lands.
+    func seconds(now: Date, askedAt: Date?) -> Int {
+        let start = startedAt ?? now
+        if live { return max(0, Int(now.timeIntervalSince(start))) }
+        let end = endedAt ?? now
+        let from = answersChat ? askedAt.flatMap { $0 <= end ? $0 : nil } ?? start : start
+        return max(0, Int(end.timeIntervalSince(from).rounded()))
+    }
+
     /// "Working · 12s" while live; "Failed after …", "Stopped after …", else "Worked for …".
     static func headline(endStatus: String?, secs: Int) -> String {
         guard let endStatus else { return "Working · \(elapsedLabel(secs))" }
@@ -243,6 +253,8 @@ struct ChatLiveReplyBlock<Reply: View>: View {
     let stream: ChatRunStream
     let alias: String
     let replyDue: Bool
+    /// When the person sent the message that waits for this reply.
+    var askedAt: Date?
     @ViewBuilder let replyView: (String) -> Reply
     @State private var pulse = false
 
@@ -267,10 +279,7 @@ struct ChatLiveReplyBlock<Reply: View>: View {
     }
 
     private func header(now: Date) -> some View {
-        let start = stream.startedAt ?? now
-        let end = stream.live ? now : (stream.endedAt ?? now)
-        let secs = max(0, Int(end.timeIntervalSince(start)))
-        let headline = ChatRunStream.headline(endStatus: stream.endStatus, secs: secs)
+        let headline = ChatRunStream.headline(endStatus: stream.endStatus, secs: stream.seconds(now: now, askedAt: askedAt))
         return HStack(spacing: LSpace.s) {
             LAvatar(name: alias, isAI: true, size: 20, status: stream.live ? "working" : nil)
                 .accessibilityHidden(true)

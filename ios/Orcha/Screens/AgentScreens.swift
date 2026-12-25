@@ -779,6 +779,11 @@ struct ConversationScreen: View {
 
     /// A reply is owed: one was just sent, or the newest message is the person's (row 316,
     /// Android ConversationScreen.kt). Only then is a run's text shown as the reply.
+    /// The time of the person's last message (row 458: the ended live block counts from here, like the reply's line).
+    private var askedAt: Date? {
+        model.turns.last(where: isMine).flatMap { MobileUx.parseInstant($0.createdAt) }
+    }
+
     private var replyDue: Bool {
         model.sendFlow.showsAwaitingReply || (model.turns.last.map(isMine) ?? false)
     }
@@ -849,7 +854,7 @@ struct ConversationScreen: View {
                             .foregroundStyle(p.muted)
                     }
                     if stream.showing {
-                        ChatLiveReplyBlock(stream: stream, alias: agent?.alias ?? "agent", replyDue: replyDue) { reply in
+                        ChatLiveReplyBlock(stream: stream, alias: agent?.alias ?? "agent", replyDue: replyDue, askedAt: askedAt) { reply in
                             ChatMarkdownView(text: reply, tasks: model.wsTasks, onTapTask: { linkedTaskId = $0 }, portalBase: model.portalBase, onTapPortal: openPortal)
                                 .ltype(.body)
                                 .foregroundStyle(p.text)

@@ -394,13 +394,17 @@ private struct VerificationCard: View {
     var body: some View {
         LCard(padding: LSpace.l) {
             VStack(alignment: .leading, spacing: LSpace.m) {
-                HStack(spacing: LSpace.s) {
-                    LStatusGlyph(status: task.isInQa ? "in_qa" : "needs_verification", size: 14)
-                    Text(task.isInQa ? "In QA" : "Awaiting your verification")
-                        .ltype(.headline)
-                        .foregroundStyle(p.text)
-                    Spacer()
-                    if let reviewTag, !task.isInQa { LTag("Review: \(reviewTag)", tint: p.accent) }
+                // Row 450: the tag goes under the title when both do not fit on one line (large text, a long name).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: LSpace.s) {
+                        verifyTitle
+                        Spacer(minLength: 0)
+                        verifyTag
+                    }
+                    VStack(alignment: .leading, spacing: LSpace.s) {
+                        verifyTitle
+                        verifyTag
+                    }
                 }
                 if task.isInQa {
                     VStack(alignment: .leading, spacing: 4) {
@@ -446,6 +450,19 @@ private struct VerificationCard: View {
                 }
             }
         }
+    }
+
+    private var verifyTitle: some View {
+        HStack(spacing: LSpace.s) {
+            LStatusGlyph(status: task.isInQa ? "in_qa" : "needs_verification", size: 14)
+            Text(task.isInQa ? "In QA" : "Awaiting your verification")
+                .ltype(.headline)
+                .foregroundStyle(p.text)
+        }
+    }
+
+    @ViewBuilder private var verifyTag: some View {
+        if let reviewTag, !task.isInQa { LTag("Review: \(reviewTag)", tint: p.accent) }
     }
 
     private func caption(_ text: String) -> some View {

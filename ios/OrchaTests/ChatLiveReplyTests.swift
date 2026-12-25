@@ -43,6 +43,27 @@ import Testing
         #expect(runs.first?.answers("c1") == true)
     }
 
+    /// Row 458: Ethan's pictures showed 39 sec in the block, then 49 sec on the reply's line.
+    @Test func theEndedBlockCountsFromThePersonsMessageLikeTheReplysLine() throws {
+        let start = try #require(MobileUx.parseInstant("2026-12-25T10:00:10Z"))
+        let asked = start.addingTimeInterval(-10)
+        var live = run("r1", conv: "c1")
+        live.startedAt = "2026-12-25T10:00:10Z"
+        let stream = ChatRunStream()
+        stream.follow(live, answers: true)
+        #expect(stream.seconds(now: start.addingTimeInterval(12), askedAt: asked) == 12) // live: the run
+        stream.end("exited", at: start.addingTimeInterval(39))
+        let secs = stream.seconds(now: start.addingTimeInterval(99), askedAt: asked)
+        #expect(secs == 49)
+        #expect(ChatRunStream.headline(endStatus: "exited", secs: secs) == ConversationScreen.workedForLabel(49))
+        #expect(stream.seconds(now: start, askedAt: nil) == 39)
+        #expect(stream.seconds(now: start, askedAt: start.addingTimeInterval(60)) == 39) // asked after the end
+        stream.reset()
+        stream.follow(live, answers: false) // another run of the agent: its own span
+        stream.end("exited", at: start.addingTimeInterval(39))
+        #expect(stream.seconds(now: start, askedAt: asked) == 39)
+    }
+
     @Test func theRunOfThisChatGoesFirstElseAnyRunningRun() {
         let runs = [run("old", "exited", conv: "c1"), run("task", lane: "task"), run("chat", conv: "c1")]
         #expect(ChatRunStream.pickLiveRun(runs, conversationId: "c1")?.runId == "chat")
