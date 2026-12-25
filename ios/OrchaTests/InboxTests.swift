@@ -297,6 +297,28 @@ import Testing
         #expect(RoutineUx.nextRunText(enabled: true, nextRunAt: "2023-11-15T01:13:20Z", now: now) == "Next run in 3h")
         #expect(RoutineUx.runResultToast(detail: nil) == "Task created.")
     }
+
+    @Test func detailsShowTheExactTimeTheAssigneeAndTheScheduler() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)   // Tue Nov 14 2023 22:13:20Z
+        func next(_ iso: String?, _ tz: String?, on: Bool = true) -> String {
+            RoutineUx.nextRunDetail(enabled: on, nextRunAt: iso, timezone: tz, now: now)
+        }
+        #expect(next("2023-11-15T01:13:20Z", "UTC") == "Wed Nov 15, 1:13 AM (in 3h)")
+        #expect(next("2023-11-15T01:13:20Z", "America/New_York") == "Tue Nov 14, 8:13 PM (in 3h)")
+        #expect(next("2023-11-15T01:13:20Z", nil) == "Wed Nov 15, 1:13 AM (in 3h)")
+        #expect(next(nil, "UTC") == "No upcoming run")
+        #expect(next("2023-11-15T01:13:20Z", "UTC", on: false) == "Paused")
+        #expect(RoutineUx.assigneeText(alias: nil, retired: false) == "Unassigned — normal assignment")
+        #expect(RoutineUx.assigneeText(alias: "atlas", retired: false) == "atlas")
+        #expect(RoutineUx.assigneeText(alias: "atlas", retired: true) == "atlas (retired — tasks left unassigned)")
+        #expect(RoutineUx.schedulerText(lastTickAt: nil, now: now) == nil)
+        #expect(RoutineUx.schedulerText(lastTickAt: "2023-11-14T22:08:20Z", now: now) == "Scheduler checked 5m ago.")
+        #expect(RoutineUx.runNowMessage(skipIfOpen: true).contains("this run is skipped"))
+        #expect(RoutineUx.runNowMessage(skipIfOpen: false).contains("even if the last one is still open"))
+        let r = try JSONDecoder().decode(RoutineDto.self, from: Data(
+            #"{"id":"r1","title":"T","definition_of_done":"All green","assignee_alias":"atlas","assignee_retired":true}"#.utf8))
+        #expect(r.assigneeRetired && r.definitionOfDone == "All green")
+    }
 }
 
 /// Rows 88, 91, 102, 103, 198, 199, 214: small Home and request rules (Android parity).

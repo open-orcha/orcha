@@ -383,11 +383,54 @@ enum GitHubHubUx {
         }
     }
 
+    /// Title and text of the "GitHub is not available" state (Android `githubUnavailableCopy`):
+    /// no repository, no GitHub App and other failures each say what is wrong.
+    static func unavailableState(reason: String?, detail: String?) -> (title: String, message: String) {
+        if isAppMissing(reason: reason, detail: detail) {
+            return ("GitHub isn't connected on this server",
+                    "An admin can install the Embodent GitHub App from the portal under Settings › GitHub.")
+        }
+        let message = unavailableCopy(reason: reason, detail: detail)
+        switch reason {
+        case "not_found": return ("Not on GitHub", message)
+        case "repo_not_connected": return ("No repository connected", message)
+        default: return ("GitHub isn't available", message)
+        }
+    }
+
+    /// The server has no way to talk to GitHub (no app, no credential), as opposed to a project
+    /// without a repository or a rate limit.
+    static func isAppMissing(reason: String?, detail: String?) -> Bool {
+        switch reason {
+        case "no_token", "app_not_installed", "not_configured": return true
+        case "repo_not_connected", "rate_limited", "not_found", "unreachable": return false
+        default:
+            guard let detail = detail?.lowercased() else { return false }
+            return ["installation", "token", "github app", "wired", "not configured"].contains { detail.contains($0) }
+        }
+    }
+
+    /// The empty list: "Mine" is what is assigned to the person for issues, and what they wrote
+    /// for pull requests (`pullsQueryParams`).
+    static func emptyState(kind: GitHubHubKind, filter: GitHubHubFilter) -> (title: String, message: String) {
+        switch (kind, filter) {
+        case (.pulls, .mine): ("No pull requests by you", "You have no open pull requests in this repository.")
+        case (.issues, .mine): ("Nothing assigned to you", "Nothing here is assigned to you right now.")
+        case (.pulls, _): ("No open pull requests", "No open pull requests in this repository.")
+        case (.issues, _): ("No open issues", "No open issues in this repository.")
+        }
+    }
+
+    /// The logins in the loaded pull requests, for the author menu.
+    static func authors(in pulls: [GitHubPullRow]) -> [String] {
+        Set(pulls.compactMap(\.authorLogin)).filter { !$0.isEmpty }.sorted { $0.lowercased() < $1.lowercased() }
+    }
+
     /// A short human line for an `available:false` reason — the empty-state copy.
     static func unavailableCopy(reason: String?, detail: String?) -> String {
         switch reason {
         case "repo_not_connected":
-            return "No GitHub repository is connected to this Embodent yet. Connect one from the Home tab to see its issues and pull requests here."
+            return "No GitHub repository is connected to this project yet. Connect one from the Home tab to see its issues and pull requests here."
         case "rate_limited":
             return "GitHub is rate-limiting requests right now. This will clear on its own — try again in a few minutes."
         case "not_found":

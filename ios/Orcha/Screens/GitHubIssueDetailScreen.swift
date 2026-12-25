@@ -12,6 +12,8 @@ struct GitHubIssueDetailScreen: View {
     @State private var phase: GitHubIssueDetailPhase = .loading
     @State private var showStartPicker = false
     @State private var startedTask: String?
+    /// Started here; the server's answer takes over at the next load.
+    @State private var tracked: String?
 
     var body: some View {
         Group {
@@ -42,6 +44,7 @@ struct GitHubIssueDetailScreen: View {
                     kind: .issues, number: issue.number, title: issue.title,
                     bodyExcerpt: String(issue.bodyMarkdown.prefix(200)), htmlUrl: issue.htmlUrl
                 ) { response in
+                    tracked = response.taskId
                     startedTask = response.taskId
                 }
             }
@@ -54,6 +57,7 @@ struct GitHubIssueDetailScreen: View {
 
     private func load() async {
         phase = await model.loadGithubIssueDetail(number)
+        if case .loaded = phase { tracked = nil }
     }
 
     private var loadingState: some View {
@@ -70,7 +74,7 @@ struct GitHubIssueDetailScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: LSpace.xl) {
                 header(issue)
-                GitHubTrackedCard(startedTaskId: startedTask, disabled: model.actionInFlight) {
+                GitHubTrackedCard(trackedTaskId: tracked ?? issue.trackedTaskId, disabled: model.actionInFlight) {
                     showStartPicker = true
                 }
                 if !issue.bodyMarkdown.isEmpty {

@@ -58,6 +58,33 @@ enum RoutineUx {
         return "Next run " + rel
     }
 
+    /// The detail page's next run: "Sat Dec 26, 9:00 AM (in 3h)" on the routine's own clock.
+    static func nextRunDetail(enabled: Bool, nextRunAt: String?, timezone: String?, now: Date = Date()) -> String {
+        guard enabled else { return "Paused" }
+        guard let date = MobileUx.parseInstant(nextRunAt), let rel = relFuture(nextRunAt, now: now) else { return "No upcoming run" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timezone.flatMap(TimeZone.init(identifier:)) ?? TimeZone(identifier: "UTC")
+        f.dateFormat = "EEE MMM d, h:mm a"
+        return "\(f.string(from: date)) (\(rel))"
+    }
+
+    static func assigneeText(alias: String?, retired: Bool) -> String {
+        guard let alias else { return "Unassigned — normal assignment" }
+        return alias + (retired ? " (retired — tasks left unassigned)" : "")
+    }
+
+    /// Above the list: when the scheduler last looked for due routines.
+    static func schedulerText(lastTickAt: String?, now: Date = Date()) -> String? {
+        guard lastTickAt != nil else { return nil }
+        return "Scheduler checked \(MobileUx.agoLabel(lastTickAt, now: now) ?? "recently")."
+    }
+
+    static func runNowMessage(skipIfOpen: Bool) -> String {
+        skipIfOpen ? "Creates the task now. If the last one is still open, this run is skipped."
+            : "Creates the task now, even if the last one is still open."
+    }
+
     static func runResultToast(detail: String?) -> String {
         if let detail, !detail.isEmpty { return "Task created — " + detail }
         return "Task created."

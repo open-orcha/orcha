@@ -19,6 +19,8 @@ struct GitHubHubScreen: View {
     /// Whether the PR filter row (author/involvement/search) is expanded. Starts
     /// collapsed — most visits just want the plain Open/Mine list.
     @State private var filterRowExpanded = false
+    /// Why the last one-tap Start failed. Kept here: the 30-second refresh clears `model.error`.
+    @State private var startError: String?
 
     var body: some View {
         Group {
@@ -91,6 +93,11 @@ struct GitHubHubScreen: View {
                     knowsLogin: (model.githubLogin?.isEmpty == false)
                 )
             }
+
+            if let startError {
+                Banner(kind: .danger, text: "Couldn't start the task — \(startError)", action: "Dismiss") { self.startError = nil }
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, LSpace.l)
         .padding(.top, LSpace.s)
@@ -143,7 +150,7 @@ struct GitHubHubScreen: View {
     }
 
     private func pullsList(_ pulls: [GitHubPullRow], page: GitHubPullsPhase.Info, isLoadingMore: Bool) -> some View {
-        listScroll(isEmpty: pulls.isEmpty, emptyNoun: "pull requests") {
+        listScroll(isEmpty: pulls.isEmpty) {
             ForEach(pulls) { pull in
                 NavigationLink(value: WorkspaceRoute.githubPull(pull.number)) {
                     GitHubPullRowCard(
@@ -195,7 +202,7 @@ struct GitHubHubScreen: View {
             failedState(message)
         case let .loaded(_, issues):
             let visible = GitHubHubUx.filterIssues(issues, filter: filter, login: model.githubLogin)
-            listScroll(isEmpty: visible.isEmpty, emptyNoun: "issues") {
+            listScroll(isEmpty: visible.isEmpty) {
                 ForEach(visible) { issue in
                     NavigationLink(value: WorkspaceRoute.githubIssue(issue.number)) {
                         GitHubIssueRowCard(
@@ -213,16 +220,15 @@ struct GitHubHubScreen: View {
     // MARK: shared list chrome
 
     private func listScroll<Rows: View>(
-        isEmpty: Bool, emptyNoun: String, @ViewBuilder rows: () -> Rows
+        isEmpty: Bool, @ViewBuilder rows: () -> Rows
     ) -> some View {
-        ScrollView {
+        let empty = GitHubHubUx.emptyState(kind: kind, filter: filter)
+        return ScrollView {
             if isEmpty {
                 LEmptyState(
                     icon: filter == .mine ? "person.crop.circle.badge.checkmark" : "tray",
-                    title: filter == .mine ? "Nothing assigned to you" : "No open \(emptyNoun)",
-                    message: filter == .mine
-                        ? "Nothing here is assigned to you right now."
-                        : "No open \(emptyNoun) in this repository."
+                    title: empty.title,
+                    message: empty.message
                 )
                 .padding(.top, 48)
             } else {
@@ -248,11 +254,9 @@ struct GitHubHubScreen: View {
     // MARK: empty / error / unavailable states
 
     private func unavailableState(reason: String?, detail: String?) -> some View {
-        ScrollView {
-            StateLayout(
-                title: "GitHub isn't connected",
-                sub: GitHubHubUx.unavailableCopy(reason: reason, detail: detail)
-            ) {
+        let state = GitHubHubUx.unavailableState(reason: reason, detail: detail)
+        return ScrollView {
+            StateLayout(title: state.title, sub: state.message) {
                 GitHubMark()
                     .frame(width: 34, height: 34)
                     .foregroundStyle(p.muted)
@@ -286,15 +290,19 @@ struct GitHubHubScreen: View {
         }
     }
 
-    private func startTarget(for pull: GitHubPullRow) {
-        startPickerItem = StartTarget(
+    private func startTarget(for pull: GitHubPullRow) { startPickerItem = startTarget(pull) }
+
+    private func startTarget(for issue: GitHubIssueRow) { startPickerItem = startTarget(issue) }
+
+    private func startTarget(_ pull: GitHubPullRow) -> StartTarget {
+        StartTarget(
             kind: .pulls, number: pull.number, title: pull.title,
             bodyExcerpt: nil, htmlUrl: pull.htmlUrl
         )
     }
 
-    private func startTarget(for issue: GitHubIssueRow) {
-        startPickerItem = StartTarget(
+    private func startTarget(_ issue: GitHubIssueRow) -> StartTarget {
+        StartTarget(
             kind: .issues, number: issue.number, title: issue.title,
             bodyExcerpt: issue.bodyExcerpt, htmlUrl: issue.htmlUrl
         )
@@ -303,23 +311,25 @@ struct GitHubHubScreen: View {
     /// Bare Start — POST straight through with no assignee, then push the resulting
     /// (or already-tracked) task. The picker path is `startTarget`.
     private func startUnassigned(for pull: GitHubPullRow) {
-        Task {
-            if let response = await model.startGithubItem(
-                kind: .pulls, number: pull.number, title: pull.title,
-                bodyExcerpt: nil, htmlUrl: pull.htmlUrl, assigneeAgentId: nil
-            ) {
-                startedTaskId = response.taskId
-            }
-        }
+        start(startTarget(pull))
     }
 
     private func startUnassigned(for issue: GitHubIssueRow) {
+        start(startTarget(issue))
+    }
+
+    private func start(_ target: StartTarget) {
+        startError = nil
         Task {
-            if let response = await model.startGithubItem(
-                kind: .issues, number: issue.number, title: issue.title,
-                bodyExcerpt: issue.bodyExcerpt, htmlUrl: issue.htmlUrl, assigneeAgentId: nil
-            ) {
+            let response = await model.startGithubItem(
+                kind: target.kind, number: target.number, title: target.title,
+                bodyExcerpt: target.bodyExcerpt, htmlUrl: target.htmlUrl, assigneeAgentId: nil
+            )
+            if let response {
                 startedTaskId = response.taskId
+            } else {
+                startError = model.error ?? "Try again."
+                AccessibilityNotification.Announcement("Couldn't start the task").post()
             }
         }
     }
@@ -381,6 +391,7 @@ private struct PullsFilterRow: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Filter by author")
+                authorMenu
             }
             .padding(9)
             .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
@@ -411,6 +422,31 @@ private struct PullsFilterRow: View {
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1))
         }
         .padding(.top, 4)
+    }
+
+    /// The authors in the loaded list, so a login does not have to be typed.
+    private var authorMenu: some View {
+        let authors = switch model.githubPullsPhase {
+        case let .loaded(_, pulls, _), let .loadingMore(_, pulls, _): GitHubHubUx.authors(in: pulls)
+        default: [String]()
+        }
+        return Menu {
+            if !model.githubPullsFilter.author.isEmpty {
+                Button("Anyone") { model.githubPullsFilter.author = "" }
+            }
+            ForEach(authors, id: \.self) { login in
+                Button(login) { model.githubPullsFilter.author = login }
+            }
+            if authors.isEmpty { Text("No authors in view yet") }
+        } label: {
+            // 44 pt to tap; the field keeps its height.
+            Image(systemName: "chevron.down")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(p.muted)
+                .frame(width: 24, height: 18)
+                .contentShape(Rectangle().inset(by: -13))
+        }
+        .accessibilityLabel("Pick an author")
     }
 
     private func involvementChip(_ value: GitHubHubInvolvement) -> some View {

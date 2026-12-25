@@ -19,6 +19,31 @@ enum WorkspaceRoute: Hashable {
     case qa(QaRoute)
 }
 
+/// The screen of one push destination.
+struct WorkspaceRouteView: View {
+    @Environment(AppModel.self) private var model
+    let route: WorkspaceRoute
+
+    var body: some View {
+        OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
+            switch route {
+            case let .task(id): TaskDetailScreen(taskId: id)
+            case let .thread(id): TaskThreadScreen(taskId: id)
+            case let .request(id): RequestDetailScreen(requestId: id)
+            case let .agent(id): AgentDetailScreen(agentId: id)
+            case let .run(run): RunDetailScreen(run: run)
+            case let .converse(id): ConversationScreen(agentId: id)
+            case .githubHub: GitHubHubScreen()
+            case let .githubPull(number): GitHubPullDetailScreen(number: number)
+            case let .githubIssue(number): GitHubIssueDetailScreen(number: number)
+            case let .qa(route): QaRouteView(route: route)
+            case let .workflow(place): WorkflowPageView(page: model.workflowPage(place)).id(place)
+            case .hiddenWorkflows: WorkflowsHiddenView()
+            }
+        }
+    }
+}
+
 extension RunDto: Hashable {
     static func == (lhs: RunDto, rhs: RunDto) -> Bool { lhs.runId == rhs.runId }
     func hash(into hasher: inout Hasher) { hasher.combine(runId) }
@@ -195,24 +220,7 @@ struct WorkspaceScreen: View {
                     }
                 }
             }
-            .navigationDestination(for: WorkspaceRoute.self) { route in
-                OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
-                    switch route {
-                    case let .task(id): TaskDetailScreen(taskId: id)
-                    case let .thread(id): TaskThreadScreen(taskId: id)
-                    case let .request(id): RequestDetailScreen(requestId: id)
-                    case let .agent(id): AgentDetailScreen(agentId: id)
-                    case let .run(run): RunDetailScreen(run: run)
-                    case let .converse(id): ConversationScreen(agentId: id)
-                    case .githubHub: GitHubHubScreen()
-                    case let .githubPull(number): GitHubPullDetailScreen(number: number)
-                    case let .githubIssue(number): GitHubIssueDetailScreen(number: number)
-                    case let .qa(route): QaRouteView(route: route)
-                    case let .workflow(place): WorkflowPageView(page: model.workflowPage(place)).id(place)
-                    case .hiddenWorkflows: WorkflowsHiddenView()
-                    }
-                }
-            }
+            .navigationDestination(for: WorkspaceRoute.self) { WorkspaceRouteView(route: $0) }
     }
 
     /// Running = the project is active and its notifier is on (agents wake).
