@@ -869,7 +869,8 @@ struct ConversationScreen: View {
                 Bubble(.system, label)
                     .accessibilityAddTraits(.isHeader)
             case let .turn(turn, workedFor):
-                turnBubble(turn, humanId: humanId, workedFor: workedFor)
+                // Redraws every 30 seconds for the time words (see ClockTicking).
+                ClockTicking { turnBubble(turn, humanId: humanId, workedFor: workedFor) }
                     .transition(insertion)
             }
         }

@@ -126,18 +126,21 @@ struct RequestDetailScreen: View {
         }
 
         if let response = req.response {
-            AnswerCard(
-                responder: isTarget && req.targetId != nil ? "You" : (MobileUx.aliasFor(req.targetId, in: agents) ?? "Agent"),
-                responderIsHuman: isTarget,
-                answeredAgo: MobileUx.agoLabel(req.respondedAt),
-                text: response,
-                tasks: tasks,
-                resolving: undo.isResolving(req.id),
-                portalBase: portalBase,
-                onTapPortal: openPortal,
-                onTapTask: { linkedTaskId = $0 }
-            ) {
-                answerActions(req, isRequester: isRequester)
+            // Redraws every 30 seconds for "answered · 1m ago" (see ClockTicking).
+            ClockTicking {
+                AnswerCard(
+                    responder: isTarget && req.targetId != nil ? "You" : (MobileUx.aliasFor(req.targetId, in: agents) ?? "Agent"),
+                    responderIsHuman: isTarget,
+                    answeredAgo: MobileUx.agoLabel(req.respondedAt),
+                    text: response,
+                    tasks: tasks,
+                    resolving: undo.isResolving(req.id),
+                    portalBase: portalBase,
+                    onTapPortal: openPortal,
+                    onTapTask: { linkedTaskId = $0 }
+                ) {
+                    answerActions(req, isRequester: isRequester)
+                }
             }
         }
 

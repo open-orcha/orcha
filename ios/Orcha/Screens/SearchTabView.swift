@@ -145,7 +145,8 @@ struct SearchTabView: View {
                                     .foregroundStyle(p.muted)
                                     .accessibilityHidden(true)
                             } trailing: {
-                                Text(MobileUx.agoLabel(req.createdAt) ?? "")
+                                // Redraws every 30 seconds for the time word (see ClockTicking).
+                                ClockTicking { Text(MobileUx.agoLabel(req.createdAt) ?? "") }
                             }
                             .accessibilityElement(children: .combine)
                         }
