@@ -1,5 +1,7 @@
 package io.openorcha.mobile.domain
 
+import io.openorcha.mobile.data.ActingIdentityDto
+import io.openorcha.mobile.data.EvidenceRiskFlag
 import io.openorcha.mobile.data.EvidenceSummaryDto
 import io.openorcha.mobile.data.EvidenceTestInvocation
 import io.openorcha.mobile.data.GoalChainDto
@@ -146,6 +148,30 @@ object TaskInsightsUx {
     fun hasAncestry(chain: GoalChainDto?): Boolean =
         goalCrumbs(chain).any { it.kind == "parent" || !it.text.isNullOrBlank() }
 
+    /**
+     * Who a review belongs to, when it is not you (iOS MobileUx.reviewTag): the card shows "Review: name"
+     * and the Verify sheet "Assigned to name for review". Nothing when there is no reviewer, when you are
+     * the reviewer, for an owner, or when the app does not know who you are.
+     */
+    fun reviewTag(reviewerAgentId: String?, reviewerName: String?, identity: ActingIdentityDto?): String? {
+        if (reviewerAgentId == null || identity == null) return null
+        if (identity.agentId == reviewerAgentId || identity.memberRole == "owner") return null
+        return reviewerName?.takeIf { it.isNotBlank() } ?: "someone"
+    }
+
+    /** The Verify sheet note for [reviewTag] (iOS wording). */
+    fun reviewAssignedNote(tag: String): String = "Assigned to $tag for review — you can still verify if needed."
+
+    /** "db/001.sql, db/002.sql +2 more" under a risk flag, or null when it names no files (iOS RiskFlagUx). */
+    fun riskFlagFiles(flag: EvidenceRiskFlag): String? {
+        if (flag.files.isEmpty()) return null
+        val more = flag.count - flag.files.size
+        return flag.files.joinToString(", ") + if (more > 0) " +$more more" else ""
+    }
+
+    /** What a screen reader says for a risk flag (iOS: "Risk flag, label: detail"). */
+    fun riskFlagSpoken(flag: EvidenceRiskFlag): String = "Risk flag, ${flag.label}: ${flag.detail}"
+
     fun clip(text: String, n: Int): String {
         val s = text.replace(Regex("\\s+"), " ").trim()
         return if (s.length <= n) s else s.take(n - 1).trimEnd() + "…"
@@ -156,6 +182,15 @@ object TaskInsightsUx {
     enum class Preset(val label: String) { Hourly("Hourly"), Daily("Daily"), Weekdays("Weekdays"), Weekly("Weekly"), Monthly("Monthly") }
 
     val DAY_NAMES = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+    /** The picked time on the "At" row, in the phone's 24-hour or 12-hour style: "09:00" or "9:00 AM". */
+    fun timeLabel(hour: Int, minute: Int, is24Hour: Boolean): String {
+        val h = hour.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59).toString().padStart(2, '0')
+        if (is24Hour) return "${h.toString().padStart(2, '0')}:$m"
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "$h12:$m ${if (h < 12) "AM" else "PM"}"
+    }
 
     fun toCron(preset: Preset, hour: Int, minute: Int, weekday: Int = 1, monthDay: Int = 1): String {
         val h = hour.coerceIn(0, 23)

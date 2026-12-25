@@ -293,6 +293,7 @@ fun WorkspaceScreen(
                 busy = state.actionInFlight,
                 onDismiss = { verifySheetTask = null; approvalError = null },
                 error = approvalError,
+                reviewTag = reviewTagFor(task, state.snapshot?.agents.orEmpty(), LocalAccess.current.identity),
                 onVerify = { approve, feedback ->
                     approvalError = null
                     onVerifyFor(task.id, approve, feedback) { failure -> if (failure == null) verifySheetTask = null else approvalError = failure }

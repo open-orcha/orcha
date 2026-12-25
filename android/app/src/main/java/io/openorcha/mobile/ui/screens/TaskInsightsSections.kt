@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.EvidencePackDto
+import io.openorcha.mobile.data.EvidenceRiskFlag
 import io.openorcha.mobile.data.GoalChainDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.domain.MobileUx
@@ -79,6 +80,32 @@ private fun ToneGlyph(tone: Tone, label: String, size: Int = 14) {
         else -> OrchaIcons.RemoveRedEye
     }
     Icon(icon, label, tint = toneColor(tone), modifier = Modifier.size(size.dp))
+}
+
+/** One risk flag, as on iPhone: what it is, why it matters, and the files it is about. */
+@Composable
+private fun RiskFlagRow(flag: EvidenceRiskFlag) {
+    val p = Orcha.palette
+    val tone = if (flag.severity == "danger") Tone.Bad else Tone.Warn
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = TaskInsightsUx.riskFlagSpoken(flag) },
+        ) {
+            Icon(OrchaIcons.WarningAmber, null, tint = toneColor(tone), modifier = Modifier.padding(top = 2.dp).size(16.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(flag.label, style = ltype(LType.BodyEmph), color = p.text)
+                if (flag.detail.isNotBlank()) Text(flag.detail, style = ltype(LType.Meta), color = p.text2)
+            }
+        }
+        TaskInsightsUx.riskFlagFiles(flag)?.let { files ->
+            // Its own element: a long list opens with Show more.
+            ExpandableText(
+                files, style = ltype(LType.Meta), color = p.muted, collapsedLines = 3,
+                modifier = Modifier.padding(start = 22.dp).semantics { contentDescription = "Files: $files" },
+            )
+        }
+    }
 }
 
 private fun openExternal(context: android.content.Context, url: String) {
@@ -293,24 +320,8 @@ private fun EvidenceDetails(pack: EvidencePackDto) {
             Text("Branch $it", style = ltype(LType.Meta).copy(fontFamily = FontFamily.Monospace), color = p.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (pack.flags.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                pack.flags.forEach { f ->
-                    val tone = if (f.severity == "danger") Tone.Bad else Tone.Warn
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${f.label}: ${f.detail}" },
-                    ) {
-                        ToneGlyph(tone, "", size = 12)
-                        Text(f.label, style = ltype(LType.Meta), color = toneColor(tone))
-                    }
-                }
-            }
-            pack.flags.forEach { f ->
-                if (f.files.isNotEmpty()) {
-                    val more = (f.count - f.files.size).takeIf { it > 0 }?.let { " +$it more" } ?: ""
-                    ExpandableText("${f.label}: ${f.files.joinToString(", ")}$more", style = ltype(LType.Micro), color = p.faint, collapsedLines = 3)
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                pack.flags.forEach { RiskFlagRow(it) }
             }
         }
         // Only links a phone can open: PRs (the web's Live changes / Runs links are portal pages)

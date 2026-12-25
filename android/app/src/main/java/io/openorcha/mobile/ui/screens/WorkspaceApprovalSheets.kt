@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 import io.openorcha.mobile.domain.qaStoppedReason
 import io.openorcha.mobile.ui.LocalAccess
+import io.openorcha.mobile.domain.TaskInsightsUx
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import androidx.compose.foundation.layout.Arrangement
@@ -134,6 +135,8 @@ fun VerifySheet(
     startRejecting: Boolean = false,
     /** Why the last send failed; the sheet stays open with the typed text. */
     error: String? = null,
+    /** Who this review belongs to when it is not you ([reviewTagFor]); an info note, never a lock. */
+    reviewTag: String? = null,
     onVerify: (Boolean, String?) -> Unit,
 ) {
     val p = Orcha.palette
@@ -168,6 +171,8 @@ fun VerifySheet(
                 SheetCaption("Claimed result")
                 LCard { MarkdownText(it) }
             }
+            // Informational, never a lock: the server lets any member verify (iOS Collab v1 banner).
+            reviewTag?.let { Banner(BannerKind.Info, TaskInsightsUx.reviewAssignedNote(it)) }
             WriteDenialNote()
             if (rejecting) {
                 OrchaField(feedback, { feedback = it }, label = "What's missing?", minLines = 3, supporting = "Returns the task to in progress — required.")

@@ -72,4 +72,20 @@ class TaskAttentionTest {
         val stop = finished("s", "stopped").copy(waitsForPerson = io.openorcha.mobile.data.TaskWaitDto("qa_stopped"))
         assertEquals("1 in progress · 0 to verify · 2 blocked · 0 done", homeTally(listOf(asks, free, stop)))
     }
+
+    // Row 156: the In QA card says what QA does now and how many rounds failed (iOS QaHoldUx).
+    @Test
+    fun qaHoldLineSaysWhatQaDoesNow() {
+        assertEquals("QA tests this work. You have nothing to do now.", QaHoldUx.line(QaHoldDto("waiting")))
+        assertEquals("QA tests this work. You have nothing to do now.", QaHoldUx.line(null))
+        assertEquals("QA gave no result, so it tests this work again. You have nothing to do now.", QaHoldUx.line(QaHoldDto("retry")))
+    }
+
+    @Test
+    fun qaFailedRoundsCountsOnlyFailedRounds() {
+        assertNull(QaHoldUx.failedRounds(QaHoldDto("waiting", 0)))
+        assertNull(QaHoldUx.failedRounds(null))
+        assertEquals("1 failed round so far", QaHoldUx.failedRounds(QaHoldDto("waiting", 1)))
+        assertEquals("3 failed rounds so far", QaHoldUx.failedRounds(QaHoldDto("retry", 3)))
+    }
 }

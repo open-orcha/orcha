@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import io.openorcha.mobile.domain.PortalLinks
 import androidx.compose.ui.unit.dp
@@ -229,6 +230,21 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
     }
 }
 
+/** Column widths for a Markdown table: about 7 dp a letter of the cell text, times the system text size. */
+internal object MdTableLayout {
+    const val LETTER_DP = 7f
+    const val PADDING_DP = 20f
+    const val MIN_DP = 36f
+    const val MAX_DP = 220f
+
+    /** Width of a column whose longest cell has [longest] letters, at system text size [fontScale]. */
+    fun columnWidthDp(longest: Int, fontScale: Float): Float {
+        val scale = fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+        // Like iPhone: the letter grows and shrinks with the text size; the cap only grows.
+        return (longest * LETTER_DP * scale + PADDING_DP).coerceIn(MIN_DP, maxOf(MAX_DP, MAX_DP * scale))
+    }
+}
+
 @Composable
 private fun MdTable(table: MdBlock.Table) {
     val p = Orcha.palette
@@ -236,10 +252,13 @@ private fun MdTable(table: MdBlock.Table) {
     // equal weights made a 5-column table several screens wide with the extra columns
     // hidden off to the right. Long cells wrap inside their column; wide tables still scroll.
     val columns = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
+    // The cell text is in sp, so it grows with the system text size; the column must grow with it
+    // or a short word breaks inside its cell at 200% ("Pla / nt"). iPhone scales its letter width too.
+    val fontScale = LocalDensity.current.fontScale
     val widths = (0 until columns).map { c ->
         val longest = (listOf(table.header.getOrNull(c).orEmpty()) + table.rows.map { it.getOrNull(c).orEmpty() })
             .maxOf { cell -> MarkdownLite.inline(cell).sumOf { it.text.length } }
-        (longest * 7 + 20).coerceIn(36, 220).dp
+        MdTableLayout.columnWidthDp(longest, fontScale).dp
     }
     Column(
         Modifier
