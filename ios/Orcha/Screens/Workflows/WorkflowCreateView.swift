@@ -167,6 +167,7 @@ private struct WorkflowCreateGoalPage: View {
             LCard {
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     WorkflowTextField(label: "Title", text: $objective.title, lines: 1...6)
+                    if draft.needsTitle(objective) { WorkflowFormLine("Give this objective a title.", .meta, p.danger) }
                     WorkflowTextField(label: "Done when", text: $objective.doneWhen)
                     WorkflowLinkButton("Remove") { draft.objectives.removeAll { $0.id == objective.id } }
                 }
@@ -267,7 +268,7 @@ private struct WorkflowCreateStepCard: View {
         }
         if step.kind == .agent, step.outcomes.count < WorkflowCreateDraft.mostOutcomes {
             HStack(alignment: .bottom, spacing: LSpace.s) {
-                WorkflowTextField(label: "Other outcome", text: Binding { otherOutcome } set: { otherOutcome = String($0.prefix(40)) }, lines: 1...3)
+                WorkflowTextField(label: "Other outcome", text: Binding { otherOutcome } set: { otherOutcome = String($0.unicodeScalars.prefix(40)) }, lines: 1...3)
                 Button {
                     draft.add(outcome: otherOutcome, to: step)
                     otherOutcome = ""
@@ -381,7 +382,9 @@ private struct WorkflowCreateGroupCard: View {
         let outcomes = draft.step(group.review)?.outcomes ?? []
         return VStack(alignment: .leading, spacing: 6) {
             WorkflowFormLine("Exit when the review step reports", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
-            if group.review != nil, outcomes.isEmpty { WorkflowFormLine("Give the review step an outcome first.", .meta, p.muted) }
+            if draft.groupNeedsExit {
+                WorkflowFormLine(outcomes.isEmpty ? "Give the review step an outcome first." : "Choose the outcome that ends the group.", .meta, p.danger)
+            }
             WrapLayout {
                 ForEach(outcomes, id: \.self) { outcome in
                     WorkflowPickChip(text: outcome, on: group.exit == outcome) { draft.group?.exit = outcome }
@@ -425,7 +428,7 @@ private struct WorkflowCreateReviewPage: View {
             }
         } else {
             WorkflowFormLine("Review the draft to check it with the server before saving.", .body, p.text2)
-            WorkflowFormLine("\(draft.steps.count) steps · \(draft.objectives.count) objectives" + (draft.group.map { " · repeat group \"\($0.name)\"" } ?? ""),
+            WorkflowFormLine("\(draft.steps.count) steps · \(draft.body.objectives?.count ?? 0) objectives" + (draft.group.map { " · repeat group \"\($0.name)\"" } ?? ""),
                              .meta, p.muted)
         }
     }

@@ -2,26 +2,43 @@ import Foundation
 import Observation
 
 /// "Workflow settings" (Android: `WorkflowMenuSheet`): title, goal, how tasks run and the limits.
+/// A field follows the newest workflow until the person changes it, also when another person saves
+/// while the sheet is open (the rule of Prepare).
 @MainActor
 @Observable
 final class WorkflowSettingsModel: WorkflowActionModel {
-    var name: String { didSet { if name.unicodeScalars.count > 200 { name = String(name.unicodeScalars.prefix(200)) } } }
-    var goal: String { didSet { if let short = Self.cut(goal) { goal = short } } }
-    var mode: String
-    var taskLimit: String { didSet { if taskLimit != Self.digits(taskLimit) { taskLimit = Self.digits(taskLimit) } } }
-    var roundLimit: String { didSet { if roundLimit != Self.digits(roundLimit) { roundLimit = Self.digits(roundLimit) } } }
-    var turns: String { didSet { if turns != Self.digits(turns) { turns = Self.digits(turns) } } }
+    private enum Field: String { case title, goal, mode, tasks, rounds, turns }
+    /// What the person changed.
+    private var typed: [Field: String] = [:]
+    private let opened: WorkflowDto
+
+    private func now(_ field: Field) -> String {
+        let w = page.detail ?? opened
+        switch field {
+        case .title: return w.title
+        case .goal: return w.goal
+        case .mode: return w.executionMode
+        case .tasks: return String(w.taskLimit)
+        case .rounds: return String(w.roundLimit)
+        case .turns: return String(w.turnAllowance)
+        }
+    }
+    private subscript(_ field: Field) -> String {
+        get { typed[field] ?? now(field) }
+        set { typed[field] = newValue == now(field) ? nil : newValue }
+    }
+
+    var name: String { get { self[.title] } set { self[.title] = Self.cut(newValue, 200) ?? newValue } }
+    var goal: String { get { self[.goal] } set { self[.goal] = Self.cut(newValue) ?? newValue } }
+    var mode: String { get { self[.mode] } set { self[.mode] = newValue } }
+    var taskLimit: String { get { self[.tasks] } set { self[.tasks] = Self.digits(newValue) } }
+    var roundLimit: String { get { self[.rounds] } set { self[.rounds] = Self.digits(newValue) } }
+    var turns: String { get { self[.turns] } set { self[.turns] = Self.digits(newValue) } }
 
     private static func digits(_ text: String) -> String { String(text.filter { $0.isASCII && $0.isNumber }.prefix(4)) }
 
     override init(page: WorkflowPageModel) {
-        let w = page.detail ?? WorkflowDto()
-        name = w.title
-        goal = w.goal
-        mode = w.executionMode
-        taskLimit = String(w.taskLimit)
-        roundLimit = String(w.roundLimit)
-        turns = String(w.turnAllowance)
+        opened = page.detail ?? WorkflowDto()
         super.init(page: page)
     }
 
@@ -31,7 +48,8 @@ final class WorkflowSettingsModel: WorkflowActionModel {
     override var title: String { WorkflowUx.MenuAction.settings.label }
     override var about: String { WorkflowUx.MenuAction.settings.about }
     override var reasonLabel: String? { "Reason" }
-    override var inputs: Set<String>? { ["title:" + name, "goal:" + goal, "mode:" + mode, "tasks:" + taskLimit, "rounds:" + roundLimit, "turns:" + turns] }
+    override var inputs: Set<String>? { Set(typed.map { $0.key.rawValue + ":" + $0.value }) }
+    override var isDirty: Bool { super.isDirty || !typed.isEmpty }
     override var serverReason: String? { page.detail.flatMap { WorkflowUx.menuReason($0, .settings, hasHuman: page.hasHuman) } }
     override var fieldsHint: String? {
         page.detail.flatMap {
@@ -40,19 +58,17 @@ final class WorkflowSettingsModel: WorkflowActionModel {
     }
 
     override func ask() async throws -> (problem: String?, revision: Int) {
-        let mode = mode
         let fresh = try await page.readForCheck()
         return (serverReason ?? WorkflowUx.actionReason(fresh, "patch", hasHuman: page.hasHuman) ?? WorkflowUx.modeReason(fresh, mode: mode), fresh.revision)
     }
 
     /// Only what the person changed.
     override func write(revision: Int, key: String) -> WorkflowWrite? {
-        guard let w = page.detail else { return nil }
-        func changed<T: Equatable>(_ new: T?, _ old: T) -> T? { new == old ? nil : new }
-        return .settings(page.id, .init(title: changed(WorkflowWrite.clean(name), w.title), goal: changed(WorkflowWrite.clean(goal), w.goal),
-                                        execution_mode: changed(mode, w.executionMode), task_limit: changed(Int(taskLimit), w.taskLimit),
-                                        round_limit: changed(Int(roundLimit), w.roundLimit),
-                                        turn_allowance: countsTurns ? changed(Int(turns), w.turnAllowance) : nil),
+        // A text that is the same without its spaces is no change.
+        func text(_ field: Field) -> String? { typed[field].flatMap { WorkflowWrite.clean($0) }.flatMap { $0 == now(field) ? nil : $0 } }
+        func number(_ field: Field) -> Int? { text(field).flatMap { Int($0) }.flatMap { String($0) == now(field) ? nil : $0 } }
+        return .settings(page.id, .init(title: text(.title), goal: text(.goal), execution_mode: text(.mode), task_limit: number(.tasks),
+                                        round_limit: number(.rounds), turn_allowance: countsTurns ? number(.turns) : nil),
                          revision: revision, key: key, reason: reason)
     }
 
@@ -64,21 +80,31 @@ final class WorkflowSettingsModel: WorkflowActionModel {
 @Observable
 final class WorkflowObjectiveModel: WorkflowActionModel {
     private let settings: WorkflowSettingsModel
-    private let id: String
-    var name: String { didSet { if name.unicodeScalars.count > 200 { name = String(name.unicodeScalars.prefix(200)) } } }
-    var criteria: String { didSet { if let short = Self.cut(criteria) { criteria = short } } }
+    private let opened: WorkflowObjectiveDto
+    private var id: String { opened.id }
+    /// The objective in the newest workflow. A field follows it until the person changes it.
+    private var now: WorkflowObjectiveDto { page.detail?.objectives.first { $0.id == id } ?? opened }
+    private var typedName: String?
+    private var typedCriteria: String?
+    var name: String {
+        get { typedName ?? now.title }
+        set { typedName = newValue == now.title ? nil : Self.cut(newValue, 200) ?? newValue }
+    }
+    var criteria: String {
+        get { typedCriteria ?? now.criteria }
+        set { typedCriteria = newValue == now.criteria ? nil : Self.cut(newValue) ?? newValue }
+    }
 
     init(_ objective: WorkflowObjectiveDto, from settings: WorkflowSettingsModel) {
         self.settings = settings
-        id = objective.id
-        name = objective.title
-        criteria = objective.criteria
+        opened = objective
         super.init(page: settings.page)
     }
 
     /// The criteria that the server has now.
-    var current: String { page.detail?.objectives.first { $0.id == id }?.criteria ?? "" }
+    var current: String { now.criteria }
 
+    override var isDirty: Bool { super.isDirty || typedName != nil || typedCriteria != nil }
     override var back: WorkflowActionModel? { settings }
     override var title: String { "Edit objective" }
     override var confirmLabel: String { "Save objective" }
@@ -115,6 +141,7 @@ final class WorkflowTransferModel: WorkflowActionModel {
     override var about: String { WorkflowUx.MenuAction.transferOwner.about }
     override var reasonLabel: String? { "Reason (optional)" }
     override var inputs: Set<String>? { owner.map { [$0] } }
+    override var isDirty: Bool { super.isDirty || owner != nil }
     override var serverReason: String? { page.detail.flatMap { WorkflowUx.menuReason($0, .transferOwner, hasHuman: page.hasHuman) } }
     override var fieldsHint: String? { owner == nil ? Self.fillIn : nil }
 
@@ -136,7 +163,11 @@ final class WorkflowMoveModel: WorkflowActionModel {
     /// nil: the tasks are in no workflow after it.
     var destination: String?
 
-    var destinations: [WorkflowDto] { page.openWorkflows.filter { $0.id != page.id } }
+    /// The destination as the last check read it: the change names its revision too.
+    private var checkedDestination: WorkflowDto?
+
+    /// The server takes tasks only into an active workflow.
+    var destinations: [WorkflowDto] { page.openWorkflows.filter { $0.id != page.id && $0.status == "active" } }
     func toggle(_ task: String) { picked.formSymmetricDifference([task]) }
 
     override var title: String { WorkflowUx.MenuAction.move.label }
@@ -145,20 +176,30 @@ final class WorkflowMoveModel: WorkflowActionModel {
     override var inputs: Set<String>? { picked.union(["to:" + (destination ?? "")]) }
     override var serverReason: String? { page.detail.flatMap { WorkflowUx.menuReason($0, .move, hasHuman: page.hasHuman) } }
     override var fieldsHint: String? { tasks.isEmpty || !hasReason ? Self.fillIn : nil }
+    override var isDirty: Bool { super.isDirty || !picked.isEmpty || destination != nil }
 
     /// The ticked tasks that the workflow still has, in its order.
     private var tasks: [String] { (page.detail?.tasks ?? []).map(\.id).filter(picked.contains) }
 
     override func ask() async throws -> (problem: String?, revision: Int) {
+        let chosen = destination
+        checkedDestination = nil
         let fresh = try await page.readForCheck()
-        return (serverReason, fresh.revision)
+        if let serverReason { return (serverReason, fresh.revision) }
+        if let chosen {
+            let to = try await page.readDestination(chosen)
+            guard to.id == chosen, to.status == "active", WorkflowUx.actionReason(to, "import", hasHuman: page.hasHuman) == nil else {
+                return ("The destination is no longer available for these tasks. Choose another active workflow.", fresh.revision)
+            }
+            checkedDestination = to
+        }
+        return (nil, fresh.revision)
     }
 
     override func write(revision: Int, key: String) -> WorkflowWrite? {
-        let to = destinations.first { $0.id == destination }
-        // The chosen workflow left the list: the tasks must not become standalone tasks by accident.
-        guard destination == nil || to != nil else { return nil }
-        return .move(page.id, tasks: tasks, to: to, revision: revision, key: key, reason: reason)
+        // Without the checked destination the tasks must not become standalone tasks by accident.
+        guard destination == checkedDestination?.id else { return nil }
+        return .move(page.id, tasks: tasks, to: checkedDestination, revision: revision, key: key, reason: reason)
     }
 }
 
@@ -230,6 +271,7 @@ final class WorkflowAddTasksModel: WorkflowActionModel {
     }
     override var serverReason: String? { page.detail.flatMap { WorkflowUx.menuReason($0, .addTasks, hasHuman: page.hasHuman) } }
     override var fieldsHint: String? { WorkflowUx.newTasksProblem(drafts, existing: existing.map(\.id)) }
+    override var isDirty: Bool { drafts != [WorkflowUx.NewTaskDraft(id: "n1")] }
 
     override func ask() async throws -> (problem: String?, revision: Int) {
         let fresh = try await page.readForCheck()
@@ -256,16 +298,29 @@ final class WorkflowAddTasksModel: WorkflowActionModel {
 final class WorkflowImportModel: WorkflowActionModel {
     typealias Choice = WorkflowTaskSearchDto.Choice
 
-    var search = "" { didSet { if search != oldValue { found = [] } } }
+    var search = "" {
+        didSet {
+            guard search != oldValue else { return }
+            found = []
+            searched = nil
+            searchError = nil
+        }
+    }
     private(set) var found: [Choice] = []
+    /// The text and the picked tasks that the last answer is for.
+    private var searched: [String]?
+    /// Why the last search has no answer.
+    private(set) var searchError: String?
     private var known: [String: Choice] = [:]
     private(set) var picked: [String]
+    private let opened: [String]
     private(set) var release: [String] = []
     private var reviews: [String: WorkflowUx.ImportReview] = [:]
     private var answer: (tasks: [String], preview: WorkflowPreviewDto)?
 
     init(page: WorkflowPageModel, picked: [String] = []) {
         self.picked = picked
+        opened = picked
         super.init(page: page)
     }
 
@@ -277,9 +332,17 @@ final class WorkflowImportModel: WorkflowActionModel {
     func find() async {
         let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !picked.isEmpty else { return }
-        guard let answer = try? await page.searchTasks(text, selected: picked), !Task.isCancelled else { return }
-        found = answer.results
-        for task in answer.results + answer.selected { known[task.id] = task }
+        let asked = searchKey
+        do {
+            let answer = try await page.searchTasks(text, selected: picked)
+            guard asked == searchKey else { return }
+            found = answer.results
+            searched = asked
+            searchError = nil
+            for task in answer.results + answer.selected { known[task.id] = task }
+        } catch {
+            if !Task.isCancelled, asked == searchKey { searchError = WorkflowPageModel.message(error) }
+        }
     }
 
     private var members: [String] { (page.detail?.tasks ?? []).map(\.id) }
@@ -287,7 +350,11 @@ final class WorkflowImportModel: WorkflowActionModel {
         picked.enumerated().map { index, id in known[id] ?? Choice(id: id, title: "Selected task \(index + 1)", status: "unknown") }
     }
     var others: [Choice] { found.filter { !picked.contains($0.id) } }
-    var noMatch: Bool { found.isEmpty && !WorkflowUx.isBlank(search) }
+    /// Only an answer says that there is no match. The server leaves the picked tasks out of its matches.
+    var noMatch: String? {
+        guard searched == searchKey, found.isEmpty, !WorkflowUx.isBlank(search) else { return nil }
+        return picked.isEmpty ? "No tasks match this search." : "No other tasks match this search."
+    }
     func note(_ task: Choice) -> String { WorkflowUx.importNote(task, members: members) }
     func canPick(_ task: Choice) -> Bool { WorkflowUx.importReason(task, members: members) == nil }
 
@@ -333,6 +400,7 @@ final class WorkflowImportModel: WorkflowActionModel {
     override var title: String { WorkflowUx.MenuAction.importTasks.label }
     override var about: String { WorkflowUx.MenuAction.importTasks.about }
     override var inputs: Set<String>? { Set(picked) }
+    override var isDirty: Bool { picked != opened || !release.isEmpty || !reviews.isEmpty }
     override var serverReason: String? { page.detail.flatMap { WorkflowUx.menuReason($0, .importTasks, hasHuman: page.hasHuman) } }
     override var fieldsHint: String? {
         picked.isEmpty ? Self.fillIn : WorkflowUx.importProblem(preview, picked: picked, reviews: reviews, dead: deadReleases)

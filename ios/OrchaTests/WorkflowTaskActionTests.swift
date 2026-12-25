@@ -163,6 +163,38 @@ extension WorkflowSaveTests {
         }
     }
 
+    /// What this person ticks and unticks goes on the prerequisites that the check read.
+    @Test func thePrerequisitesKeepTheOneThatAnotherPersonAdded() async throws {
+        func other(_ id: String) throws -> WorkflowTaskDto { try JSONDecoder().decode(WorkflowTaskDto.self, from: Data(#"{"id":"\#(id)","title":"\#(id)"}"#.utf8)) }
+        for early in [true, false] {
+            for (tick, untick) in [(false, false), (true, false), (false, true), (true, true)] {
+                let laptop = try await Laptop()
+                let (_, page, sheet) = try await sheet(laptop, .dependencies, #","depends_on":["x1"]"#)
+                #expect(sheet.prerequisites == ["x1"] && !sheet.isDirty)
+                func change() throws {
+                    // On and off again is no change.
+                    for _ in 0..<2 { sheet.togglePrerequisite(try other("x3")); sheet.togglePrerequisite(try other("x1")) }
+                    if tick { sheet.togglePrerequisite(try other("x3")) }
+                    if untick { sheet.togglePrerequisite(try other("x1")) }
+                }
+                if early { try change() }
+                laptop.task = laptop.task.replacingOccurrences(of: #"["x1"]"#, with: #"["x1","x2"]"#)
+                await sheet.check()
+                if !early {
+                    #expect(sheet.prerequisites == ["x1", "x2"])
+                    try change()
+                    await sheet.check()
+                }
+                #expect(sheet.canConfirm == (tick || untick) && sheet.isDirty == (tick || untick))
+                guard tick || untick else { continue }
+                sheet.confirm()
+                try await wait { page.taskAction == nil }
+                let sent = try #require(laptop.calls("PUT").last).body
+                #expect(sent.contains(#""depends_on":[\#(untick ? "" : #""x1","#)"x2"\#(tick ? #","x3""# : "")]"#), "\(sent)")
+            }
+        }
+    }
+
     @Test func aRetryDoesNotTakeBackTheAgentThatAnotherPersonChose() async throws {
         let laptop = try await Laptop()
         let (_, page, sheet) = try await sheet(laptop, .retry)

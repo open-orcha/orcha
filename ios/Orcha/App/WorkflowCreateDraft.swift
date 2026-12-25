@@ -73,8 +73,8 @@ final class WorkflowCreateDraft {
 
     var page = Page.goal
     // The check first: a set in `didSet` of an observed class runs `didSet` again.
-    var title = "" { didSet { if title.count > 200 { title.cut(200) } } }
-    var goal = "" { didSet { if goal.count > 4000 { goal.cut(4000) } } }
+    var title = "" { didSet { if title.unicodeScalars.count > 200 { title.cut(200) } } }
+    var goal = "" { didSet { if goal.unicodeScalars.count > 4000 { goal.cut(4000) } } }
     var mode = "serial"
     var objectives: [Objective] = []
     var steps = [Step(id: "s1")]
@@ -94,12 +94,16 @@ final class WorkflowCreateDraft {
 
     // MARK: the pages
 
-    var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) }
+    var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) && !objectives.contains(where: needsTitle) }
+    /// The server has no objective without a title, so its "Done when" would be lost without a word.
+    func needsTitle(_ objective: Objective) -> Bool { WorkflowUx.isBlank(objective.title) && !WorkflowUx.isBlank(objective.doneWhen) }
     var stepsReady: Bool {
-        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && !groupNeedsReview && !hasLostRoute
+        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && !groupNeedsReview && !groupNeedsExit && !hasLostRoute
     }
     /// Row 468: the server takes no repeat group without its review step, so the draft waits for it.
     var groupNeedsReview: Bool { group.map { $0.review == nil } ?? false }
+    /// The outcome that ends the group is not one of the review step any more.
+    var groupNeedsExit: Bool { group.map { g in step(g.review).map { !$0.outcomes.contains(g.exit) } ?? false } ?? false }
     private var hasLostRoute: Bool { steps.contains { step in step.routes.contains { isLost($0, of: step) } } }
 
     /// The answer of the server for the draft as it is now. A change after the review makes it void.
@@ -179,7 +183,8 @@ final class WorkflowCreateDraft {
     }
 
     func add(outcome text: String, to step: Step) {
-        let outcome = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        var outcome = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        outcome.cut(40)
         guard !outcome.isEmpty, !step.outcomes.contains(outcome) else { return }
         toggle(outcome: outcome, of: step)
     }
@@ -299,6 +304,6 @@ final class WorkflowCreateDraft {
 }
 
 private extension String {
-    /// A field takes this many characters; more are left out.
-    mutating func cut(_ most: Int) { if count > most { self = String(prefix(most)) } }
+    /// A field takes this many code points, as the server counts them; more are left out.
+    mutating func cut(_ most: Int) { if unicodeScalars.count > most { self = String(unicodeScalars.prefix(most)) } }
 }

@@ -212,6 +212,11 @@ final class WorkflowPageModel {
         try await answer { try await self.api.workflowVisibility($0.baseUrl, self.id, actor: $0.humanAgentId) }
     }
 
+    /// The workflow that tasks move to, as it is now.
+    func readDestination(_ other: String) async throws -> WorkflowDto {
+        try await answer { try await self.api.workflow($0.baseUrl, other, actor: $0.humanAgentId) }
+    }
+
     /// Can the workflow finish now.
     func readCompletion() async throws -> WorkflowCompletionDto {
         try await answer { try await self.api.workflowCompletion($0.baseUrl, self.id, actor: $0.humanAgentId) }

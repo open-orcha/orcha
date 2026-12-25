@@ -143,7 +143,7 @@ struct WorkflowPageView: View {
     }
 
     private func taskRow(_ task: WorkflowTaskDto) -> some View {
-        Button { page.openTask = task.id } label: { WorkflowTaskRow(task: task, answerer: page.detail.map { WorkflowUx.answerer(task, in: $0) }, nameOf: name) }
+        Button { page.openTask = task.id } label: { WorkflowTaskRow(task: task, kind: page.detail.flatMap { WorkflowUx.kindTag(task, in: $0) }, answerer: page.detail.map { WorkflowUx.answerer(task, in: $0) }, nameOf: name) }
             .buttonStyle(.plain)
     }
 }
@@ -213,6 +213,7 @@ private struct WorkflowTaskRow: View {
     @Environment(\.palette) private var p
     @Environment(\.dynamicTypeSize) private var typeSize
     let task: WorkflowTaskDto
+    let kind: WorkflowStepKind?
     /// Who answers a person step or a gate.
     let answerer: String?
     let nameOf: (String?) -> String?
@@ -228,7 +229,7 @@ private struct WorkflowTaskRow: View {
                 Text(WorkflowUx.statusLine(task, nameOf: nameOf)).ltype(.meta).foregroundStyle(p.text2)
                     .fixedSize(horizontal: false, vertical: true)
                 WrapLayout {
-                    if task.kind != .agent { WorkflowKindTag(kind: task.kind) }
+                    if let kind { WorkflowKindTag(kind: kind) }
                     ForEach(Array(WorkflowUx.taskTags(task).enumerated()), id: \.offset) { _, tag in
                         LTag(tag.text, tint: tag.tone == .warn ? p.warn : nil, wraps: true)
                     }
@@ -350,7 +351,7 @@ private struct WorkflowRoutePart: View {
                     LStatusGlyph(status: task.status)
                     Text(task.title).ltype(.body).foregroundStyle(p.text)
                 }
-                if task.kind != .agent { WorkflowKindTag(kind: task.kind) }
+                if let kind = WorkflowUx.kindTag(task, in: workflow) { WorkflowKindTag(kind: kind) }
                 ForEach(Array(([depends] + routes).enumerated()), id: \.offset) { _, line in
                     Text(line).ltype(.meta).foregroundStyle(p.text2)
                 }

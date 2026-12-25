@@ -78,11 +78,11 @@ extension WorkflowUx {
     static func menuReason(_ w: WorkflowDto, _ action: MenuAction, hasHuman: Bool) -> String? {
         // Everybody can read the checklist: the check says what is missing.
         if action == .finish { return nil }
-        // The sheet has the settings and the objectives: one of the two rights opens it.
-        if action == .settings {
-            let reasons = ["patch", "transfer_owner"].map { actionReason(w, $0, hasHuman: hasHuman) }
-            return reasons.contains(nil) ? nil : reasons[0]
+        // The sheet has the settings and the objectives: a right for one of them opens it. The new owner has its own sheet.
+        if action == .settings, w.objectives.contains(where: { objectiveReason(w, $0.id, "edit_objective", hasHuman: hasHuman) == nil }) {
+            return nil
         }
+        if action == .settings { return actionReason(w, "patch", hasHuman: hasHuman) }
         if action == .hide || action == .restore, !w.availableActions.contains(where: { $0.action == action.rawValue }) {
             return "Hiding workflows is not available on this server."
         }

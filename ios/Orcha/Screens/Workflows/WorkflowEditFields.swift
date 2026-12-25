@@ -201,7 +201,7 @@ struct WorkflowImportFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.s) {
             LSearchField("Find an existing task", text: $sheet.search)
-            WorkflowFormLine("Search runs on the server and shows up to five matches. Orcha checks membership, workers and the whole connected dependency group before saving.", .meta, p.text2)
+            WorkflowFormLine("Search runs on the server and shows up to five matches. Embodent checks membership, workers and the whole connected dependency group before saving.", .meta, p.text2)
         }
         .task(id: sheet.searchKey) {
             try? await Task.sleep(for: .milliseconds(200))
@@ -214,7 +214,8 @@ struct WorkflowImportFields: View {
             }
         }
         if !sheet.others.isEmpty { list(sheet.others) }
-        if sheet.noMatch { WorkflowFormLine("No tasks match this search.", .body, p.muted) }
+        if let error = sheet.searchError { Banner(kind: .danger, text: error) }
+        if let line = sheet.noMatch { WorkflowFormLine(line, .body, p.muted) }
         if let preview = sheet.preview {
             group(preview)
             if !sheet.deadReleases.isEmpty {

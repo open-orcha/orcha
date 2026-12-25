@@ -60,7 +60,7 @@ private struct WorkflowTaskBody: View {
             ScrollView {
                 if let task = sheet.task, let workflow = sheet.page.detail {
                     VStack(alignment: .leading, spacing: LSpace.l) {
-                        WorkflowTaskHeader(task: task, answerer: name(WorkflowUx.answerer(task, in: workflow)), nameOf: name)
+                        WorkflowTaskHeader(task: task, kind: WorkflowUx.kindTag(task, in: workflow), answerer: name(WorkflowUx.answerer(task, in: workflow)), nameOf: name)
                         WorkflowStepPart(page: sheet.page, workflow: workflow, task: task, me: model.humanId, answerer: name(WorkflowUx.answerer(task, in: workflow)))
                         WorkflowTaskState(page: sheet.page, workflow: workflow, task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
                         WorkflowTaskActions(page: sheet.page, workflow: workflow, task: task)
@@ -128,6 +128,7 @@ private struct WorkflowTaskHeader: View {
     @ScaledMetric(relativeTo: .title3) private var glyph: CGFloat = 14
     @ScaledMetric(relativeTo: .footnote) private var avatar: CGFloat = 20
     let task: WorkflowTaskDto
+    let kind: WorkflowStepKind?
     let answerer: String?
     let nameOf: (String?) -> String?
 
@@ -138,7 +139,7 @@ private struct WorkflowTaskHeader: View {
                 WorkflowTaskLine(text: task.title, type: .title, color: p.text).accessibilityAddTraits(.isHeader)
             }
             WrapLayout(spacing: 6) {
-                if task.kind != .agent { WorkflowKindTag(kind: task.kind) }
+                if let kind { WorkflowKindTag(kind: kind) }
                 if task.kind.hasNoAgent {
                     WorkflowTaskLine(text: task.kind == .watch ? "Watched for you" : answerer ?? "The workflow owner", color: p.text2)
                 } else if task.assigneeIds.isEmpty {
