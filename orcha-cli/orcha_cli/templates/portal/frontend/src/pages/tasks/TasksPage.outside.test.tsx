@@ -42,7 +42,7 @@ beforeEach(() => {
     }
     if (init?.method === "POST" && /^\/api\/tasks\/past-cap\/(pause|verify)$/.test(url)) {
       writes.push({ url, body: JSON.parse(String(init.body)) });
-      if (url.endsWith("/pause")) outside = [{ ...outside[0], title: "Changed by the pause" }];
+      if (url.endsWith("/pause")) outside = [{ ...outside[0], title: "Changed by the pause", paused_at: "2026-12-25T00:00:00Z", paused_by_alias: "kedar", paused_via_workflow: 0 }];
       return jsonRes({ paused: true, stopped_runs: [] });
     }
     if (url.startsWith("/api/containers/c1/tasks?")) {
@@ -148,6 +148,9 @@ it("reads the task at once after an action, without waiting for the project load
   await waitFor(() => expect(pauseButton()).toBeEnabled());
   fireEvent.click(pauseButton());
   await waitFor(() => expect(title()).toContain("Changed by the pause"));
+  // the row read by id carries the pause, as a listed row does
+  expect(document.querySelector('[data-task-pause="resume"]')).toBeTruthy();
+  expect(pane()!.textContent).toContain("Paused by kedar");
   expect(writes.map((w) => w.url)).toEqual(["/api/tasks/past-cap/pause"]);
 });
 
