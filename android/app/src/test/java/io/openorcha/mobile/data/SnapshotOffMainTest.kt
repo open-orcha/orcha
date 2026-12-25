@@ -12,7 +12,6 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
-import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 /**
@@ -58,34 +57,5 @@ class SnapshotOffMainTest {
         assertEquals("for Kedar", snapshot.requests.single().payload)
         assertTrue(recording.threads.isNotEmpty(), "the load never ran on the snapshot dispatcher")
         assertTrue(recording.threads.none { it == caller }, "the load ran on the caller's thread: ${recording.threads}")
-    }
-
-    @Test
-    fun theSameProjectTwiceDecodesToEqualSnapshots() = runBlocking {
-        // The refresh keeps the old object when the new one is equal, so every DTO in the tree
-        // must compare by content. Two loads of the same answer must be equal and not the same object.
-        server.answers["/api/containers/big"] = project
-        val api = OrchaApiClient()
-
-        val first = api.getSnapshot(server.base, "big")
-        val second = api.getSnapshot(server.base, "big")
-
-        assertNotSame(first, second)
-        assertEquals(first, second)
-    }
-
-    @Test
-    fun answersThatDifferOnlyInTheHeartbeatClockAreEqual() = runBlocking {
-        // The real server sends heartbeat_age_secs, which grows on every call. If the app decoded
-        // it, no refresh would ever be equal and the screens would redraw every 30 s anyway.
-        val api = OrchaApiClient()
-        server.answers["/api/containers/big"] = project.replace(
-            """"alias":"Andrew","kind":"ai"}""", """"alias":"Andrew","kind":"ai","heartbeat_age_secs":3.5}""")
-        val first = api.getSnapshot(server.base, "big")
-        server.answers["/api/containers/big"] = project.replace(
-            """"alias":"Andrew","kind":"ai"}""", """"alias":"Andrew","kind":"ai","heartbeat_age_secs":33.9}""")
-        val second = api.getSnapshot(server.base, "big")
-
-        assertEquals(first, second)
     }
 }

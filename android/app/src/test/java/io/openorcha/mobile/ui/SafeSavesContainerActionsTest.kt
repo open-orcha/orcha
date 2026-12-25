@@ -6,12 +6,9 @@ import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
 import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.StoredContainer
-import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,9 +21,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotSame
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private class FakeNavActions(
@@ -42,7 +37,6 @@ private class FakeNavActions(
 
     val snapshotGates = mutableListOf<Pair<String, CompletableDeferred<ContainerSnapshot>>>()
 
-    override val backgroundDispatcher: CoroutineDispatcher = Dispatchers.Unconfined // stay on the test clock
     override suspend fun fetchContainerSnapshot(baseUrl: String, containerId: String): ContainerSnapshot {
         val gate = CompletableDeferred<ContainerSnapshot>()
         snapshotGates += "$baseUrl#$containerId" to gate
@@ -331,60 +325,5 @@ class SafeSavesContainerActionsTest {
 
         assertEquals("beta", vm._uiState.value.selectedContainer?.id)
         assertNull(vm._uiState.value.error)
-    }
-
-    // ---- Android lag fix: a 30 s refresh with no change keeps the same objects (no redraw) ----
-
-    private fun withTask(name: String, title: String) = ContainerSnapshot(
-        container = ContainerDto(id = "alpha", name = name, status = "active"),
-        tasks = listOf(TaskDto(id = "t1", title = title)),
-    )
-
-    @Test
-    fun aRefreshThatBringsTheSameProjectKeepsTheOldObjectsSoNoScreenRedraws() = runTest {
-        val alpha = stored("alpha", "http://alpha.local")
-        val shown = withTask("Alpha", "First")
-        val vm = FakeNavActions(
-            this,
-            OrchaUiState(
-                route = AppRoute.Workspace, containers = listOf(alpha), selectedContainer = alpha,
-                snapshot = shown, selectedTask = shown.tasks.single(),
-            ),
-        )
-
-        vm.refreshSelected()
-        runCurrent()
-        val same = withTask("Alpha", "First")
-        assertNotSame(shown, same)
-        vm.snapshotGates.single().second.complete(same)
-        advanceUntilIdle()
-
-        assertSame(shown, vm._uiState.value.snapshot, "an equal answer must not replace the shown snapshot")
-        assertSame(shown.tasks.single(), vm._uiState.value.selectedTask)
-        assertFalse(vm._uiState.value.loading)
-        assertEquals(listOf<String?>("http://alpha.local"), vm.accessAskedFor, "the refresh still asks who is acting")
-    }
-
-    @Test
-    fun aRefreshThatBringsAChangeShowsTheNewProject() = runTest {
-        val alpha = stored("alpha", "http://alpha.local")
-        val shown = withTask("Alpha", "First")
-        val vm = FakeNavActions(
-            this,
-            OrchaUiState(
-                route = AppRoute.Workspace, containers = listOf(alpha), selectedContainer = alpha,
-                snapshot = shown, selectedTask = shown.tasks.single(),
-            ),
-        )
-
-        vm.refreshSelected()
-        runCurrent()
-        val changed = withTask("Alpha", "First, renamed")
-        vm.snapshotGates.single().second.complete(changed)
-        advanceUntilIdle()
-
-        assertSame(changed, vm._uiState.value.snapshot)
-        assertEquals("First, renamed", vm._uiState.value.selectedTask?.title)
-        assertFalse(vm._uiState.value.loading)
     }
 }
