@@ -47,8 +47,10 @@ import Testing
         d.group = .init()
         d.toggleMember("s1")
         d.toggleMember("s2")
-        #expect(d.body.repeat_groups == nil)
+        // Row 468: without its review step the group cannot be saved, so the page does not go on.
+        #expect(d.groupNeedsReview && !d.stepsReady)
         d.choose(review: d.steps[1])
+        #expect(!d.groupNeedsReview && d.stepsReady)
         #expect(d.body.repeat_groups == [.init(name: "Review loop", member_tasks: ["s1", "s2"], review_task: "s2", exit_outcome: "Pass", max_rounds: 5,
                                                escalation_owner_id: nil, stall_rule: "findings_and_artifact")])
         d.rounds(-9)
@@ -60,6 +62,9 @@ import Testing
         // A removed step leaves the group; as the review step it leaves that place empty.
         d.remove(d.steps[1])
         #expect(d.group?.members == ["s1"] && d.group?.review == nil)
+        #expect(d.groupNeedsReview && !d.stepsReady)
+        d.group = nil
+        #expect(d.stepsReady)
     }
 
     @Test func aStepSaysWhyItCannotWaitForAnother() {

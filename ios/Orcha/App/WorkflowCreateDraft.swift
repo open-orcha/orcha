@@ -89,8 +89,10 @@ final class WorkflowCreateDraft {
 
     var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) }
     var stepsReady: Bool {
-        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete }
+        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && !groupNeedsReview
     }
+    /// Row 468: the server takes no repeat group without its review step, so the draft waits for it.
+    var groupNeedsReview: Bool { group.map { $0.review == nil } ?? false }
 
     /// The answer of the server for the draft as it is now. A change after the review makes it void.
     var preview: WorkflowPreviewDto? { answer.flatMap { $0.of == body ? $0.preview : nil } }
