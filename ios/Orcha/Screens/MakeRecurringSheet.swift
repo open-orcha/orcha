@@ -2,48 +2,42 @@ import SwiftUI
 
 /// "Make recurring…" (web `MakeRecurringDialog`): a routine that creates a COPY of this
 /// task on a schedule. The task itself is never changed; the routine records where it
-/// came from (`origin_task_id`). Presets Daily / Weekdays / Weekly + a time, on the
-/// device's timezone, with the server's plain-English preview and next runs.
+/// came from (`origin_task_id`). The title and the definition of done of the copies can be
+/// changed. Hourly to Monthly, on the device's timezone, with the server's plain-English
+/// preview and next runs.
 struct MakeRecurringSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
     let task: TaskDto
 
-    @State private var preset: TaskRoutinePreset = .weekdays
+    @State private var title: String
+    @State private var dod: String
+    @State private var form = RoutineScheduleForm()
     @State private var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now) ?? .now
-    @State private var weekday = 1
     @State private var skipIfOpen = true
-    @State private var preview: TaskRoutinePreviewDto?
-    /// Only asked for when the task has none — a routine needs a definition of done.
-    @State private var dod = ""
+    /// The server's answer, and the schedule it is about.
+    @State private var checked: (cron: String, preview: TaskRoutinePreviewDto)?
 
-    private var taskHasDod: Bool {
-        !(task.definitionOfDone ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var dodMissing: Bool {
-        !taskHasDod && dod.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    init(task: TaskDto) {
+        self.task = task
+        _title = State(initialValue: task.title)
+        _dod = State(initialValue: task.definitionOfDone ?? "")
     }
 
     private let timezone = TimeZone.current.identifier
 
-    private var hourMinute: (Int, Int) {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
-        return (parts.hour ?? 9, parts.minute ?? 0)
-    }
+    private var cron: String { RoutineScheduleUx.toCron(form.at(time)) }
 
-    private var cron: String {
-        TaskRoutineUx.cron(preset, hour: hourMinute.0, minute: hourMinute.1, weekday: weekday)
-    }
+    /// Nil while the chosen schedule is not checked yet.
+    private var preview: TaskRoutinePreviewDto? { TaskRoutineUx.preview(checked, for: cron) }
 
-    private var scheduleText: String {
-        if let preview, preview.valid, let text = preview.scheduleText { return text }
-        return TaskRoutineUx.describe(preset, hour: hourMinute.0, minute: hourMinute.1, weekday: weekday)
+    private var draft: TaskRoutineDraft {
+        TaskRoutineUx.draft(from: task, title: title, definitionOfDone: dod, agents: model.snapshot?.agents ?? [],
+                            cron: cron, timezone: timezone, skipIfOpen: skipIfOpen)
     }
 
     private var assigneeNote: String {
-        let draft = TaskRoutineUx.draft(from: task, agents: model.snapshot?.agents ?? [], cron: cron, timezone: timezone, skipIfOpen: skipIfOpen)
         guard let id = draft.assigneeAgentId,
               let alias = model.snapshot?.agents.first(where: { $0.id == id })?.alias else {
             return "Each run is created unassigned."
@@ -54,57 +48,55 @@ struct MakeRecurringSheet: View {
     var body: some View {
         NavigationStack {
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
-                Form {
-                    Section {
-                        Text(task.title)
-                            .ltype(.bodyEmph)
-                            .foregroundStyle(p.text)
-                        Text("Creates a copy of this task on a schedule. The task itself is unchanged. \(assigneeNote)")
-                            .ltype(.meta)
-                            .foregroundStyle(p.text2)
-                    }
-                    if !taskHasDod {
+                ScrollViewReader { scroller in
+                    Form {
+                        Section {
+                            TextField("Title", text: $title, axis: .vertical)
+                                .lineLimit(1...3)
+                                .accessibilityLabel("Title")
+                        } header: {
+                            Text("Title")
+                        } footer: {
+                            Text("Creates a copy of this task on a schedule. The task itself is unchanged. \(assigneeNote)")
+                        }
                         Section("Definition of done") {
                             TextField("How a reviewer knows it's finished", text: $dod, axis: .vertical)
-                                .lineLimit(2...5)
+                                .lineLimit(2...6)
+                                .accessibilityLabel("Definition of done")
                         }
-                    }
-                    Section("Schedule") {
-                        Picker("Repeat", selection: $preset) {
-                            ForEach(TaskRoutinePreset.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        if preset == .weekly {
-                            Picker("On", selection: $weekday) {
-                                ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(TaskRoutineUx.dayNames[$0]).tag($0) }
-                            }
-                        }
-                        DatePicker("At", selection: $time, displayedComponents: .hourAndMinute)
-                        LabeledContent("Timezone", value: timezone.replacingOccurrences(of: "_", with: " "))
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let preview, !preview.valid, let error = preview.error {
-                                Text(error).foregroundStyle(p.danger)
-                            } else {
-                                Text(scheduleText).foregroundStyle(p.text)
-                                if let next = nextRunsText {
-                                    Text("Next: \(next)").foregroundStyle(p.faint)
+                        Section("Schedule") {
+                            RoutineScheduleFields(form: $form, time: $time, presets: RoutineSchedulePreset.allCases.filter { $0 != .custom })
+                            LabeledContent("Timezone", value: timezone.replacingOccurrences(of: "_", with: " "))
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let preview, !preview.valid {
+                                    Text(preview.error ?? "That schedule isn't valid.").foregroundStyle(p.danger)
+                                } else {
+                                    Text(preview?.scheduleText ?? RoutineScheduleUx.describe(cron, timezone: timezone)).foregroundStyle(p.text)
+                                    if let next = nextRunsText {
+                                        Text("Next: \(next)").foregroundStyle(p.muted)
+                                    }
                                 }
                             }
+                            .ltype(.meta)
+                            .accessibilityElement(children: .combine)
                         }
-                        .ltype(.meta)
-                        .accessibilityElement(children: .combine)
+                        Section {
+                            Toggle("Skip a run while the previous task is still open", isOn: $skipIfOpen)
+                        } footer: {
+                            Text("Each run creates a normal task as you — plan approval, verification and autonomy rules apply as usual.")
+                        }
+                        if let error = model.error {
+                            Section { Banner(kind: .danger, text: error).id(Self.errorRow) }
+                        }
                     }
-                    Section {
-                        Toggle("Skip a run while the previous task is still open", isOn: $skipIfOpen)
-                    } footer: {
-                        Text("Each run creates a normal task as you — plan approval, verification and autonomy rules apply as usual.")
-                    }
-                    if let error = model.error {
-                        Section { Banner(kind: .danger, text: error) }
+                    .scrollContentBackground(.hidden)
+                    .background(p.surface)
+                    // The tap is in the bar at the top and the error is the last row: bring it into view.
+                    .onChange(of: model.error) { _, error in
+                        guard error != nil else { return }
+                        withAnimation { scroller.scrollTo(Self.errorRow, anchor: .bottom) }
                     }
                 }
-                .scrollContentBackground(.hidden)
-                .background(p.surface)
             }
             .navigationTitle("Make recurring")
             .navigationBarTitleDisplayMode(.inline)
@@ -112,25 +104,26 @@ struct MakeRecurringSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create routine", action: create)
-                        .disabled(model.actionInFlight || preview?.valid == false || dodMissing)
+                    // One verb, so the title "Make recurring" is not cut (Android: "Create routine" at the bottom).
+                    Button("Create", action: create)
+                        .disabled(model.actionInFlight || preview?.valid == false || !draft.isComplete)
                 }
             }
         }
         .presentationDetents([.large])
         .task(id: cron) {
+            let asked = cron
             try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            preview = await model.previewTaskRoutine(cron: cron, timezone: timezone)
+            guard !Task.isCancelled, let answer = await model.previewTaskRoutine(cron: asked, timezone: timezone),
+                  !Task.isCancelled else { return }
+            checked = (asked, answer)
         }
     }
 
+    private static let errorRow = "make-recurring-error"
+
     private var nextRunsText: String? {
-        guard let preview, preview.valid, !preview.nextRuns.isEmpty else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let fallback = ISO8601DateFormatter()
-        let dates = preview.nextRuns.compactMap { parser.date(from: $0) ?? fallback.date(from: $0) }
+        let dates = (preview?.valid == true ? preview?.nextRuns ?? [] : []).compactMap { MobileUx.parseInstant($0) }
         guard !dates.isEmpty else { return nil }
         return dates
             .map { $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()) }
@@ -138,11 +131,7 @@ struct MakeRecurringSheet: View {
     }
 
     private func create() {
-        var draft = TaskRoutineUx.draft(
-            from: task, agents: model.snapshot?.agents ?? [],
-            cron: cron, timezone: timezone, skipIfOpen: skipIfOpen
-        )
-        if !taskHasDod { draft.definitionOfDone = dod.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let draft = draft
         Task {
             if await model.makeTaskRecurring(draft) { dismiss() }
         }

@@ -15,12 +15,7 @@ struct CommentAttachmentList: View {
         if !attachments.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(attachments) { a in
-                    Button { open = a } label: {
-                        if a.kind == .image { AttachmentThumb(attachment: a) } else { AttachmentChip(attachment: a) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(CommentAttachments.accessibilityLabel(a))
-                    .accessibilityHint(a.kind == .image ? "Opens the image" : "Opens the file")
+                    AttachmentButton(attachment: a) { open = a }
                 }
             }
             .padding(.top, 4)
@@ -29,20 +24,50 @@ struct CommentAttachmentList: View {
     }
 }
 
+private struct AttachmentButton: View {
+    let attachment: CommentAttachments.Attachment
+    let open: () -> Void
+    /// The picture did not load, or it is not a picture.
+    @State private var failed = false
+
+    var body: some View {
+        Button(action: open) {
+            if attachment.kind == .image {
+                AttachmentThumb(attachment: attachment, failed: $failed)
+            } else {
+                AttachmentChip(attachment: attachment)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(failed ? CommentAttachments.failedImageLabel(attachment) : CommentAttachments.accessibilityLabel(attachment))
+        .accessibilityHint(attachment.kind == .image ? "Opens the image" : "Opens the file")
+    }
+}
+
 private struct AttachmentThumb: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     let attachment: CommentAttachments.Attachment
+    @Binding var failed: Bool
     @State private var image: UIImage?
-    @State private var failed = false
 
     var body: some View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .frame(maxWidth: 280, maxHeight: 200, alignment: .leading)
+            } else if failed {
+                CappedWidth(limit: 280) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        AttachmentNameLine(attachment: attachment)
+                        Text(CommentAttachments.imageFailed).ltype(.meta).foregroundStyle(p.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1).allowsHitTesting(false))
+                }
             } else {
-                Text(failed ? "Couldn't load this image." : "Loading preview…")
+                Text("Loading preview…")
                     .ltype(.meta).foregroundStyle(p.faint)
                     .frame(width: 200, height: 80)
             }
@@ -50,6 +75,7 @@ private struct AttachmentThumb: View {
         .background(p.surface2, in: RoundedRectangle(cornerRadius: 8))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .task(id: attachment.url) {
+            failed = false
             do {
                 guard let data = try await model.fetchTaskAttachment(attachment.url) else { failed = true; return }
                 image = await CommentAttachmentImages.decode(data, maxEdge: CommentAttachmentImages.thumbMaxEdge)
@@ -66,21 +92,40 @@ private struct AttachmentChip: View {
 
     var body: some View {
         CappedWidth(limit: 320) {
-            HStack(spacing: 8) {
-                Image(systemName: "doc").font(.system(size: 15)).foregroundStyle(p.text2)
-                    .fixedSize()
-                Text(attachment.name).ltype(.meta).foregroundStyle(p.text)
-                    .lineLimit(1).truncationMode(.middle)
-                if let size = CommentAttachments.sizeLabel(attachment) {
-                    Text(size).ltype(.micro).foregroundStyle(p.faint)
-                        .fixedSize()
-                }
-            }
+            AttachmentNameLine(attachment: attachment)
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
             .background(p.surface2, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1).allowsHitTesting(false))
             .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
+}
+
+/// Icon, file name and size on one line. At the largest text sizes the size goes under the
+/// name and the name gets 2 lines, as it is the only way to tell which file a failed picture is.
+private struct AttachmentNameLine: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let attachment: CommentAttachments.Attachment
+
+    var body: some View {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            HStack(spacing: 8) {
+                Image(systemName: "doc").font(.system(size: 15)).foregroundStyle(p.text2)
+                    .fixedSize()
+                // A middle cut keeps the text on one line, so the 2 lines end-cut.
+                Text(attachment.name).ltype(.meta).foregroundStyle(p.text)
+                    .lineLimit(large ? 2 : 1)
+                    .truncationMode(large ? .tail : .middle)
+                    .fixedSize(horizontal: false, vertical: large)
+            }
+            if let size = CommentAttachments.sizeLabel(attachment) {
+                Text(size).ltype(.micro).foregroundStyle(p.faint)
+                    .fixedSize()
+            }
         }
     }
 }
@@ -140,16 +185,21 @@ struct PreparedAttachment {
     let image: UIImage?
     /// Text kinds only: the capped preview.
     let text: (text: String, truncated: Bool)?
+    /// CSV only: the text as a table.
+    let table: FileTable?
     /// The Share hand-off copy (nil when it couldn't be written).
     let fileURL: URL?
 
     static func prepare(_ a: CommentAttachments.Attachment, _ bytes: Data) async -> PreparedAttachment {
         await Task.detached(priority: .userInitiated) {
             let kind = CommentAttachments.preview(a)
+            let raw = [CommentAttachments.Preview.markdown, .csv, .json, .text].contains(kind) ? CommentAttachments.previewText(bytes) : nil
+            let shown = raw.map { FileTextPreview.prepare($0.text, name: a.name, csv: kind == .csv, json: kind == .json, truncated: $0.truncated) }
             return PreparedAttachment(
                 data: bytes,
                 image: kind == .image ? CommentAttachmentImages.downsample(bytes, maxEdge: CommentAttachmentImages.viewerMaxEdge) : nil,
-                text: [CommentAttachments.Preview.markdown, .csv, .json, .text].contains(kind) ? CommentAttachments.previewText(bytes) : nil,
+                text: raw.map { (shown?.text ?? $0.text, $0.truncated) },
+                table: shown?.table,
                 fileURL: try? AttachmentShareFiles.write(a, bytes)
             )
         }.value
@@ -264,19 +314,14 @@ struct AttachmentViewer: View {
                 Text("Showing the first part of this file. Use Share to see all of it.")
                     .ltype(.meta).foregroundStyle(p.faint)
             }
-            LCard {
-                if CommentAttachments.preview(attachment) == .markdown {
+            if CommentAttachments.preview(attachment) == .markdown {
+                LCard {
                     ChatMarkdownView(text: t.text, tasks: model.snapshot?.tasks ?? [])
                         .ltype(.body).foregroundStyle(p.text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ScrollView(.horizontal) {
-                        Text(t.text.isEmpty ? "(empty file)" : t.text)
-                            .ltype(.mono).foregroundStyle(p.text2)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
                 }
+            } else {
+                FileTextPreview(text: t.text, table: loaded.table)
             }
         }
     }

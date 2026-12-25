@@ -35,7 +35,7 @@ struct RoutineScheduleForm: Equatable {
 }
 
 enum RoutineScheduleUx {
-    static let dayNames = TaskRoutineUx.dayNames
+    static let dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
     static func toCron(_ f: RoutineScheduleForm) -> String {
         let h = min(23, max(0, f.hour))

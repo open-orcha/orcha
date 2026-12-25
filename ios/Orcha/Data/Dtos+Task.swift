@@ -540,6 +540,8 @@ struct DeliverableVersionDto: Decodable, Equatable, Identifiable {
     var contentType: String?
     var note: String?
     var createdAt: String?
+    /// The path of the file on the laptop.
+    var rawUrl: String?
 
     var id: Int { version }
 
@@ -552,6 +554,7 @@ struct DeliverableVersionDto: Decodable, Equatable, Identifiable {
         case sizeBytes = "size_bytes"
         case contentType = "content_type"
         case createdAt = "created_at"
+        case rawUrl = "raw_url"
     }
 
     init(version: Int, source: String = "attached", authorAlias: String? = nil, sizeBytes: Int? = nil) {
@@ -574,6 +577,7 @@ struct DeliverableVersionDto: Decodable, Equatable, Identifiable {
         contentType = try? c.decodeIfPresent(String.self, forKey: .contentType)
         note = try? c.decodeIfPresent(String.self, forKey: .note)
         createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
+        rawUrl = try? c.decodeIfPresent(String.self, forKey: .rawUrl)
     }
 }
 

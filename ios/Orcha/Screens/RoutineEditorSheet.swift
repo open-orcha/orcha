@@ -33,15 +33,7 @@ struct RoutineEditorSheet: View {
 
     private var isEdit: Bool { routineId != nil }
 
-    private var effectiveForm: RoutineScheduleForm {
-        var f = form
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
-        f.hour = parts.hour ?? 9
-        f.timeMinute = parts.minute ?? 0
-        return f
-    }
-
-    private var cron: String { RoutineScheduleUx.toCron(effectiveForm) }
+    private var cron: String { RoutineScheduleUx.toCron(form.at(time)) }
     private var invalid: Bool { preview?.valid == false || !RoutineScheduleUx.looksLikeCron(cron) }
 
     private var canSubmit: Bool {
@@ -152,32 +144,7 @@ struct RoutineEditorSheet: View {
 
     private var scheduleSection: some View {
         Section {
-            Picker("Repeat", selection: $form.preset) {
-                ForEach(RoutineSchedulePreset.allCases) { Text($0.label).tag($0) }
-            }
-            switch form.preset {
-            case .hourly:
-                Stepper("At minute \(form.minute)", value: $form.minute, in: 0...59)
-            case .weekly:
-                Picker("On", selection: $form.weekday) {
-                    ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(RoutineScheduleUx.dayNames[$0]).tag($0) }
-                }
-            case .monthly:
-                Picker("On day", selection: $form.monthDay) {
-                    ForEach(1...28, id: \.self) { Text("\($0)").tag($0) }
-                }
-            case .custom:
-                TextField("minute hour day month weekday", text: $form.cron)
-                    .font(.system(.body, design: .monospaced))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Cron schedule")
-            case .daily, .weekdays:
-                EmptyView()
-            }
-            if form.preset != .hourly && form.preset != .custom {
-                DatePicker("At", selection: $time, displayedComponents: .hourAndMinute)
-            }
+            RoutineScheduleFields(form: $form, time: $time)
             Picker("Timezone", selection: $timezone) {
                 ForEach(zones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
             }
