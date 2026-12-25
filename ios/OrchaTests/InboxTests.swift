@@ -207,6 +207,38 @@ import Testing
         #expect(scoped["budget"] == NotifPartialRule(scope: "mine", channels: ["push": false]))
     }
 
+    /// Rows 61-64: presets, both edit scopes and the channel list, as on Android (`NotifPrefsLogic`).
+    @Test func rulesPresetsAndChannelsForBothScopes() throws {
+        var p = try JSONDecoder().decode(NotificationPrefsDto.self, from: Data(Self.payload.utf8))
+        p.catalog.presets = [
+            NotifPreset(key: "all", label: "Everything", rules: ["budget": NotifRule(scope: "all", channels: ["in_app": true, "push": true])]),
+            NotifPreset(key: "mine", label: "Only mine", rules: ["budget": NotifRule(scope: "mine", channels: ["in_app": true, "push": true])]),
+        ]
+        #expect(NotificationPrefsUx.rules(p, for: .project)["budget"]?.scope == "mine")
+        #expect(NotificationPrefsUx.rules(p, for: .allProjects)["budget"]?.scope == "all")
+        #expect(NotificationPrefsUx.matchingPreset(p, rules: NotificationPrefsUx.rules(p, for: .project)) == "mine")
+        #expect(NotificationPrefsUx.matchingPreset(p, rules: NotificationPrefsUx.rules(p, for: .allProjects)) == "all")
+        #expect(NotificationPrefsUx.matchingPreset(p, rules: ["budget": NotifRule(scope: "off", channels: [:])]) == nil)
+
+        // The defaults PUT needs the whole map; the lock stays on whatever the map says.
+        p.defaults.rules["tasks"] = NotifRule(scope: "off", channels: [:])
+        let out = NotificationPrefsUx.defaultRules(p, category: "budget", channel: "push", on: false)
+        #expect(out["tasks"]?.scope == "off")
+        #expect(out["budget"] == NotifRule(scope: "all", channels: ["in_app": true, "push": false]))
+        p.defaults.rules["budget"]?.channels["in_app"] = false
+        #expect(NotificationPrefsUx.rules(p, for: .allProjects)["budget"]?.channels["in_app"] == true)
+
+        // A channel that the server cannot deliver on is named, not shown as a switch.
+        #expect(NotificationPrefsUx.channels(p).map(\.key) == ["in_app"])
+        #expect(NotificationPrefsUx.hiddenChannelsNote(p) == "Mobile push isn't set up here.")
+        p.catalog.channels.append(NotifChannel(key: "slack", label: "Slack"))
+        #expect(NotificationPrefsUx.channels(p).map(\.key) == ["in_app", "slack"]) // no answer about it = available
+        p.channels["slack"] = NotifChannelAvailability(available: false, reason: nil)
+        #expect(NotificationPrefsUx.hiddenChannelsNote(p) == "Mobile push and Slack aren't set up here.")
+        p.channels = [:]
+        #expect(NotificationPrefsUx.hiddenChannelsNote(p) == nil)
+    }
+
     @Test func partialRuleEncodesWithoutNulls() throws {
         let obj = try OrchaApiClient.jsonObject(["budget": NotifPartialRule(scope: nil, channels: ["push": true])]) as? [String: Any]
         let budget = obj?["budget"] as? [String: Any]
@@ -264,5 +296,49 @@ import Testing
         #expect(RoutineUx.nextRunText(enabled: true, nextRunAt: nil, now: now) == "No upcoming run")
         #expect(RoutineUx.nextRunText(enabled: true, nextRunAt: "2023-11-15T01:13:20Z", now: now) == "Next run in 3h")
         #expect(RoutineUx.runResultToast(detail: nil) == "Task created.")
+    }
+}
+
+/// Rows 88, 91, 102, 103, 198, 199, 214: small Home and request rules (Android parity).
+@MainActor @Suite struct HomeAndRequestRowTests {
+    private func agents() throws -> [AgentDto] {
+        let json = #"[{"id":"a1","alias":"Dana","kind":"ai"},{"id":"h2","alias":"Sam","kind":"human"}]"#
+        return try JSONDecoder().decode([AgentDto].self, from: Data(json.utf8))
+    }
+
+    @Test func anotherTeamMemberIsAPersonNotAnAgent() throws {
+        let agents = try agents()
+        #expect(MobileUx.isPerson("h2", in: agents))
+        #expect(!MobileUx.isPerson("a1", in: agents))
+        #expect(!MobileUx.isPerson("gone", in: agents))
+        #expect(!MobileUx.isPerson(nil, in: agents))
+    }
+
+    @Test func theListShowsTheStoredTitleOfACodeQuestion() throws {
+        let json = #"{"id":"r1","payload":"What does this do?\nMore","detail":{"display_title":"Teach · README.md L1"}}"#
+        let request = try JSONDecoder().decode(RequestDto.self, from: Data(json.utf8))
+        #expect(InboxRequestText.listTitle(payload: request.payload, detail: request.detail) == "Teach · README.md L1")
+        #expect(InboxRequestText.listTitle(payload: request.payload, detail: nil) == "What does this do?")
+        // A detail of another form never drops the request.
+        let odd = try JSONDecoder().decode(RequestDto.self, from: Data(#"{"id":"r2","payload":"Hi","detail":"text"}"#.utf8))
+        #expect(odd.detail == nil)
+        #expect(InboxRequestText.listTitle(payload: odd.payload, detail: odd.detail) == "Hi")
+    }
+
+    @Test func aFailedResolveSaysSoOnThatRequestUntilTheNextTry() {
+        let queue = ResolveUndoQueue(delay: .seconds(60))
+        queue.fail("r1", reason: "Embodent couldn't be reached.")
+        #expect(queue.failures["r1"] == "Couldn't resolve this request. It's still open. Embodent couldn't be reached.")
+        #expect(queue.failures["r2"] == nil)
+        queue.schedule("r1") {}
+        #expect(queue.failures["r1"] == nil)
+        queue.undo("r1")
+    }
+
+    @Test func iconPicksAndColourNamesMatchAndroid() {
+        #expect(ProjectIconUx.quickEmoji.count == 24)
+        #expect(ProjectIconUx.quickEmoji.allSatisfy { ProjectIconUx.isEmoji($0) })
+        #expect(ProjectIconUx.hueNames.count == ProjectIconUx.hues.count)
+        #expect(ProjectIconUx.hueNames.first == "Red")
     }
 }

@@ -4,8 +4,51 @@ import Foundation
 /// `pages/settings/notifications/notificationPrefs.ts` parity).
 enum NotificationPrefsUx {
 
-    /// The channels this phone edits. Desktop and Slack are shown read-only.
-    static let deviceChannels: Set<String> = ["in_app", "push"]
+    /// What the rules on screen are for (row 62).
+    enum EditScope: Hashable { case project, allProjects }
+
+    /// The rules shown: this project's effective rules, or the person's defaults alone. A lock is always on.
+    static func rules(_ p: NotificationPrefsDto, for scope: EditScope) -> [String: NotifRule] {
+        var out = scope == .project ? p.effective.rules : p.defaults.rules
+        for lock in p.catalog.locks { out[lock.category]?.channels[lock.channel] = true }
+        return out
+    }
+
+    /// The whole defaults map with one category changed: the PUT needs every category.
+    static func defaultRules(
+        _ p: NotificationPrefsDto, category: String,
+        scope: String? = nil, channel: String? = nil, on: Bool? = nil
+    ) -> [String: NotifRule] {
+        var out = p.defaults.rules
+        var rule = out[category] ?? NotifRule(scope: "all", channels: [:])
+        if let scope { rule.scope = scope }
+        if let channel, let on { rule.channels[channel] = on }
+        out[category] = rule
+        return out
+    }
+
+    /// The preset that these rules match, or nil (row 63).
+    static func matchingPreset(_ p: NotificationPrefsDto, rules: [String: NotifRule]) -> String? {
+        (p.catalog.presets ?? []).first { preset in
+            p.catalog.categories.allSatisfy { category in
+                guard let a = rules[category.key], let b = preset.rules[category.key], a.scope == b.scope else { return false }
+                return p.catalog.channels.allSatisfy { (a.channels[$0.key] ?? false) == (b.channels[$0.key] ?? false) }
+            }
+        }?.key
+    }
+
+    /// The channels that this server can deliver on (row 61): the phone edits all of them.
+    static func channels(_ p: NotificationPrefsDto) -> [NotifChannel] {
+        p.catalog.channels.filter { p.channels[$0.key]?.available != false }
+    }
+
+    /// The channels that are not shown: "Slack isn't set up here."
+    static func hiddenChannelsNote(_ p: NotificationPrefsDto) -> String? {
+        let hidden = p.catalog.channels.filter { p.channels[$0.key]?.available == false }.map(\.label)
+        guard let last = hidden.last else { return nil }
+        let names = hidden.count == 1 ? last : hidden.dropLast().joined(separator: ", ") + " and " + last
+        return "\(names) \(hidden.count == 1 ? "isn't" : "aren't") set up here."
+    }
 
     enum PauseChoice: String, CaseIterable, Identifiable {
         case oneHour, tomorrow, forever

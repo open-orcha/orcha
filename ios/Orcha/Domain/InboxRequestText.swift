@@ -25,6 +25,12 @@ enum InboxRequestText {
         return Human(question: question, title: title, threadLink: link)
     }
 
+    /// The one line of the list: the stored title, else the first line of the question.
+    static func listTitle(payload: String, detail: InboxRequestDetailDto?) -> String {
+        let human = humanize(payload: payload, detail: detail)
+        return human.title ?? human.question.split(whereSeparator: \.isNewline).first.map(String.init) ?? human.question
+    }
+
     /// "[code thread — teach] local@8cf5234 path:1-1\n<question>\n\nanswer as a short lesson…\n\nreply via POST …"
     static func parseLegacyCodeThread(_ text: String) -> (question: String, link: String?)? {
         guard text.hasPrefix("[code thread — "), let nl = text.firstIndex(of: "\n") else { return nil }

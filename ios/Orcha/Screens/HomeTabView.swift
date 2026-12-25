@@ -92,6 +92,7 @@ struct HomeTabView: View {
                         agents: model.wsAgents,
                         tally: model.homeTally,
                         canEditObjective: model.access.canManage(Grant.manageAutonomy),
+                        onAgents: { model.selectedTab = .agents },
                         onConnectRepo: { showRepoConnect = true },
                         onEditObjective: { showObjectiveEditor = true }
                     )
@@ -220,7 +221,7 @@ struct HomeTabView: View {
             .buttonStyle(.lRow)
         case let .request(req):
             NavigationLink(value: WorkspaceRoute.request(req.id)) {
-                NeedsYouRequestRow(request: req)
+                NeedsYouRequestRow(request: req, agents: model.wsAgents)
             }
             .buttonStyle(.lRow)
         case let .decision(workflow, line):
@@ -247,6 +248,7 @@ private struct HomeHeader: View {
     /// `WorkspaceParts.homeTally`: counted once per change, off the main thread.
     let tally: String
     let canEditObjective: Bool
+    let onAgents: () -> Void
     let onConnectRepo: () -> Void
     let onEditObjective: () -> Void
 
@@ -310,7 +312,16 @@ private struct HomeHeader: View {
                 .foregroundStyle(p.muted)
             HStack(spacing: LSpace.s) {
                 if !aiAgents.isEmpty {
-                    AgentStack(agents: aiAgents)
+                    // Row 84 (as on Android): one agent opens that agent, more open the Agents tab.
+                    if aiAgents.count == 1, let only = aiAgents.first {
+                        NavigationLink(value: WorkspaceRoute.agent(only.id)) { AgentStack(agents: aiAgents) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens the agent")
+                    } else {
+                        Button(action: onAgents) { AgentStack(agents: aiAgents) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens Agents")
+                    }
                 }
                 GitHubRepoChip(repo: container.githubRepo, action: onConnectRepo)
                 if container.githubRepo != nil {
@@ -357,8 +368,10 @@ private struct AgentStack: View {
                     .background(p.surface2, in: Circle())
             }
         }
+        .frame(minHeight: 44)
+        .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(agents.count) agents: \(agents.prefix(5).map(\.alias).joined(separator: ", "))")
+        .accessibilityLabel("\(agents.count) \(agents.count == 1 ? "agent" : "agents"): \(agents.prefix(5).map(\.alias).joined(separator: ", "))")
     }
 }
 
@@ -392,7 +405,9 @@ private struct NeedsYouRow: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }, stacks: true) {
+        // Row 91: why QA stopped, when it did: the person decides now.
+        let lines = [task.qaStoppedText, reviewTag.map { "Review: \($0)" }].compactMap { $0 }
+        LRow(title: task.title, subtitle: lines.isEmpty ? nil : lines.joined(separator: "\n"), subtitleLines: 3, stacks: true) {
             LStatusGlyph(status: task.displayStatus)
         } trailing: {
             HStack(spacing: LSpace.s) {
@@ -414,6 +429,9 @@ private struct NeedsYouRow: View {
 private struct NeedsYouRequestRow: View {
     @Environment(\.palette) private var p
     let request: RequestDto
+    let agents: [AgentDto]
+
+    private var from: String { MobileUx.aliasFor(request.requesterId, in: agents) ?? request.requesterAlias ?? "agent" }
 
     // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
@@ -422,8 +440,8 @@ private struct NeedsYouRequestRow: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        LRow(title: request.payload, subtitle: "\(request.requesterAlias ?? "agent") → you", stacks: true) {
-            LAvatar(name: request.requesterAlias ?? "?", isAI: true, size: 20)
+        LRow(title: request.payload, subtitle: "\(from) → you", stacks: true) {
+            LAvatar(name: from, isAI: !MobileUx.isPerson(request.requesterId, in: agents), size: 20)
         } trailing: {
             HStack(spacing: LSpace.s) {
                 LTag("Request", tint: p.danger).layoutPriority(1)

@@ -94,8 +94,14 @@ enum ProjectIconUx {
     /// Shared avatar palette hues (web/desktop `AVATAR_HUES`, D13) — a glyph colour slot 0-9.
     static let hues: [Double] = [4, 30, 50, 95, 145, 178, 208, 238, 272, 318]
 
+    /// The colour names, read aloud (row 103).
+    static let hueNames = ["Red", "Orange", "Amber", "Lime", "Green", "Teal", "Sky", "Blue", "Violet", "Pink"]
+
     /// Quick-pick emoji row for the editor.
-    static let quickEmoji = ["🚀", "📦", "💻", "🧪", "🛠️", "📱", "🌐", "🤖", "⚡️", "📊", "🎮", "❤️"]
+    static let quickEmoji = [
+        "🚀", "✨", "🔥", "💡", "🧪", "🛠️", "📦", "📱", "🌐", "🤖", "🎯", "📈",
+        "🧠", "⚡", "🎨", "🎮", "📚", "🔒", "🌱", "☁️", "🐛", "💬", "🏠", "⭐",
+    ]
 
     static func sfSymbol(for glyph: String) -> String {
         sfSymbols[glyph] ?? sfSymbols[defaultGlyph]!

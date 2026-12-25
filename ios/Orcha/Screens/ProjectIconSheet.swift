@@ -181,7 +181,7 @@ struct ProjectIconSheet: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(slot.map { "Colour \($0 + 1)" } ?? "No colour")
+        .accessibilityLabel(slot.map { ProjectIconUx.hueNames[$0] } ?? "No colour")
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 

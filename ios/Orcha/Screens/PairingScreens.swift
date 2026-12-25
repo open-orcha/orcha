@@ -1,6 +1,39 @@
 import SwiftUI
 import VisionKit
 
+/// Scan → (type the address | sign in) → connected: the screens to add a server, for the projects list
+/// and for Settings (row 50).
+private struct PairingFlow: ViewModifier {
+    @Binding var scanning: Bool
+    @State private var showManualEntry = false
+    @State private var showTokenPrompt = false
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(isPresented: $scanning) {
+                ScannerScreen(
+                    onManualEntry: {
+                        scanning = false
+                        showManualEntry = true
+                    },
+                    onTokenRequired: {
+                        // Scan hit the auth perimeter: the address is captured, only
+                        // a credential is missing — offer GitHub sign-in (primary)
+                        // with pasted-token entry as the advanced fallback.
+                        scanning = false
+                        showTokenPrompt = true
+                    }
+                )
+            }
+            .sheet(isPresented: $showManualEntry) { ManualConnectSheet() }
+            .sheet(isPresented: $showTokenPrompt) { AuthOptionsSheet() }
+    }
+}
+
+extension View {
+    func pairingFlow(scanning: Binding<Bool>) -> some View { modifier(PairingFlow(scanning: scanning)) }
+}
+
 /// Flow 03 — QR scanner (frame I1) with the camera-permission-denied state (I2).
 /// DataScannerViewController reads the QR; payloads run through the same
 /// normalize+probe path as manual entry. Cloud: when the probe hits the auth
@@ -301,10 +334,11 @@ struct ManualConnectSheet: View {
             if await model.connect(address, accessToken: token) {
                 PairingHaptics.success()
                 dismiss()
-            } else if !model.connectNeedsToken {
-                failed = true
+            } else {
+                // needs-token: the form, with the danger banner and Sign in with GitHub. Row 18: also from the
+                // checklist, when Try again now gets the sign-in demand.
+                failed = !model.connectNeedsToken
             }
-            // needs-token: stay on the form — the danger banner + focus do the asking
         }
     }
 
@@ -422,14 +456,7 @@ struct ManualConnectSheet: View {
                     .ltype(.meta)
                     .foregroundStyle(p.text2)
                 }
-                LButton("Try again", icon: "arrow.clockwise", kind: .primary) {
-                    Task {
-                        if await model.connect(address, accessToken: token) {
-                            PairingHaptics.success()
-                            dismiss()
-                        }
-                    }
-                }
+                LButton("Try again", icon: "arrow.clockwise", kind: .primary) { tryConnect() }
                 .disabled(model.connecting)
                 LButton("Back", icon: "chevron.left", kind: .ghost) { failed = false }
             }

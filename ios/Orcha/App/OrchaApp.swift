@@ -6,6 +6,7 @@ import UserNotifications
 struct OrchaApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var started = false
 
     init() {
         // BGTaskScheduler registration must land before launch finishes.
@@ -23,7 +24,14 @@ struct OrchaApp: App {
                 // System (nil) leaves already-presented sheets stuck on the old scheme,
                 // so a sheet rendered light tokens on dark chrome. UIKit propagates a
                 // window's style to every presented controller.
-                .onAppear { ChromeAppearance.applyInterfaceStyle(model.themeMode) }
+                .onAppear {
+                    ChromeAppearance.applyInterfaceStyle(model.themeMode)
+                    // Only at the start: a person who goes back to the projects list stays there.
+                    if !started {
+                        started = true
+                        model.openLastProject()
+                    }
+                }
                 .onChange(of: model.themeMode) { _, mode in ChromeAppearance.applyInterfaceStyle(mode) }
                 .tint(ChromeAppearance.accent(skin: model.skinMode))
                 .onChange(of: model.skinMode) { _, skin in ChromeAppearance.apply(skin: skin) }

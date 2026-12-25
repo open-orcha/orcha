@@ -12,6 +12,8 @@ struct SettingsScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showExecution = false
     @State private var showProjectIcon = false
+    @State private var showConnectRepo = false
+    @State private var addingServer = false
     @State private var newTasks = NewTasksModel()
     /// The result of a change under Devices and pairing, shown below the servers. It is kept
     /// here, not in `model.error`: the 30-second refresh clears that one.
@@ -33,6 +35,7 @@ struct SettingsScreen: View {
                                 if !newTasks.hidden {
                                     NewTasksSection(settings: newTasks) { Task { await loadNewTasks() } }
                                 }
+                                gitHubSection
                                 groupHeader("Access")
                                 membersSection
                             } else {
@@ -80,6 +83,14 @@ struct SettingsScreen: View {
             }
             .sheet(isPresented: $showProjectIcon) {
                 ProjectIconSheet()
+            }
+            .sheet(isPresented: $showConnectRepo) {
+                ConnectRepoSheet()
+            }
+            .pairingFlow(scanning: $addingServer)
+            // A server added here opens its project: Settings goes, so that the project shows.
+            .onChange(of: model.selectedContainer?.id) { _, opened in
+                if opened != nil { dismiss() }
             }
         }
     }
@@ -253,6 +264,31 @@ struct SettingsScreen: View {
         (model.snapshot?.container.wakesEnabled ?? true) ? p.ok : p.warn
     }
 
+    // MARK: Project → GitHub (row 44)
+
+    private var gitHubSection: some View {
+        let bound = model.snapshot?.container.githubRepo
+        return LSection("GitHub") {
+            rowsCard {
+                Button { showConnectRepo = true } label: {
+                    LRow(title: "Repository",
+                         subtitle: bound ?? "Connect a repo to start work from issues and PRs",
+                         subtitleLines: nil) {
+                        rowIcon("chevron.left.forwardslash.chevron.right", tint: bound == nil ? nil : p.accent)
+                    } trailing: {
+                        HStack(spacing: 6) {
+                            if bound == nil { Text("Connect repo") }
+                            chevron()
+                        }
+                    }
+                }
+                .buttonStyle(.lRow)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(bound == nil ? "Connect a repository" : "Change or remove the repository")
+            }
+        }
+    }
+
     // MARK: Personal → Plan usage
 
     private var planUsageSection: some View {
@@ -365,8 +401,9 @@ struct SettingsScreen: View {
             LAvatar(name: member.githubLogin ?? member.alias, size: 28)
         } trailing: {
             HStack(spacing: 6) {
+                if member.agentId == model.humanId { LTag("you", tint: p.violet) }
                 if member.pending { LTag("pending", tint: p.warn) }
-                LTag(member.memberRole, tint: member.memberRole == "owner" ? p.violet : nil)
+                LTag(member.memberRole.replacingOccurrences(of: "_", with: " "), tint: member.memberRole == "owner" ? p.violet : nil)
             }
         }
         .accessibilityElement(children: .combine)
@@ -485,6 +522,7 @@ struct SettingsScreen: View {
                 ForEach(groups) { group in
                     serverCard(group)
                 }
+                LButton("Add a server", icon: "plus", kind: .secondary, size: .small) { addingServer = true }
                 if let serverMessage {
                     Banner(kind: serverMessage.kind, text: serverMessage.text)
                         .id(Self.serverMessageID)
@@ -524,12 +562,18 @@ struct SettingsScreen: View {
         let container = group.primary
         let remote = container.remoteBaseUrl.flatMap { $0.isEmpty ? nil : $0 }
         return rowsCard {
-            LRow(title: group.title, subtitle: group.subtitle,
-                 titleLines: typeSize.isAccessibilitySize ? nil : 2,
-                 subtitleLines: typeSize.isAccessibilitySize ? nil : 2) {
-                LAvatar(name: group.title, size: 28)
-            } trailing: {
-                if !typeSize.isAccessibilitySize { disconnectButton(container) }
+            HStack(spacing: 0) {
+                // Row 51: the card of a server with one project opens that project (as on Android).
+                if group.projects.count == 1 {
+                    Button { open(container) } label: { serverTitle(group) }
+                        .buttonStyle(.lRow)
+                        .accessibilityHint("Opens the project")
+                } else {
+                    serverTitle(group)
+                }
+                if !typeSize.isAccessibilitySize {
+                    disconnectButton(container).padding(.trailing, LSpace.m)
+                }
             }
             // At the largest text sizes the address needs the full width of the row.
             if typeSize.isAccessibilitySize {
@@ -573,6 +617,21 @@ struct SettingsScreen: View {
             }
             .buttonStyle(.lRow)
         }
+    }
+
+    private func serverTitle(_ group: ServerGroup) -> some View {
+        LRow(title: group.title, subtitle: group.subtitle,
+             titleLines: typeSize.isAccessibilitySize ? nil : 2,
+             subtitleLines: typeSize.isAccessibilitySize ? nil : 2) {
+            LAvatar(name: group.title, size: 28)
+        } trailing: {
+            EmptyView()
+        }
+    }
+
+    private func open(_ container: StoredContainer) {
+        if model.selectedContainer?.id != container.id { model.openContainer(container.id) }
+        dismiss()
     }
 
     private func disconnectButton(_ container: StoredContainer) -> some View {
