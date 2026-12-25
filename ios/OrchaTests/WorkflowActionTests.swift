@@ -66,7 +66,8 @@ final class Laptop: @unchecked Sendable {
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
                          task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2,
-                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none)
+                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none, another: false,
+                         preview: #"{"preview_digest":"d1","blockers":[],"task_impacts":[]}"#)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -151,6 +152,18 @@ final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.draftFault = newValue } }
     }
 
+    /// The list also has the open workflow "Next" (w2).
+    var hasAnother: Bool {
+        get { lock.withLock { state.another } }
+        set { lock.withLock { state.another = newValue } }
+    }
+
+    /// The answer to the check of tasks that join the workflow.
+    var preview: String {
+        get { lock.withLock { state.preview } }
+        set { lock.withLock { state.preview = newValue } }
+    }
+
     /// The check of a release says that t1 cannot be released.
     var refusesRelease: Bool {
         get { lock.withLock { state.refusesRelease } }
@@ -195,7 +208,8 @@ final class Laptop: @unchecked Sendable {
          ("accept_goal", state.allowed.contains("accept_goal"), "workflow_owner_required"),
          ("review_round", state.allowed.contains("review_round"), "workflow_owner_required"),
          ("finish", asker == "h1" && state.completion.contains(":true"), asker == "h1" ? "workflow_incomplete" : "workflow_owner_required")]
-            .map { #"{"action":"\#($0)","enabled":\#($1),"reason":"\#($2)"}"# }.joined(separator: ",")
+            .map { #"{"action":"\#($0)","enabled":\#($1),"reason":"\#($2)"}"# }
+            .joined(separator: ",") + state.allowed.filter { !["accept_goal", "review_round"].contains($0) }.map { #",{"action":"\#($0)","enabled":true}"# }.joined()
     }
 
     /// The tasks that the check in work asked for, or nil for each other call.
@@ -252,11 +266,16 @@ final class Laptop: @unchecked Sendable {
             if let fault = state.draftFault { return .init(status: 422, json: #"{"detail":{"code":"route_invalid","message":"\#(fault)"}}"#) }
             return .init(json: #"{"preview_digest":"d1","blockers":[],"task_impacts":[]}"#)
         }
+        if path.hasSuffix("/import-preview") { return .init(json: state.preview) }
+        if path.hasSuffix("/workflow-task-search") {
+            return .init(json: #"{"results":[{"id":"t8","title":"Docs","status":"pending"},{"id":"t9","title":"Old","status":"completed"}],"selected":[]}"#)
+        }
         if path.hasSuffix("/workflows"), request.method == "GET" {
             let row = state.hidden == request.path.contains("visibility=hidden") && (state.listed || request.path.contains("cursor="))
                 && (!request.path.contains("status=") || request.path.contains("status=\(state.status)"))
             let more = state.listed || request.path.contains("cursor=") ? "null" : #""next""#
-            return .init(json: #"{"workflows":[\#(row ? workflow : "")],"next_cursor":\#(more)}"#)
+            let rows = [row ? workflow : nil, state.another ? #"{"id":"w2","title":"Next","status":"active","revision":5}"# : nil].compactMap { $0 }
+            return .init(json: #"{"workflows":[\#(rows.joined(separator: ","))],"next_cursor":\#(more)}"#)
         }
         if path.hasSuffix("/visibility-check") { return .init(json: visibility) }
         if path.hasSuffix("/completion-check") { return .init(json: state.completion) }

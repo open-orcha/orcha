@@ -114,3 +114,183 @@ import Testing
         #expect(WorkflowUx.importReason(Choice(id: "t2", title: "", status: "ready"), members: []) == nil)
     }
 }
+
+/// The edit sheets, against a real HTTP answer: what each one sends, and what it does not send.
+@MainActor @Suite struct WorkflowEditSheetTests {
+    private let kit = WorkflowSaveTests()
+
+    private func open<Sheet: WorkflowActionModel>(_ action: WorkflowUx.MenuAction, _ laptop: Laptop, as type: Sheet.Type) async throws -> (WorkflowPageModel, Sheet) {
+        laptop.allowed = ["patch", "transfer_owner", "move", "add_tasks", "import"]
+        let (_, page) = await kit.open(laptop)
+        page.choose(action)
+        guard case let .action(sheet as Sheet)? = page.sheet else { throw CancellationError() }
+        return (page, sheet)
+    }
+
+    private func send(_ sheet: WorkflowActionModel, _ page: WorkflowPageModel, _ laptop: Laptop, _ method: String = "POST") async throws -> StubServer.Request {
+        await sheet.check()
+        #expect(sheet.checkError == nil && sheet.canConfirm, "\(sheet.checkError ?? "") \(sheet.hint ?? "")")
+        sheet.confirm()
+        try await kit.wait { !page.saves.busy }
+        return try #require(laptop.calls(method).last)
+    }
+
+    @Test func theSettingsSendOnlyWhatChanged() async throws {
+        let laptop = try await Laptop()
+        laptop.more = #","goal":"Out","execution_mode":"serial","task_limit":20,"round_limit":5,"turn_allowance":40"#
+        let (page, sheet) = try await open(.settings, laptop, as: WorkflowSettingsModel.self)
+        #expect(sheet.name == "Ship" && sheet.goal == "Out" && sheet.taskLimit == "20" && sheet.countsTurns)
+        sheet.name = " Ship it "
+        sheet.taskLimit = "3x0"
+        sheet.reason = "More work"
+        let sent = try await send(sheet, page, laptop, "PATCH")
+        #expect(sent.path == "/api/workflows/w1" && sent.header("X-Orcha-Local-Actor") == "h1")
+        #expect(sent.body.contains(#""title":"Ship it""#) && sent.body.contains(#""task_limit":30"#) && sent.body.contains(#""reason":"More work""#))
+        #expect(!["goal", "execution_mode", "round_limit", "turn_allowance"].contains { sent.body.contains("\"\($0)\"") })
+        #expect(page.sheet == nil)
+    }
+
+    @Test func aRunningWorkflowDoesNotChangeHowTasksRun() async throws {
+        let laptop = try await Laptop()
+        laptop.more = #","goal":"Out","execution_mode":"serial","task_limit":20,"round_limit":5,"turn_allowance":40"#
+        let (_, sheet) = try await open(.settings, laptop, as: WorkflowSettingsModel.self)
+        sheet.reason = "Faster"
+        await sheet.check()
+        #expect(sheet.canConfirm)
+        // Another choice needs a new check, and that check fails.
+        sheet.mode = "parallel"
+        #expect(!sheet.canConfirm)
+        await sheet.check()
+        #expect(sheet.checkError == "Pause the workflow and wait for current turns before changing how work runs." && !sheet.canConfirm)
+        sheet.confirm()
+        #expect(laptop.calls("PATCH").isEmpty)
+    }
+
+    @Test func anObjectiveGoesBackToTheSettingsWithTheirText() async throws {
+        let laptop = try await Laptop()
+        laptop.more = #","goal":"Out","objectives":[{"id":"o1","title":"Fast","criteria":"2 s","available_actions":[{"action":"edit_objective","enabled":true}]}]"#
+        let (page, settings) = try await open(.settings, laptop, as: WorkflowSettingsModel.self)
+        settings.reason = "Kept"
+        settings.edit(try #require(page.detail?.objectives.first))
+        guard case let .action(sheet as WorkflowObjectiveModel)? = page.sheet else { throw CancellationError() }
+        #expect(sheet.current == "2 s" && sheet.fieldsHint == "Give the objective a title, completion criteria and reason for changing it.")
+        sheet.criteria = "1 s"
+        sheet.reason = "Users wait"
+        let sent = try await send(sheet, page, laptop, "PATCH")
+        #expect(sent.path == "/api/workflows/w1/objectives/o1" && sent.body.contains(#""criteria":"1 s""#) && sent.body.contains(#""title":"Fast""#))
+        guard case let .action(back)? = page.sheet else { Issue.record("no settings"); return }
+        #expect(back === settings && settings.reason == "Kept")
+    }
+
+    @Test func theOwnerIsAPersonThatWasChecked() async throws {
+        let laptop = try await Laptop()
+        let (page, sheet) = try await open(.transferOwner, laptop, as: WorkflowTransferModel.self)
+        await sheet.check()
+        #expect(!sheet.canConfirm && sheet.hint == WorkflowActionModel.fillIn)
+        sheet.owner = "h2"
+        #expect(sheet.hint == "Run the check first.")
+        let sent = try await send(sheet, page, laptop)
+        #expect(sent.path == "/api/workflows/w1/transfer-owner" && sent.body.contains(#""new_owner_id":"h2""#) && !sent.body.contains("reason"))
+    }
+
+    @Test func movedTasksNeverBecomeStandaloneByAccident() async throws {
+        let laptop = try await Laptop()
+        laptop.hasAnother = true
+        let (page, sheet) = try await open(.move, laptop, as: WorkflowMoveModel.self)
+        #expect(sheet.destinations.map(\.id) == ["w2"])
+        sheet.toggle("t1")
+        sheet.reason = "Later"
+        // The chosen workflow left the list: nothing is sent.
+        sheet.destination = "gone"
+        await sheet.check()
+        sheet.confirm()
+        #expect(laptop.calls("POST").isEmpty && !page.saves.busy)
+        sheet.destination = "w2"
+        let sent = try await send(sheet, page, laptop)
+        #expect(sent.path == "/api/workflows/w1/move" && sent.body.contains(#""task_ids":["t1"]"#))
+        #expect(sent.body.contains(#""destination_workflow_id":"w2""#) && sent.body.contains(#""destination_revision":5"#))
+    }
+
+    @Test func newTasksOfEachTypeAreOneSave() async throws {
+        let laptop = try await Laptop()
+        let (page, sheet) = try await open(.addTasks, laptop, as: WorkflowAddTasksModel.self)
+        #expect(sheet.hasStepTypes && sheet.hint == "Run the check first.")
+        sheet.drafts[0].title = " Write "
+        sheet.drafts[0].assignee = "a1"
+        sheet.toggle("t1", for: "n1")
+        sheet.add()
+        sheet.drafts[1].title = "Ship?"
+        sheet.drafts[1].assignee = "a1"
+        sheet.toggle("n1", for: "n2")
+        sheet.choose(.gate, qa: "check", for: "n2")
+        #expect(sheet.drafts[1].assignee == nil && sheet.hasDependents(sheet.drafts[0]))
+        #expect(sheet.summary(sheet.drafts[1]) { _ in nil } == "• Ship? — Draft · Gate step · Start hold. Starts after  Write  is accepted.")
+        sheet.add()
+        sheet.drafts[2].title = "Store"
+        sheet.choose(.watch, qa: "check", for: "n3")
+        #expect(sheet.fieldsHint == "Store needs a status command or web address, and a state that finishes it.")
+        sheet.drafts[2].type.source = "https://x.test/s"
+        let sent = try await send(sheet, page, laptop)
+        #expect(sent.path == "/api/workflows/w1/tasks")
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(sent.body.utf8)) as? [String: Any])
+        let tasks = try #require(body["tasks"] as? [[String: Any]])
+        #expect(tasks.map { $0["title"] as? String } == ["Write", "Ship?", "Store"])
+        #expect(tasks[0]["step"] == nil && tasks[0]["outcomes"] == nil && tasks[0]["assignee_id"] as? String == "a1")
+        #expect((tasks[1]["step"] as? [String: Any])?["kind"] as? String == "gate" && tasks[1]["definition_of_done"] as? String == "You chose Go or No-go.")
+        #expect((tasks[1]["outcomes"] as? [[String: Any]])?.map { $0["name"] as? String } == ["go", "no_go"])
+        #expect((tasks[1]["routes"] as? [[String: Any]])?.map { $0["destination"] as? String } == ["next", "stop"])
+        #expect((tasks[2]["step"] as? [String: Any])?["watch"] != nil && tasks[2]["depends_on"] as? [String] == [])
+    }
+
+    @Test func anOlderWorkflowHasNoStepTypes() async throws {
+        let laptop = try await Laptop()
+        laptop.version = 1
+        let (_, sheet) = try await open(.addTasks, laptop, as: WorkflowAddTasksModel.self)
+        #expect(!sheet.hasStepTypes)
+    }
+
+    @Test func existingTasksJoinOnlyAsTheyWereReviewed() async throws {
+        let laptop = try await Laptop()
+        let digest = String(repeating: "a", count: 64)
+        laptop.preview = """
+        {"preview_digest":"d7","selected_task_ids":["t9"],"required_task_ids":["t8","t9"],"task_impacts":[
+         {"id":"t8","title":"Docs","eligible":true,"releasable":true},
+         {"id":"t9","title":"Old","eligible":true,"requires_acceptance":true,"result_digest":"\(digest)","result_text":"Built"}]}
+        """
+        let (page, sheet) = try await open(.importTasks, laptop, as: WorkflowImportModel.self)
+        sheet.search = "o"
+        await sheet.find()
+        #expect(sheet.others.map(\.id) == ["t8", "t9"])
+        sheet.toggle("t9")
+        await sheet.check()
+        #expect(sheet.missing == ["t8"] && sheet.hint == "Include the whole connected group, then review again.")
+        // The bigger group needs its own check.
+        sheet.includeGroup()
+        #expect(sheet.preview == nil && !sheet.canConfirm)
+        await sheet.check()
+        let old = try #require(sheet.preview?.taskImpacts.last)
+        #expect(sheet.hint == "Review and accept each finished result before adding it.")
+        sheet.explain(old, "It works")
+        sheet.toggleAccepted(old)
+        sheet.toggleRelease("t8")
+        #expect(sheet.isAccepted(old) && sheet.canConfirm)
+        sheet.confirm()
+        try await kit.wait { !page.saves.busy }
+        let sent = try #require(laptop.calls("POST").last { $0.path.hasSuffix("/import") })
+        #expect(sent.body.contains(#""preview_digest":"d7""#) && sent.body.contains(#""release_task_ids":["t8"]"#) && sent.body.contains(#""narrative":"It works""#))
+        #expect(sent.body.contains(#""task_ids":["t9","t8"]"#) && sent.body.contains(digest))
+    }
+
+    @Test func aTaskInNoWorkflowOpensTheSheetWithItPicked() async throws {
+        let laptop = try await Laptop()
+        laptop.allowed = ["import"]
+        let api = OrchaApiClient()
+        let (flows, _) = await kit.open(laptop)
+        let page = WorkflowPageModel(WorkflowPlace(id: "w1", adds: "t9"), api: api, flows: flows)
+        await page.open(in: kit.project(laptop.server.base))
+        guard case let .action(sheet as WorkflowImportModel)? = page.sheet else { Issue.record("no sheet"); return }
+        #expect(sheet.picked == ["t9"])
+        await sheet.find()
+        #expect(sheet.selection.map(\.id) == ["t9"] && sheet.others.map(\.id) == ["t8"])
+    }
+}

@@ -117,11 +117,11 @@ import Testing
     @Test func aWatchNeedsASourceAndAState() {
         let d = draft(.watch)
         #expect(!d.stepsReady)
-        d.steps[0].source = " https://x.test/s "
+        d.steps[0].type.source = " https://x.test/s "
         #expect(d.stepsReady && d.body.tasks[0].step?.watch == .init(adapter: .init(http: "https://x.test/s"), state_map: ["done": "done", "live": "done"]))
-        d.steps[0].source = "python3 status.py"
+        d.steps[0].type.source = "python3 status.py"
         #expect(d.body.tasks[0].step?.watch?.adapter == .init(command: "python3 status.py"))
-        d.steps[0].doneStates = " , "
+        d.steps[0].type.doneStates = " , "
         #expect(!d.stepsReady)
         // Back to an agent: the outcomes of the watch are gone.
         d.choose(.agent, for: d.steps[0])
