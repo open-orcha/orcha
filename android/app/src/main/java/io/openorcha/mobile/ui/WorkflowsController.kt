@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui
 
 import android.content.Context
 import io.openorcha.mobile.data.OrchaApiClient
+import io.openorcha.mobile.data.QaApiReads
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.WorkflowActivityDto
 import io.openorcha.mobile.data.WorkflowApiException
@@ -22,7 +23,19 @@ import kotlinx.coroutines.launch
 enum class WorkflowsSegment { Workflows, Tasks }
 
 /** Workflow detail segments (W03). Route replaces the web's Dependencies tab. */
-enum class WorkflowDetailSegment(val label: String) { Tasks("Tasks"), Route("Route"), Review("Review"), Activity("Activity") }
+enum class WorkflowDetailSegment(val label: String) {
+    Tasks("Tasks"), Route("Route"), Review("Review"), Activity("Activity");
+
+    companion object {
+        /** The segment of a web address (`?tab=…`). */
+        fun ofWebTab(tab: String?): WorkflowDetailSegment = when (tab) {
+            "dependencies" -> Route
+            "review" -> Review
+            "activity" -> Activity
+            else -> Tasks
+        }
+    }
+}
 
 /** W02 support phases: what the Workflows segment can show before (or instead of) a list. */
 enum class WorkflowSupport { Checking, Supported, Unsupported, Forbidden, Unreachable }
@@ -60,6 +73,8 @@ data class WorkflowsState(
     val supportMessage: String? = null,
     // W01 list
     val loaded: List<WorkflowDetailDto> = emptyList(),
+    /** Home: the workflows that the chip of the list leaves out (row 434). */
+    val others: List<WorkflowDetailDto> = emptyList(),
     val nextCursor: String? = null,
     val listLoading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -93,7 +108,10 @@ data class WorkflowsState(
     val notice: String? = null,
     /** "Restore" on the hidden snackbar targets this workflow. */
     val noticeRestoreId: String? = null,
-)
+) {
+    /** Home has the workflows of every status: the chip is only for the list. */
+    val forHome: List<WorkflowDetailDto> get() = (loaded + others).distinctBy { it.id }
+}
 
 /**
  * The Workflows tab's state holder, owned by the view model so the list, the open detail
@@ -111,6 +129,8 @@ class WorkflowsController(
     var repository: WorkflowsRepository? = null
         private set
     private var container: StoredContainer? = null
+    /** The screenshots in the proof of a gate, by frame id. */
+    val frames = QaFrameStore(QaApiReads(api) { container?.baseUrl.orEmpty() })
     private var listJob: Job? = null
     private var detailJob: Job? = null
     /** The membership read in flight per task: a newer forced read replaces the older one. */
@@ -177,12 +197,25 @@ class WorkflowsController(
 
     fun setFilter(filter: WorkflowLogic.Filter) {
         val serverChanged = filter.serverStatus != _state.value.filter.serverStatus
-        _state.update { it.copy(filter = filter) }
+        // The rows that the new chip leaves out stay on Home while the lists load.
+        _state.update { it.copy(filter = filter, others = if (serverChanged) it.forHome else it.others) }
         if (serverChanged) refreshList()
     }
 
     fun setQuery(q: String) = _state.update { it.copy(query = q) }
     fun setOwner(ownerId: String?) = _state.update { it.copy(ownerId = ownerId) }
+
+    /** Pull to refresh on Home: its workflow rows follow the server. A server without workflows is not asked again. */
+    fun refreshForHome() {
+        if (_state.value.support != WorkflowSupport.Unsupported) refreshList()
+    }
+
+    /** The first page of every status, for Home, while the chip asks the server for one status only. */
+    private suspend fun loadOthers() {
+        val repo = repository ?: return
+        val page = try { repo.list(null, null) } catch (_: WorkflowApiException) { return }
+        if (repo === repository) _state.update { it.copy(others = page.workflows) }
+    }
 
     /** Pull-to-refresh resets the cursor; a failure after data keeps it and marks it stale. */
     fun refreshList() {
@@ -212,6 +245,7 @@ class WorkflowsController(
                     listStale = false,
                 )
             }
+            if (reset && _state.value.filter.serverStatus != null) loadOthers()
         } catch (e: WorkflowApiException) {
             _state.update {
                 if (it.loaded.isEmpty() && reset) {
@@ -386,6 +420,7 @@ class WorkflowsController(
             s.copy(
                 detail = if (s.openWorkflowId == d.id) d else s.detail,
                 loaded = s.loaded.map { if (it.id == d.id) d else it },
+                others = s.others.map { if (it.id == d.id) d else it },
                 hidden = s.hidden.map { if (it.id == d.id) d else it },
             )
         }
@@ -450,6 +485,13 @@ class WorkflowsController(
         }
     }
 
+    /** Reads the outside status of a watch step now; the notice says what it read. */
+    fun checkWatch(w: WorkflowDetailDto, t: io.openorcha.mobile.data.WorkflowTaskDto) =
+        send("Check now", io.openorcha.mobile.data.WorkflowWrites.checkNow(w, t, WorkflowsRepository.newIdempotencyKey())) { fresh ->
+            val state = fresh.tasks.firstOrNull { it.id == t.id }?.watch?.latest?.state.orEmpty()
+            notify("Status: " + if (state.isEmpty()) "Not read yet" else io.openorcha.mobile.domain.WorkflowStepUx.sentence(state))
+        }
+
     private fun saved(d: WorkflowDetailDto, success: String?, onSaved: (WorkflowDetailDto) -> Unit) {
         applyDetail(d)
         if (_state.value.loaded.none { it.id == d.id } && !d.hidden) {
@@ -468,7 +510,7 @@ class WorkflowsController(
             val receipt = repo.checkReceipt(op.write)
             if (receipt != null) saved(receipt.detail, "Saved", onSaved)
             else _state.update {
-                it.copy(operation = op.copy(message = "Orcha has no saved result for this change yet. Retry the same request, or refresh."))
+                it.copy(operation = op.copy(message = "Embodent has no saved result for this change yet. Retry the same request, or refresh."))
             }
         }
     }

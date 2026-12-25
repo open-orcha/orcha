@@ -210,7 +210,7 @@ class QualityStateTest {
         assertEquals("Your sign-in for Acme app ended.", QaLandingWords.signInMessage("Acme app"))
         assertEquals("Your sign-in for this project ended.", QaLandingWords.signInMessage(" "))
         assertEquals("This item is no longer available", QaLandingWords.GONE_TITLE)
-        assertEquals("Update Orcha on your laptop", QaLandingWords.UPDATE_TITLE)
+        assertEquals("Update Embodent on your laptop", QaLandingWords.UPDATE_TITLE)
     }
 
     @Test

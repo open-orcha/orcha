@@ -6,7 +6,7 @@ package io.openorcha.mobile.domain
 
 object PreviewText {
     /**
-     * Drops leading "#" heading marks. A table shows its cell text without pipes, the cells
+     * Drops a heading mark: 1 to 6 "#" and a space. "#42 is fixed" stays. A table shows its cell text without pipes, the cells
      * joined by " · ", and its rule line ("|---|---|") is dropped. A table is found with the
      * same rule as the review sheet (MarkdownLite): a line with a pipe over a rule line, then
      * the following lines that have a pipe. Other lines with a pipe stay as they are.
@@ -27,13 +27,15 @@ object PreviewText {
                 }
                 i = j
             } else {
-                out.add(line.trimStart().trimStart('#').trimStart())
+                out.add(HEADING.replace(line.trimStart(), ""))
                 i++
             }
         }
         return out.joinToString("\n")
     }
 
+    private val HEADING = Regex("^#{1,6}(\\s+|$)")
+
     private fun cells(line: String): String =
-        MarkdownLite.splitRow(line.trimStart().trimStart('#')).filter { it.isNotEmpty() }.joinToString(" · ")
+        MarkdownLite.splitRow(HEADING.replace(line.trimStart(), "")).filter { it.isNotEmpty() }.joinToString(" · ")
 }

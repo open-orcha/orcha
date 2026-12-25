@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clipToBounds
 import android.content.ClipData
@@ -147,7 +148,7 @@ private suspend fun loadFull(frames: QaFrameStore, fid: String): Bitmap {
  * fails is one "Couldn't load picture, Try again" button and the other tiles still show.
  */
 @Composable
-internal fun QaThumbnailStrip(controller: QualityController, frameIds: List<String>, emptyText: String, onOpen: (Int) -> Unit) {
+internal fun QaThumbnailStrip(store: QaFrameStore, frameIds: List<String>, emptyText: String, onOpen: (Int) -> Unit) {
     val p = Orcha.palette
     if (frameIds.isEmpty()) {
         Box(
@@ -158,7 +159,7 @@ internal fun QaThumbnailStrip(controller: QualityController, frameIds: List<Stri
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
         itemsIndexed(frameIds, key = { i, fid -> "$i:$fid" }) { i, fid ->
-            QaThumbnailTile(controller.frames, fid, QaPictures.thumbLabel(i, frameIds.size)) { onOpen(i) }
+            QaThumbnailTile(store, fid, QaPictures.thumbLabel(i, frameIds.size)) { onOpen(i) }
         }
     }
 }
@@ -239,12 +240,13 @@ private val ViewerButtonEdge = Color(0xFF3A3B40)
  * Same behaviour as iOS.
  */
 @Composable
-internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaViewerFrame>, start: Int, onClose: () -> Unit) {
+internal fun QaScreenshotViewer(store: QaFrameStore, frames: List<QaViewerFrame>, start: Int, onClose: () -> Unit) {
     if (frames.isEmpty()) return
     val context = LocalContext.current
     val scope = rememberQaScope()
     val pager = rememberPagerState(initialPage = start.coerceIn(0, frames.size - 1)) { frames.size }
     var zoomed by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(emptySet<String>()) }
     // "Remove animations" in the system settings: the zoom and the page change do not animate.
     val reduceMotion = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -254,6 +256,7 @@ internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaVi
         if (to !in frames.indices) return
         scope.launch { if (reduceMotion) pager.scrollToPage(to) else pager.animateScrollToPage(to) }
     }
+    KeepInList()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // The screen behind the viewer is fully dark, so the strips at the status bar and at the
         // navigation bar are black as the stage is, in light and in dark.
@@ -283,9 +286,15 @@ internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaVi
                         modifier = Modifier.weight(1f).semantics { contentDescription = QaPictures.counterSpoken(page, frames.size) },
                     )
                     val fid = frames[page].id
-                    Box(
+                    // No Share before the picture is there (row 410); the space stays, so the counter does not move.
+                    if (fid !in ready) Box(Modifier.size(48.dp)) else Box(
                         Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Share") {
-                            scope.launch { runCatching { shareFrame(context, controller.frames, fid) } }
+                            scope.launch {
+                                runCatching { shareFrame(context, store, fid) }.onFailure {
+                                    if (it is kotlinx.coroutines.CancellationException) throw it
+                                    android.widget.Toast.makeText(context, "Couldn't share the picture. Try again.", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
                         },
                         contentAlignment = Alignment.Center,
                     ) { Icon(OrchaIcons.Share, "Share", tint = ViewerInk, modifier = Modifier.size(22.dp)) }
@@ -302,7 +311,7 @@ internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaVi
                     },
                 ) { i ->
                     // A page that is not in front is always at fit; its zoom does not lock the pager.
-                    QaViewerPage(controller.frames, frames[i].id, current = i == page, reduceMotion = reduceMotion) { if (i == page) zoomed = it }
+                    QaViewerPage(store, frames[i].id, current = i == page, reduceMotion = reduceMotion, onReady = { ready = ready + frames[i].id }) { if (i == page) zoomed = it }
                 }
                 Column(
                     Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = LSpace.l, vertical = LSpace.m),
@@ -339,10 +348,11 @@ internal fun QaScreenshotViewer(controller: QualityController, frames: List<QaVi
 
 /** One picture: loading, the picture with zoom, the words of a missing picture, or an error with Try again. */
 @Composable
-private fun QaViewerPage(frames: QaFrameStore, fid: String, current: Boolean, reduceMotion: Boolean, onZoomed: (Boolean) -> Unit) {
+private fun QaViewerPage(frames: QaFrameStore, fid: String, current: Boolean, reduceMotion: Boolean, onReady: () -> Unit = {}, onZoomed: (Boolean) -> Unit) {
     var image by remember(fid) { mutableStateOf(QaDecoded.full.get(fid)) }
     var error by remember(fid) { mutableStateOf<QaLoadError?>(null) }
     var attempt by remember(fid) { mutableIntStateOf(0) }
+    LaunchedEffect(image) { if (image != null) onReady() }
     // As the thumbnail: the download stops when the app leaves the front and starts again on return.
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(fid, attempt, owner) {

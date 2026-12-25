@@ -35,6 +35,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** A task that opens from here goes Back to here (row 256): the GitHub list and its two item pages. */
+internal val GITHUB_ROUTES = setOf(AppRoute.GitHubHub, AppRoute.GitHubIssueDetail, AppRoute.GitHubPullDetail)
+
 /** Owns task threads, agent detail loading, and close implications. */
 internal interface TaskAndAgentDetailActions : OrchaViewModelAccess {
 override fun openTask(taskId: String) {
@@ -50,6 +53,9 @@ override fun openTask(taskId: String) {
             route = AppRoute.TaskDetail, selectedTask = task, taskMessages = emptyList(),
             threadHasMore = false, threadNextBefore = null, threadNextBeforeId = null,
             taskRuns = emptyList(), error = null,
+            taskReturnRoute = now.route.takeIf { r -> r in GITHUB_ROUTES },
+            // Back on that item cannot show the task page it came from any more: it has this task now.
+            githubReturnRoute = it.githubReturnRoute.takeIf { r -> r != AppRoute.TaskDetail && r != AppRoute.TaskThread },
         )
     }
     refreshSelectedTask()

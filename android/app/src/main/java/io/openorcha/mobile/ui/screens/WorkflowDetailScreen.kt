@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -51,8 +56,11 @@ import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.RepeatGroupViewDto
 import io.openorcha.mobile.data.WorkflowDetailDto
+import io.openorcha.mobile.data.WorkflowStepKind
 import io.openorcha.mobile.data.WorkflowTaskDto
+import io.openorcha.mobile.domain.WorkflowFinish
 import io.openorcha.mobile.domain.WorkflowLogic
+import io.openorcha.mobile.domain.WorkflowStepUx
 import io.openorcha.mobile.ui.WorkflowDetailSegment
 import io.openorcha.mobile.ui.WorkflowOperation
 import io.openorcha.mobile.ui.WorkflowsController
@@ -83,6 +91,7 @@ internal sealed interface WorkflowSheet {
     data class Menu(val action: WorkflowLogic.MenuAction, val preselect: List<String> = emptyList()) : WorkflowSheet
     data class ResultReview(val taskId: String) : WorkflowSheet
     data class Decision(val taskId: String) : WorkflowSheet
+    data class StepAnswer(val taskId: String) : WorkflowSheet
     data class ResolveFindings(val taskId: String) : WorkflowSheet
     data class Plan(val taskId: String) : WorkflowSheet
 }
@@ -152,6 +161,18 @@ internal fun WorkflowDetailScreen(controller: WorkflowsController, snapshot: Con
                 )
             }
         }
+        WorkflowStepUx.asking(d, controller.actorId).forEach { step ->
+            item(key = "ask:${step.id}") {
+                val mine = WorkflowStepUx.mayAnswer(step, d, controller.actorId)
+                Banner(
+                    BannerKind.Warn,
+                    (if (mine) "Needs you. " else "Waiting for ${nameOf(WorkflowStepUx.answererId(step, d)) ?: "a person"}. ") + step.title,
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    action = if (mine && !frozen) "Answer…" else null,
+                    onAction = { sheet = WorkflowSheet.StepAnswer(step.id) },
+                )
+            }
+        }
         val inputs = workflowInputItems(d, s.detail?.let { snapshot } ?: snapshot, controller.actorId)
         if (inputs.isNotEmpty()) item(key = "strip") {
             Banner(
@@ -166,15 +187,23 @@ internal fun WorkflowDetailScreen(controller: WorkflowsController, snapshot: Con
             return@LazyColumn
         }
         item(key = "segments") {
-            SecondaryTabRow(selectedTabIndex = s.detailSegment.ordinal, containerColor = p.bg, contentColor = p.text) {
+            val tabs: @Composable () -> Unit = {
                 WorkflowDetailSegment.entries.forEach { seg ->
                     val label = when (seg) {
                         WorkflowDetailSegment.Tasks -> "Tasks ${d.tasks.size}"
                         WorkflowDetailSegment.Review -> "Review ${d.reviewRounds.size}/${d.roundLimit}"
                         else -> seg.label
                     }
-                    Tab(selected = s.detailSegment == seg, onClick = { controller.selectDetailSegment(seg) }, text = { Text(label, maxLines = 1) })
+                    Tab(selected = s.detailSegment == seg, onClick = { controller.selectDetailSegment(seg) }) {
+                        Text(label, style = androidx.compose.material3.MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp))
+                    }
                 }
+            }
+            // Four tabs share the width while each name fits; else the row scrolls, so no name is cut.
+            if (LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 340f) {
+                SecondaryTabRow(selectedTabIndex = s.detailSegment.ordinal, containerColor = p.bg, contentColor = p.text, tabs = tabs)
+            } else {
+                SecondaryScrollableTabRow(selectedTabIndex = s.detailSegment.ordinal, containerColor = p.bg, contentColor = p.text, edgePadding = 0.dp, tabs = tabs)
             }
         }
         when (s.detailSegment) {
@@ -228,11 +257,12 @@ private fun WorkflowHeader(
             Text(WorkflowLogic.workflowLabel(d), style = ltype(LType.Meta), color = p.text2)
             ownerName?.let { LAvatar(it, size = 18.dp); Text(it, style = ltype(LType.Meta), color = p.text2) }
             LTag(WorkflowLogic.modeLabel(d.executionMode))
+            if (d.dryRun) LTag("Dry run")
             Text(
                 "${d.progress.accepted}/${d.progress.total} tasks · ${d.progress.objectivesAccepted}/${d.progress.objectivesTotal} objectives",
                 style = ltype(LType.Meta), color = p.text2,
             )
-            if (d.goalAcceptedRevision == d.goalRevision) LTag("Goal accepted", tint = p.ok)
+            if (WorkflowFinish.goalAccepted(d)) LTag("Goal accepted", tint = p.ok)
             // The chip opens the W13 Finish checklist, where the goal is accepted.
             else LTag("Goal needs acceptance", Modifier.clickable(enabled = !frozen) { onAction(WorkflowLogic.MenuAction.Finish) }, tint = p.warn)
             if (d.semanticsVersion >= 2) Text("Agent turns ${d.turnsUsed} of ${d.turnAllowance}", style = ltype(LType.Meta), color = p.text2)
@@ -363,7 +393,7 @@ internal fun RoundDots(group: RepeatGroupViewDto) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WorkflowTaskRow(t: WorkflowTaskDto, d: WorkflowDetailDto, nameOf: (String?) -> String?, dim: Boolean, onOpen: (String) -> Unit) {
     val p = Orcha.palette
@@ -371,6 +401,8 @@ private fun WorkflowTaskRow(t: WorkflowTaskDto, d: WorkflowDetailDto, nameOf: (S
     val notSelected = t.routeState == "not_selected"
     val sub = buildList {
         add(t.displayState.label)
+        // "Watching an outside status" does not say that the watch needs a person.
+        if (WorkflowStepUx.asks(t)) t.watch?.needsOwner?.let(::add)
         t.round?.let { add("Round $it") }
         t.blockers.firstOrNull()?.let { add(it.message) }
         t.displayState.releaseAvailableAt?.let { add("Release lost worker becomes available at ${shortTime(it)}") }
@@ -392,13 +424,15 @@ private fun WorkflowTaskRow(t: WorkflowTaskDto, d: WorkflowDetailDto, nameOf: (S
                 textDecoration = if (notSelected) TextDecoration.LineThrough else null,
             )
             Text(sub, style = ltype(LType.Meta), color = p.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LTag("Autonomy ${t.autonomy.uppercase()}")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                WorkflowStepUx.kindTag(t, d)?.let { StepKindTag(it) }
+                if (!t.kind.hasNoAgent) LTag("Autonomy ${t.autonomy.uppercase()}")
+                WorkflowStepUx.outwardLine(t)?.let { LTag(it, tint = p.warn) }
                 if (t.displayState.listWarning) LTag(t.displayState.warning ?: "Check this task", tint = p.warn)
                 if (notSelected) LTag("Not selected")
             }
         }
-        if (t.assigneeIds.isEmpty()) {
+        if (t.kind.hasNoAgent) Unit else if (t.assigneeIds.isEmpty()) {
             Box(Modifier.size(22.dp).drawBehind {
                 drawCircle(p.muted, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),
                     pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 4f))))
@@ -441,7 +475,8 @@ private fun RouteHeader(d: WorkflowDetailDto, onOpen: (String) -> Unit) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LStatusGlyph(t.status)
-                    Text(t.title, style = ltype(LType.Body), color = p.text)
+                    Text(t.title, style = ltype(LType.Body), color = p.text, modifier = Modifier.weight(1f, fill = false))
+                    WorkflowStepUx.kindTag(t, d)?.let { StepKindTag(it) }
                 }
                 Text(WorkflowLogic.dependsLine(t, d.tasks), style = ltype(LType.Meta), color = p.text2)
                 t.routes.forEach { r -> Text(WorkflowLogic.routeSentence(r, titleOf), style = ltype(LType.Meta), color = p.text2) }
@@ -499,12 +534,8 @@ private fun reviewSegment(
             r.correctionTaskId?.let { Text("Correction: ${title(it)}", style = ltype(LType.Meta), color = p.text2) }
             if (r.resolvedByOwner != null) {
                 Text("Resolved by owner decision: ${r.resolvedReason.orEmpty()}", style = ltype(LType.Meta), color = p.text2)
-            } else if (r.outcome == "changes_requested") {
-                val reason = WorkflowLogic.actionReason(d, "resolve_loop", hasHuman)
-                    ?.takeIf { d.availableActions.any { a -> a.action == "resolve_loop" } }
-                if (d.availableActions.any { it.action == "resolve_loop" }) {
-                    LButton("Resolve findings by owner decision…", { onResolve(r.reviewTaskId) }, enabled = !frozen && reason == null, kind = LButtonKind.Ghost)
-                }
+            } else WorkflowLogic.resolveFindings(d, r, hasHuman)?.let { off ->
+                LButton("Resolve findings by owner decision…", { onResolve(r.reviewTaskId) }, enabled = !frozen && off.isEmpty(), kind = LButtonKind.Ghost)
             }
         }
     }

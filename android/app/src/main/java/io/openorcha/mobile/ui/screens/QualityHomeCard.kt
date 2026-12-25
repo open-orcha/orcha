@@ -148,7 +148,7 @@ private fun QualityNotSetUp(modifier: Modifier = Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             QualityHeader("draft", "Set up Quality on the web", chevron = false)
             Text(
-                "Quality needs tools on your laptop. Open Orcha on your computer to set it up.",
+                "Quality needs tools on your laptop. Open Embodent on your computer to set it up.",
                 style = ltype(LType.Meta), color = p.text2,
             )
         }

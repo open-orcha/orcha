@@ -100,7 +100,7 @@ fun QaFindingDetailScreen(
                         item("head") { FindingHead(finding, doc.session, QaFreshness.updatedLine(res.loadedAtMs, offline = true).takeIf { res.isOffline }) }
                         item("pictures") {
                             LSection("Screenshots", count = finding.frameIds.size.takeIf { it > 0 }) {
-                                QaThumbnailStrip(controller, finding.frameIds, "No screenshot for this finding") { viewerAt = it }
+                                QaThumbnailStrip(controller.frames, finding.frameIds, "No screenshot for this finding") { viewerAt = it }
                             }
                         }
                         item("expected") { ExpectedActual(finding) }
@@ -129,7 +129,7 @@ fun QaFindingDetailScreen(
     val at = viewerAt
     if (doc != null && finding != null && at != null) {
         QaScreenshotViewer(
-            controller = controller,
+            store = controller.frames,
             frames = finding.frameIds.map { QaViewerFrame(it, QaPictures.stepCaption(it, doc.steps)) },
             start = at,
             onClose = { viewerAt = null },

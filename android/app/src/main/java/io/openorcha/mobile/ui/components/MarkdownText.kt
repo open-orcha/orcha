@@ -37,6 +37,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -173,7 +174,7 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
     return buildAnnotatedString {
         // Task refs are matched against the text as rendered (chips replace portal paths).
         spans.forEach { s ->
-            val portalLink = s.link?.let { PortalLinks.find(it, handler?.baseUrl, tasks).singleOrNull()?.takeIf { m -> m.range.first == 0 && m.range.last == it.length - 1 } }
+            val portalLink = s.link?.let { PortalLinks.find(it, handler?.baseUrl, tasks, handler?.workflows).singleOrNull()?.takeIf { m -> m.range.first == 0 && m.range.last == it.length - 1 } }
             when {
                 portalLink != null -> withLink(
                     LinkAnnotation.Clickable("md-portal-$length", textLinkStyles(p.accent)) {
@@ -200,7 +201,7 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
                 ) {
                     // Portal paths in prose become labelled link chips (web lib/format.ts).
                     var cursor = 0
-                    PortalLinks.find(s.text, handler?.baseUrl, tasks).forEach { m ->
+                    PortalLinks.find(s.text, handler?.baseUrl, tasks, handler?.workflows).forEach { m ->
                         append(s.text.substring(cursor, m.range.first))
                         withLink(
                             LinkAnnotation.Clickable("md-portal-$length", chipStyle) {
@@ -269,6 +270,9 @@ private fun MdTable(table: MdBlock.Table) {
             .maxOf { cell -> MarkdownLite.inline(cell).sumOf { it.text.length } }
         MdTableLayout.columnWidthDp(longest, fontScale).dp
     }
+    val aligns = widths.indices.map { c ->
+        when (table.aligns.getOrNull(c)) { "right" -> TextAlign.End; "center" -> TextAlign.Center; else -> TextAlign.Start }
+    }
     // The lines span every column. The Column sits in a horizontal scroll, so fillMaxWidth alone
     // would give a line no width; give it the table's own width.
     val tableWidth = widths.fold(0.dp) { sum, w -> sum + w }
@@ -282,7 +286,7 @@ private fun MdTable(table: MdBlock.Table) {
         Row(Modifier.background(p.surface2)) {
             widths.forEachIndexed { c, w ->
                 Text(
-                    table.header.getOrNull(c).orEmpty(), style = ltype(LType.Meta).copy(fontWeight = MdTableLayout.HEADER_WEIGHT), color = p.text,
+                    table.header.getOrNull(c).orEmpty(), style = ltype(LType.Meta).copy(fontWeight = MdTableLayout.HEADER_WEIGHT), color = p.text, textAlign = aligns[c],
                     modifier = Modifier.width(w).padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
@@ -296,6 +300,7 @@ private fun MdTable(table: MdBlock.Table) {
                         annotate(MarkdownLite.inline(row.getOrNull(c).orEmpty())),
                         style = ltype(LType.Meta),
                         color = p.text2,
+                        textAlign = aligns[c],
                         modifier = Modifier.width(w).padding(horizontal = 8.dp, vertical = 5.dp),
                     )
                 }

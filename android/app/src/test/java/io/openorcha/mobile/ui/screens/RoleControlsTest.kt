@@ -247,9 +247,9 @@ class RoleControlsTest {
         answers["/limits"] = """{"max_auto_agents":12,"auto_agents_in_use":3}"""
         answers["/budgets"] = """{"period":"2026-12"}"""
         show(access) { ProjectBudgetsScreen(project, worktrees = false, onBack = {}) }
-        waitFor("3 of 12 AI agents in use")
+        waitFor("3 in use")
         waitFor("This month")
-        rule.onNodeWithText("Agent limit").assertExists() // once, also when the budget answer comes later
+        rule.onNode(hasText("Agent limit") and androidx.compose.ui.test.isHeading()).assertExists() // once, also when the budget answer comes later
     }
     private val limitReason = "Changing the agent limit needs the owner role or the 'manage agents' permission."
     private val budgetReason = "Changing the project budget needs the owner role or the 'manage autonomy' permission."

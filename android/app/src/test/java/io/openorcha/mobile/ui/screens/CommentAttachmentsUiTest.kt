@@ -70,15 +70,15 @@ class CommentAttachmentsUiTest {
         rule.onNodeWithText("Show more").assertExists() // the text is collapsed…
         rule.onNodeWithTag(COMMENT_ATTACHMENTS_TAG, useUnmergedTree = true).assertExists() // …and the files still show
         rule.onNodeWithText("report.pdf", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("1.5 KB", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("1.5\u00A0KB", useUnmergedTree = true).assertExists()
         rule.waitForIdle()
         // the image preview asked the authenticated loader for the server path, and failed gracefully
         assertEquals(listOf("/api/tasks/t1/attachments/0a1b_screen.png"), asked)
         rule.onNodeWithText("Couldn't load this image.", useUnmergedTree = true).assertExists()
         // …and the failed image still says which file it is, on screen and to a screen reader
         rule.onNodeWithText("screen.png", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("2.0 KB", useUnmergedTree = true).assertExists()
-        rule.onNodeWithContentDescription("Image attachment screen.png, 2.0 KB. Couldn't load this image.").assertHasClickAction()
+        rule.onNodeWithText("2.0\u00A0KB", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Image attachment screen.png, 2.0\u00A0KB. Couldn't load this image.").assertHasClickAction()
     }
 
     @Test fun imageThatWontDecodeKeepsItsNameSizeAndLabel() {
@@ -105,10 +105,10 @@ class CommentAttachmentsUiTest {
         }
         rule.onNodeWithTag(FAILED_IMAGE_TAG, useUnmergedTree = true).assertExists()
         rule.onNodeWithText("incomplete-comment-layout.png", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("32 B", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("32\u00A0B", useUnmergedTree = true).assertExists()
         rule.onNodeWithText(cant, useUnmergedTree = true).assertExists()
         // the "Open image" button a screen reader lands on names the file, its size and the reason
-        rule.onNodeWithContentDescription("Image attachment incomplete-comment-layout.png, 32 B. $cant")
+        rule.onNodeWithContentDescription("Image attachment incomplete-comment-layout.png, 32\u00A0B. $cant")
             .assertHasClickAction()
             .performClick()
         rule.waitForIdle()
@@ -148,7 +148,7 @@ class CommentAttachmentsUiTest {
                 })
             }
         }
-        rule.onNodeWithContentDescription("File attachment run.log, 15 B").assertExists().performClick()
+        rule.onNodeWithContentDescription("File attachment run.log, 15\u00A0B").assertExists().performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Share run.log").assertExists()
         rule.onNodeWithText("hello from file").assertExists()

@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns grouped model selection and confirmation for an agent. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -114,6 +115,7 @@ fun ModelPickerSheet(
 ) {
     val p = Orcha.palette
     var picked by remember { mutableStateOf(current) }
+    KeepInList()
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 30.dp),

@@ -454,6 +454,14 @@ fun openContainer(id: String) {
     startPolling()
 }
 
+/** A tap on a Home Screen widget: Home of its project, with nothing open over it. An unknown project changes nothing. */
+fun openHome(id: String) {
+    if (_uiState.value.containers.none { it.id == id }) return
+    openContainer(id)
+    showWorkspace()
+    _uiState.update { it.copy(homeOpened = it.homeOpened + 1) }
+}
+
 /** "Is that you?" answered: the open project acts as [person] from now on, and the question goes away. */
 fun confirmPerson(person: AgentDto) {
     val selected = _uiState.value.selectedContainer ?: return

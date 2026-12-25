@@ -242,6 +242,29 @@ class ChatLiveTest {
         assertNull(pickLiveRun(listOf(old), "c1"))
     }
 
+    @Test fun theRunOnScreenStaysAfterADroppedStream() {
+        val newer = ChatRunDto("task", "running", lane = "work")
+        val chat = ChatRunDto("chat", "running", conversationId = "c1")
+        val ended = chat.copy(status = "exited")
+        assertEquals("chat", pickRun(listOf(newer, ended), "c1", held = "chat")?.runId)
+        assertEquals("task", pickRun(listOf(newer, ended), "c1", held = null)?.runId)
+        assertEquals("chat", pickRun(listOf(newer.copy(status = "exited"), chat), "c1", held = "task")?.runId) // this chat's run comes first
+        assertEquals("task", pickRun(listOf(newer), "c1", held = "gone")?.runId)
+    }
+
+    @Test fun theEndedBlockCountsFromThePersonsMessage() {
+        val state = ChatLiveReplyState()
+        state.follow(ChatRunDto("chat", "running", startedAt = "2026-12-25T10:00:10Z", conversationId = "c1"), answers = true)
+        val started = state.startedAtMs
+        assertEquals(5L, state.seconds(started + 5_000, askedAtMs = started - 10_000)) // live: since the run started
+        state.endStatus = "exited"
+        state.endedAtMs = started + 39_000
+        assertEquals(49L, state.seconds(0, askedAtMs = started - 10_000)) // the span of the line under the reply
+        assertEquals(39L, state.seconds(0, askedAtMs = null))
+        state.answersChat = false
+        assertEquals(39L, state.seconds(0, askedAtMs = started - 10_000))
+    }
+
     @Test fun stepWords() {
         assertEquals("Using Bash", stepText(RunFeedRow("tool", "tool", "Bash")))
         assertEquals("Thinking", stepText(RunFeedRow("think", "thinking", "(thinking)")))

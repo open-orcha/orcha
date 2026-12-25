@@ -4,6 +4,7 @@ package io.openorcha.mobile.ui.screens
  *  `GitHubStartPickerSheet.swift`. "Unassigned" parks a `ready` task Atlas can route;
  *  picking an agent assigns it and fires the wake. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,7 @@ fun GitHubStartSheet(
     var picked by remember { mutableStateOf<String?>(null) }
     val confirmTitle = agents.firstOrNull { it.id == picked }?.alias?.let { "Start · assign $it" } ?: "Start — unassigned"
 
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

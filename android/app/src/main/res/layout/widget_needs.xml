@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_panel"
+    android:clipToOutline="true">
+    <LinearLayout
+        android:id="@+id/widget_body"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="noHideDescendants"
+        android:orientation="vertical"
+        android:padding="16dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <ImageView android:id="@+id/widget_dot" android:layout_width="7dp" android:layout_height="7dp" android:layout_marginEnd="6dp" android:src="@drawable/widget_dot_amber" />
+            <TextView android:id="@+id/widget_name" style="@style/WidgetText.Medium" android:text="Acme EHR" android:textColor="@color/widget_text2" android:textSize="12dp" />
+        </LinearLayout>
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+        <TextView android:id="@+id/widget_label" style="@style/WidgetText.Medium" android:text="@string/widget_needs_name" android:textSize="11dp" />
+        <TextView android:id="@+id/widget_count" style="@style/WidgetText.Medium" android:letterSpacing="-0.03" android:text="3" android:textColor="@color/widget_accent" android:textSize="48dp" />
+        <TextView android:id="@+id/widget_count_quiet" style="@style/WidgetText.Medium" android:letterSpacing="-0.03" android:textSize="48dp" android:visibility="gone" />
+        <FrameLayout android:id="@+id/widget_rule" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="6dp" android:paddingBottom="6dp">
+            <ImageView style="@style/WidgetRule" />
+        </FrameLayout>
+        <TextView android:id="@+id/widget_breakdown" style="@style/WidgetText.Medium" android:maxLines="2" android:text="2 verify · 1 plan" android:textColor="@color/widget_text2" android:textSize="11dp" />
+        <TextView android:id="@+id/widget_others" style="@style/WidgetText" android:paddingTop="1dp" android:textSize="11dp" android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

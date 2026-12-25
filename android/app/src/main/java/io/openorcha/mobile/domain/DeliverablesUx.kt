@@ -38,15 +38,15 @@ object DeliverablesUx {
         else -> "File"
     }
 
-    /** Web `formatBytes`. */
+    /** Web `formatBytes`, with a no-break space: the number and its unit stay on one line. */
     fun formatBytes(n: Long?): String {
         if (n == null || n < 0) return "—"
-        if (n < 1024) return "$n B"
+        if (n < 1024) return "$n\u00A0B"
         if (n < 1024 * 1024) {
             val kb = n / 1024.0
-            return (if (n < 10 * 1024) String.format(Locale.US, "%.1f", kb) else String.format(Locale.US, "%.0f", kb)) + " KB"
+            return (if (n < 10 * 1024) String.format(Locale.US, "%.1f", kb) else String.format(Locale.US, "%.0f", kb)) + "\u00A0KB"
         }
-        return String.format(Locale.US, "%.1f", n / (1024.0 * 1024.0)) + " MB"
+        return String.format(Locale.US, "%.1f", n / (1024.0 * 1024.0)) + "\u00A0MB"
     }
 
     /** "reports/" for "reports/q3.md"; "" at the top level. */

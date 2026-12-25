@@ -164,7 +164,16 @@ data class WorkflowTaskDto(
     @SerialName("repeat_group_id") val repeatGroupId: String? = null,
     val round: Int? = null,
     @SerialName("reported_outcome") val reportedOutcome: ReportedOutcomeDto? = null,
-)
+    // Workflows 2.0 (PR #486); all null or empty on an older server.
+    val step: WorkflowStepDto? = null,
+    val qa: WorkflowQaStepDto? = null,
+    val watch: WorkflowWatchDto? = null,
+    val history: List<WorkflowStepReportDto>? = null,
+) {
+    /** An older server, and a kind that the app does not know, count as an agent's step. */
+    val kind: WorkflowStepKind
+        get() = step?.let { WorkflowStepKind.of(it.kind) } ?: if (qa == null) WorkflowStepKind.Agent else WorkflowStepKind.Qa
+}
 
 @Serializable
 data class EvidenceItemRefDto(
@@ -324,6 +333,8 @@ data class WorkflowDetailDto(
     @SerialName("created_task_ids") val createdTaskIds: Map<String, String> = emptyMap(),
     @SerialName("semantics_version") val semanticsVersion: Int = 1,
     @SerialName("definition_version") val definitionVersion: Int = 0,
+    /** A rehearsal: no agent works, and the QA counts are not real. */
+    @SerialName("dry_run") val dryRun: Boolean = false,
     @SerialName("turn_allowance") val turnAllowance: Int = 40,
     @SerialName("turns_used") val turnsUsed: Int = 0,
     @SerialName("repeat_groups") val repeatGroups: List<RepeatGroupViewDto> = emptyList(),

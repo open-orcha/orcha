@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Screen widget colours = ios/Widgets/OrchaWidgets.swift (WLTokens). They follow the phone, not the skin of the app. -->
+<resources>
+    <color name="widget_panel">#141516</color>
+    <color name="widget_surface">#1A1B1E</color>
+    <color name="widget_border">#232427</color>
+    <color name="widget_text">#EEEFF1</color>
+    <color name="widget_text2">#B4B8BF</color>
+    <color name="widget_text3">#8A8F98</color>
+    <color name="widget_accent">#7C86E8</color>
+    <color name="widget_green">#4CB782</color>
+    <color name="widget_amber">#F2C94C</color>
+    <color name="widget_red">#EB5757</color>
+    <color name="widget_skeleton">#2E3033</color>
+</resources>

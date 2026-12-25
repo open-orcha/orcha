@@ -129,7 +129,7 @@ class QualityScreenBehaviourTest {
         rule.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
         rule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                OrchaTheme { QaThumbnailStrip(QualityController(reads), listOf("background-picture"), "No picture") {} }
+                OrchaTheme { QaThumbnailStrip(QualityController(reads).frames, listOf("background-picture"), "No picture") {} }
             }
         }
         rule.waitForIdle()
@@ -157,7 +157,7 @@ class QualityScreenBehaviourTest {
         rule.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
         rule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                OrchaTheme { QaThumbnailStrip(QualityController(reads), listOf("timeout-picture"), "No picture") {} }
+                OrchaTheme { QaThumbnailStrip(QualityController(reads).frames, listOf("timeout-picture"), "No picture") {} }
             }
         }
         rule.waitForIdle()

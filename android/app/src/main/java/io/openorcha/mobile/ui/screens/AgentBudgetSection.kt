@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Agent detail "Budget": month spend vs limit, hard-stop banner, one-time override. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,20 +76,40 @@ internal fun AgentBudgetSection(
     val cached by AgentSliceStore.budgets.collectAsState()
     var budget by remember(agentId) { mutableStateOf(cached[agentId]) }
     var unsupported by remember(agentId) { mutableStateOf(false) }
+    var loadError by remember(agentId) { mutableStateOf<String?>(null) }
+    var reload by remember(agentId) { mutableStateOf(0) }
     var overrideOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var writeError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(baseUrl, agentId) {
+    LaunchedEffect(baseUrl, agentId, reload) {
         while (true) {
             runCatching { AgentSliceStore.api.getAgentBudget(baseUrl, agentId) }
-                .onSuccess { budget = it; AgentSliceStore.put(agentId, it) }
-                .onFailure { if (budget == null) unsupported = true }
+                .onSuccess { budget = it; loadError = null; AgentSliceStore.put(agentId, it) }
+                .onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    // Row 286 (iPhone load()): an older server without budgets hides the
+                    // section; any other failure shows a Retry banner until a read works.
+                    if (AgentInsights.budgetUnsupported(err)) unsupported = true
+                    else if (budget == null) loadError = ConnectionErrorCopy.friendly(err)
+                }
             delay(BUDGET_REFRESH_MS)
         }
     }
-    val b = budget ?: return
+    if (unsupported) return
+    val b = budget
+    if (b == null) {
+        LSection("Budget") {
+            val err = loadError
+            if (err != null) {
+                Banner(BannerKind.Warn, "Budget is temporarily unavailable — $err", action = "Retry", onAction = { loadError = null; reload++ })
+            } else {
+                LCard { Text("Loading budget…", style = ltype(LType.Meta), color = p.muted) }
+            }
+        }
+        return
+    }
 
     LSection(
         "Budget",
@@ -102,6 +123,10 @@ internal fun AgentBudgetSection(
                     action = if (canEdit && AgentInsights.canGrantOverride(b)) "Grant override" else null,
                     onAction = { writeError = null; overrideOpen = true },
                 )
+                if (b.blockedBy == "project") {
+                    // Row 288: say where the project budget is managed (on Android: in the app).
+                    Text(AgentInsights.PROJECT_BUDGET_HINT, style = ltype(LType.Micro), color = p.muted)
+                }
             }
             BudgetCard(b, alias, editable = canEdit)
             if (canEdit) {
@@ -162,6 +187,7 @@ internal fun AgentBudgetSection(
 
     if (overrideOpen && actorId != null) {
         var note by remember { mutableStateOf("") }
+        KeepInList()
         AlertDialog(
             onDismissRequest = { if (!busy) overrideOpen = false },
             title = { Text("Grant a one-time override", style = ltype(LType.Headline), color = p.text) },
@@ -321,6 +347,7 @@ private fun BudgetLimitsDialog(
     var usd by remember { mutableStateOf(AgentControlsUx.usdField(budget.limits.usd)) }
     var tokens by remember { mutableStateOf(budget.limits.tokens?.toString().orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
+    KeepInList()
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Budget", style = ltype(LType.Headline), color = p.text) },

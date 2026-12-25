@@ -74,6 +74,14 @@ object ProjectApi {
         )
     }
 
+    /** Row 134: lift the project's hard stop for this month (`grant`) or end it (`revoke`); limits stay as they are. */
+    suspend fun setProjectOverride(baseUrl: String, cid: String, actorId: String?, grant: Boolean) {
+        putJson<JsonElement>(
+            "${baseUrl.endpoint()}/api/containers/$cid/budget",
+            buildJsonObject { put("override", if (grant) "grant" else "revoke") }.withActor(actorId),
+        )
+    }
+
     // ── metrics ──
 
     suspend fun performance(baseUrl: String, cid: String, range: String): PerformanceResponse = withTimeout(12_000) {

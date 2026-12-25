@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import io.openorcha.mobile.domain.qaStoppedReason
 import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.domain.TaskInsightsUx
@@ -86,6 +87,7 @@ fun PlanApprovalSheet(
     var rejecting by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
     val canWrite = LocalAccess.current.canWrite
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberSubmitSheetState(busy),
@@ -150,6 +152,7 @@ fun VerifySheet(
     var rejecting by remember { mutableStateOf(startRejecting) }
     var feedback by remember { mutableStateOf("") }
     val canWrite = LocalAccess.current.canWrite
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberSubmitSheetState(busy),

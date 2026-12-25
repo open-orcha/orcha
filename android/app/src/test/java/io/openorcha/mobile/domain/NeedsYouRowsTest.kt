@@ -27,12 +27,12 @@ class NeedsYouRowsTest {
     @Test
     fun qaRowsComeFirstThenPlansVerifiesRequestsAndWorkflowRowsLast() {
         val waitingWorkflow: WorkflowDetailDto = json.decodeFromString(
-            """{"id":"wf-1","title":"Release","tasks":[{"id":"t-9","title":"Review the notes","awaiting_loop_decision":"missing_outcome"}]}""",
+            """{"id":"wf-1","title":"Release","owner_human_id":"me","tasks":[{"id":"t-9","title":"Review the notes","awaiting_loop_decision":"missing_outcome"}]}""",
         )
         val quietWorkflow: WorkflowDetailDto = json.decodeFromString("""{"id":"wf-2","title":"Quiet","tasks":[{"id":"t-8","title":"Build"}]}""")
         val qa = QaHomeData(available = true, draftCount = 4, draftPlatforms = listOf("ios", "web"), waitingRequests = waiting)
 
-        val rows = NeedsYouRows.build(needs, qa, listOf(waitingWorkflow, quietWorkflow))
+        val rows = NeedsYouRows.build(needs, qa, listOf(waitingWorkflow, quietWorkflow), "me")
 
         assertEquals(
             listOf("qa-request:qa-old", "qa-request:qa-new", "qa-drafts", "plan:t-plan", "verify:t-verify", "request:rq-1", "workflow:wf-1"),

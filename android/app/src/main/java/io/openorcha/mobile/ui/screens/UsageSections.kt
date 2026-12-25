@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -37,14 +38,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.BudgetStatusDto
 import io.openorcha.mobile.data.LastWakeDto
 import io.openorcha.mobile.data.MetricsSummaryResponse
 import io.openorcha.mobile.data.MxAgentDto
 import io.openorcha.mobile.data.ProjectBudgetsResponse
+import io.openorcha.mobile.data.TokenUsageAgentDto
 import io.openorcha.mobile.data.TokenWindowDto
 import io.openorcha.mobile.domain.RunHealth
+import io.openorcha.mobile.domain.AgentInsights
+import io.openorcha.mobile.domain.ProjectBudgetUx
 import io.openorcha.mobile.domain.UsageFormat
 import io.openorcha.mobile.domain.UsageFormat.plural
 import io.openorcha.mobile.ui.components.LAvatar
@@ -116,10 +121,20 @@ internal fun UsageDailyBars(d: MetricsSummaryResponse) {
         }
         val bar = p.accent
         val tick = p.border2
+        val complete = UsageFormat.costComplete(d.totals)
+        Box(Modifier.fillMaxWidth().height(64.dp).semantics(mergeDescendants = false) {
+            contentDescription = "Runs per day over the last ${d.days} days: $total in total, peak $max"
+        }) {
+        // Row 111 (iPhone): TalkBack reads each day with its runs and cost, one bar at a time.
+        if (days.isNotEmpty()) {
+            Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(if (days.size > 14) 2.dp else 4.dp)) {
+                days.forEach { x ->
+                    Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = UsageFormat.dayTip(x, complete) })
+                }
+            }
+        }
         Canvas(
-            Modifier.fillMaxWidth().height(64.dp).semantics {
-                contentDescription = "Runs per day over the last ${d.days} days: $total in total, peak $max"
-            },
+            Modifier.matchParentSize().clearAndSetSemantics { },
         ) {
             if (days.isEmpty()) return@Canvas
             val gap = (if (days.size > 14) 2.dp else 4.dp).toPx()
@@ -133,6 +148,7 @@ internal fun UsageDailyBars(d: MetricsSummaryResponse) {
                     drawRoundRect(bar, Offset(left, size.height - h), Size(w, h), CornerRadius(2.dp.toPx()))
                 }
             }
+        }
         }
         if (days.isNotEmpty()) {
             Row(Modifier.clearAndSetSemantics {}) {
@@ -228,10 +244,24 @@ internal fun TokenUsageSection(
     onWindow: (String) -> Unit,
     w: TokenWindowDto?,
     lastWake: LastWakeDto?,
+    /** Row 120 (iPhone UsageTokenSection): still loading, or the read failed (with Retry). */
+    loaded: Boolean = true,
+    error: String? = null,
+    onRetry: () -> Unit = {},
+    agents: List<TokenUsageAgentDto> = emptyList(),
+    onAgent: (TokenUsageAgentDto) -> Unit = {},
 ) {
     val p = Orcha.palette
     LSection("Token usage") {
         LSegmented(UsageFormat.TOKEN_WINDOWS, window, onWindow)
+        if (error != null) {
+            LCard { UsageInlineError("Token usage is temporarily unavailable. $error", onRetry) }
+            return@LSection
+        }
+        if (!loaded) {
+            LCard { UsageSkeleton() }
+            return@LSection
+        }
         if (w == null || w.runs == 0 && w.totalTokens == 0L) {
             LCard {
                 Text("No measured usage yet", style = ltype(LType.BodyEmph), color = p.text)
@@ -245,6 +275,53 @@ internal fun TokenUsageSection(
             LCard { TokenMix(w) }
         }
         if (lastWake != null && lastWake.runId != null) LastWakeCard(lastWake)
+        if (agents.isNotEmpty()) TokenAgents(agents, onAgent)
+    }
+}
+
+/** Row 119 (iPhone `UsageMeterAgents`): all-time tokens by agent with a share bar; a tap opens its spend. */
+@Composable
+private fun TokenAgents(agents: List<TokenUsageAgentDto>, onAgent: (TokenUsageAgentDto) -> Unit) {
+    val p = Orcha.palette
+    val rows = agents.sortedByDescending { it.totalTokens }
+    val total = rows.sumOf { it.totalTokens }.coerceAtLeast(1)
+    val top = rows.first().totalTokens.coerceAtLeast(1)
+    Text("By agent · all time", style = ltype(LType.Meta), color = p.text2, modifier = Modifier.padding(horizontal = 4.dp))
+    LCard(padding = 10.dp) {
+        rows.forEachIndexed { i, a ->
+            if (i > 0) LDivider(Modifier.padding(vertical = 4.dp))
+            val name = a.alias ?: "Agent"
+            val share = UsageFormat.percent(a.totalTokens.toDouble() / total)
+            val cost = if (a.totalCostUsd > 0) UsageFormat.usd(a.totalCostUsd) else null
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClickLabel = "View spend detail") { onAgent(a) }
+                    .clearAndSetSemantics {
+                        contentDescription = "$name, ${UsageFormat.tokens(a.totalTokens)} tokens, $share of all tokens, " +
+                            "${plural(a.runs, "run")}, ${cost ?: "cost not reported"}. Opens spend detail."
+                    }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LSpace.s),
+            ) {
+                LAvatar(name, isAI = true, size = 24.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row {
+                        Text(name, style = ltype(LType.BodyEmph), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(UsageFormat.tokens(a.totalTokens), style = ltype(LType.Meta), color = p.text)
+                    }
+                    UsageShareBar(a.totalTokens.toFloat() / top, p.accent)
+                    Row {
+                        Text(plural(a.runs, "run"), style = ltype(LType.Micro), color = p.muted, modifier = Modifier.weight(1f))
+                        Text("${cost ?: "not reported"} · $share", style = ltype(LType.Micro), color = p.muted)
+                    }
+                }
+                androidx.compose.material3.Icon(io.openorcha.mobile.ui.icons.OrchaIcons.ChevronRight, null, tint = p.faint, modifier = Modifier.size(16.dp))
+            }
+        }
     }
 }
 
@@ -333,7 +410,7 @@ internal fun TokenMix(w: TokenWindowDto) {
             Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i]))
             Text(part.label, style = ltype(LType.Body), color = p.text2, modifier = Modifier.weight(1f))
             Text(UsageFormat.tokens(part.tokens), style = ltype(LType.BodyEmph), color = p.text)
-            Text(UsageFormat.percent(part.fraction), style = ltype(LType.Meta), color = p.muted, modifier = Modifier.width(48.dp))
+            Text(UsageFormat.percent(part.fraction), style = ltype(LType.Meta), color = p.muted, maxLines = 1, modifier = Modifier.width(48.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)))
         }
     }
     Spacer(Modifier.height(LSpace.xs))
@@ -378,51 +455,66 @@ internal fun relativeTimeShort(iso: String): String? = runCatching {
 
 // ── budgets (web BudgetBars) ──
 
+/**
+ * Row 122 (iPhone `UsageBudgetsSection`): the project cap and each agent with a budget. With [onlyAgentId],
+ * only that agent; nothing when there is nothing to say about it.
+ */
 @Composable
 internal fun UsageBudgetBars(b: ProjectBudgetsResponse, onlyAgentId: String? = null) {
+    val p = Orcha.palette
     val rows = buildList {
-        // Like the web: only meters with a limit set ("none" = no budget) are drawn.
-        if (b.project.state != "none") add("Project" to b.project)
+        if (onlyAgentId == null && b.project.state != "none") add("Whole project" to b.project)
         b.agents.filter { (onlyAgentId == null || it.agentId == onlyAgentId) && it.state != "none" }
             .forEach { add((it.alias ?: "Agent") to it) }
     }
-    if (rows.isEmpty()) return
-    LSection("Budgets" + if (b.period.isNotEmpty()) " · ${b.period}" else "") {
-        LCard {
+    // The agent is held by the project budget: say so, also when it has no budget of its own.
+    val held = if (onlyAgentId == null) null else
+        b.agents.firstOrNull { it.agentId == onlyAgentId && it.blockedBy == "project" }?.reason
+    if (onlyAgentId != null && rows.isEmpty() && held == null) return
+    LSection("Monthly budgets") {
+        Text(ProjectBudgetUx.caption(b), style = ltype(LType.Micro), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        if (rows.isNotEmpty()) LCard {
             rows.forEachIndexed { i, (name, s) ->
                 if (i > 0) LDivider(Modifier.padding(vertical = LSpace.s))
-                BudgetBarRow(name, s)
+                BudgetBarRow(name, s, isProject = s === b.project)
             }
+        }
+        held?.let { Text(it, style = ltype(LType.Meta), color = p.muted) }
+        if (onlyAgentId == null) {
+            val note = if (rows.isEmpty()) ProjectBudgetUx.NO_BUDGETS else ProjectBudgetUx.noBudgetLine(b)
+            note?.let { Text(it, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp)) }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.BudgetBarRow(name: String, s: BudgetStatusDto) {
+private fun BudgetBarRow(name: String, s: BudgetStatusDto, isProject: Boolean) {
     val p = Orcha.palette
-    val tone = when {
-        s.paused || s.state == "exceeded" -> p.danger
-        s.state == "warning" -> p.warn
-        else -> p.accent
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.weight(1f))
-        if (s.paused) LTag("Paused", tint = p.danger) else if (s.override.active) LTag("Override", tint = p.warn)
-    }
-    val usdText = if (s.limits.usd == null) "No dollar limit"
-    else UsageFormat.usd(s.usage.spendUsd) + " of " + UsageFormat.usd(s.limits.usd) + (s.usdRatio?.let { " · " + UsageFormat.percent(it) } ?: "")
-    BudgetMeter(usdText, if (s.limits.usd != null) s.usdRatio else null, tone)
-    if (s.limits.tokens != null) {
-        val tokText = UsageFormat.tokens(s.usage.tokens) + " of " + UsageFormat.tokens(s.limits.tokens) + " tokens · incl. cache"
-        BudgetMeter(tokText, s.tokenRatio, tone)
+    val tone = when (s.state) { "exceeded" -> p.danger; "warning" -> p.warn; else -> p.ok }
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+            if (isProject) androidx.compose.material3.Icon(io.openorcha.mobile.ui.icons.OrchaIcons.Layers, null, tint = p.muted, modifier = Modifier.size(20.dp))
+            else LAvatar(name, isAI = true, size = 20.dp)
+            Text(name, style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.weight(1f))
+            ProjectBudgetUx.healthLabel(s)?.let { LTag(it, tint = tone) }
+        }
+        BudgetMeter(ProjectBudgetUx.usdLine(s), s.usdRatio.takeIf { s.limits.usd != null && !ProjectBudgetUx.spendUnknown(s) })
+        ProjectBudgetUx.tokenLine(s)?.let { BudgetMeter(it, s.tokenRatio) }
+        ProjectBudgetUx.notMeteredLine(s)?.let { Text(it, style = ltype(LType.Micro), color = p.muted) }
+        s.reason?.takeIf { s.state == "exceeded" }?.let { Text(it, style = ltype(LType.Micro), color = p.muted) }
     }
 }
 
 @Composable
-private fun BudgetMeter(text: String, ratio: Double?, tone: Color) {
+private fun BudgetMeter(text: String, ratio: Double?) {
     val p = Orcha.palette
-    Column(Modifier.padding(top = 4.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (ratio != null) UsageShareBar(ratio.toFloat().coerceIn(0.01f, 1f), tone)
+    val tone = when (AgentInsights.meterTone(ratio)) {
+        AgentInsights.Tone.Over -> p.danger
+        AgentInsights.Tone.Warn -> p.warn
+        AgentInsights.Tone.Ok -> p.accent
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (ratio != null) UsageShareBar(AgentInsights.meterFraction(ratio).coerceAtLeast(0.01f), tone)
         Text(text, style = ltype(LType.Micro), color = if (ratio == null) p.muted else p.text2)
     }
 }
@@ -439,5 +531,19 @@ internal fun UsageSkeleton() {
         listOf(120.dp, 72.dp, 52.dp, 52.dp, 52.dp).forEach { h ->
             Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(8.dp)).background(p.surface2))
         }
+    }
+}
+
+/** A short error line with Retry inside a card (iPhone `UsageInlineError`). */
+@Composable
+internal fun UsageInlineError(text: String, onRetry: () -> Unit) {
+    val p = Orcha.palette
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+        Text(text, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.weight(1f))
+        io.openorcha.mobile.ui.components.LButton(
+            "Retry", onRetry,
+            kind = io.openorcha.mobile.ui.components.LButtonKind.Secondary,
+            size = io.openorcha.mobile.ui.components.LSize.Small,
+        )
     }
 }

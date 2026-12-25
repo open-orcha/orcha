@@ -135,8 +135,8 @@ object QaLandingWords {
     const val GONE_TITLE = "This item is no longer available"
     const val GONE_MESSAGE = "It was removed from this project."
     const val OPEN_QUALITY = "Open Quality"
-    const val UPDATE_TITLE = "Update Orcha on your laptop"
-    const val UPDATE_MESSAGE = "This Embodent runs an Orcha without Quality for phones. Update it, then try again."
+    const val UPDATE_TITLE = "Update Embodent on your laptop"
+    const val UPDATE_MESSAGE = "This Embodent has no Quality for phones yet. Update it, then try again."
     const val OFFLINE_TITLE = "Can't reach this Embodent"
     const val SIGN_IN_TITLE = "Sign in again to open this"
     const val SIGN_IN = "Sign in"
@@ -178,7 +178,7 @@ enum class QaListState {
     /** Before the first answer. */
     Skeleton,
 
-    /** The section answered 404: "Update Orcha on your laptop". */
+    /** The section answered 404: "Update Embodent on your laptop". */
     UpdateOrcha,
 
     /** The sign-in ended: the words and the button of the item screens. */
@@ -207,7 +207,7 @@ enum class QaListState {
 /** Age line under Quality data: "Updated just now" / "Updated 12 min ago", plus the offline part. */
 object QaFreshness {
     const val HOME_OFFLINE_BANNER = "Can't reach this Embodent. Showing what was last loaded."
-    const val LOAD_ERROR_HELP = "Check that Orcha is running on your laptop."
+    const val LOAD_ERROR_HELP = "Check that Embodent is running on your laptop."
 
     /** Warn banner of a Quality screen while the laptop cannot be reached; [what] names the list ("runs"). */
     fun offlineBanner(what: String): String =

@@ -120,6 +120,8 @@ fun InboxRoutinesScreen(
     var reloadKey by remember { mutableStateOf(0) }
     var expanded by remember { mutableStateOf<String?>(null) }
     val runs = remember { mutableStateMapOf<String, List<InboxRoutineRunDto>>() }
+    // A failed history read, per routine (iPhone KeptList: first-load error vs refresh error).
+    val runErrors = remember { mutableStateMapOf<String, String>() }
     val toggling = remember { mutableStateMapOf<String, Boolean>() }
     var confirm by remember { mutableStateOf<RoutineConfirm?>(null) }
     var actBusy by remember { mutableStateOf(false) }
@@ -136,7 +138,9 @@ fun InboxRoutinesScreen(
     }
 
     suspend fun loadRuns(rid: String) {
-        runCatching { InboxApi.routineRuns(base, rid) }.onSuccess { runs[rid] = it.runs }
+        runCatching { InboxApi.routineRuns(base, rid) }
+            .onSuccess { runs[rid] = it.runs; runErrors.remove(rid) }
+            .onFailure { runErrors[rid] = routineErrorText(it) }
     }
 
     LaunchedEffect(container.id, reloadKey) { reload() }
@@ -214,6 +218,8 @@ fun InboxRoutinesScreen(
                     )
                 }
                 else -> {
+                    // A failed refresh shows first, above the kept list (iPhone; owed item).
+                    loadError?.let { item(key = "refresh-error") { Banner(BannerKind.Danger, "Couldn't refresh — $it.") } }
                     item(key = "scheduler") {
                         Text(
                             lastTick?.let { "Scheduler checked ${MobileUx.agoLabel(it) ?: "recently"}." }
@@ -221,27 +227,33 @@ fun InboxRoutinesScreen(
                             style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
-                    items(list, key = { it.id }) { r ->
-                        RoutineCard(
-                            r = r,
-                            open = expanded == r.id,
-                            runs = runs[r.id],
-                            toggling = toggling[r.id] == true,
-                            canAct = actor != null,
-                            onToggleOpen = {
-                                expanded = if (expanded == r.id) null else r.id
-                                if (expanded == r.id) scope.launch { loadRuns(r.id) }
-                            },
-                            onEnabled = { toggle(r, it) },
-                            onRun = { confirm = RoutineConfirm.Run(r) },
-                            onDelete = { confirm = RoutineConfirm.Delete(r) },
-                            onEdit = if (canEdit) ({ editor = r.id }) else null,
-                            onOpenTask = onOpenTask,
-                        )
-                    }
+                    // Active and Paused groups with counts (iPhone RoutinesScreen sections).
+                    listOf("Active" to list.filter { it.enabled }, "Paused" to list.filter { !it.enabled })
+                        .filter { it.second.isNotEmpty() }
+                        .forEach { (title, group) ->
+                            item(key = "group-$title") { LSection(title, count = group.size) {} }
+                            items(group, key = { it.id }) { r ->
+                                RoutineCard(
+                                    r = r,
+                                    open = expanded == r.id,
+                                    runs = runs[r.id],
+                                    runsError = runErrors[r.id],
+                                    toggling = toggling[r.id] == true,
+                                    canAct = actor != null,
+                                    onToggleOpen = {
+                                        expanded = if (expanded == r.id) null else r.id
+                                        if (expanded == r.id) scope.launch { loadRuns(r.id) }
+                                    },
+                                    onEnabled = { toggle(r, it) },
+                                    onRun = { confirm = RoutineConfirm.Run(r) },
+                                    onDelete = { confirm = RoutineConfirm.Delete(r) },
+                                    onEdit = if (canEdit) ({ editor = r.id }) else null,
+                                    onOpenTask = onOpenTask,
+                                )
+                            }
+                        }
                 }
             }
-            loadError?.takeIf { list != null }?.let { item { Banner(BannerKind.Danger, "Couldn't refresh — $it.") } }
         }
     }
 
@@ -312,6 +324,7 @@ private fun RoutineCard(
     r: InboxRoutineDto,
     open: Boolean,
     runs: List<InboxRoutineRunDto>?,
+    runsError: String? = null,
     toggling: Boolean,
     canAct: Boolean,
     onToggleOpen: () -> Unit,
@@ -332,7 +345,10 @@ private fun RoutineCard(
             horizontalArrangement = Arrangement.spacedBy(LSpace.s),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(r.displayTitle, style = ltype(LType.BodyEmph), color = if (r.enabled) p.text else p.muted)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+                    Text(r.displayTitle, style = ltype(LType.BodyEmph), color = if (r.enabled) p.text else p.muted, modifier = Modifier.weight(1f, fill = false))
+                    if (!r.enabled) LTag("Paused")
+                }
                 Text(r.scheduleText.ifBlank { r.cron }, style = ltype(LType.Meta), color = p.text2)
                 Text(
                     RoutineCopy.nextRun(r.enabled, r.nextRunAt) + " · Last: " + RoutineCopy.lastResult(r.lastRun),
@@ -364,9 +380,13 @@ private fun RoutineCard(
             }
             LSection("History") {
                 when {
+                    runs == null && runsError != null -> Text("Couldn't load runs — $runsError", style = ltype(LType.Meta), color = p.danger)
                     runs == null -> Text("Loading history…", style = ltype(LType.Meta), color = p.muted)
                     runs.isEmpty() -> Text("No runs yet.", style = ltype(LType.Meta), color = p.muted)
-                    else -> runs.take(8).forEach { run ->
+                    // Every run the server returns (iPhone), with a failed refresh above the kept rows.
+                    else -> Column {
+                    runsError?.let { Text(it, style = ltype(LType.Meta), color = p.danger) }
+                    runs.forEach { run ->
                         val taskId = run.taskId
                         Row(
                             Modifier
@@ -395,6 +415,7 @@ private fun RoutineCard(
                                 tint = when (run.outcome) { "failed" -> p.danger; "created" -> p.ok; else -> null },
                             )
                         }
+                    }
                     }
                 }
             }

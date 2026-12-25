@@ -247,6 +247,7 @@ data class ActingIdentityDto(
     val alias: String = "",
     @SerialName("member_role") val memberRole: String = "member",
     val grants: List<String> = emptyList(),
+    @SerialName("github_login") val githubLogin: String? = null,
 )
 
 @Serializable

@@ -115,8 +115,8 @@ class CommentAttachmentsTest {
         val a = CommentAttachments.parse(
             listOf(buildJsonObject { put("id", "u_r.pdf"); put("name", "r.pdf"); put("url", "/api/x/u_r.pdf"); put("size", 1536); put("kind", "file") }),
         ).single()
-        assertEquals("1.5 KB", CommentAttachments.sizeLabel(a))
-        assertEquals("File attachment r.pdf, 1.5 KB", CommentAttachments.accessibilityLabel(a))
+        assertEquals("1.5\u00A0KB", CommentAttachments.sizeLabel(a))
+        assertEquals("File attachment r.pdf, 1.5\u00A0KB", CommentAttachments.accessibilityLabel(a))
     }
 
     @Test
@@ -125,7 +125,7 @@ class CommentAttachmentsTest {
             listOf(buildJsonObject { put("id", "u_l.png"); put("name", "l.png"); put("url", "/api/x/u_l.png"); put("size", 32); put("kind", "image") }),
         ).single()
         assertEquals(
-            "Image attachment l.png, 32 B. This image can't be previewed on the phone.",
+            "Image attachment l.png, 32\u00A0B. This image can't be previewed on the phone.",
             CommentAttachments.failedImageLabel(img, "This image can't be previewed on the phone."),
         )
         // no size on the ref: the label still names the file and never says "0 B"

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_panel"
+    android:clipToOutline="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="12dp">
+        <ImageView android:id="@+id/widget_glyph" style="@style/WidgetGlyph" android:layout_marginBottom="6dp" android:maxWidth="18dp" android:maxHeight="18dp" android:src="@drawable/widget_glyph_backlog" />
+        <TextView android:id="@+id/widget_title" style="@style/WidgetText.Medium" android:layout_marginBottom="6dp" android:text="No workspace yet" android:textColor="@color/widget_text" android:textSize="13dp" />
+        <TextView android:id="@+id/widget_status" style="@style/WidgetText" android:gravity="center" android:maxLines="2" android:text="Open Embodent and pair a workspace" android:textAlignment="center" android:textSize="11dp" />
+    </LinearLayout>
+</FrameLayout>

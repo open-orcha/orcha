@@ -166,11 +166,15 @@ private sealed class GitHubStartTarget {
 private fun PullsList(state: OrchaUiState, onOpen: (Int) -> Unit, onRefresh: () -> Unit, onLoadMore: () -> Unit, onStart: (GitHubPullRow) -> Unit) {
     when (val phase = state.githubPullsPhase) {
         is GitHubPullsPhase.Idle, is GitHubPullsPhase.Loading -> GitHubLoadingList()
-        is GitHubPullsPhase.Unavailable -> GitHubUnavailableState(phase.reason, phase.detail)
+        is GitHubPullsPhase.Unavailable -> GitHubUnavailableState(phase.reason, phase.detail, phase.repo)
         is GitHubPullsPhase.Failed -> GitHubFailedState(phase.message, onRefresh)
         is GitHubPullsPhase.Loaded -> {
-            val visible = GitHubHubUx.filterPulls(phase.pulls, state.githubHubFilter, githubLoginOf(state))
-            ListScroll(isEmpty = visible.isEmpty(), emptyNoun = "pull requests", mine = state.githubHubFilter == GitHubHubFilter.Mine) {
+            // The server already applied Mine (author = your login) and the filter row.
+            val visible = phase.pulls
+            ListScroll(
+                isEmpty = visible.isEmpty(), emptyNoun = "pull requests", mine = state.githubHubFilter == GitHubHubFilter.Mine,
+                mineTitle = "No pull requests by you", mineMessage = "You have no open pull requests in this repository.",
+            ) {
                 items(visible, key = { it.number }) { pull ->
                     GitHubPullRowCard(pull = pull, onClick = { onOpen(pull.number) }, onStart = { onStart(pull) })
                 }
@@ -191,7 +195,7 @@ private fun PullsList(state: OrchaUiState, onOpen: (Int) -> Unit, onRefresh: () 
 private fun IssuesList(state: OrchaUiState, onOpen: (Int) -> Unit, onRefresh: () -> Unit, onStart: (GitHubIssueRow) -> Unit) {
     when (val phase = state.githubIssuesPhase) {
         is GitHubIssuesPhase.Idle, is GitHubIssuesPhase.Loading -> GitHubLoadingList()
-        is GitHubIssuesPhase.Unavailable -> GitHubUnavailableState(phase.reason, phase.detail)
+        is GitHubIssuesPhase.Unavailable -> GitHubUnavailableState(phase.reason, phase.detail, phase.repo)
         is GitHubIssuesPhase.Failed -> GitHubFailedState(phase.message, onRefresh)
         is GitHubIssuesPhase.Loaded -> {
             val visible = GitHubHubUx.filterIssues(phase.issues, state.githubHubFilter, githubLoginOf(state))

@@ -32,7 +32,9 @@ data class BudgetUsageDto(
     @SerialName("spend_usd") val spendUsd: Double = 0.0,
     val tokens: Long = 0,
     val runs: Int = 0,
+    @SerialName("metered_runs") val meteredRuns: Int = 0,
     @SerialName("unmetered_runs") val unmeteredRuns: Int = 0,
+    @SerialName("unmetered_tokens") val unmeteredTokens: Long = 0,
 )
 
 @Serializable
@@ -46,7 +48,11 @@ data class BudgetStatusDto(
     @SerialName("usd_ratio") val usdRatio: Double? = null,
     @SerialName("token_ratio") val tokenRatio: Double? = null,
     val paused: Boolean = false,
+    /** agent | project | null: which budget holds the agent. */
+    @SerialName("blocked_by") val blockedBy: String? = null,
     val override: BudgetOverrideDto = BudgetOverrideDto(),
+    /** Why new runs are paused, in the server's words. */
+    val reason: String? = null,
     @SerialName("agent_id") val agentId: String? = null,
     val alias: String? = null,
 )
@@ -139,6 +145,22 @@ data class WorktreeInventoryDto(
     val counts: Map<String, Int> = emptyMap(),
     @SerialName("reclaimable_bytes") val reclaimableBytes: Long = 0,
     @SerialName("total_bytes") val totalBytes: Long = 0,
+    /** Each worktree the notifier reported (iPhone `WorktreeItemDto`; untyped object in /openapi.json). */
+    val items: List<WorktreeItemDto> = emptyList(),
+)
+
+@Serializable
+data class WorktreeItemDto(
+    val path: String,
+    val name: String = "",
+    val branch: String? = null,
+    val kind: String? = null,
+    val agent: String? = null,
+    @SerialName("task_title") val taskTitle: String? = null,
+    /** clean | has-output | unmerged | in-use | not-quorate */
+    val state: String = "",
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    @SerialName("last_activity_at") val lastActivityAt: String? = null,
 )
 
 @Serializable

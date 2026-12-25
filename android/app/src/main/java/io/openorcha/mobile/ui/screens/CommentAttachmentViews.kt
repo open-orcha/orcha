@@ -7,6 +7,7 @@ package io.openorcha.mobile.ui.screens
  * Bytes always come through the shared authenticated client; nothing is fetched off-server.
  */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -199,6 +200,7 @@ internal fun AttachmentViewer(a: Attachment, load: AttachmentLoader, onDismiss: 
     val scope = rememberCoroutineScope()
     var sharing by remember(a.url) { mutableStateOf(false) }
     var shareError by remember(a.url) { mutableStateOf<String?>(null) }
+    KeepInList()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
             containerColor = p.bg,

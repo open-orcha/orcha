@@ -73,7 +73,7 @@ object QaLinks {
     private fun route(q: Map<String, String>): QaLinkTarget {
         val platform = q["platform"]?.lowercase()?.takeIf { it in PLATFORMS }
         return when (q["view"]) {
-            "sessions", "triage" -> {
+            null, "sessions", "triage" -> { // no view is the web default: Runs
                 val sid = q["session"] ?: return QaLinkTarget.Section(QaSection.Runs, platform)
                 if (!ID.matches(sid)) return QaLinkTarget.Unavailable
                 val checkRun = q["sub"] == "run"

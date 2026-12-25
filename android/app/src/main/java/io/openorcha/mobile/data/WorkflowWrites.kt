@@ -29,6 +29,30 @@ object WorkflowWrites {
         return WorkflowWrite(WorkflowPaths.task(t.id, route), operation, key, WorkflowTaskMutationBody(w.revision, key, t.workRevision, reason.clean()))
     }
 
+    // The step routes take no revision and no key: the server takes one answer for a step that waits, and refuses a second one.
+
+    /** Go, No-go or Send back on a gate. */
+    fun decideGate(w: WorkflowDetailDto, t: WorkflowTaskDto, key: String, choice: String, reason: String?, sendBackTo: String?, proof: String?) =
+        WorkflowWrite(
+            WorkflowPaths.step(w.id, t.id, "decide"), "decide_step", key,
+            WorkflowDecideStepBody(choice = choice, reason = reason.clean(), sendBackTo = sendBackTo, proofDigest = proof?.ifEmpty { null }),
+        )
+
+    /** The outcome of a person step; an empty one is "Done" of a step without outcomes. */
+    fun decidePerson(w: WorkflowDetailDto, t: WorkflowTaskDto, key: String, outcome: String, reason: String?) =
+        WorkflowWrite(
+            WorkflowPaths.step(w.id, t.id, "decide"), "decide_step", key,
+            WorkflowDecideStepBody(outcome = outcome.ifEmpty { null }, reason = reason.clean()),
+        )
+
+    /** A person says what a watch step waits for. */
+    fun resolveWatch(w: WorkflowDetailDto, t: WorkflowTaskDto, key: String, state: String) =
+        WorkflowWrite(WorkflowPaths.step(w.id, t.id, "resolve"), "resolve_watch", key, WorkflowResolveWatchBody(state))
+
+    /** Reads the outside status of a watch step now. */
+    fun checkNow(w: WorkflowDetailDto, t: WorkflowTaskDto, key: String) =
+        WorkflowWrite(WorkflowPaths.step(w.id, t.id, "check-now"), "check_now", key, WorkflowCheckNowBody())
+
     fun prepare(
         w: WorkflowDetailDto,
         t: WorkflowTaskDto,

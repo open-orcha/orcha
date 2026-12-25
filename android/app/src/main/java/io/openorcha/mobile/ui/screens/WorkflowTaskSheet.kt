@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,8 +41,10 @@ import io.openorcha.mobile.data.SavedEvidenceSetDto
 import io.openorcha.mobile.data.TaskAcceptanceDto
 import io.openorcha.mobile.data.TaskMessageDto
 import io.openorcha.mobile.data.WorkflowDetailDto
+import io.openorcha.mobile.data.WorkflowStepKind
 import io.openorcha.mobile.data.WorkflowTaskEvidenceDto
 import io.openorcha.mobile.domain.WorkflowLogic
+import io.openorcha.mobile.domain.WorkflowStepUx
 import io.openorcha.mobile.ui.WorkflowOperation
 import io.openorcha.mobile.ui.WorkflowsController
 import io.openorcha.mobile.ui.components.Banner
@@ -57,6 +60,7 @@ import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.launch
+import io.openorcha.mobile.domain.cutTo
 
 /* W06 task sheet (replaces the web inspector): header · state with blockers and round
    context · actions (enabled first, then "Not available now" with every server reason) ·
@@ -73,6 +77,7 @@ internal fun WorkflowTaskSheet(
     onAction: (WorkflowLogic.TaskAction) -> Unit,
     onReviewResult: () -> Unit,
     onDecide: () -> Unit,
+    onAnswer: () -> Unit,
     onOpenTask: (String) -> Unit,
     onOpenTaskSheet: (String) -> Unit,
 ) {
@@ -87,6 +92,7 @@ internal fun WorkflowTaskSheet(
     }
     val repo = controller.repository ?: return
     val nameOf = { id: String? -> snapshot.agents.firstOrNull { it.id == id }?.alias }
+    val answerer = nameOf(WorkflowStepUx.answererId(task, d))
     val titleOf = { id: String? -> d.tasks.firstOrNull { it.id == id }?.title }
     val frozen = s.operation is WorkflowOperation.Sending || s.operation is WorkflowOperation.Uncertain || s.detailStale
     var round by remember { mutableStateOf<RoundContextDto?>(null) }
@@ -102,6 +108,7 @@ internal fun WorkflowTaskSheet(
         runCatching { repo.taskEvidence(d.id, task.id) }.onSuccess { evidence = it; evidenceError = null }.onFailure { evidenceError = it.message }
     }
 
+    KeepInList()
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState, containerColor = p.bg) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(),
@@ -114,10 +121,14 @@ internal fun WorkflowTaskSheet(
                 IconButton(onClick = { onClose(); onOpenTask(task.id) }) { Icon(OrchaIcons.OpenInNew, "Open task page", tint = p.text2) }
                 IconButton(onClick = onClose) { Icon(OrchaIcons.Close, "Close", tint = p.text2) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                WorkflowStepUx.kindTag(task, d)?.let { StepKindTag(it) }
+                if (task.kind.hasNoAgent) {
+                    Text(if (task.kind == WorkflowStepKind.Watch) "Watched for you" else answerer ?: "The workflow owner", style = ltype(LType.Meta), color = p.text2)
+                }
                 task.assigneeIds.forEach { id -> LAvatar(nameOf(id) ?: "?", size = 20.dp); Text(nameOf(id) ?: "Unknown", style = ltype(LType.Meta), color = p.text2) }
-                if (task.assigneeIds.isEmpty()) Text("Unassigned", style = ltype(LType.Meta), color = p.muted)
-                LTag("Autonomy ${task.autonomy.uppercase()}")
+                if (task.assigneeIds.isEmpty() && !task.kind.hasNoAgent) Text("Unassigned", style = ltype(LType.Meta), color = p.muted)
+                if (!task.kind.hasNoAgent) LTag("Autonomy ${task.autonomy.uppercase()}")
                 Text(task.id.take(8), style = ltype(LType.Mono), color = p.muted)
             }
 
@@ -130,7 +141,7 @@ internal fun WorkflowTaskSheet(
                 task.humanHoldReason?.let { Text("On hold: $it" + (nameOf(task.humanHoldBy)?.let { n -> " ($n)" } ?: ""), style = ltype(LType.Meta), color = p.text2) }
                 round?.group?.let { g ->
                     Text("Round ${g.round} of ${g.maxRounds} · ${g.name}", style = ltype(LType.BodyEmph), color = p.text)
-                    Text("Exits when ${g.reviewStep ?: "the review"} reports ${g.exitOutcome}.", style = ltype(LType.Meta), color = p.text2)
+                    Text("Exits when ${g.reviewStep ?: "the review"} reports ${WorkflowStepUx.sentence(g.exitOutcome)}.", style = ltype(LType.Meta), color = p.text2)
                     g.thisRound.trigger?.let { Text("Why it runs: $it", style = ltype(LType.Meta), color = p.text2) }
                     if (g.thisRound.findings.isNotEmpty()) {
                         Text("Received this round", style = ltype(LType.Meta), color = p.text2)
@@ -138,16 +149,20 @@ internal fun WorkflowTaskSheet(
                     }
                     g.thisRound.ownerNote?.let { Text("Owner note: $it", style = ltype(LType.Meta), color = p.text2) }
                 }
-                if (task.awaitingLoopDecision != null) {
+                val wait = WorkflowLogic.decisionWait(d, task)
+                if (wait != null) {
                     val owner = controller.actorId == d.ownerHumanId
                     Text(
-                        (WorkflowLogic.DECISION_HEADINGS[task.awaitingLoopDecision] ?: "Waiting for the owner") +
+                        (WorkflowLogic.DECISION_HEADINGS[wait] ?: "Waiting for the owner") +
                             if (owner) "." else ". The workflow owner decides what happens next.",
                         style = ltype(LType.Body), color = p.warn,
                     )
                     if (owner) LButton("Decide…", onDecide, kind = LButtonKind.Primary, enabled = !frozen)
                 }
             }
+
+            // 2b. The type of the step (Workflows 2.0), and the answer it waits for
+            StepPart(controller, d, task, answerer, frozen, onAnswer)
 
             // 3. Actions
             val rows = WorkflowLogic.taskActions(d, task, controller.hasHuman)
@@ -224,7 +239,7 @@ internal fun WorkflowTaskSheet(
             Section("Discussion") { WorkflowDiscussion(controller, task.id) }
 
             // 7. Task authority
-            Text(
+            if (!task.kind.hasNoAgent) Text(
                 if (task.autonomy == "on") "Task authority: Autonomy ON — the agent acts without asking for plan or result approval."
                 else "Task authority: Autonomy OFF — the agent asks for plan approval and a human verifies finished work.",
                 style = ltype(LType.Meta), color = p.text2,
@@ -297,7 +312,7 @@ private fun WorkflowDiscussion(controller: WorkflowsController, taskId: String) 
     if (messages == null) Text("Loading the thread…", style = ltype(LType.Meta), color = p.muted)
     error?.let { Banner(BannerKind.Danger, it) }
     if (controller.hasHuman) {
-        OutlinedTextField(draft, { draft = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("Message") }, minLines = 1)
+        OutlinedTextField(draft, { draft = it.cutTo(4000) }, Modifier.fillMaxWidth(), label = { Text("Message") }, minLines = 1)
         LButton(if (sending) "Sending…" else "Send", {
             sending = true
             error = null

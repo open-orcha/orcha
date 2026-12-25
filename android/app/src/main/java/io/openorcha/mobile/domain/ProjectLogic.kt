@@ -4,9 +4,6 @@ package io.openorcha.mobile.domain
    (mirrors web pages/routines/schedule.ts), metrics formatting (web
    performanceModel.ts wording) and who may change project settings. */
 
-import io.openorcha.mobile.data.PerfCostDto
-import io.openorcha.mobile.data.PerfMedianDto
-import io.openorcha.mobile.data.PerfRateDto
 import io.openorcha.mobile.data.ProjectMembersResponse
 import java.util.Locale
 
@@ -80,32 +77,6 @@ object RoutineSchedule {
 }
 
 object MetricsFormat {
-    const val NOT_ENOUGH = "Not enough data"
-    const val NOT_METERED = "Not metered"
-
-    val RANGES = listOf("7d" to "7 days", "30d" to "30 days", "90d" to "90 days", "all" to "All time")
-
-    fun rate(r: PerfRateDto): String =
-        if (!r.enough || r.value == null) NOT_ENOUGH else "${Math.round(r.value * 100)}%"
-
-    fun duration(m: PerfMedianDto): String {
-        val v = m.value
-        if (!m.enough || v == null) return NOT_ENOUGH
-        val s = v.toLong()
-        return when {
-            s < 60 -> "${s}s"
-            s < 3_600 -> "${s / 60}m"
-            s < 86_400 -> "${s / 3_600}h ${(s % 3_600) / 60}m".replace(" 0m", "")
-            else -> "${s / 86_400}d ${(s % 86_400) / 3_600}h".replace(" 0h", "")
-        }
-    }
-
-    fun cost(c: PerfCostDto): String = when {
-        c.meteredTasks == 0 -> NOT_METERED
-        !c.enough || c.value == null -> NOT_ENOUGH
-        else -> usd(c.value)
-    }
-
     fun usd(v: Double): String = if (v >= 100) "$" + Math.round(v) else String.format(Locale.US, "$%.2f", v)
 
     fun tokens(n: Long): String = when {

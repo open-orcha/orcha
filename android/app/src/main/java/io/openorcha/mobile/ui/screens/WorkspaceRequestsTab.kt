@@ -115,13 +115,15 @@ internal fun RequestsTab(
             listOf(
                 "Needs your answer" to groups.needsYourAnswer,
                 "Waiting on others" to groups.waitingOnOthers,
-                "Answered — act on it" to groups.answeredActOnIt,
+                // A Resolve inside its undo window leaves the queue at once (iPhone, web resolveUndo.ts).
+                "Answered — act on it" to groups.answeredActOnIt.filter { !ResolveUndoStore.isResolving(it.id) },
             ).filter { it.second.isNotEmpty() }.forEach { (title, list) ->
                 item(key = "group-$title") {
                     LSection(title, count = list.size) { RequestPanel(list, agents, humanId, onOpenRequest) }
                 }
             }
-            val active = groups.needsYourAnswer.size + groups.waitingOnOthers.size + groups.answeredActOnIt.size
+            val active = groups.needsYourAnswer.size + groups.waitingOnOthers.size +
+                groups.answeredActOnIt.count { !ResolveUndoStore.isResolving(it.id) }
             if (groups.done.isNotEmpty()) {
                 item(key = "group-done") {
                     val expanded = showDone || active == 0
@@ -150,10 +152,15 @@ internal fun RequestsTab(
             val filtered = requests.filter { RequestsView.matchesChip(it, chip, agents) }
             val sorted = RequestsView.sort(filtered, RequestSort(sortKey, sortAsc))
             item(key = "req-sort") {
+                // A new sort key starts in its natural direction: newest first, highest first (iPhone, web).
+                val pick: (SortKey) -> Unit = { k -> if (k != sortKey) { sortKeyName = k.name; sortAsc = k == SortKey.Priority } }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                    LChip("Time", selected = sortKey == SortKey.Time, onClick = { sortKeyName = SortKey.Time.name })
-                    LChip("Priority", selected = sortKey == SortKey.Priority, onClick = { sortKeyName = SortKey.Priority.name })
+                    // The filtered total (iPhone "Requests N").
+                    Text("Requests", style = ltype(LType.Meta), color = p.muted)
+                    Text("${sorted.size}", style = ltype(LType.Meta), color = p.faint)
                     Spacer(Modifier.weight(1f))
+                    LChip("Time", selected = sortKey == SortKey.Time, onClick = { pick(SortKey.Time) })
+                    LChip("Priority", selected = sortKey == SortKey.Priority, onClick = { pick(SortKey.Priority) })
                     LChip(
                         when {
                             sortKey == SortKey.Time && sortAsc -> "Oldest first"

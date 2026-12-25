@@ -106,7 +106,11 @@ internal fun LazyListScope.AgentDetailContent(
         val status = if (dead) "retired" else agent.status ?: if (agent.kind == "human") "idle" else "idle"
         LCard(Modifier.alpha(if (dead) 0.55f else 1f), padding = LSpace.l) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
-                LAvatar(agent.alias, isAI = agent.kind == "ai", size = 44.dp, status = if (agent.kind == "ai") status else null)
+                if (agent.kind == "human") {
+                    io.openorcha.mobile.ui.components.GitHubAvatar(agent.githubLogin, agent.alias, size = 44.dp)
+                } else {
+                    LAvatar(agent.alias, isAI = true, size = 44.dp, status = status)
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         agent.alias, style = ltype(LType.Title), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -189,6 +193,13 @@ internal fun LazyListScope.AgentDetailContent(
             }
         }
     }
+    // The running agent's file changes, live, right on its page (iPhone liveChanges).
+    val liveBase = state.selectedContainer?.baseUrl
+    if (activeRun != null && liveBase != null) {
+        item(key = "agent-live-changes-${activeRun.runId}") {
+            RunChangesBar(liveBase, agent.id, activeRun.runId, running = true)
+        }
+    }
     // Controls (flow 09 §5) — human-only; disabled once retired
     if (agent.kind == "ai") {
         item(key = "agent-controls") {
@@ -242,7 +253,8 @@ internal fun LazyListScope.AgentDetailContent(
                 alias = agent.alias,
                 people = state.snapshot?.agents.orEmpty(),
                 containerId = state.selectedContainer?.id,
-                actorId = if (canManageAgents && agent.kind == "ai" && !dead) state.selectedContainer?.humanAgentId else null,
+                // The server also lets a person's reporting line change (row 452).
+                actorId = if (canManageAgents && !dead) state.selectedContainer?.humanAgentId else null,
             )
         }
     }

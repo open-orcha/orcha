@@ -29,6 +29,7 @@ import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.launch
+import io.openorcha.mobile.domain.cutTo
 
 /* W13 acceptance forms (web WorkflowAcceptance): accept an objective ([objectiveId]) or the
    goal (null) against the current saved evidence of chosen tasks. Acceptance does not finish
@@ -94,6 +95,7 @@ internal fun WorkflowAcceptanceSheet(
         confirmEnabled = serverReason == null && invalid == null,
         disabledHint = serverReason ?: invalid,
         successNotice = if (objective != null) "Objective accepted." else "Goal accepted.",
+        dirty = narrative.isNotBlank() || picks.isNotEmpty(),
         write = { key ->
             val latest = controller.state.value.detail ?: d
             val basis = EvidenceBasisDto(
@@ -145,7 +147,7 @@ internal fun WorkflowAcceptanceSheet(
         pickError?.let { Text(it, style = ltype(LType.Meta), color = p.danger) }
         Text("${picks.size} current saved evidence sets selected. Missing or stale files cannot be accepted.", style = ltype(LType.Meta), color = p.text2)
         OutlinedTextField(
-            narrative, { narrative = it.take(4000) }, Modifier.fillMaxWidth(),
+            narrative, { narrative = it.cutTo(4000) }, Modifier.fillMaxWidth(),
             label = { Text("Why this is accepted") }, minLines = 2,
         )
     }

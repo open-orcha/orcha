@@ -11,6 +11,23 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+// ── Request extras (GET /api/containers/{cid}/requests rows) ─────────────────
+
+/** The fields the snapshot row lacks: who closed a request and why, and its detail (iPhone InboxRequestExtrasDto). */
+@Serializable
+data class InboxRequestExtrasDto(
+    val id: String,
+    @SerialName("closed_by_alias") val closedByAlias: String? = null,
+    @SerialName("close_decision") val closeDecision: InboxCloseDecisionDto? = null,
+    val detail: JsonElement? = null,
+)
+
+@Serializable
+data class InboxCloseDecisionDto(val reason: String? = null, val actor: String? = null)
+
+@Serializable
+data class InboxRequestListResponse(val requests: List<InboxRequestExtrasDto> = emptyList())
+
 // ── Notification preferences ─────────────────────────────────────────────────
 
 @Serializable

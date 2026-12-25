@@ -5,6 +5,7 @@ package io.openorcha.mobile.ui.screens
    backend's SETTINGS_GRANT); everyone else reads. "Clean up now" files a request the host
    notifier carries out, then polls it every 2 s for up to 30 s (iOS AgentWorktreesScreen). */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.openorcha.mobile.data.AgentWorktreesResponse
 import io.openorcha.mobile.data.BudgetStatusDto
 import io.openorcha.mobile.data.ProjectApi
@@ -49,7 +53,7 @@ import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LCard
-import io.openorcha.mobile.ui.components.LChip
+import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSize
@@ -60,6 +64,7 @@ import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack: () -> Unit) {
     val p = Orcha.palette
@@ -78,21 +83,26 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
     var busy by remember { mutableStateOf(false) }
     BackHandler(onBack = onBack)
 
+    var refreshing by remember { mutableStateOf(false) }
+    var budgetError by remember { mutableStateOf<String?>(null) }
+    var limitsError by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
         members = runCatching { ProjectApi.members(base, container.id) }.getOrNull()
         if (worktrees) {
             runCatching { ProjectApi.agentWorktrees(base, container.id) }
-                .onSuccess { wt = it }.onFailure { loadError = routineErrorText(it) }
+                .onSuccess { wt = it; loadError = null }.onFailure { loadError = routineErrorText(it) }
         } else {
             runCatching { ProjectApi.limits(base, container.id) }
-                .onSuccess { limits = it; maxAgents = it.maxAutoAgents.toString() }
+                .onSuccess { limits = it; limitsError = null; maxAgents = it.maxAutoAgents.toString() }
+                .onFailure { limitsError = routineErrorText(it) }
             runCatching { ProjectApi.budgets(base, container.id) }
                 .onSuccess {
+                    budgetError = null
                     budgets = it
                     usd = it.project.limits.usd?.let { v -> if (v % 1.0 == 0.0) v.toLong().toString() else v.toString() }.orEmpty()
                     tokens = it.project.limits.tokens?.toString().orEmpty()
                 }
-                .onFailure { loadError = routineErrorText(it) }
+                .onFailure { budgetError = routineErrorText(it) }
         }
     }
     LaunchedEffect(container.id, worktrees) { load() }
@@ -102,7 +112,7 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
     val canEdit = ProjectAuthority.can(access, members, actor, Grant.MANAGE_AUTONOMY)
     val canLimit = ProjectAuthority.can(access, members, actor, Grant.MANAGE_AGENTS)
     var confirmCleanup by remember { mutableStateOf(false) }
-    val cleanCount = wt?.inventory?.counts?.get("clean") ?: 0
+    val cleanCount = wt?.inventory?.let { inv -> if (inv.items.isNotEmpty()) inv.items.count { it.state == "clean" } else inv.counts["clean"] ?: 0 } ?: 0
 
     fun save(what: String, block: suspend () -> Unit) {
         busy = true
@@ -134,6 +144,7 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
     }
 
     if (confirmCleanup) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmCleanup = false },
             containerColor = p.surface,
@@ -154,12 +165,39 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = { LTopBar(title = if (worktrees) "Agent worktrees" else "Budgets & limits", onBack = onBack) },
     ) { padding ->
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { refreshing = true; scope.launch { load(); refreshing = false } },
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
+            modifier = Modifier.fillMaxSize().imePadding(),
             contentPadding = PaddingValues(LSpace.l),
             verticalArrangement = Arrangement.spacedBy(LSpace.xl),
         ) {
-            loadError?.let { item { Text("Couldn't load — $it.", style = ltype(LType.Body), color = p.danger) } }
+            if (worktrees) {
+                item(key = "wt-intro") { Text(io.openorcha.mobile.domain.WorktreeUx.INTRO, style = ltype(LType.Meta), color = p.text2) }
+                // Row 297 (iPhone): spinner, then a Try again page when the first read fails.
+                if (wt == null) {
+                    val err = loadError
+                    item(key = "wt-state") {
+                        if (err != null) {
+                            io.openorcha.mobile.ui.components.LEmptyState(
+                                icon = io.openorcha.mobile.ui.icons.OrchaIcons.WarningAmber,
+                                title = "Couldn't load agent worktrees",
+                                message = err.replaceFirstChar { it.uppercase() } + ".",
+                                actionTitle = "Try again",
+                                onAction = { loadError = null; scope.launch { load() } },
+                            )
+                        } else {
+                            Box(Modifier.fillMaxWidth().padding(top = LSpace.xl), contentAlignment = Alignment.Center) {
+                                androidx.compose.material3.CircularProgressIndicator(color = p.accent)
+                            }
+                        }
+                    }
+                }
+            }
+            loadError?.takeIf { !worktrees || wt != null }?.let { item { Text("Couldn't load — $it.", style = ltype(LType.Body), color = p.danger) } }
             if (worktrees && !canEdit) {
                 ProjectAuthority.denial(
                     access, Grant.MANAGE_AUTONOMY, "Changing worktree clean-up",
@@ -175,12 +213,38 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                     save("Worktree cleanup") { ProjectApi.setWorktreeSettings(base, container.id, actor, auto, days) }
                 } } }
             } else {
+                if (budgets == null) {
+                    item(key = "budget-state") {
+                        LSection("Project budget") {
+                            val err = budgetError
+                            if (err != null) {
+                                io.openorcha.mobile.ui.components.Banner(
+                                    io.openorcha.mobile.ui.components.BannerKind.Warn,
+                                    "Budget is temporarily unavailable — $err",
+                                    action = "Retry",
+                                    onAction = { budgetError = null; scope.launch { load() } },
+                                )
+                            } else {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.accent) }
+                            }
+                        }
+                    }
+                }
                 budgets?.let { b ->
                     item(key = "budget") {
                         LSection("Project budget") {
+                            // Row 135 (iPhone budgetCard): period and reset, runs, not-metered runs, override note.
+                            Text(io.openorcha.mobile.domain.ProjectBudgetUx.caption(b), style = ltype(LType.Micro), color = p.muted)
                             LCard {
-                                UsageLine(b.project, "This month")
-                                if (b.project.paused) Text("Paused — the monthly limit was reached.", style = ltype(LType.Meta), color = p.danger)
+                                Column(Modifier.padding(bottom = LSpace.m), verticalArrangement = Arrangement.spacedBy(LSpace.xs)) {
+                                    UsageLine(b.project, "This month")
+                                    if (b.project.paused) {
+                                        Text(b.project.reason ?: "New runs are paused for every agent — the project budget is reached.", style = ltype(LType.Meta), color = p.danger)
+                                    }
+                                    Text(io.openorcha.mobile.domain.ProjectBudgetUx.runsLine(b.project), style = ltype(LType.Meta), color = p.text2)
+                                    io.openorcha.mobile.domain.ProjectBudgetUx.unmeteredLine(b.project)?.let { Text(it, style = ltype(LType.Micro), color = p.muted) }
+                                    io.openorcha.mobile.domain.ProjectBudgetUx.overrideLine(b)?.let { Text(it, style = ltype(LType.Micro), color = p.warn) }
+                                }
                                 if (canEdit) {
                                     val parsedUsd = BudgetLimitInput.parseUsd(usd)
                                     val parsedTokens = BudgetLimitInput.parseTokens(tokens)
@@ -207,6 +271,16 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                                             save("Budget") { ProjectApi.setProjectBudget(base, container.id, actor, usdValue, tokensValue) }
                                         }
                                     }, kind = LButtonKind.Primary, size = LSize.Small, enabled = !busy && budgetInvalid == null)
+                                    // Row 134 (iPhone): let agents run again this month without a new limit, or end that.
+                                    if (b.project.state == "exceeded" && !b.project.override.active) {
+                                        LButton("Override this month", {
+                                            save("Override") { ProjectApi.setProjectOverride(base, container.id, actor, grant = true) }
+                                        }, kind = LButtonKind.Ghost, size = LSize.Small, enabled = !busy)
+                                    } else if (b.project.override.active) {
+                                        LButton("Revoke override", {
+                                            save("Override") { ProjectApi.setProjectOverride(base, container.id, actor, grant = false) }
+                                        }, kind = LButtonKind.Ghost, size = LSize.Small, enabled = !busy)
+                                    }
                                 } else {
                                     Text(
                                         "Limit: " + listOfNotNull(b.project.limits.usd?.let(MetricsFormat::usd), b.project.limits.tokens?.let { MetricsFormat.tokens(it) + " tokens" })
@@ -232,13 +306,22 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                         }
                     }
                 }
+                if (limits == null) {
+                    item(key = "limit-state") {
+                        LSection("Agent limit") {
+                            val err = limitsError
+                            if (err != null) Text("Couldn't load the agent limit — $err", style = ltype(LType.Meta), color = p.danger)
+                            else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.accent) }
+                        }
+                    }
+                }
                 limits?.let { l ->
                     item(key = "limit") {
                         LSection("Agent limit") {
                             LCard {
-                                Text("${l.autoAgentsInUse} of ${l.maxAutoAgents} AI agents in use", style = ltype(LType.Body), color = p.text)
+                                Text(io.openorcha.mobile.domain.ProjectBudgetUx.agentLimitDesc(l.autoAgentsInUse), Modifier.padding(bottom = LSpace.s), style = ltype(LType.Body), color = p.text)
                                 if (canLimit) {
-                                    OrchaField(maxAgents, { maxAgents = it.filter(Char::isDigit).take(2) }, label = "Most AI agents at once", maxLines = 1,
+                                    OrchaField(maxAgents, { maxAgents = it.filter(Char::isDigit).take(2) }, label = "Agent limit", maxLines = 1,
                                         supporting = "Between ${l.minMaxAutoAgents} and ${l.maxMaxAutoAgents}.")
                                     val n = maxAgents.toIntOrNull()
                                     LButton("Save limit", {
@@ -246,6 +329,7 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                                     }, kind = LButtonKind.Primary, size = LSize.Small,
                                         enabled = !busy && actor != null && n != null && n in l.minMaxAutoAgents..l.maxMaxAutoAgents)
                                 } else {
+                                    Text("Limit: ${l.maxAutoAgents}", style = ltype(LType.Body), color = p.text)
                                     LockedReason(access, Grant.MANAGE_AGENTS, "Changing the agent limit")
                                 }
                             }
@@ -253,6 +337,7 @@ fun ProjectBudgetsScreen(container: StoredContainer, worktrees: Boolean, onBack:
                     }
                 }
             }
+        }
         }
     }
 }
@@ -267,8 +352,9 @@ private fun LockedReason(access: Access, grant: String, action: String) {
 @Composable
 private fun UsageLine(s: BudgetStatusDto, label: String) {
     val p = Orcha.palette
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-        Text(label, style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.weight(1f))
+    // Row 413 (iPhone UsageBudgetRow): name and spend on their own lines, so a long spend never hides the name.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = ltype(LType.BodyEmph), color = p.text)
         val spend = MetricsFormat.usd(s.usage.spendUsd) + (s.limits.usd?.let { " of " + MetricsFormat.usd(it) } ?: "")
         val tok = MetricsFormat.tokens(s.usage.tokens) + " tokens" + (s.limits.tokens?.let { " of " + MetricsFormat.tokens(it) } ?: "")
         Text("$spend · $tok", style = ltype(LType.Meta), color = if (s.paused) p.danger else p.text2)
@@ -284,17 +370,31 @@ private fun WorktreeSection(
     onSave: (Boolean, Int) -> Unit,
 ) {
     val p = Orcha.palette
+    val ux = io.openorcha.mobile.domain.WorktreeUx
     var auto by remember(w) { mutableStateOf(w.settings.autoCleanup) }
     var days by remember(w) { mutableStateOf(w.settings.graceDays) }
     Column(verticalArrangement = Arrangement.spacedBy(LSpace.l)) {
         LSection("Cleanup") {
             LCard {
-                ProjectCheckRow("Clean up merged worktrees automatically", auto, enabled = canEdit) { auto = it }
-                Text("Keep a finished worktree for", style = ltype(LType.Meta), color = p.muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(dp6)) {
-                    listOf(0, 3, 7, 14, 30).forEach { d ->
-                        LChip(if (d == 0) "No grace" else "$d days", selected = days == d, onClick = if (canEdit) ({ days = d }) else null)
+                // Row 298: the server removes clean worktrees (not "merged" ones) — iPhone words.
+                ProjectCheckRow(ux.AUTO_TITLE, auto, enabled = canEdit) { auto = it }
+                Text(ux.AUTO_HELP, style = ltype(LType.Micro), color = p.muted)
+                LDivider(Modifier.padding(vertical = LSpace.s))
+                // Row 296: any whole number of days the server accepts (0-90), as on iPhone.
+                Row(
+                    Modifier.padding(bottom = LSpace.s),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(ux.graceLabel(days), style = ltype(LType.BodyEmph), color = p.text)
+                        Text(ux.GRACE_HELP, style = ltype(LType.Micro), color = p.muted)
                     }
+                    LButton("−", { days = ux.clampGrace(days - 1) }, kind = LButtonKind.Secondary, size = LSize.Small,
+                        enabled = canEdit && days > ux.graceRange.first,
+                        modifier = Modifier.semantics { contentDescription = "One day fewer" })
+                    LButton("+", { days = ux.clampGrace(days + 1) }, kind = LButtonKind.Secondary, size = LSize.Small,
+                        enabled = canEdit && days < ux.graceRange.last,
+                        modifier = Modifier.semantics { contentDescription = "One day more" })
                 }
                 if (canEdit) {
                     LButton("Save", { onSave(auto, days) }, kind = LButtonKind.Primary, size = LSize.Small,
@@ -302,26 +402,60 @@ private fun WorktreeSection(
                 }
             }
         }
-        w.inventory?.let { inv ->
-            LSection("On this host") {
-                LCard {
-                    Text(inv.host ?: "The notifier's host", style = ltype(LType.BodyEmph), color = p.text)
-                    Text(
-                        "${inv.counts.values.sum()} worktrees · ${MetricsFormat.bytes(inv.totalBytes)} · ${MetricsFormat.bytes(inv.reclaimableBytes)} reclaimable",
-                        style = ltype(LType.Meta), color = p.text2,
-                    )
-                    if (onCleanUp != null) {
-                        val clean = inv.counts["clean"] ?: 0
-                        LButton(
-                            if (cleaning) "Cleaning up…" else "Clean up now ($clean)", onCleanUp,
-                            size = LSize.Small, enabled = !cleaning,
-                        )
+        // Row 295: each worktree with agent, task, size, age and state (iPhone listSection).
+        val inv = w.inventory
+        val items = ux.sorted(inv?.items.orEmpty())
+        LSection("Worktrees", count = if (inv == null) null else items.size) {
+            Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
+                when {
+                    inv == null -> Text(ux.NOT_REPORTED, style = ltype(LType.Meta), color = p.muted)
+                    items.isEmpty() -> Text(ux.NONE, style = ltype(LType.Meta), color = p.muted)
+                    else -> {
+                        if (inv.totalBytes > 0) {
+                            Text(
+                                "${MetricsFormat.bytes(inv.totalBytes)} in total · ${MetricsFormat.bytes(inv.reclaimableBytes)} reclaimable",
+                                style = ltype(LType.Micro), color = p.muted,
+                            )
+                        }
+                        LCard(padding = 0.dp) {
+                            items.forEachIndexed { i, item ->
+                                if (i > 0) LDivider()
+                                WorktreeRow(item)
+                            }
+                        }
                     }
-                    Text("Clean up individual worktrees from the portal.", style = ltype(LType.Meta), color = p.muted)
+                }
+                if (onCleanUp != null) {
+                    LButton(if (cleaning) "Cleaning up…" else "Clean up now (${cleanCountOf(items, inv)})", onCleanUp, size = LSize.Small, enabled = !cleaning)
                 }
             }
         }
     }
 }
 
-private val dp6 = androidx.compose.ui.unit.Dp(6f)
+private fun cleanCountOf(items: List<io.openorcha.mobile.data.WorktreeItemDto>, inv: io.openorcha.mobile.data.WorktreeInventoryDto?): Int =
+    if (items.isNotEmpty()) items.count { it.state == "clean" } else inv?.counts?.get("clean") ?: 0
+
+@Composable
+private fun WorktreeRow(item: io.openorcha.mobile.data.WorktreeItemDto) {
+    val p = Orcha.palette
+    val ux = io.openorcha.mobile.domain.WorktreeUx
+    val tint = when (item.state) {
+        "clean" -> p.ok
+        "unmerged" -> p.warn
+        "in-use", "has-output" -> p.accent
+        else -> null
+    }
+    Column(Modifier.fillMaxWidth().padding(LSpace.m).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // The whole name: a tag that does not fit beside it (large text) goes under it.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(item.name.ifEmpty { item.path.substringAfterLast('/') }, style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.padding(end = LSpace.s))
+            LTag(ux.stateLabel(item.state), tint = tint)
+        }
+        Text(ux.subtitle(item), style = ltype(LType.Micro), color = p.muted)
+    }
+}
+

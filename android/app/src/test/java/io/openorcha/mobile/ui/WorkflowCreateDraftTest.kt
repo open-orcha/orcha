@@ -27,7 +27,7 @@ class WorkflowCreateDraftTest {
             outcomes = listOf("Pass", "Changes requested"),
             routes = listOf(
                 WorkflowCreateDraft.Route("Pass", "exit_group"),
-                WorkflowCreateDraft.Route("Changes requested", "step", "s1"),
+                WorkflowCreateDraft.Route("Changes requested", "return", "s1"),
                 WorkflowCreateDraft.Route("Dropped outcome", "stop"),
             ),
         )
@@ -55,6 +55,7 @@ class WorkflowCreateDraftTest {
         val routes = review["routes"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("Pass", "Changes requested"), routes.map { it["outcome"]!!.jsonPrimitive.content })
         assertFalse("destination_task" in routes[0], "exit_group carries no destination task")
+        assertEquals("return", routes[1]["destination"]!!.jsonPrimitive.content)
         assertEquals("s1", routes[1]["destination_task"]!!.jsonPrimitive.content)
         assertEquals(listOf("s1"), review["depends_on"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertFalse("routes" in tasks[0].jsonObject)
@@ -69,9 +70,104 @@ class WorkflowCreateDraftTest {
         assertEquals(2, g["member_tasks"]!!.jsonArray.size)
     }
 
-    @Test fun groupWithoutReviewStepIsNotSent() {
-        val d = draft().apply { group = group!!.copy(reviewTask = null) }
+    @Test fun groupWithoutReviewStepIsNotReady() {
+        val d = draft()
+        assertTrue(d.stepsReady)
+        assertEquals("s2", d.draftBody().repeatGroups?.single()?.reviewTask)
+        d.group = d.group!!.copy(reviewTask = null)
+        assertEquals(mapOf(WorkflowCreateDraft.GroupPart.Review to "Choose the review step."), d.missingInGroup)
+        assertFalse(d.stepsReady, "a group without its review step would be saved without its loop")
+        d.preview = WorkflowPreviewDto(previewDigest = "x")
+        d.previewedFor = d.draftBody()
+        assertFalse(d.reviewedClean)
+        fun missing(change: WorkflowCreateDraft.Group.() -> WorkflowCreateDraft.Group) = draft().apply { group = group!!.change() }
+            .also { assertFalse(it.stepsReady) }.missingInGroup.values.toList()
+        assertEquals(listOf("Name the repeat group."), missing { copy(name = " ") })
+        assertEquals(listOf("Tick at least 2 steps."), missing { copy(members = listOf("s2")) })
+        assertEquals(listOf("Tick the steps in the group first."), missing { copy(members = emptyList(), reviewTask = null) })
+        d.group = null
+        d.steps[1] = d.steps[1].copy(outcomes = emptyList(), routes = emptyList())
+        assertTrue(d.stepsReady, "no group at all is fine")
         assertNull(d.draftBody().repeatGroups)
+    }
+
+    @Test fun onlyTheReviewStepOfTheGroupSendsWorkBackOrLeavesIt() {
+        val d = draft()
+        d.steps.add(d.newStep().copy(title = "Ship"))
+        fun labels(i: Int) = d.choices(d.steps[i]).map { it.label }
+        assertEquals(
+            listOf("Next step", "Send back to Build", "Ask the owner", "Exit the repeat group", "End of route"),
+            labels(1), "one send-back for each other step of the group, none for the review step or a step outside",
+        )
+        assertEquals(listOf("Next step", "Go to: Review", "Ask the owner", "End of route"), labels(0), "Go to: only a step that waits for this one")
+        assertEquals(listOf("Next step", "Ask the owner", "End of route"), labels(2))
+        d.group = null
+        assertTrue(d.choices(d.steps[1]).none { it.destination == "return" || it.destination == "exit_group" })
+    }
+
+    /** A send-back that lost its step stays a send-back without a step; it never turns into "go on". */
+    @Test fun aRouteThatLostItsPlaceBlocksNextUntilThePersonChooses() {
+        fun check(what: String, change: WorkflowCreateDraft.() -> Unit) {
+            val d = draft()
+            assertTrue(d.stepsReady, what)
+            d.change()
+            val review = d.steps.first { it.clientKey == "s2" }
+            assertFalse(d.stepsReady, what)
+            assertNull(d.choice(review, review.routes[1]), what)
+            assertEquals("return", review.routes[1].destination, what)
+        }
+        check("the group is removed") { group = null }
+        check("another review step") { group = group!!.copy(reviewTask = "s1") }
+        check("the target leaves the group") { group = group!!.copy(members = listOf("s2")) }
+        check("the target is removed") { steps.removeAt(0); group = group!!.copy(members = listOf("s2")) }
+
+        val d = draft()
+        d.group = null
+        val review = d.steps[1]
+        d.steps[1] = review.copy(routes = listOf(WorkflowCreateDraft.Route("Pass"), WorkflowCreateDraft.Route("Changes requested", "ask_owner")))
+        assertTrue(d.stepsReady, "ready again after the person chose")
+    }
+
+    @Test fun aBranchToARemovedStepOrOneThatDoesNotWaitAnyMoreBlocksNext() {
+        val d = draft()
+        val ship = d.newStep().copy(title = "Ship", dependsOn = listOf("s1"))
+        d.steps.add(ship)
+        d.steps[0] = d.steps[0].copy(outcomes = listOf("Done"), routes = listOf(WorkflowCreateDraft.Route("Done", "step", ship.clientKey)))
+        assertTrue(d.stepsReady)
+        d.steps[2] = ship.copy(dependsOn = emptyList())
+        assertFalse(d.stepsReady, "the wait is removed")
+        assertEquals("step", d.steps[0].routes[0].destination, "never changed to Next step")
+        d.steps[2] = ship
+        assertTrue(d.stepsReady)
+        d.steps.remove(ship)
+        assertFalse(d.stepsReady)
+    }
+
+    @Test fun anObjectiveNeedsItsTitleAndItsDoneWhen() {
+        val d = draft()
+        d.objectives.clear()
+        d.objectives.add(WorkflowCreateDraft.Objective())
+        assertTrue(d.goalReady, "an empty objective is left out")
+        d.objectives[0] = WorkflowCreateDraft.Objective(criteria = "The door is blue")
+        assertFalse(d.goalReady)
+        assertEquals("Give this objective a title.", d.missing(d.objectives[0]))
+        d.objectives[0] = d.objectives[0].copy(title = "Door")
+        assertTrue(d.goalReady)
+        d.objectives[0] = d.objectives[0].copy(criteria = " ")
+        assertFalse(d.goalReady, "the server refuses an objective without Done when")
+        assertEquals("Say when this objective is done.", d.missing(d.objectives[0]))
+    }
+
+    @Test fun theOutcomeThatEndsTheGroupMustBeOneOfTheReviewStep() {
+        val d = draft()
+        assertTrue(d.missingInGroup.isEmpty())
+        val exit = d.group!!.exitOutcome
+        d.steps[1] = d.steps[1].let { s -> s.copy(outcomes = s.outcomes - exit, routes = s.routes.filterNot { it.outcome == exit }) }
+        assertEquals("Choose the outcome that ends the group.", d.missingInGroup[WorkflowCreateDraft.GroupPart.Exit])
+        assertTrue(d.lostExit)
+        assertFalse(d.stepsReady)
+        d.group = d.group!!.copy(exitOutcome = d.steps[1].outcomes.first())
+        assertTrue(d.missingInGroup.isEmpty())
     }
 
     @Test fun saveNeedsACleanReviewOfThisExactDraft() {

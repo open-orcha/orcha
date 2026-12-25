@@ -28,6 +28,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="uiMode|fontScale|density|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Orcha">
             <intent-filter>
@@ -63,7 +64,39 @@
                     android:scheme="orcha"
                     android:host="qa" />
             </intent-filter>
+            <!-- Home Screen widgets: orcha://needs/<project id> opens Home of that project, orcha://open the app. -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="orcha"
+                    android:host="needs" />
+                <data android:host="open" />
+            </intent-filter>
         </activity>
+        <receiver
+            android:name=".widget.NeedsYouWidget"
+            android:exported="false"
+            android:label="@string/widget_needs_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_needs_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.GlanceWidget"
+            android:exported="false"
+            android:label="@string/widget_glance_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_glance_info" />
+        </receiver>
         <!--
             GH #423: hands a downloaded comment attachment to another app (Share) as a
             read-only content:// URI. Only the cache sub-folder in xml/attachment_paths is exposed.

@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui.screens
 /* Settings, "New tasks": Autonomy, Send to QA and Failed QA rounds, with the two questions a
    change can ask. State and rules: TaskDefaultsController.kt and TaskDefaultsUx.kt. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -177,6 +178,7 @@ private fun QaAgentSheet(agents: List<AgentDto>, onDismiss: () -> Unit, onAnswer
 @Composable
 private fun OpenTasksDialog(count: Int, onDismiss: () -> Unit, onAnswer: (Boolean) -> Unit) {
     val p = Orcha.palette
+    KeepInList()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Turn off Autonomy for…", style = ltype(LType.Headline)) },

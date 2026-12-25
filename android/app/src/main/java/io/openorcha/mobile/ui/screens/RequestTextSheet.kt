@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns the shared one-field sheet used by request text actions. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -98,6 +99,7 @@ fun TextSheet(
 ) {
     val p = Orcha.palette
     var text by remember { mutableStateOf("") }
+    KeepInList()
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberSubmitSheetState(busy), containerColor = p.surface) {
         // A1: a multi-thousand-char payload must never push the field/buttons out of
         // reach — cap the title (full body stays on the detail screen behind the sheet),

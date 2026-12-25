@@ -154,4 +154,23 @@ class PlanUsageUxTest {
         assertTrue(PlanUsageUx.cardSummary(v, now).startsWith("Plan usage, highest 8%. Claude, 5h window 8% used"))
         assertTrue(PlanUsageUx.EMPTY_MESSAGE in PlanUsageUx.cardSummary(PlanUsageUx.merge(emptyList()), now))
     }
+
+    @Test
+    fun `row 131 one update line per computer`() {
+        val now = java.time.Instant.parse("2026-10-02T18:00:00Z")
+        val dto = io.openorcha.mobile.data.PlanUsageProviderDto(provider = "claude")
+        val v = PlanUsageView(
+            listOf(
+                PlanUsageEntry(dto, "mac-a.local", java.time.Instant.parse("2026-10-02T17:58:00Z")),
+                PlanUsageEntry(dto.copy(provider = "codex"), "mac-b", java.time.Instant.parse("2026-10-01T10:00:00Z")),
+                PlanUsageEntry(dto.copy(provider = "x"), "mac-a.local", java.time.Instant.parse("2026-10-02T17:00:00Z")),
+            ),
+            null, null,
+        )
+        val lines = PlanUsageUx.sourceLines(v, now)
+        assertEquals(2, lines.size)
+        assertEquals("Updated 2m ago from mac-a" to false, lines[0])
+        assertTrue(lines[1].second)
+        assertTrue(lines[1].first.startsWith("Updated ") && lines[1].first.endsWith("from mac-b · may be out of date"))
+    }
 }

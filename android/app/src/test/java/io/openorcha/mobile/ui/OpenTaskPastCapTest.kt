@@ -23,7 +23,7 @@ private fun task(n: Int) = TaskDto(id = "t$n", title = "Task $n", status = "read
 
 /** The real open-task code, with the pages the Tasks tab read past the snapshot's 1000 rows. */
 private class OpenFlow(override val scope: CoroutineScope, override val taskPages: TaskPagesController) :
-    ContainerNavigationActions, TaskAndAgentDetailActions, OrchaViewModelSupport {
+    ContainerNavigationActions, TaskAndAgentDetailActions, QualityNavActions, OrchaViewModelSupport {
     override val _uiState = MutableStateFlow(
         OrchaUiState(
             route = AppRoute.Workspace, containers = listOf(shop), selectedContainer = shop,
@@ -76,5 +76,22 @@ class OpenTaskPastCapTest {
         flow.openTask("t1001")
         assertEquals(AppRoute.Workspace, flow.state.route)
         assertNull(flow.state.selectedTask)
+    }
+
+    /** Row 256: "Open task" on a GitHub item, then Back, is the item again, as on the iPhone. */
+    @Test fun backFromATaskReturnsToTheGitHubItemThatOpenedIt() = runTest(UnconfinedTestDispatcher()) {
+        val flow = OpenFlow(backgroundScope, TaskPagesController(backgroundScope) { _, _ -> ContainerTaskPage(emptyList(), total = 0) })
+        for (from in listOf(AppRoute.GitHubHub, AppRoute.GitHubIssueDetail, AppRoute.GitHubPullDetail)) {
+            flow._uiState.value = flow.state.copy(route = from, githubReturnRoute = AppRoute.TaskDetail)
+            flow.openTask("t1")
+            assertNull(flow.state.githubReturnRoute, "that task page now has another task")
+            flow.backFromDetail()
+            assertEquals(from, flow.state.route)
+            assertNull(flow.state.selectedTask)
+        }
+        flow._uiState.value = flow.state.copy(route = AppRoute.Workspace)
+        flow.openTask("t1")
+        flow.backFromDetail()
+        assertEquals(AppRoute.Workspace, flow.state.route)
     }
 }

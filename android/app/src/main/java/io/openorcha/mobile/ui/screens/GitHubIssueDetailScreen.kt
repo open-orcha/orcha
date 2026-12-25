@@ -66,6 +66,7 @@ fun GitHubIssueDetailScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onStart: (agentId: String?) -> Unit,
+    onOpenTask: (String) -> Unit = {},
 ) {
     val p = Orcha.palette
     val number = state.githubIssueNumber ?: 0
@@ -104,7 +105,7 @@ fun GitHubIssueDetailScreen(
                     GitHubFailedState(phase.message, onRefresh)
                 }
                 is GitHubIssueDetailPhase.Loaded -> PullToRefreshBox(isRefreshing = false, onRefresh = onRefresh) {
-                    IssueDetailBody(phase.issue)
+                    IssueDetailBody(phase.issue, busy = state.actionInFlight, onStart = { showStartSheet = true }, onOpenTask = onOpenTask)
                 }
             }
         }
@@ -131,7 +132,7 @@ private fun GitHubDetailLoading() {
 }
 
 @Composable
-private fun IssueDetailBody(issue: GitHubIssueDetail) {
+private fun IssueDetailBody(issue: GitHubIssueDetail, busy: Boolean, onStart: () -> Unit, onOpenTask: (String) -> Unit) {
     val p = Orcha.palette
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -139,6 +140,7 @@ private fun IssueDetailBody(issue: GitHubIssueDetail) {
         verticalArrangement = Arrangement.spacedBy(LSpace.xl),
     ) {
         item { IssueHeader(issue) }
+        item { GitHubTrackedCard(issue.trackedTaskId, busy, onStart, onOpenTask) }
         if (issue.bodyMarkdown.isNotBlank()) {
             item {
                 LSection("Description") {

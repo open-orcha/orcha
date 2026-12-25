@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.openorcha.mobile.ui.components.Banner
+import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.LCard
 import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSegmented
@@ -50,6 +53,8 @@ fun ContainerControlsSheet(
     busy: Boolean,
     /** Why this person may not change the wakes; null when they may (iOS `lacksGrant` banner). */
     denial: String? = null,
+    /** Why the last change failed, in the open sheet (row 81). */
+    error: String? = null,
     onDismiss: () -> Unit,
     onSetWakes: (Boolean) -> Unit,
 ) {
@@ -57,6 +62,7 @@ fun ContainerControlsSheet(
     val interactive = containerActive && canAct && denial == null && !busy
     var pendingWakes by remember { mutableStateOf<Boolean?>(null) }
 
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -111,11 +117,12 @@ fun ContainerControlsSheet(
                     }
                 }
             }
-
+            error?.let { Banner(BannerKind.Danger, it) }
         }
     }
 
     pendingWakes?.let { next ->
+        KeepInList()
         AlertDialog(
             onDismissRequest = { pendingWakes = null },
             title = { Text(if (next) "Resume agent wakes?" else "Pause all agent wakes?", style = ltype(LType.Headline)) },

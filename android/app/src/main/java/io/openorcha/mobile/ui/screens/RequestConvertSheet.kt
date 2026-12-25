@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns request-to-task conversion fields and assignee selection. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,6 +96,7 @@ internal fun ConvertSheet(
     var title by remember { mutableStateOf("") }
     var dod by remember { mutableStateOf("") }
     var assignee by remember { mutableStateOf<String?>(null) }
+    KeepInList()
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberSubmitSheetState(busy), containerColor = p.surface) {
         // A1: same scroll guard as TextSheet — field + button stay reachable with keyboard open
         Column(

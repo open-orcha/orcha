@@ -46,7 +46,7 @@ internal data class InputItem(
 /** Items for the strip, in the web order: owner decisions, finished work, then plan approvals. */
 internal fun workflowInputItems(d: WorkflowDetailDto, snapshot: ContainerSnapshot, actorId: String?): List<InputItem> {
     val snapTask = { id: String -> snapshot.tasks.firstOrNull { it.id == id } }
-    val decisions = d.tasks.filter { it.awaitingLoopDecision != null }.map {
+    val decisions = d.tasks.filter { io.openorcha.mobile.domain.WorkflowLogic.decisionWait(d, it) != null }.map {
         InputItem(InputKind.Decision, it.id, it.title, d.ownerHumanId, null, "")
     }
     val finished = d.tasks.filter { it.status == "needs_verification" && it.withdrawnAt == null }.map {

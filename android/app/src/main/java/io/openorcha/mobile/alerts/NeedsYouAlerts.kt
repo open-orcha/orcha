@@ -16,7 +16,9 @@ import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
 import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.data.isAuthRequired
 import io.openorcha.mobile.domain.PairedPerson
+import io.openorcha.mobile.widget.Widgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import java.io.Serializable
@@ -29,6 +31,7 @@ import java.io.Serializable
 internal class NeedsYouAlerts(
     private val context: Context,
     private val store: ContainerStore = ContainerStore(context),
+    private val widgets: Widgets = Widgets(context, store),
     private val fetch: suspend (baseUrl: String, container: StoredContainer) -> ContainerSnapshot = ::fetchForAlerts,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -54,16 +57,22 @@ internal class NeedsYouAlerts(
 
     /**
      * Checks every paired project one time. Nothing alerts while the app is open (Home shows the
-     * items) or while Android blocks alerts; those items stay new for the next check.
+     * items) or while Android blocks alerts; those items stay new for the next check. The Home
+     * Screen widgets get the numbers also while Android blocks the alerts.
      */
     suspend fun check() {
-        if (!store.loadAlertsEnabled() || AppScreen.open || blocked()) return
+        if (!store.loadAlertsEnabled() || AppScreen.open) return
         val seenBefore = store.loadSeenAlerts()
         val boxes = store.load()
         val answers = boxes.map { stored ->
             // A project that was never opened has no saved person yet.
-            ProjectAnswer(stored.id, snapshotOf(stored)?.let { alertItems(it, PairedPerson.withPerson(stored, it, boxes)) })
+            val snap = snapshotOf(stored)
+            val known = snap?.let { PairedPerson.withPerson(stored, it, boxes) }
+            // The open app saves its own, newer answers.
+            if (known != null && !AppScreen.open) widgets.publish(snap, known)
+            ProjectAnswer(stored.id, known?.let { alertItems(snap, it) })
         }
+        if (blocked()) return
         synchronized(LOCK) {
             // The person opened the app, turned alerts off or removed a project while the answers came in.
             if (AppScreen.open || !store.loadAlertsEnabled()) return
@@ -115,6 +124,7 @@ internal class NeedsYouAlerts(
             } catch (e: Exception) {
                 // A timeout is also a CancellationException; only a stopped check must end here.
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                if (isAuthRequired(e)) widgets.signedOut(stored.id)
                 null
             }
         }

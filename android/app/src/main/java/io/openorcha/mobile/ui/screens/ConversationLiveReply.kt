@@ -112,6 +112,16 @@ internal class ChatLiveReplyState {
         endedAtMs = System.currentTimeMillis()
     }
 
+    /**
+     * The seconds in the header. Live: since the run started. Ended: since the person's message that this run
+     * answers, the same span as the "Worked for" line of the reply, so the number stays when it lands (row 458).
+     */
+    fun seconds(now: Long, askedAtMs: Long?): Long {
+        if (endStatus == null) return ((now - startedAtMs) / 1000).coerceAtLeast(0)
+        val from = askedAtMs?.takeIf { answersChat && it <= endedAtMs } ?: startedAtMs
+        return Math.round((endedAtMs - from) / 1000.0).coerceAtLeast(0)
+    }
+
     fun reset() {
         runId = null; answersChat = false; startedAtMs = 0L; endedAtMs = 0L; text = ""; rows = emptyList(); endStatus = null
         lastSeq = 0; lastDelta = false
@@ -124,7 +134,16 @@ internal fun pickLiveRun(runs: List<ChatRunDto>, conversationId: String?): ChatR
     return running.firstOrNull { it.answers(conversationId) } ?: running.firstOrNull()
 }
 
-/** Runs in the first look (iOS `findLiveRun`): the run for this chat can have a newer one next to it. */
+/**
+ * The run to follow after a look: a running run of this chat first; else the run still on screen
+ * ([held]), also when it ended since its stream dropped; else any running run (iOS `pickRun`).
+ */
+internal fun pickRun(runs: List<ChatRunDto>, conversationId: String?, held: String?): ChatRunDto? =
+    runs.firstOrNull { it.status == "running" && it.answers(conversationId) }
+        ?: held?.let { id -> runs.firstOrNull { it.runId == id } }
+        ?: pickLiveRun(runs, conversationId)
+
+/** Runs in the first look, and in each look while a run is on screen: the run for this chat can have a newer one next to it. */
 private const val FIRST_LOOK = 3
 
 /** Looks 2s apart before the pace drops: a first wake can take a minute. */
@@ -132,8 +151,10 @@ private const val FAST_LOOKS = 30
 
 /**
  * Drives [ChatLiveReplyState] while [active]: finds the running run, then streams it (seq-deduped;
- * reconnects on a drop). Only while a reply is due ([replyDue]) it asks for the agent's runs, and after
- * the first look for the newest one only: that answer is large. Else [activeRun] of the project
+ * reconnects on a drop). Only while a reply is due ([replyDue]) it asks for the agent's runs. The first
+ * look, and each look while a run is on screen, asks for three; else for the newest one only: that answer
+ * is large. After a drop the run on screen stays, also when a newer run of the agent started or the run
+ * ended in the meantime: the stream of an ended run sends the rest and its end. Else [activeRun] of the project
  * snapshot is enough. A run that answers this chat takes the place of another one, and after its end
  * it stays until the reply is in the chat.
  */
@@ -159,15 +180,16 @@ internal fun rememberChatLiveReply(
             return@LaunchedEffect
         }
         val api = AgentSliceStore.api
-        suspend fun find(limit: Int) =
-            runCatching { api.getChatRuns(baseUrl, agentId, limit).runs }.getOrNull()?.let { pickLiveRun(it, conversationId) }
+        fun onScreen() = state.runId.takeIf { state.endStatus == null }
+        suspend fun find(limit: Int, held: String? = null) =
+            runCatching { api.getChatRuns(baseUrl, agentId, limit).runs }.getOrNull()?.let { pickRun(it, conversationId, held) }
         var looks = 0
         var endedRun: String? = null // the snapshot is up to 30s old and can still name it
         fun otherRun() = snapshotRun?.takeIf { it.runId != endedRun }
         while (currentCoroutineContext().isActive) {
             val asked = due
             if (!asked) looks = 0
-            val run = if (asked) find(if (looks++ == 0) FIRST_LOOK else 1) else otherRun()?.let { ChatRunDto(it.runId, "running", it.startedAt) }
+            val run = if (asked) find(if (looks++ == 0 || onScreen() != null) FIRST_LOOK else 1, onScreen()) else otherRun()?.let { ChatRunDto(it.runId, "running", it.startedAt) }
             if (run == null) {
                 if (asked) delay(if (looks <= FAST_LOOKS) 2_000 else 15_000) else snapshotFlow { due || otherRun() != null }.first { it }
                 continue
@@ -226,7 +248,7 @@ internal fun stepText(row: RunFeedRow): String = when {
 }
 
 @Composable
-internal fun ChatLiveReplyBlock(state: ChatLiveReplyState, alias: String, replyDue: Boolean) {
+internal fun ChatLiveReplyBlock(state: ChatLiveReplyState, alias: String, replyDue: Boolean, askedAtMs: Long? = null) {
     val p = Orcha.palette
     if (!state.showing) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -237,8 +259,7 @@ internal fun ChatLiveReplyBlock(state: ChatLiveReplyState, alias: String, replyD
             delay(1_000)
         }
     }
-    val end = if (live) now else state.endedAtMs
-    val secs = ((end - state.startedAtMs) / 1000).coerceAtLeast(0)
+    val secs = state.seconds(now, askedAtMs)
     val headline = when {
         live -> "Working · ${AgentInsights.elapsedLabel(secs)}"
         state.endStatus in setOf("failed", "error", "crashed", "timeout", "timed_out") ->
@@ -257,7 +278,7 @@ internal fun ChatLiveReplyBlock(state: ChatLiveReplyState, alias: String, replyD
             Text(
                 headline,
                 style = ltype(LType.Meta),
-                color = if (live) p.accent else p.faint,
+                color = if (live) p.accent else p.muted,
                 modifier = if (live) Modifier.pulsing() else Modifier,
             )
         }

@@ -7,6 +7,7 @@ package io.openorcha.mobile.ui.screens
  * (or, for an image, a before/after preview from `changes/raw`).
  */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,19 +71,28 @@ private const val LIVE_POLL_MS = 4_000L
 internal fun RunChangesBar(baseUrl: String, agentId: String, runId: String, running: Boolean) {
     val p = Orcha.palette
     var changes by remember(runId) { mutableStateOf<RunChangesDto?>(null) }
+    var failed by remember(runId) { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
 
     LaunchedEffect(baseUrl, runId, running) {
         while (true) {
             val since = changes?.version
             runCatching { AgentSliceStore.api.getRunChanges(baseUrl, agentId, runId, since) }
-                .onSuccess { r -> if (!r.unchanged) changes = r }
+                .onSuccess { r -> failed = false; if (!r.unchanged) changes = r }
+                .onFailure { if (changes == null) failed = true }
             if (!running) break // a finished run's (captured) changes are read once
             delay(LIVE_POLL_MS)
         }
     }
-    val c = changes ?: return
-    if (!c.available || c.files.isEmpty()) return
+    // Say why there are no changes (iPhone AgentLiveChangesSection): none yet, none at all,
+    // checkout gone, or could not read.
+    val c = changes
+    val why = runChangesEmptyText(c, failed, running)
+    if (why != null) {
+        Text(why, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(horizontal = LSpace.xs))
+        return
+    }
+    if (c == null) return
 
     val live = running && c.running
     val label = "${c.summary.files.takeIf { it > 0 } ?: c.files.size} file${if (c.files.size == 1) "" else "s"} changed"
@@ -129,6 +139,7 @@ private fun RunChangesSheet(
 ) {
     val p = Orcha.palette
     var selected by remember { mutableStateOf<RunChangedFileDto?>(null) }
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -199,7 +210,7 @@ private fun ChangedFileRow(f: RunChangedFileDto, onClick: () -> Unit) {
             )
         }
         if (f.binary) {
-            Text(if (AgentInsights.isPreviewableImage(f.path)) "Image" else "Binary", style = ltype(LType.Micro), color = p.faint)
+            Text(if (AgentInsights.isPreviewableImage(f.path)) "Image" else "Binary", style = ltype(LType.Micro), color = p.muted)
         } else {
             if (f.additions > 0) Text("+${f.additions}", style = ltype(LType.Mono), color = p.diffAdd)
             if (f.deletions > 0) Text("−${f.deletions}", style = ltype(LType.Mono), color = p.diffDel)
@@ -221,12 +232,14 @@ private fun ChangedFileDetail(baseUrl: String, agentId: String, runId: String, f
             ImageSides(file, versionKey) { side -> api.getRunChangeRaw(baseUrl, agentId, runId, file.path, side) }
             return@Column
         }
-        var diff by remember(file.path, versionKey) { mutableStateOf<RunChangeDiffDto?>(null) }
-        var failed by remember(file.path, versionKey) { mutableStateOf(false) }
+        // A live run changes the file again and again: the last version stays until the new one is read, so
+        // the reader keeps the place (row 456).
+        var diff by remember(file.path) { mutableStateOf<RunChangeDiffDto?>(null) }
+        var failed by remember(file.path) { mutableStateOf(false) }
         LaunchedEffect(file.path, versionKey) {
             runCatching { api.getRunChangeDiff(baseUrl, agentId, runId, file.path) }
-                .onSuccess { diff = it }
-                .onFailure { failed = true }
+                .onSuccess { diff = it; failed = false }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = diff == null }
         }
         val d = diff
         when {
@@ -238,7 +251,7 @@ private fun ChangedFileDetail(baseUrl: String, agentId: String, runId: String, f
                     d.diff,
                     canPreview = AgentInsights::isPreviewableImage,
                     binaryPreview = { path ->
-                        RawImagePreview(key = "$runId:$path:$versionKey", description = "Preview of $path") {
+                        RawImagePreview(key = "$runId:$path:$versionKey", holdFor = "$runId:$path", description = "Preview of $path") {
                             api.getRunChangeRaw(baseUrl, agentId, runId, path, "new")
                         }
                     },
@@ -259,4 +272,16 @@ private fun ImageSides(file: RunChangedFileDto, versionKey: String?, load: suspe
     if (hasOld) RawImagePreview(key = "${file.path}:old:$versionKey", description = "${file.path} before the run") { load("old") }
     if (hasOld && hasNew) Text("After", style = ltype(LType.Micro), color = p.muted)
     if (hasNew) RawImagePreview(key = "${file.path}:new:$versionKey", description = "${file.path} after the run") { load("new") }
+}
+
+/** Why the changes bar has no files, or null when it has files (or is still loading). */
+internal fun runChangesEmptyText(c: RunChangesDto?, failed: Boolean, running: Boolean): String? = when {
+    c == null -> if (failed) "Couldn't read this run's changes." else null
+    !c.available -> when (c.reason) {
+        "no_checkout" -> "This run has no checkout to read changes from."
+        "not_found", "missing" -> "The run's checkout is no longer on disk."
+        else -> c.detail ?: "Changes are not available for this run."
+    }
+    c.files.isEmpty() -> if (running && c.running) "No file changes yet — they appear here as the agent edits." else "This run changed no files."
+    else -> null
 }

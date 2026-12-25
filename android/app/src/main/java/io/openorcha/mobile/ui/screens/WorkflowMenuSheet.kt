@@ -29,12 +29,18 @@ import io.openorcha.mobile.data.WorkflowImportPreviewBody
 import io.openorcha.mobile.data.WorkflowPreviewDto
 import io.openorcha.mobile.data.WorkflowTaskChoiceDto
 import io.openorcha.mobile.data.WorkflowWrites
+import io.openorcha.mobile.domain.SettingsEdit
+import io.openorcha.mobile.domain.WorkflowFinish
 import io.openorcha.mobile.domain.WorkflowLogic
 import io.openorcha.mobile.domain.WorkflowLogic.MenuAction
+import io.openorcha.mobile.domain.WorkflowStart
 import io.openorcha.mobile.ui.WorkflowsController
+import io.openorcha.mobile.ui.components.Banner
+import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
+import io.openorcha.mobile.domain.cutTo
 
 /* W07 workflow rows of the action table plus W11 (add new tasks), W11b (add existing tasks),
    W13 (finish checklist) and W22–W26 (settings, transfer, hide/restore, move). Copy is the
@@ -67,10 +73,8 @@ internal fun WorkflowMenuSheet(
     if (action == MenuAction.ReviewRound) return WorkflowReviewRoundSheet(controller, detail, snapshot, onClose)
     if (action == MenuAction.AddTasks) return WorkflowAddTasksSheet(controller, detail, snapshot, onClose)
     var objectiveId by remember { mutableStateOf<String?>(null) }
-    objectiveId?.let { oid -> return WorkflowObjectiveSheet(controller, detail, oid) { objectiveId = null } }
     // W13 acceptance forms: an objective id, or GOAL for the goal.
     var accepting by remember { mutableStateOf<String?>(null) }
-    accepting?.let { a -> return WorkflowAcceptanceSheet(controller, detail, a.takeIf { it != GOAL }) { accepting = null } }
     val p = Orcha.palette
     val s by controller.state.collectAsState()
     val d = s.detail ?: detail
@@ -82,21 +86,26 @@ internal fun WorkflowMenuSheet(
     var impact by remember { mutableStateOf<WorkflowImpactDto?>(null) }
     var completion by remember { mutableStateOf<WorkflowCompletionDto?>(null) }
     var visibility by remember { mutableStateOf<VisibilityCheckDto?>(null) }
-    // Start (W07): null = the server's default selection (every prepared task).
+    // Start (W07): null = the person changed no tick yet (WorkflowStart.firstTicks).
     var startPick by remember { mutableStateOf<Set<String>?>(null) }
-    // Settings (W22)
-    var title by remember { mutableStateOf(d.title) }
-    var goal by remember { mutableStateOf(d.goal) }
-    var mode by remember { mutableStateOf(d.executionMode) }
-    var taskLimit by remember { mutableStateOf(d.taskLimit.toString()) }
-    var roundLimit by remember { mutableStateOf(d.roundLimit.toString()) }
-    var turns by remember { mutableStateOf(d.turnAllowance.toString()) }
+    // Settings (W22): only what this person changed; the other fields follow the newest workflow.
+    var settings by remember { mutableStateOf(SettingsEdit()) }
+    val title = settings.value(d, SettingsEdit.Field.Title)
+    val goal = settings.value(d, SettingsEdit.Field.Goal)
+    val mode = settings.value(d, SettingsEdit.Field.Mode)
+    val taskLimit = settings.value(d, SettingsEdit.Field.TaskLimit)
+    val roundLimit = settings.value(d, SettingsEdit.Field.RoundLimit)
+    val turns = settings.value(d, SettingsEdit.Field.Turns)
+    val edit = { field: SettingsEdit.Field, text: String -> settings = settings.with(d, field, text) }
     // Transfer (W23)
     val humans = snapshot.agents.filter { it.kind == "human" && it.id != d.ownerHumanId }
     var newOwner by remember { mutableStateOf<String?>(null) }
     // Import (W11b) / Move (W26)
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<WorkflowTaskChoiceDto>>(emptyList()) }
+    // The text that the last answer is for, or why there is no answer: "no match" needs an answer first.
+    var searched by remember { mutableStateOf<String?>(null) }
+    var searchError by remember { mutableStateOf<String?>(null) }
     var pinned by remember { mutableStateOf<List<WorkflowTaskChoiceDto>>(emptyList()) }
     var reviews by remember { mutableStateOf<Map<String, WorkflowLogic.ImportReview>>(emptyMap()) }
     var releaseIds by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -105,7 +114,13 @@ internal fun WorkflowMenuSheet(
     var checkedPick by remember { mutableStateOf<List<String>?>(null) }
     // Move (W24): null = make the tasks standalone
     var destination by remember { mutableStateOf<String?>(null) }
-    val destinations = s.loaded.filter { it.id != d.id && !it.hidden && it.status in setOf("active", "paused") }
+    // The server takes tasks only into an active workflow, and wants its revision as the check read it.
+    val destinations = s.loaded.filter { it.id != d.id && !it.hidden && it.status == "active" }
+    var checkedDestination by remember { mutableStateOf<WorkflowDetailDto?>(null) }
+
+    // After the state above, so that the settings which the person typed are still there on the way back.
+    objectiveId?.let { oid -> return WorkflowObjectiveSheet(controller, detail, oid) { objectiveId = null } }
+    accepting?.let { a -> return WorkflowAcceptanceSheet(controller, detail, a.takeIf { it != GOAL }) { accepting = null } }
 
     val serverReason = WorkflowLogic.menuReason(d, action, controller.hasHuman)
     val label = when {
@@ -120,14 +135,25 @@ internal fun WorkflowMenuSheet(
     val check: (suspend () -> String?)? = when (action) {
         MenuAction.Start -> {
             {
-                checkRead({ repo.impact(d.id, "start-check", startPick?.toList().orEmpty()) }) { impact = it.impact }
-                    ?: impact?.let { i -> if (i.tasks.none { it.selected && it.canStart }) "No selected task can start right now." else null }
+                val read: suspend (Collection<String>) -> String? = { ids ->
+                    checkRead({ repo.impact(d.id, "start-check", ids.toList()) }) { impact = it.impact; controller.applyDetail(it.copy(impact = null)) }
+                }
+                // No ids = the server takes every prepared task, also one on a human hold.
+                val error = read(startPick.orEmpty())
+                val latest = controller.state.value.detail ?: d
+                val ticks = startPick ?: WorkflowStart.firstTicks(latest)
+                when {
+                    error != null -> error
+                    ticks.isEmpty() -> if (latest.tasks.any(WorkflowStart::canTick)) WorkflowStart.NOTHING_TICKED else WorkflowStart.NOTHING_READY
+                    ticks != impact?.tasks.orEmpty().filter { it.selected }.map { it.taskId }.toSet() -> read(ticks)
+                    else -> null
+                }
             }
         }
         MenuAction.Cancel -> { { checkRead({ repo.impact(d.id, "cancellation-check") }) { impact = it.impact } } }
         MenuAction.Finish -> {
             {
-                checkRead({ repo.completionCheck(d.id) }) { completion = it }
+                checkRead({ repo.detail(d.id) }) { controller.applyDetail(it) } ?: checkRead({ repo.completionCheck(d.id) }) { completion = it }
                     ?: completion?.takeIf { !it.canFinish }?.let { c -> c.blockers.joinToString("\n") { it.message }.ifBlank { "This workflow cannot finish yet." } }
             }
         }
@@ -149,11 +175,19 @@ internal fun WorkflowMenuSheet(
                 } ?: preview?.blockers?.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.message }
             }
         }
-        MenuAction.Move -> { { fresh().also { if (it == null) checkedPick = picked } } }
+        MenuAction.Move -> {
+            {
+                checkedDestination = null
+                fresh() ?: destination?.let { to ->
+                    checkRead({ repo.detail(to) }) { checkedDestination = it }
+                        ?: WorkflowLogic.destinationReason(checkedDestination, to, controller.hasHuman)
+                } ?: null.also { checkedPick = picked }
+            }
+        }
         MenuAction.Settings -> {
             {
                 fresh() ?: (controller.state.value.detail ?: d).let { latest ->
-                    WorkflowLogic.actionReason(latest, "patch", controller.hasHuman) ?: WorkflowLogic.modeChangeReason(latest, mode)
+                    WorkflowLogic.actionReason(latest, "patch", controller.hasHuman) ?: WorkflowLogic.modeChangeReason(latest, settings.value(latest, SettingsEdit.Field.Mode))
                 }
             }
         }
@@ -168,19 +202,22 @@ internal fun WorkflowMenuSheet(
     val canRelease = d.status == "active" && d.launchEnabled
     val invalidRelease = WorkflowLogic.invalidReleaseIds(releaseIds, importPreview, picked, canRelease)
     val importBlocked = WorkflowLogic.importBlocked(importPreview, picked, reviews, invalidRelease)
-    val startSelection = startPick ?: impact?.tasks?.filter { it.selected }?.map { it.taskId }?.toSet().orEmpty()
-    val unavailableStart = impact?.tasks?.filter { it.taskId in startSelection && !it.canStart }?.map { it.taskId }.orEmpty()
-    val startIds = impact?.tasks?.filter { it.taskId in startSelection && it.canStart }?.map { it.taskId }.orEmpty()
+    val startSelection = startPick ?: WorkflowStart.firstTicks(d)
+    val (startRows, unavailableRows) = impact?.tasks.orEmpty().filter { it.taskId in startSelection }.partition { WorkflowStart.canTick(d, it) }
+    val startIds = startRows.map { it.taskId }
+    val unavailableStart = unavailableRows.map { it.taskId }
+    // The check says it for everybody; only the owner can finish.
+    val finishReason = WorkflowLogic.actionReason(d, "finish", controller.hasHuman).takeIf { action == MenuAction.Finish && completion?.canFinish == true }
     val inputsValid = when (action) {
         MenuAction.Start -> impact != null && startIds.isNotEmpty() && unavailableStart.isEmpty()
         MenuAction.Cancel -> impact != null && reason.isNotBlank()
-        MenuAction.Finish -> completion?.canFinish == true
+        MenuAction.Finish -> completion?.canFinish == true && finishReason == null
         MenuAction.Hide -> visibility != null && (if (d.hidden) visibility?.canRestore == true else visibility?.canHide == true)
         MenuAction.Settings -> settingsInvalid == null
         MenuAction.TransferOwner -> newOwner != null
         MenuAction.AddTasks -> false
         MenuAction.Import -> picked.isNotEmpty() && importBlocked == null
-        MenuAction.Move -> picked.isNotEmpty() && checkedPick == picked && reason.isNotBlank()
+        MenuAction.Move -> picked.isNotEmpty() && checkedPick == picked && checkedDestination?.id == destination && reason.isNotBlank()
         MenuAction.ReviewRound -> false
         else -> true
     }
@@ -196,7 +233,7 @@ internal fun WorkflowMenuSheet(
         // A passed check counts only for the inputs it ran against (design L109).
         inputs = when (action) {
             MenuAction.Start -> startPick
-            MenuAction.Settings -> listOf(title, goal, mode, taskLimit, roundLimit, turns)
+            MenuAction.Settings -> settings
             MenuAction.Import -> picked
             MenuAction.Move -> listOf(picked, destination)
             MenuAction.TransferOwner -> newOwner
@@ -204,7 +241,7 @@ internal fun WorkflowMenuSheet(
         },
         checkedNote = "Checked against revision ${d.revision}.",
         confirmEnabled = serverReason == null && inputsValid,
-        disabledHint = serverReason ?: "Remove unavailable selections first.".takeIf { action == MenuAction.Start && unavailableStart.isNotEmpty() }
+        disabledHint = serverReason ?: finishReason ?: "Remove unavailable selections first.".takeIf { action == MenuAction.Start && unavailableStart.isNotEmpty() }
             ?: settingsInvalid.takeIf { action == MenuAction.Settings }
             ?: importBlocked.takeIf { action == MenuAction.Import && picked.isNotEmpty() } ?: "Fill in the fields above, then check again.",
         successNotice = when {
@@ -213,6 +250,8 @@ internal fun WorkflowMenuSheet(
             else -> null
         },
         onSaved = { if (hiding) controller.afterHidden(it) },
+        dirty = reason.isNotBlank() || settings != SettingsEdit() || newOwner != null || destination != null || picked != preselect ||
+            releaseIds.isNotEmpty() || reviews.isNotEmpty() || startPick != null,
         write = { key ->
             when (action) {
                 MenuAction.Start -> WorkflowWrites.start(
@@ -229,7 +268,7 @@ internal fun WorkflowMenuSheet(
                 MenuAction.Import -> importPreview?.let {
                     WorkflowWrites.import(d, key, picked, it.previewDigest, releaseIds, WorkflowLogic.importAcceptances(it, reviews))
                 }
-                MenuAction.Move -> WorkflowWrites.move(d, key, picked, destinations.firstOrNull { it.id == destination }, reason)
+                MenuAction.Move -> WorkflowWrites.move(d, key, picked, checkedDestination, reason)
                 MenuAction.ReviewRound -> null
             }
         },
@@ -241,11 +280,7 @@ internal fun WorkflowMenuSheet(
                     Text("Tasks to release", style = ltype(LType.BodyEmph), color = p.text)
                     i.tasks.forEach { t ->
                         val on = t.taskId in startSelection
-                        PickRow(
-                            t.title, checked = on,
-                            note = if (t.canStart) null else (t.refusal?.message ?: t.blockers.firstOrNull()?.message ?: "Cannot start right now."),
-                            enabled = t.canStart || on,
-                        ) { startPick = if (on) startSelection - t.taskId else startSelection + t.taskId }
+                        PickRow(t.title, checked = on, note = WorkflowStart.note(d, t), enabled = on || WorkflowStart.canTick(d, t)) { startPick = if (on) startSelection - t.taskId else startSelection + t.taskId }
                     }
                     if (unavailableStart.isNotEmpty()) {
                         Text(
@@ -274,18 +309,18 @@ internal fun WorkflowMenuSheet(
                 v.blockers.forEach { Text("• ${it.message}", style = ltype(LType.Meta), color = p.text2) }
             }
             MenuAction.Settings -> {
-                OutlinedTextField(title, { title = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Title") })
-                OutlinedTextField(goal, { goal = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("Goal") }, minLines = 2)
+                OutlinedTextField(title, { edit(SettingsEdit.Field.Title, it.cutTo(200)) }, Modifier.fillMaxWidth(), label = { Text("Title") })
+                OutlinedTextField(goal, { edit(SettingsEdit.Field.Goal, it.cutTo(4000)) }, Modifier.fillMaxWidth(), label = { Text("Goal") }, minLines = 2)
                 Text("Run tasks", style = ltype(LType.BodyEmph), color = p.text)
                 listOf("serial" to "One task at a time", "parallel" to "Independent tasks together").forEach { (k, l) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { mode = k }) {
-                        RadioButton(mode == k, { mode = k })
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { edit(SettingsEdit.Field.Mode, k) }) {
+                        RadioButton(mode == k, { edit(SettingsEdit.Field.Mode, k) })
                         Text(l, color = p.text)
                     }
                 }
-                NumberField("Task limit", taskLimit) { taskLimit = it }
-                NumberField("Round limit", roundLimit) { roundLimit = it }
-                if (loops) NumberField("Agent-turn allowance", turns) { turns = it }
+                NumberField("Task limit", taskLimit) { edit(SettingsEdit.Field.TaskLimit, it) }
+                NumberField("Round limit", roundLimit) { edit(SettingsEdit.Field.RoundLimit, it) }
+                if (loops) NumberField("Agent-turn allowance", turns) { edit(SettingsEdit.Field.Turns, it) }
                 ReasonField(reason, required = true) { reason = it }
                 Text("Objectives", style = ltype(LType.BodyEmph), color = p.text)
                 if (d.objectives.isEmpty()) Text("No objectives were added to this workflow.", color = p.muted)
@@ -309,19 +344,21 @@ internal fun WorkflowMenuSheet(
             MenuAction.AddTasks -> Unit
             MenuAction.Import -> {
                 OutlinedTextField(
-                    query, { query = it.take(200); found = emptyList() },
+                    query, { query = it.cutTo(200); found = emptyList(); searched = null; searchError = null },
                     Modifier.fillMaxWidth(), label = { Text("Find an existing task") }, singleLine = true,
                 )
                 Text(
-                    "Search runs on the server and shows up to five matches. Orcha checks membership, workers and the whole connected dependency group before saving.",
+                    "Search runs on the server and shows up to five matches. Embodent checks membership, workers and the whole connected dependency group before saving.",
                     style = ltype(LType.Meta), color = p.text2,
                 )
                 androidx.compose.runtime.LaunchedEffect(query, picked) {
                     if (query.isBlank() && picked.isEmpty()) { found = emptyList(); pinned = emptyList(); return@LaunchedEffect }
                     kotlinx.coroutines.delay(200)
-                    runCatching { repo.searchTasks(query.trim(), picked) }.onSuccess {
+                    val asked = query
+                    searchError = checkRead({ repo.searchTasks(asked.trim(), picked) }) {
                         found = it.results
                         pinned = it.selected
+                        searched = asked
                     }
                 }
                 val known = (pinned + found).associateBy { it.id }
@@ -337,7 +374,8 @@ internal fun WorkflowMenuSheet(
                     val blocked = WorkflowLogic.importChoiceReason(t.status, t.isRoot, t.workflowId, t.id, members) != null
                     PickRow(t.title, checked = false, note = note(t), enabled = !blocked) { picked = picked + t.id }
                 }
-                if (found.isEmpty() && query.isNotBlank()) Text("No tasks match this search.", color = p.muted)
+                searchError?.let { Banner(BannerKind.Danger, it) }
+                if (found.isEmpty() && query.isNotBlank() && searched == query && searchError == null) Text(if (picked.isEmpty()) "No tasks match this search." else "No other tasks match this search.", color = p.muted)
                 importPreview?.let { pv ->
                     ImportImpact(
                         pv, picked, canRelease, releaseIds,
@@ -385,7 +423,7 @@ internal fun WorkflowMenuSheet(
 @Composable
 private fun ReasonField(value: String, required: Boolean, onChange: (String) -> Unit) {
     OutlinedTextField(
-        value, { onChange(it.take(4000)) }, Modifier.fillMaxWidth(),
+        value, { onChange(it.cutTo(4000)) }, Modifier.fillMaxWidth(),
         label = { Text(if (required) "Reason" else "Reason (optional)") }, minLines = 2,
     )
 }
@@ -477,7 +515,7 @@ private fun ImportReviewCard(t: ImportTaskImpactDto, review: WorkflowLogic.Impor
     t.completedAt?.let { Text("Completed: ${it.take(16).replace('T', ' ')}", style = ltype(LType.Meta), color = p.text2) }
     if (unavailable) Text("The exact saved result is unavailable. Refresh the preview before accepting this import.", color = p.text2)
     OutlinedTextField(
-        narrative, { onChange(WorkflowLogic.ImportReview(source, it.take(4000), accepted = false)) },
+        narrative, { onChange(WorkflowLogic.ImportReview(source, it.cutTo(4000), accepted = false)) },
         Modifier.fillMaxWidth(), enabled = !unavailable, minLines = 2,
         label = { Text("Why this result satisfies ${t.title}") },
     )
@@ -506,8 +544,11 @@ private fun WorkflowObjectiveSheet(
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    var title by remember { mutableStateOf(objective.title) }
-    var criteria by remember { mutableStateOf(objective.criteria) }
+    // Null = the person changed nothing: the field then follows the newest objective, also what another person saved.
+    var typedTitle by remember { mutableStateOf<String?>(null) }
+    var typedCriteria by remember { mutableStateOf<String?>(null) }
+    val title = typedTitle ?: objective.title
+    val criteria = typedCriteria ?: objective.criteria
     var reason by remember { mutableStateOf("") }
     val serverReason = WorkflowLogic.objectiveActionReason(d, objectiveId, "edit_objective", controller.hasHuman)
     val invalid = if (title.isBlank() || criteria.isBlank() || reason.isBlank()) {
@@ -527,11 +568,12 @@ private fun WorkflowObjectiveSheet(
         checkedNote = "Checked against revision ${d.revision}.",
         confirmEnabled = serverReason == null && invalid == null,
         disabledHint = serverReason ?: invalid,
+        dirty = typedTitle != null || typedCriteria != null || reason.isNotBlank(),
         write = { key -> WorkflowWrites.editObjective(d, objectiveId, key, title, criteria, reason) },
     ) {
-        OutlinedTextField(title, { title = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Objective title") })
-        OutlinedTextField(criteria, { criteria = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("Objective done when") }, minLines = 2)
-        OutlinedTextField(reason, { reason = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("Reason for changing objective") }, minLines = 2)
+        OutlinedTextField(title, { typedTitle = it.cutTo(200).takeIf { t -> t != objective.title } }, Modifier.fillMaxWidth(), label = { Text("Objective title") })
+        OutlinedTextField(criteria, { typedCriteria = it.cutTo(4000).takeIf { t -> t != objective.criteria } }, Modifier.fillMaxWidth(), label = { Text("Objective done when") }, minLines = 2)
+        OutlinedTextField(reason, { reason = it.cutTo(4000) }, Modifier.fillMaxWidth(), label = { Text("Reason for changing objective") }, minLines = 2)
         Text("Current: ${objective.criteria}", style = ltype(LType.Meta), color = p.text2)
         Text("Proposed: ${criteria.trim()}", style = ltype(LType.Meta), color = p.text)
     }
@@ -544,7 +586,8 @@ private const val GOAL = "goal"
 private fun FinishChecklist(d: WorkflowDetailDto, completion: WorkflowCompletionDto?, hasHuman: Boolean, onAccept: (String) -> Unit) {
     val p = Orcha.palette
     Text("Required tasks", style = ltype(LType.BodyEmph), color = p.text)
-    val required = d.tasks.filter { it.withdrawnAt == null }
+    val required = WorkflowFinish.requiredTasks(d)
+    val openObjectives = WorkflowFinish.openObjectives(d)
     if (required.isEmpty()) Text("No required tasks.", color = p.muted)
     required.forEach { t ->
         val accepted = t.acceptance?.workRevision == t.workRevision
@@ -556,7 +599,7 @@ private fun FinishChecklist(d: WorkflowDetailDto, completion: WorkflowCompletion
     Text("Objectives", style = ltype(LType.BodyEmph), color = p.text)
     if (d.objectives.isEmpty()) Text("No objectives were added to this workflow.", color = p.muted)
     d.objectives.forEach { o ->
-        if (o.acceptedRevision == o.revision) {
+        if (o.id !in openObjectives) {
             Text("✓ ${o.title} — accepted", style = ltype(LType.Meta), color = p.text)
         } else {
             val reason = WorkflowLogic.objectiveActionReason(d, o.id, "accept_objective", hasHuman)
@@ -567,7 +610,7 @@ private fun FinishChecklist(d: WorkflowDetailDto, completion: WorkflowCompletion
         }
     }
     Text("Goal", style = ltype(LType.BodyEmph), color = p.text)
-    if (d.goalAcceptedRevision == d.goalRevision) {
+    if (WorkflowFinish.goalAccepted(d)) {
         Text("✓ Goal accepted", style = ltype(LType.Meta), color = p.text)
     } else {
         val reason = WorkflowLogic.actionReason(d, "accept_goal", hasHuman)

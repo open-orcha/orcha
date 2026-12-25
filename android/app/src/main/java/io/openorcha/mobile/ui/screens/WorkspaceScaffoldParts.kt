@@ -299,11 +299,15 @@ private fun RowScope.WorkspaceNavItem(isSelected: Boolean, dest: WorkspaceNavDes
                 NavCountBadge(dest.badge, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp))
             }
         }
-        Text(dest.label, style = ltype(LType.Micro), color = if (isSelected) p.text else p.muted, maxLines = 1)
+        // Limited like the badge, so that all five words show whole at the largest text size (row 438).
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = min(density.fontScale, NAV_BADGE_MAX_FONT_SCALE))) {
+            Text(dest.label, style = ltype(LType.Micro), color = if (isSelected) p.text else p.muted, maxLines = 1)
+        }
     }
 }
 
-/** Max font scale a nav badge honours — beyond this the count would grow into the icon. */
+/** Max font scale a nav badge and a tab word honour: beyond it the count grows into the icon, and the words are cut. */
 private const val NAV_BADGE_MAX_FONT_SCALE = 1.15f
 
 /**

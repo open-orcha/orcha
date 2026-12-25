@@ -20,6 +20,13 @@ enum class RunHealth { NoData, OnTrack, AtRisk, OffTrack }
 data class MixPart(val label: String, val tokens: Long, val fraction: Double)
 
 object UsageFormat {
+    /** Row 110 (iPhone `UsageUx.costExplainer`). */
+    const val COST_EXPLAINER = "Usage and estimated spend per agent — runs, sandbox compute, tokens and cost, parsed from each run's recorded usage. Dollar figures are estimates: only runs whose worker reported cost contribute (the caption says how many did); runs that reported no cost are shown as “not reported”, never as \$0."
+
+    /** "Shop · all agents with runs · last 7 days (UTC calendar days)" (iPhone `scopeLine`). */
+    fun scopeLine(project: String?, days: Int): String =
+        "${project?.takeIf { it.isNotBlank() } ?: "This project"} · all agents with runs · last $days days (UTC calendar days)"
+
     const val NOT_REPORTED = "not reported"
     const val NOT_REPORTED_TIP = "No cost was recorded for these runs. This is not \$0 — the token counts are the usage signal."
     const val MODEL_UNKNOWN = "Model not recorded"
@@ -76,6 +83,23 @@ object UsageFormat {
 
     /** Every run reported cost → a row's $0 really is $0. */
     fun costComplete(t: MxTotalsDto): Boolean = t.runs > 0 && t.runsWithCost >= t.runs
+
+    /** Row 124 (iPhone `cacheHitPct`): cache reads ÷ (input + cache reads), one decimal; null with no input. */
+    fun cacheHitPct(input: Long, cacheReads: Long): Double? {
+        val denom = input + cacheReads
+        if (denom <= 0) return null
+        return Math.round(cacheReads.toDouble() / denom * 1000) / 10.0
+    }
+
+    /** "87.5%" / "90%" (no trailing .0, like iPhone `formatted()`). */
+    fun pctText(v: Double): String = (if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()) + "%"
+
+    /** Row 111 (iPhone chart bar value): "Dec 3: 2 runs, $0.40" or "…, cost not reported". */
+    fun dayTip(d: io.openorcha.mobile.data.MxDayDto, complete: Boolean): String {
+        var s = "${day(d.date)}: ${d.runs} run${if (d.runs == 1) "" else "s"}"
+        if (d.runs > 0) s += ", " + if (d.estCostUsd > 0 || complete) usd(d.estCostUsd) else "cost not reported"
+        return s
+    }
 
     fun usdOrNotReported(v: Double, known: Boolean): String = if (v > 0 || known) usd(v) else NOT_REPORTED
 

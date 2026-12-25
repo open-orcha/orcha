@@ -7,6 +7,7 @@ package io.openorcha.mobile.ui.screens
    or "Remove icon" saves and closes. Owner or manage_autonomy holders edit; everyone else
    sees the icon and why they can't change it. `PUT /api/containers/{cid}/icon`. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,6 +120,7 @@ fun ProjectIconSheet(
         }
     }
 
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),

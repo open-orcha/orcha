@@ -36,6 +36,8 @@ class WorkflowsRepository(
     suspend fun taskEvidence(workflowId: String, taskId: String, beforeRevision: Int? = null) =
         api.getWorkflowTaskEvidence(baseUrl(), workflowId, taskId, actorId, beforeRevision)
 
+    suspend fun proof(workflowId: String, gate: String) = api.getWorkflowProof(baseUrl(), workflowId, gate, actorId)
+
     suspend fun roundContext(taskId: String) = api.getRoundContext(baseUrl(), taskId, actorId)
 
     suspend fun approvals(taskId: String) = api.getTaskApprovals(baseUrl(), taskId, actorId)
@@ -67,7 +69,7 @@ class WorkflowsRepository(
         return try {
             WorkflowWriteOutcome.Saved(api.sendWorkflowWrite(baseUrl(), actorId, write))
         } catch (e: WorkflowApiException) {
-            if (!e.uncertain) return WorkflowWriteOutcome.Refused(e.message ?: "Orcha refused this change.", e.code)
+            if (!e.uncertain) return WorkflowWriteOutcome.Refused(e.message ?: "Embodent refused this change.", e.code)
             checkReceipt(write) ?: WorkflowWriteOutcome.Uncertain(UNCERTAIN, write)
         }
     }

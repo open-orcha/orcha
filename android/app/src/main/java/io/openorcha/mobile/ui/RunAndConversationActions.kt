@@ -38,8 +38,29 @@ import kotlinx.serialization.json.jsonPrimitive
 internal interface RunAndConversationActions : OrchaViewModelAccess {
 fun openRun(run: RunDto) {
     cancelRunStream()
-    _uiState.update { it.copy(route = AppRoute.RunDetail, selectedRun = run, runFeed = emptyList(), runStreamNote = null, error = null) }
+    _uiState.update {
+        it.copy(
+            route = AppRoute.RunDetail, selectedRun = run, runFeed = emptyList(), runStreamNote = null, error = null,
+            runReturnRoute = runReturnFrom(it.route, it.runReturnRoute),
+        )
+    }
     refreshRunLog()
+}
+
+/**
+ * Row 304: Back from a run goes to the task or chat that opened it. Returns false when
+ * the agent page (or the workspace) is the place, which the caller opens as before.
+ */
+fun backFromRun(): Boolean {
+    val back = _uiState.value.runReturnRoute
+    if (back != AppRoute.TaskDetail && back != AppRoute.Conversation) {
+        _uiState.update { it.copy(runReturnRoute = null) }
+        return false
+    }
+    cancelRunStream()
+    _uiState.update { it.copy(route = back, runReturnRoute = null, error = null) }
+    if (back == AppRoute.Conversation) refreshConversation() else refreshSelectedTask()
+    return true
 }
 
 /**
@@ -214,11 +235,14 @@ private suspend fun refreshConversationInternal(quiet: Boolean) {
         return
     }
     // initial mount fetch (web parity: one ?limit=80 load)
-    if (!quiet) _uiState.update { it.copy(loading = true, error = null) }
+    // "Try again" after a failed load shows the load again; a pull on an empty chat keeps its words.
+    if (!quiet) _uiState.update { it.copy(loading = true, error = null, conversationLoaded = it.conversationLoaded && it.error == null) }
     runCatching { api.getConversation(selected.baseUrl, agent.id) }
         .onSuccess { response ->
             _uiState.update {
                 if (!it.showsThisChat()) return@update it.copy(loading = false)
+                // This load began before the first message started the conversation: its "no conversation" is old (row 424).
+                if (response.conversation == null && it.turns.isNotEmpty()) return@update it.copy(loading = false, conversationLoaded = true)
                 // Two loads can cross: the older answer does not take a newer message away.
                 val turns = if (it.conversation?.id == response.conversation?.id) Paging.appendTurns(response.turns, it.turns) else response.turns
                 it.copy(
@@ -235,3 +259,7 @@ private suspend fun refreshConversationInternal(quiet: Boolean) {
 }
 
 }
+
+/** Where Back from a run page goes: the screen that opened it; a run opened from a run keeps the first. */
+internal fun runReturnFrom(current: AppRoute, earlier: AppRoute?): AppRoute? =
+    if (current == AppRoute.RunDetail) earlier else current

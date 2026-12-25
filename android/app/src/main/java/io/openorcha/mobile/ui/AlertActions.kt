@@ -5,6 +5,7 @@ import io.openorcha.mobile.alerts.AlertTarget
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
 import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.widget.Widgets
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -90,6 +91,19 @@ suspend fun followAlerts(alerts: NeedsYouAlerts): Unit = coroutineScope {
     launch {
         _uiState.map { it.containers.map { c -> c.id } }.distinctUntilChanged().drop(1)
             .collect { alerts.forgetAllExcept(_uiState.value.containers) }
+    }
+}
+
+/** Saves each answer of the open project for the Home Screen widgets, and draws them when the list of projects changes. */
+suspend fun followWidgets(widgets: Widgets): Unit = coroutineScope {
+    launch {
+        _uiState.map { it.containers.map { c -> c.id to c.displayName } }.distinctUntilChanged().collect { widgets.projectsChanged() }
+    }
+    launch {
+        _uiState.map { it.snapshot }.distinctUntilChanged { a, b -> a === b }.collect { snapshot ->
+            val selected = _uiState.value.selectedContainer
+            if (snapshot != null && snapshot.container.id == selected?.id) widgets.publish(snapshot, selected)
+        }
     }
 }
 

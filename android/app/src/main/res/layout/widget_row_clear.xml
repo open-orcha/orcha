@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+    <ImageView android:id="@+id/widget_glyph" style="@style/WidgetGlyph" android:src="@drawable/widget_glyph_done" />
+    <TextView android:id="@+id/widget_title" style="@style/WidgetText.Medium" android:layout_width="0dp" android:layout_marginStart="8dp" android:layout_weight="1" android:text="Nothing waits on you" android:textColor="@color/widget_text2" android:textSize="12.5dp" />
+</LinearLayout>

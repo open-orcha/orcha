@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns agent conversation history, presence, composer, and end confirmation. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -139,6 +140,10 @@ fun ConversationScreen(
         replyDue = replyDue,
         onRunEnded = onRefresh,
     )
+    // The person's newest message: the answer of an ended run counts from it, like the line under the reply.
+    val askedAt = state.turns.lastOrNull { it.role == "human" || it.authorAgentId == state.selectedContainer?.humanAgentId }
+        ?.let { io.openorcha.mobile.domain.AgentInsights.parseInstant(it.createdAt)?.toEpochMilli() }
+    val loadFailure = state.error?.takeIf { state.turns.isEmpty() && state.conversation == null && state.conversationLoaded && !sendFlow.isFailed }
     val scroll = rememberChatScroll(
         listState, agent?.id, newestSeq = state.turns.lastOrNull()?.seq, newestIsMine = lastIsHuman, phase = sendFlow.phase,
         keyboardOpen = imeVisible, liveKey = if (liveReply.showing) liveReply.rows to liveReply.text else null,
@@ -188,7 +193,7 @@ fun ConversationScreen(
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (working && agent?.currentTask != null) {
                 Text(
-                    "${agent.alias} is working on a task — replies land when the current step wraps up. Your message queues.",
+                    "${agent.alias} is on a task — your message queues.",
                     style = ltype(LType.Meta),
                     color = p.muted,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = LSpace.l, vertical = LSpace.s),
@@ -210,6 +215,14 @@ fun ConversationScreen(
                                 color = p.muted, strokeWidth = 2.dp,
                             )
                         }
+                    }
+                } else if (loadFailure != null) {
+                    // The chat did not load: its error, not "No conversation yet" (row 423).
+                    item(key = "conv-failed") {
+                        LEmptyState(
+                            icon = OrchaIcons.WarningAmber, title = "Couldn't load the conversation",
+                            message = loadFailure, actionTitle = "Try again", onAction = onRefresh,
+                        )
                     }
                 } else if (state.turns.isEmpty()) {
                     item {
@@ -260,12 +273,12 @@ fun ConversationScreen(
                     hideAwaiting = liveReply.showing,
                 )
                 if (liveReply.showing) {
-                    item(key = "live-reply") { ChatLiveReplyBlock(liveReply, agent?.alias ?: "agent", replyDue) }
+                    item(key = "live-reply") { ChatLiveReplyBlock(liveReply, agent?.alias ?: "agent", replyDue, askedAt) }
                 }
                 if (working && !sendFlow.showsAwaitingReply && !sendFlow.showsOverdueNote && !liveReply.showing) {
                     item(key = "working") { ChatWorkingRow(agent?.alias ?: "Agent", "Working…") }
                 }
-                if (!sendFlow.isFailed) state.error?.let { item { Banner(BannerKind.Danger, it) } }
+                if (!sendFlow.isFailed && loadFailure == null) state.error?.let { item { Banner(BannerKind.Danger, it) } }
                 item(key = "conv-end") { Spacer(Modifier.height(1.dp)) } // the end to scroll to, below a tall last message
             }
             if (scroll.hasUnseen) {
@@ -283,6 +296,7 @@ fun ConversationScreen(
         }
     }
     if (confirmEnd) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
             title = { Text("End this conversation?") },

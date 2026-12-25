@@ -1,10 +1,13 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,16 +26,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.WorkflowDetailDto
+import io.openorcha.mobile.data.WorkflowStepKind
 import io.openorcha.mobile.data.WorkflowWrites
+import io.openorcha.mobile.domain.WorkflowStepUx
 import io.openorcha.mobile.ui.WorkflowCreateDraft
 import io.openorcha.mobile.ui.WorkflowCreateDraft.Step
 import io.openorcha.mobile.ui.WorkflowOperation
@@ -45,6 +52,7 @@ import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.launch
+import io.openorcha.mobile.domain.cutTo
 
 /* W10 create workflow: Goal → Steps (outcomes, what happens next, repeat group) → Review and
    save. The draft lives in the controller while the app stays open; nothing starts until the
@@ -53,14 +61,6 @@ import kotlinx.coroutines.launch
 
 private val PAGES = listOf("Goal", "Steps", "Review")
 private val OUTCOME_SUGGESTIONS = listOf("Pass", "Changes requested", "Blocked")
-private val DESTINATIONS = listOf(
-    "next" to "Next step",
-    "step" to "A step…",
-    "return" to "Back to the step under review",
-    "ask_owner" to "Ask the owner",
-    "exit_group" to "Exit the repeat group",
-    "stop" to "End of route",
-)
 
 @Composable
 internal fun WorkflowCreateScreen(
@@ -80,6 +80,9 @@ internal fun WorkflowCreateScreen(
     var confirmDiscard by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf(false) }
     val sending = s.operation is WorkflowOperation.Sending || s.operation is WorkflowOperation.Uncertain
+
+    // Each page opens at its top.
+    val scroll = key(draft.page) { rememberScrollState() }
 
     BackHandler {
         when {
@@ -106,7 +109,7 @@ internal fun WorkflowCreateScreen(
         )
         s.operation?.let { OperationNotice(it, controller) }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.weight(1f).verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (draft.page) {
@@ -166,6 +169,7 @@ internal fun WorkflowCreateScreen(
     }
 
     if (confirmDiscard) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text("Discard this draft?") },
@@ -181,12 +185,12 @@ internal fun WorkflowCreateScreen(
 @Composable
 private fun GoalPage(draft: WorkflowCreateDraft, humanId: String?, humans: List<AgentDto>) {
     val p = Orcha.palette
-    OutlinedTextField(draft.title, { draft.title = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+    OutlinedTextField(draft.title, { draft.title = it.cutTo(200) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
     Text(
         "Owner: " + (humans.firstOrNull { it.id == humanId }?.alias ?: "you"),
         style = ltype(LType.Meta), color = p.text2,
     )
-    OutlinedTextField(draft.goal, { draft.goal = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("Goal") }, minLines = 3)
+    OutlinedTextField(draft.goal, { draft.goal = it.cutTo(4000) }, Modifier.fillMaxWidth(), label = { Text("Goal") }, minLines = 3)
     Text("How work runs", style = ltype(LType.BodyEmph), color = p.text)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(draft.mode == "serial", { draft.mode = "serial" }, label = { Text("Serial") })
@@ -199,8 +203,9 @@ private fun GoalPage(draft: WorkflowCreateDraft, humanId: String?, humans: List<
     Text("Objectives (${draft.objectives.size}/50)", style = ltype(LType.BodyEmph), color = p.text)
     draft.objectives.forEachIndexed { i, o ->
         Card {
-            OutlinedTextField(o.title, { draft.objectives[i] = o.copy(title = it.take(200)) }, Modifier.fillMaxWidth(), label = { Text("Title") })
-            OutlinedTextField(o.criteria, { draft.objectives[i] = o.copy(criteria = it.take(4000)) }, Modifier.fillMaxWidth(), label = { Text("Done when") })
+            OutlinedTextField(o.title, { draft.objectives[i] = o.copy(title = it.cutTo(200)) }, Modifier.fillMaxWidth(), label = { Text("Title") })
+            OutlinedTextField(o.criteria, { draft.objectives[i] = o.copy(criteria = it.cutTo(4000)) }, Modifier.fillMaxWidth(), label = { Text("Done when") })
+            draft.missing(o)?.let { Text(it, style = ltype(LType.Meta), color = p.muted) }
             LButton("Remove", onClick = { draft.objectives.removeAt(i) }, kind = LButtonKind.Ghost)
         }
     }
@@ -217,12 +222,13 @@ private fun StepsPage(draft: WorkflowCreateDraft, workers: List<AgentDto>, human
         style = ltype(LType.Meta), color = p.muted,
     )
     draft.steps.forEachIndexed { i, step ->
-        StepCard(draft, i, step, workers)
+        key(step.clientKey) { StepCard(draft, i, step, workers) }
     }
     if (draft.steps.size < 200) LButton("Add step", onClick = { draft.steps.add(draft.newStep()) })
     RepeatGroupCard(draft, humans)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers: List<AgentDto>) {
     val p = Orcha.palette
@@ -231,13 +237,20 @@ private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers
     fun update(s: Step) { draft.steps[index] = s }
     val dependents = draft.dependents(step.clientKey)
     Card {
-        Text("Draft · Autonomy OFF", style = ltype(LType.Micro), color = p.muted)
-        OutlinedTextField(step.title, { update(step.copy(title = it.take(200))) }, Modifier.fillMaxWidth(), label = { Text("Step ${index + 1}") })
-        OutlinedTextField(step.done, { update(step.copy(done = it.take(4000))) }, Modifier.fillMaxWidth(), label = { Text("Done when") }, minLines = 2)
-        AgentPicker("Assignee", workers, step.assigneeId, allowKeep = true) { update(step.copy(assigneeId = it)) }
-        Text("The agent asks you to approve its plan and its finished work before anything counts.", style = ltype(LType.Meta), color = p.muted)
+        Text(if (step.type.kind.hasNoAgent) "Draft" else "Draft · Autonomy OFF", style = ltype(LType.Micro), color = p.muted)
+        StepTypePicker(step.type, { update(step.copy(type = it)) }) { kind, work -> draft.choose(index, kind, work) }
+        OutlinedTextField(step.title, { update(step.copy(title = it.cutTo(200))) }, Modifier.fillMaxWidth(), label = { Text("Step ${index + 1}") })
+        OutlinedTextField(step.done, { update(step.copy(done = it.cutTo(4000))) }, Modifier.fillMaxWidth(), label = { Text("Done when") }, minLines = 2)
+        if (step.type.kind == WorkflowStepKind.Watch) WatchFields(step.type) { update(step.copy(type = it)) }
+        if (!step.type.kind.hasNoAgent) {
+            AgentPicker(
+                "Assignee", workers, step.assigneeId, allowKeep = true,
+                keepLabel = if (step.type.kind == WorkflowStepKind.Qa) "Your QA agent" else "Keep the current assignment",
+            ) { update(step.copy(assigneeId = it)) }
+            Text("The agent asks you to approve its plan and its finished work before anything counts.", style = ltype(LType.Meta), color = p.muted)
+        }
 
-        Text("Depends on", style = ltype(LType.BodyEmph), color = p.text)
+        if (draft.steps.size > 1) Text("Depends on", style = ltype(LType.BodyEmph), color = p.text)
         draft.steps.filter { it.clientKey != step.clientKey }.forEach { other ->
             val chosen = other.clientKey in step.dependsOn
             val reason = when {
@@ -249,7 +262,7 @@ private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(enabled = reason == null) {
                 update(step.copy(dependsOn = if (chosen) step.dependsOn - other.clientKey else step.dependsOn + other.clientKey))
             }) {
-                Checkbox(chosen, null, enabled = reason == null)
+                Checkbox(chosen, null, Modifier.padding(end = 8.dp), enabled = reason == null)
                 Column {
                     Text(other.title.ifBlank { "Untitled step" }, color = if (reason == null) p.text else p.muted)
                     reason?.let { Text(it, style = ltype(LType.Meta), color = p.muted) }
@@ -259,11 +272,14 @@ private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers
 
         Text(if (showInstructions) "Hide instructions" else "Instructions…", color = p.accent, modifier = Modifier.clickable { showInstructions = !showInstructions })
         if (showInstructions) {
-            OutlinedTextField(step.description, { update(step.copy(description = it.take(4000))) }, Modifier.fillMaxWidth(), label = { Text("Instructions") }, minLines = 2)
+            OutlinedTextField(step.description, { update(step.copy(description = it.cutTo(4000))) }, Modifier.fillMaxWidth(), label = { Text("Instructions") }, minLines = 2)
         }
 
         Text("Outcomes this step can report", style = ltype(LType.BodyEmph), color = p.text)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The other kinds have fixed outcomes: the server or the answer of the person needs them.
+        val agentStep = step.type.kind == WorkflowStepKind.Agent
+        if (!agentStep) Text(step.outcomes.joinToString(" · ") { WorkflowStepUx.sentence(it) }, color = p.text2)
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (OUTCOME_SUGGESTIONS + step.outcomes.filter { it !in OUTCOME_SUGGESTIONS }).forEach { o ->
                 val on = o in step.outcomes
                 FilterChip(on, {
@@ -272,12 +288,12 @@ private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers
                         else if (step.outcomes.size < 8) step.copy(outcomes = step.outcomes + o, routes = step.routes + WorkflowCreateDraft.Route(o))
                         else step,
                     )
-                }, label = { Text(o) })
+                }, label = { Text(WorkflowStepUx.sentence(o)) })
             }
         }
-        if (step.outcomes.size < 8) {
+        if (agentStep && step.outcomes.size < 8) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(newOutcome, { newOutcome = it.take(40) }, Modifier.weight(1f), label = { Text("Other outcome") }, singleLine = true)
+                OutlinedTextField(newOutcome, { newOutcome = it.cutTo(40) }, Modifier.weight(1f), label = { Text("Other outcome") }, singleLine = true)
                 LButton("Add", onClick = {
                     val o = newOutcome.trim()
                     if (o.isNotEmpty() && o !in step.outcomes) update(step.copy(outcomes = step.outcomes + o, routes = step.routes + WorkflowCreateDraft.Route(o)))
@@ -309,24 +325,15 @@ private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers
 private fun RouteRow(draft: WorkflowCreateDraft, step: Step, route: WorkflowCreateDraft.Route, onChange: (WorkflowCreateDraft.Route) -> Unit) {
     val p = Orcha.palette
     var open by remember { mutableStateOf(false) }
-    val label = DESTINATIONS.firstOrNull { it.first == route.destination }?.second.orEmpty() +
-        (route.destinationTask?.takeIf { route.destination == "step" }?.let { k -> ": " + (draft.steps.firstOrNull { it.clientKey == k }?.title ?: "?") } ?: "")
+    val chosen = draft.choice(step, route)
     Column {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 4.dp)) {
-            Text(route.outcome, style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.weight(1f))
-            Text("→ $label", color = p.text2)
+            Text(WorkflowStepUx.sentence(route.outcome), style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            Text(chosen?.let { "→ ${it.label}" } ?: "Choose where this goes…", color = if (chosen == null) p.warn else p.text2, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         if (open) {
-            DESTINATIONS.forEach { (key, text) ->
-                if (key == "step") {
-                    draft.steps.filter { it.clientKey != step.clientKey }.forEach { target ->
-                        DestinationOption("Go to: ${target.title.ifBlank { "Untitled step" }}", route.destination == key && route.destinationTask == target.clientKey) {
-                            onChange(route.copy(destination = key, destinationTask = target.clientKey)); open = false
-                        }
-                    }
-                } else {
-                    DestinationOption(text, route.destination == key) { onChange(route.copy(destination = key, destinationTask = null)); open = false }
-                }
+            draft.choices(step).forEach { c ->
+                DestinationOption(c.label, c == chosen) { onChange(route.copy(destination = c.destination, destinationTask = c.task)); open = false }
             }
         }
     }
@@ -340,6 +347,7 @@ private fun DestinationOption(text: String, selected: Boolean, onClick: () -> Un
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RepeatGroupCard(draft: WorkflowCreateDraft, humans: List<AgentDto>) {
     val p = Orcha.palette
@@ -348,9 +356,16 @@ private fun RepeatGroupCard(draft: WorkflowCreateDraft, humans: List<AgentDto>) 
         LButton("Add repeat group", onClick = { draft.group = WorkflowCreateDraft.Group() }, enabled = draft.steps.size >= 2)
         return
     }
+    val missing = draft.missingInGroup
+    val note: @Composable (WorkflowCreateDraft.GroupPart) -> Unit = { part ->
+        // The warning colour is only for a choice that the group had and lost.
+        val lost = part == WorkflowCreateDraft.GroupPart.Exit && draft.lostExit
+        missing[part]?.let { Text(it, style = ltype(LType.Meta), color = if (lost) p.warn else p.muted) }
+    }
     Card {
         Text("Repeat group", style = ltype(LType.BodyEmph), color = p.text)
-        OutlinedTextField(g.name, { draft.group = g.copy(name = it.take(80)) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        OutlinedTextField(g.name, { draft.group = g.copy(name = it.cutTo(80)) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        note(WorkflowCreateDraft.GroupPart.Name)
         Text("Steps in the group (2–10)", style = ltype(LType.Meta), color = p.text2)
         draft.steps.forEach { st ->
             val on = st.clientKey in g.members
@@ -358,21 +373,23 @@ private fun RepeatGroupCard(draft: WorkflowCreateDraft, humans: List<AgentDto>) 
                 draft.group = if (on) g.copy(members = g.members - st.clientKey, reviewTask = g.reviewTask?.takeIf { it != st.clientKey })
                 else if (g.members.size < 10) g.copy(members = g.members + st.clientKey) else g
             }) {
-                Checkbox(on, null)
+                Checkbox(on, null, Modifier.padding(end = 8.dp))
                 Text(st.title.ifBlank { "Untitled step" }, color = p.text)
             }
         }
+        note(WorkflowCreateDraft.GroupPart.Members)
         Text("Review step", style = ltype(LType.Meta), color = p.text2)
         draft.steps.filter { it.clientKey in g.members }.forEach { st ->
             DestinationOption(st.title.ifBlank { "Untitled step" }, g.reviewTask == st.clientKey) {
                 draft.group = g.copy(reviewTask = st.clientKey, exitOutcome = st.outcomes.firstOrNull() ?: "")
             }
         }
+        note(WorkflowCreateDraft.GroupPart.Review)
         val reviewOutcomes = draft.steps.firstOrNull { it.clientKey == g.reviewTask }?.outcomes.orEmpty()
         Text("Exit when the review step reports", style = ltype(LType.Meta), color = p.text2)
-        if (reviewOutcomes.isEmpty()) Text("Give the review step an outcome first.", style = ltype(LType.Meta), color = p.muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            reviewOutcomes.forEach { o -> FilterChip(g.exitOutcome == o, { draft.group = g.copy(exitOutcome = o) }, label = { Text(o) }) }
+        note(WorkflowCreateDraft.GroupPart.Exit)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            reviewOutcomes.forEach { o -> FilterChip(g.exitOutcome == o, { draft.group = g.copy(exitOutcome = o) }, label = { Text(WorkflowStepUx.sentence(o)) }) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Most rounds: ${g.maxRounds}", color = p.text, modifier = Modifier.weight(1f))
@@ -386,7 +403,7 @@ private fun RepeatGroupCard(draft: WorkflowCreateDraft, humans: List<AgentDto>) 
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
             draft.group = g.copy(stallRule = if (g.stallRule == "off") "findings_and_artifact" else "off")
         }) {
-            Checkbox(g.stallRule != "off", null)
+            Checkbox(g.stallRule != "off", null, Modifier.padding(end = 8.dp))
             Text("Stop early when a round repeats the same findings and result", color = p.text)
         }
         LButton("Remove repeat group", onClick = { draft.group = null }, kind = LButtonKind.Ghost)
@@ -400,7 +417,7 @@ private fun ReviewPage(draft: WorkflowCreateDraft) {
     draft.previewError?.let { Banner(BannerKind.Danger, it) }
     if (preview == null) {
         Text("Review the draft to check it with the server before saving.", color = p.text2)
-        Text("${draft.steps.size} steps · ${draft.objectives.size} objectives" + (draft.group?.let { " · repeat group \"${it.name}\"" } ?: ""), style = ltype(LType.Meta), color = p.muted)
+        Text("${draft.steps.size} steps · ${draft.objectives.count { it.title.isNotBlank() }} objectives" + (draft.group?.let { " · repeat group \"${it.name}\"" } ?: ""), style = ltype(LType.Meta), color = p.muted)
         return
     }
     if (preview.blockers.isNotEmpty()) {

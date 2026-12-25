@@ -39,6 +39,9 @@ import io.openorcha.mobile.ui.icons.OrchaIcons
    type tag, the question as the title, actions on one row (Respond primary, Close ghost;
    answered-to-you: Resolve first + "Turn into a task"), then the Activity timeline. */
 
+/** A finished request cannot expire any more. */
+private val FINISHED_REQUEST = setOf("closed", "rejected", "converted_to_task")
+
 @OptIn(ExperimentalLayoutApi::class)
 /** Builds request identity, title/payload, answer, actions (one row), and the Activity timeline. */
 internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent(
@@ -57,6 +60,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
     onUndoResolve: () -> Unit = {},
     onAcceptTask: (String?) -> Unit,
     onOpenTask: (String) -> Unit,
+    extras: io.openorcha.mobile.data.InboxRequestExtrasDto? = null,
 ) {
     val p = palette
     val escalated = RequestsView.isEscalatedOpen(req, agents)
@@ -65,14 +69,17 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
     val knownTasks = state.snapshot?.tasks.orEmpty()
     // People read the human text only — agent instructions (agent_payload, or the legacy
     // combined code-thread blocks) are never shown (web lib/requestText.ts).
-    val human = RequestHumanText.humanize(req.payload, req.detail)
+    val detail = req.detail ?: extras?.detail
+    val human = RequestHumanText.humanize(req.payload, detail)
+    val threadLink = RequestHumanText.threadLink(req.payload, detail)
+    val expiry = MobileUx.expiryChip(req.expiresAt).takeIf { req.status !in FINISHED_REQUEST }
     val lines = human.body.trim().lines()
     val firstLine = lines.firstOrNull { it.isNotBlank() }?.trim() ?: human.body
     val title = human.title ?: firstLine
     val rest = (if (human.title != null) human.body.trim() else lines.dropWhile { it.isBlank() }.drop(1).joinToString("\n")).trim()
     val resolving = ResolveUndoStore.isResolving(req.id)
     val shownStatus = ResolveUndoStore.displayStatus(req)
-    val autoResolved = if (req.status == "closed") RequestHumanText.autoResolvedText(req.detail) else null
+    val autoResolved = if (req.status == "closed") RequestHumanText.autoResolvedText(detail) else null
 
     // ── requester → you · type tag · status ──
     item(key = "req-head") {
@@ -98,13 +105,20 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
                     )
                 }
             }
-            MobileUx.agoLabel(req.createdAt)?.let {
-                Text("Opened $it", style = ltype(LType.Meta), color = p.faint)
+            // The tag has its own line on Android: next to the kind it cut the names to "Ro…" on a phone.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+                MobileUx.agoLabel(req.createdAt)?.let { Text("Opened $it", style = ltype(LType.Meta), color = p.faint) }
+                when (expiry) {
+                    is io.openorcha.mobile.domain.ExpiryChip.Warn -> LTag(expiry.label, tint = p.warn)
+                    io.openorcha.mobile.domain.ExpiryChip.Expired -> LTag("Expired", tint = p.danger)
+                    null -> Unit
+                }
             }
         }
     }
     // ── title + any body beyond the first line ──
     item(key = "req-title") {
+        androidx.compose.foundation.text.selection.SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
             LinkifiedText(
                 title, knownTasks, onOpenTask,
@@ -112,6 +126,13 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
                 style = ltype(LType.Title), color = p.text,
             )
             if (rest.isNotBlank()) LinkifiedText(rest, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text2)
+        }
+        }
+    }
+    // The code thread this question came from: always a chip, even when the text has no link (iPhone RequestLinkChips).
+    threadLink?.takeIf { link -> listOfNotNull(human.body, req.response).none { it.contains(link) } }?.let { link ->
+        item(key = "req-thread") {
+            LinkifiedText(link, knownTasks, onOpenTask, style = ltype(LType.Meta), color = p.text2)
         }
     }
     req.taskLink?.taskId?.let { tid ->
@@ -134,7 +155,9 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
                         Text(if (isTarget) "You" else toAlias ?: "agent", style = ltype(LType.BodyEmph), color = p.text)
                         MobileUx.agoLabel(req.respondedAt)?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
                     }
-                    LinkifiedText(answer, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        LinkifiedText(answer, knownTasks, onOpenTask, style = ltype(LType.Body), color = p.text)
+                    }
                 }
             }
         }
@@ -210,7 +233,12 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
                     // backend auto-resolve: the code thread IS the conversation (web wording)
                     TimelineDot(autoResolved, req.closedAt ?: req.respondedAt, true)
                 } else if (req.closedAt != null || req.status in setOf("closed", "rejected", "converted_to_task")) {
-                    TimelineDot(MobileUx.statusCopy(req.status).replaceFirstChar { it.uppercase() }, req.closedAt, true)
+                    val closedLabel = if (req.status == "closed" && extras != null) {
+                        RequestHumanText.closedText(extras.closedByAlias, extras.closeDecision?.reason)
+                    } else {
+                        MobileUx.statusCopy(req.status).replaceFirstChar { it.uppercase() }
+                    }
+                    TimelineDot(closedLabel, req.closedAt, true)
                 }
             }
         }
