@@ -235,8 +235,8 @@ struct QualityScreen: View {
         if let value = res.shownValue {
             rows(value)
         } else if res.error == .notFound {
-            QaEmptyState(title: "Update Orcha on your laptop",
-                         message: "This Embodent runs an Orcha without Quality for phones. Update it, then try again.")
+            QaEmptyState(title: "Update Embodent on your laptop",
+                         message: "This Embodent has no Quality for phones yet. Update it, then try again.")
         } else if res.error == .signIn {
             QaLandingState(error: .signIn) { Task { await reload() } }
         } else if let error = res.error, error != .offline {

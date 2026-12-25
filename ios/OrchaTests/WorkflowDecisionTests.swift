@@ -49,7 +49,7 @@ import Testing
         #expect(d.bar == "“Build and check” is paused: round 3 brought back the same findings on unchanged work, so another round would likely repeat them.")
         #expect(d.label(.reassign, extra: 2) == "Reassign Build and resume" && d.action(.resume, extra: 2) == "Resume round 4")
         #expect(d.consequence(.resume) == "Round 4 starts with the same findings and your note. Rounds remaining: 2.")
-        #expect(d.cardsTitle == "Why Orcha paused: rounds 2 and 3 side by side")
+        #expect(d.cardsTitle == "Why Embodent paused: rounds 2 and 3 side by side")
         #expect(d.cards(previous: nil).map(\.title) == ["Round 2", "Round 3 · Changes needed"])
         #expect(d.cards(previous: nil).map(\.lines) == [["Reading the round…"], ["The work it reviewed did not change since round 2.", "No author check", "No test"]])
         let round = try JSONDecoder().decode(WorkflowRoundContextDto.self, from: Data("""
@@ -62,7 +62,7 @@ import Testing
         let missing = try decision(workflow("missing_outcome", round: 0, reported: nil, group: false))
         #expect(missing.title == "This step finished without an outcome. What should happen?" && missing.about == "Check")
         #expect(missing.stepLine == "This step was accepted without an outcome." && missing.choices == [.pick, .stop])
-        #expect(missing.bar == "Check was accepted without an outcome, so Orcha did not guess what comes next.")
+        #expect(missing.bar == "Check was accepted without an outcome, so Embodent did not guess what comes next.")
         #expect(missing.consequence(.stop) == "Keeps the finished work. Later steps that depend on the loop are not needed.")
         // The server refuses an outcome whose own rule asks the owner again.
         #expect(missing.outcomes == ["Approved", "Changes needed"])

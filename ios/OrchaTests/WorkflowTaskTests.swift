@@ -218,7 +218,7 @@ import Testing
         await flows.bind(project(server.base))
         for task in ["build", "lone"] {
             await flows.check(task, in: project(server.base))
-            #expect(flows.membership(of: task) == .failed("Orcha could not complete this request."))
+            #expect(flows.membership(of: task) == .failed("Embodent could not complete this request."))
         }
         broken.isOn = false
         for task in ["build", "lone"] { await flows.check(task, in: project(server.base)) }
@@ -262,7 +262,7 @@ import Testing
         #expect(flows.membership(of: "build").workflow != nil)
         left.isOn = true
         await flows.check("build", in: project(server.base))
-        #expect(flows.membership(of: "build") == .failed("Orcha could not complete this request."))
+        #expect(flows.membership(of: "build") == .failed("Embodent could not complete this request."))
     }
 
     /// The first address answers 404, then the app goes over to the other address of the project. The
@@ -408,7 +408,7 @@ import Testing
         #expect(server.requests.last?.path == "/api/workflows/w1/tasks/build/evidence?before_revision=3")
         broken.isOn = true
         await sheet.readEvidence()
-        #expect(sheet.evidence?.sets.count == 3 && sheet.evidenceError == "Orcha could not complete this request.")
+        #expect(sheet.evidence?.sets.count == 3 && sheet.evidenceError == "Embodent could not complete this request.")
         broken.isOn = false
         await sheet.refresh()
         #expect(sheet.evidence?.sets.map(\.id) == ["e3", "e2"] && sheet.evidenceError == nil)

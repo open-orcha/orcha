@@ -99,9 +99,9 @@ private func mineTurn(seq: Int, content: String) -> TurnDto {
     @Test func postFailureFlipsToTapToRetryHoldingContent() {
         var flow = ChatSendFlow()
         _ = flow.begin(content: "hi", baselineSeq: 4, isFirstTurn: false)
-        flow.postFailed("Could not reach Orcha")
+        flow.postFailed("Could not reach Embodent")
         #expect(flow.isFailed)
-        #expect(flow.failureReason == "Could not reach Orcha")
+        #expect(flow.failureReason == "Could not reach Embodent")
         #expect(flow.showsPendingBubble)      // no silent loss
         #expect(!flow.showsAwaitingReply)
     }

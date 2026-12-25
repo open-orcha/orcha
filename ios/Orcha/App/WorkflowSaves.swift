@@ -61,7 +61,7 @@ final class WorkflowSaves {
     private static let savedLater = Message("Saved")
     static let noHuman = "Choose a current human member of this project to change workflows."
     static let noReply = "We did not get a reply. Check saved result, or retry the same request."
-    static let nothingSaved = "Orcha has no saved result for this change yet. Retry the same request, or refresh."
+    static let nothingSaved = "Embodent has no saved result for this change yet. Retry the same request, or refresh."
     static let stillSaving = Message("Still saving — keep this sheet open.")
     static let stillSavingScreen = Message("Still saving — keep this screen open.")
 

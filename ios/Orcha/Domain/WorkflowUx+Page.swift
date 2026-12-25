@@ -19,7 +19,7 @@ extension WorkflowUx {
         guard !capability.workflowHumanWrite else { return nil }
         switch capability.reason {
         case "integration_required": return "Workflow changes are not available on this server yet. You can continue reading."
-        case "local_workflow_writes_unavailable": return "Workflow changes are unavailable on this older server. Update Orcha and try again."
+        case "local_workflow_writes_unavailable": return "Workflow changes are unavailable on this older server. Update Embodent and try again."
         case "verified_sign_in_required": return "Sign in as a current human member of this project to change workflows on this hosted server."
         case "human_required": return chooseHuman
         case "workflow_owner_required": return "Only this workflow’s owner can make these changes."

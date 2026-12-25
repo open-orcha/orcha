@@ -157,7 +157,7 @@ extension WorkflowSaveTests {
         // A check that cannot be read takes the answer before it away.
         await page.open(in: project("http://127.0.0.1:1"))
         await finish.check()
-        #expect(finish.completion == nil && finish.checkError == "Could not reach Orcha. Check your connection and try again.")
+        #expect(finish.completion == nil && finish.checkError == "Could not reach Embodent. Check your connection and try again.")
         await page.open(in: project(laptop.server.base))
         laptop.completion = #"{"can_finish":true}"#
         laptop.set(paused: false)

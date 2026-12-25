@@ -89,7 +89,7 @@ struct QualityHomeCard: View {
         LCard {
             VStack(alignment: .leading, spacing: 6) {
                 header(glyph: "draft", title: "Set up Quality on the web", chevron: false)
-                Text("Quality needs tools on your laptop. Open Orcha on your computer to set it up.")
+                Text("Quality needs tools on your laptop. Open Embodent on your computer to set it up.")
                     .ltype(.meta)
                     .foregroundStyle(p.text2)
                     .fixedSize(horizontal: false, vertical: true)
