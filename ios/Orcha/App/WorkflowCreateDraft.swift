@@ -15,8 +15,16 @@ final class WorkflowCreateDraft {
     struct Route: Equatable {
         let outcome: String
         var destination = "next"
-        /// The step of "Go to: …".
+        /// The step of "Go to: …" and of "Send back to …".
         var step: String?
+    }
+
+    /// One place that an outcome can lead to.
+    struct Choice: Identifiable, Equatable {
+        let destination: String
+        var step: String?
+        let text: String
+        var id: String { destination + ":" + (step ?? "") }
     }
 
     struct Step: Identifiable, Equatable {
@@ -54,9 +62,8 @@ final class WorkflowCreateDraft {
 
     static let mostObjectives = 50, mostSteps = 200, mostOutcomes = 8, mostMembers = 10
     static let suggestions = ["Pass", "Changes requested", "Blocked"]
-    /// What can come after an outcome; "step" stands for each other step.
-    static let destinations = [("next", "Next step"), ("step", "A step…"), ("return", "Back to the step under review"),
-                               ("ask_owner", "Ask the owner"), ("exit_group", "Exit the repeat group"), ("stop", "End of route")]
+    /// The words of a route that lost its place.
+    static let lostRoute = "Choose where this goes…"
 
     /// The project and the person that the draft belongs to.
     let project: String
@@ -89,10 +96,11 @@ final class WorkflowCreateDraft {
 
     var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) }
     var stepsReady: Bool {
-        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && !groupNeedsReview
+        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && !groupNeedsReview && !hasLostRoute
     }
     /// Row 468: the server takes no repeat group without its review step, so the draft waits for it.
     var groupNeedsReview: Bool { group.map { $0.review == nil } ?? false }
+    private var hasLostRoute: Bool { steps.contains { step in step.routes.contains { isLost($0, of: step) } } }
 
     /// The answer of the server for the draft as it is now. A change after the review makes it void.
     var preview: WorkflowPreviewDto? { answer.flatMap { $0.of == body ? $0.preview : nil } }
@@ -184,10 +192,43 @@ final class WorkflowCreateDraft {
         }
     }
 
-    func label(_ route: Route) -> String {
-        let name = Self.destinations.first { $0.0 == route.destination }?.1 ?? ""
-        guard route.destination == "step", let id = route.step else { return name }
-        return "\(name): \(step(id)?.title ?? "?")"
+    /// Row 469: only the review step of the repeat group can send work back, to another step of the group, or end the
+    /// group. The server refuses these from each other step.
+    private func canLead(_ step: Step, to destination: String, _ target: String?) -> Bool {
+        let loop = group.flatMap { $0.review == step.id ? $0.members : nil }
+        switch destination {
+        case "step": return target != step.id && self.step(target) != nil
+        case "return": return target != step.id && target.map { loop?.contains($0) == true } == true
+        case "exit_group": return loop != nil
+        default: return true
+        }
+    }
+
+    private func text(_ destination: String, _ target: String?) -> String {
+        switch destination {
+        case "step": "Go to: \(step(target)?.name ?? "")"
+        case "return": "Send back to \(step(target)?.name ?? "")"
+        case "ask_owner": "Ask the owner"
+        case "exit_group": "Exit the repeat group"
+        case "stop": "End of route"
+        default: "Next step"
+        }
+    }
+
+    /// Where an outcome of `step` can lead.
+    func choices(for step: Step) -> [Choice] {
+        let all: [(String, String?)] = [("next", nil)] + steps.map { ("step", $0.id) } + steps.map { ("return", $0.id) }
+            + [("ask_owner", nil), ("exit_group", nil), ("stop", nil)]
+        return all.filter { canLead(step, to: $0.0, $0.1) }.map { Choice(destination: $0.0, step: $0.1, text: text($0.0, $0.1)) }
+    }
+
+    /// The group, its review step or the target changed, and the server would refuse the route now. It never
+    /// becomes "Next step" by itself: the person chooses again.
+    func isLost(_ route: Route, of step: Step) -> Bool { !canLead(step, to: route.destination, route.step) }
+
+    func label(_ route: Route, of step: Step) -> String {
+        if isLost(route, of: step) { return Self.lostRoute }
+        return route.destination == "step" ? "A step…: \(self.step(route.step)?.name ?? "")" : text(route.destination, route.step)
     }
 
     // MARK: the repeat group
@@ -226,7 +267,7 @@ final class WorkflowCreateDraft {
                 depends_on: s.dependsOn.isEmpty ? nil : s.dependsOn,
                 outcomes: s.outcomes.isEmpty ? nil : s.outcomes.map { name in .init(name: name, kind: kinds.first { $0.name == name }?.kind) },
                 routes: s.routes.isEmpty ? nil : s.routes.map {
-                    .init(outcome: $0.outcome, destination: $0.destination, destination_task: $0.destination == "step" ? $0.step : nil)
+                    .init(outcome: $0.outcome, destination: $0.destination, destination_task: $0.step)
                 }, step: s.type.spec, qa: s.type.qa(focus: trimmed(s.title)))
         }
         let groups = group.flatMap { g in

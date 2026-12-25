@@ -301,38 +301,30 @@ private struct WorkflowRouteRow: View {
     let toggle: () -> Void
 
     var body: some View {
+        let label = draft.label(route, of: step)
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: LSpace.s))
                 layout {
                     WorkflowFormLine(WorkflowUx.sentence(route.outcome), .bodyEmph, p.text).frame(maxWidth: .infinity, alignment: .leading)
-                    WorkflowFormLine("→ " + draft.label(route), .body, p.text2).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                    WorkflowFormLine("→ " + label, .body, draft.isLost(route, of: step) ? p.danger : p.text2)
+                        .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(WorkflowUx.sentence(route.outcome)): \(draft.label(route))")
+            .accessibilityLabel("\(WorkflowUx.sentence(route.outcome)): \(label)")
             .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
             if open {
-                ForEach(WorkflowCreateDraft.destinations, id: \.0) { key, text in
-                    if key == "step" {
-                        ForEach(draft.steps.filter { $0.id != step.id }) { target in
-                            choice("Go to: \(target.name)", on: route.destination == key && route.step == target.id, key, target.id)
-                        }
-                    } else {
-                        choice(text, on: route.destination == key, key, nil)
+                ForEach(draft.choices(for: step)) { choice in
+                    WorkflowRadioRow(title: choice.text, on: route.destination == choice.destination && route.step == choice.step) {
+                        draft.route(route.outcome, of: step, to: choice.destination, step: choice.step)
+                        toggle()
                     }
                 }
             }
-        }
-    }
-
-    private func choice(_ text: String, on: Bool, _ destination: String, _ target: String?) -> some View {
-        WorkflowRadioRow(title: text, on: on) {
-            draft.route(route.outcome, of: step, to: destination, step: target)
-            toggle()
         }
     }
 }

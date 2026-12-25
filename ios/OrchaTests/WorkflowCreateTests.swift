@@ -17,7 +17,7 @@ import Testing
         d.toggle(outcome: "Pass", of: d.steps[1])
         d.toggle(outcome: "Changes requested", of: d.steps[1])
         d.route("Pass", of: d.steps[1], to: "exit_group")
-        d.route("Changes requested", of: d.steps[1], to: "step", step: "s1")
+        d.route("Changes requested", of: d.steps[1], to: "ask_owner")
         return d
     }
 
@@ -30,7 +30,7 @@ import Testing
         #expect(text(write) == #"{"execution_mode":"serial","goal":"iPhone workflows","idempotency_key":"k","preview_digest":"d1","semantics_version":2,"#
             + #""tasks":[{"assignee_id":"a1","client_key":"s1","definition_of_done":"Compiles","title":"Build"},"#
             + #"{"client_key":"s2","depends_on":["s1"],"outcomes":[{"name":"Pass"},{"name":"Changes requested"}],"#
-            + #""routes":[{"destination":"exit_group","outcome":"Pass"},{"destination":"step","destination_task":"s1","outcome":"Changes requested"}],"title":"Review"}],"#
+            + #""routes":[{"destination":"exit_group","outcome":"Pass"},{"destination":"ask_owner","outcome":"Changes requested"}],"title":"Review"}],"#
             + #""title":"Ship it"}"#)
         // An outcome that is off again takes its route with it.
         d.toggle(outcome: "Pass", of: d.steps[1])
@@ -67,6 +67,68 @@ import Testing
         #expect(d.stepsReady)
     }
 
+    /// Row 469: the server saves a repeat group only with a send-back that names its step.
+    @Test func theReviewStepSendsWorkBackToAStepOfItsGroup() {
+        let d = draft()
+        d.addStep()
+        d.steps[2].title = "Ship"
+        let plain = ["Next step", "Go to: Build", "Go to: Ship", "Ask the owner", "End of route"]
+        #expect(d.choices(for: d.steps[1]).map(\.text) == plain)
+        d.group = .init()
+        d.toggleMember("s1")
+        d.toggleMember("s2")
+        #expect(d.choices(for: d.steps[1]).map(\.text) == plain)
+        d.choose(review: d.steps[1])
+        #expect(d.choices(for: d.steps[1]).map(\.text)
+            == ["Next step", "Go to: Build", "Go to: Ship", "Send back to Build", "Ask the owner", "Exit the repeat group", "End of route"])
+        #expect(d.choices(for: d.steps[0]).map(\.text) == ["Next step", "Go to: Review", "Go to: Ship", "Ask the owner", "End of route"])
+        d.route("Changes requested", of: d.steps[1], to: "return", step: "s1")
+        #expect(d.label(d.steps[1].routes[1], of: d.steps[1]) == "Send back to Build" && d.stepsReady)
+        #expect(d.body.tasks[1].routes == [.init(outcome: "Pass", destination: "exit_group", destination_task: nil),
+                                           .init(outcome: "Changes requested", destination: "return", destination_task: "s1")])
+        // Another choice takes the step away again.
+        d.route("Changes requested", of: d.steps[1], to: "ask_owner")
+        #expect(d.body.tasks[1].routes?[1] == .init(outcome: "Changes requested", destination: "ask_owner", destination_task: nil))
+    }
+
+    /// Row 469: a route that the group no longer allows waits for a new choice; it does not turn into "Next step".
+    @Test func aRouteThatLostItsPlaceBlocksNext() {
+        func loop() -> WorkflowCreateDraft {
+            let d = draft()
+            d.addStep()
+            d.steps[2].title = "Ship"
+            d.group = .init()
+            for id in ["s1", "s2", "s3"] { d.toggleMember(id) }
+            d.choose(review: d.steps[1])
+            d.route("Changes requested", of: d.steps[1], to: "return", step: "s1")
+            #expect(d.stepsReady)
+            return d
+        }
+        func labels(_ d: WorkflowCreateDraft) -> [String] { d.steps[1].routes.map { d.label($0, of: d.steps[1]) } }
+        let lost = "Choose where this goes…"
+
+        let target = loop()
+        target.toggleMember("s1")
+        #expect(labels(target) == ["Exit the repeat group", lost] && !target.stepsReady)
+        #expect(target.steps[1].routes[1].destination == "return")
+        target.route("Changes requested", of: target.steps[1], to: "return", step: "s3")
+        #expect(labels(target) == ["Exit the repeat group", "Send back to Ship"] && target.stepsReady)
+
+        let review = loop()
+        review.choose(review: review.steps[2])
+        #expect(labels(review) == [lost, lost] && !review.groupNeedsReview && !review.stepsReady)
+
+        let group = loop()
+        group.group = nil
+        #expect(labels(group) == [lost, lost] && !group.stepsReady)
+
+        let gone = loop()
+        gone.route("Changes requested", of: gone.steps[1], to: "step", step: "s3")
+        #expect(gone.stepsReady)
+        gone.remove(gone.steps[2])
+        #expect(labels(gone) == ["Exit the repeat group", lost] && !gone.stepsReady)
+    }
+
     @Test func aStepSaysWhyItCannotWaitForAnother() {
         let d = draft()
         #expect(d.hasDependents(d.steps[0]) && d.reason(d.steps[0], "s2") == "Would create a cycle")
@@ -87,8 +149,8 @@ import Testing
         #expect(d.steps[1].outcomes == ["Pass", "Changes requested"])
         for n in 1...9 { d.add(outcome: "Own \(n)", to: d.steps[1]) }
         #expect(d.steps[1].outcomes.count == 8 && d.steps[1].routes.count == 8)
-        #expect(d.label(d.steps[1].routes[1]) == "A step…: Build" && d.label(d.steps[1].routes[2]) == "Next step")
-        #expect(d.label(.init(outcome: "x", destination: "step", step: "gone")) == "A step…: ?")
+        d.route("Changes requested", of: d.steps[1], to: "step", step: "s1")
+        #expect(d.label(d.steps[1].routes[1], of: d.steps[1]) == "A step…: Build" && d.label(d.steps[1].routes[2], of: d.steps[1]) == "Next step")
     }
 
     @Test func aPageGoesOnOnlyWhenItIsFilledIn() {
