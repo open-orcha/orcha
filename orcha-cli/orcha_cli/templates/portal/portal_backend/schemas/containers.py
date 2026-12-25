@@ -352,3 +352,32 @@ class SweepExpiredResponse(BaseModel):
     request_ids: list[str]
     reminded_count: int
     reminded_request_ids: list[str]
+
+
+class ContainerSnapshotResponse(BaseModel):
+    """GET /api/containers/{cid}: the portal's poll snapshot.
+
+    Documentation only (the route returns a plain dict and is not validated against
+    this model). Row objects stay untyped here; the counts are the contract the
+    phone apps page and filter against.
+    """
+
+    container: Dict[str, Any]
+    agents: list[Dict[str, Any]]
+    tasks: list[Dict[str, Any]] = Field(
+        description="Up to task_limit (max 1000) task rows, root included, ordered "
+        "needs_verification, in_progress, then the rest; then priority, created_at. "
+        "Page past the cap with GET /api/containers/{cid}/tasks?offset=N."
+    )
+    requests: list[Dict[str, Any]]
+    task_total: int = Field(description="All tasks in the project, root included.")
+    request_total: int
+    task_open_total: int = Field(
+        description="Tasks not completed or cancelled, root excluded."
+    )
+    request_open_total: int
+    task_status_counts: Dict[str, int] = Field(
+        description="status -> count over every task in the project, root excluded, "
+        "not limited by task_limit. Only statuses with at least one task appear; a "
+        "missing status means 0. The sum is task_total minus the root task."
+    )
