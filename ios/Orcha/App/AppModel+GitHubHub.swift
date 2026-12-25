@@ -134,7 +134,7 @@ extension AppModel {
             githubPullsFilter.page = info.page
             githubPullsPhase = response.available
                 ? .loaded(repo: response.repo ?? repo, pulls: merged, page: info)
-                : .unavailable(reason: response.reason, detail: response.detail)
+                : .unavailable(reason: response.reason, detail: response.detail, repo: response.repo)
             fillGithubChecks(for: response.pulls, containerId: sel.id, generation: gen)
         } catch let error as OrchaApiError where error.status == 404 {
             // Restore the page the user was already looking at rather than
