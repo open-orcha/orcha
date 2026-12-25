@@ -3,6 +3,20 @@
 from portal_backend import sql, task_waits
 
 
+# Outer sort key of every task list: work waiting on a person, running work, every other
+# OPEN task, then finished tasks. The snapshot stops at 1000 rows, so old finished tasks
+# must never take the place of an open one.
+TASK_STATUS_BUCKET_SQL = (
+    "CASE t.status WHEN 'needs_verification' THEN 0 WHEN 'in_progress' THEN 1 "
+    "WHEN 'completed' THEN 3 WHEN 'cancelled' THEN 3 ELSE 2 END"
+)
+
+# The ONE default order. GET /api/containers/{cid} sends the first rows and clients page
+# on from GET /api/containers/{cid}/tasks?offset=N, so both must use exactly this clause:
+# with two orders a client would skip or repeat tasks at the seam. `t.id` makes it total.
+TASK_DEFAULT_ORDER_SQL = f"ORDER BY {TASK_STATUS_BUCKET_SQL}, t.priority, t.created_at, t.id"
+
+
 def plan_author_sql(message: str) -> str:
     """A task's assignees own its plan; other participants' briefs are context.
 

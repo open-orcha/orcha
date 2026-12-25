@@ -10,7 +10,11 @@ from portal_backend.guards import require_container, valid_uuid
 from portal_backend.identity_routes import require_member_read
 from portal_backend.list_sorting import sort_clause, validate_sort
 from portal_backend import task_waits
-from portal_backend.task_list_query import _task_list_sql
+from portal_backend.task_list_query import (
+    TASK_DEFAULT_ORDER_SQL,
+    TASK_STATUS_BUCKET_SQL,
+    _task_list_sql,
+)
 
 
 @app.get("/api/containers/{cid}/tasks")
@@ -26,7 +30,9 @@ def list_container_tasks(
     sort_dir: Optional[str] = Query(default=None, alias="dir"),
 ):
     """ISS-68: paginated TRIMMED task rows for lazy list loading. Default order per Kedar's
-    spec: waiting (needs_verification) → in_progress → the rest, then priority, created_at.
+    spec: waiting (needs_verification) → in_progress → other open tasks → finished (completed /
+    cancelled), then priority, created_at, id. The snapshot uses the same order, so a client can
+    page on from the snapshot's last row with `offset`.
     `agent` (uuid) scopes to that agent's assigned tasks (agent-detail current-tasks list).
     Returns {tasks, total, has_more} — `total` lets the UI gate the 'load more' affordance.
 
@@ -39,8 +45,7 @@ def list_container_tasks(
 
     ISS-331: optional `sort=priority|time` + `dir=asc|desc`. `sort=time` re-orders the SORTABLE key
     within the (unchanged) status bucket; `sort=priority` keeps #326's bucket-free strict-priority
-    queue ordering and additionally honors `dir`. All optional and back-compatible: omit them and the
-    legacy bucket ordering is unchanged, byte-identical."""
+    queue ordering and additionally honors `dir`. All optional: omit them for the default order."""
     if not valid_uuid(cid):
         raise HTTPException(400, "container_id is not a valid UUID")
     if agent is not None and not valid_uuid(agent):
@@ -68,10 +73,6 @@ def list_container_tasks(
             )
         cur.execute(f"SELECT count(*) AS n FROM tasks t WHERE {where}", tuple(params))
         total = cur.fetchone()["n"]
-        default_order = (
-            "ORDER BY CASE t.status WHEN 'needs_verification' THEN 0 "
-            "WHEN 'in_progress' THEN 1 ELSE 2 END, t.priority, t.created_at"
-        )
         if sort == "priority":
             direction = "DESC" if sort_dir == "desc" else "ASC"
             order = f"ORDER BY t.priority {direction}, t.created_at"
@@ -79,11 +80,11 @@ def list_container_tasks(
             order = sort_clause(
                 sort,
                 sort_dir,
-                bucket="CASE t.status WHEN 'needs_verification' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END",
+                bucket=TASK_STATUS_BUCKET_SQL,
                 time_col="t.created_at",
                 prio_col="t.priority",
                 id_col="t.id",
-                default=default_order,
+                default=TASK_DEFAULT_ORDER_SQL,
             )
         cur.execute(_task_list_sql(where, order), (*params, limit, offset))
         tasks = task_waits.add(cur.fetchall())
