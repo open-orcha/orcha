@@ -11,6 +11,7 @@ import io.openorcha.mobile.domain.TaskPaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -28,7 +29,8 @@ data class TaskPagesState(
 
 /**
  * Holds the pages the Tasks tab reads past the snapshot's 1000 rows. The pages stay until
- * the project changes ([bind]) or the person pulls to refresh ([reset]).
+ * the project changes ([bind]) or the person pulls to refresh ([reset]). The view model owns
+ * one ([OrchaViewModelAccess.taskPages]), so the pages stay while a task or another screen is open.
  */
 class TaskPagesController(
     private val scope: CoroutineScope,
@@ -53,24 +55,49 @@ class TaskPagesController(
         _state.value = TaskPagesState(containerId = _state.value.containerId)
     }
 
-    /** Reads the next page at [offset] (the count of loaded tasks). One read at a time. */
-    fun loadMore(container: StoredContainer, offset: Int) {
+    /**
+     * Reads the next page after the loaded rows ([snapshot] first, then the kept pages). One read at a time.
+     *
+     * A task can move from the snapshot rows into a page already read (it left in progress, and the server
+     * sorts it later). The 30-second poll reads only the snapshot rows, so that task is in neither list, and
+     * the next page would read the same rows again. So when a page brings no new task, the kept pages go and
+     * the read starts again right after the snapshot rows.
+     */
+    fun loadMore(container: StoredContainer, snapshot: List<TaskDto>) {
         bind(container.id)
         if (_state.value.loading) return
         _state.update { it.copy(loading = true, failed = false) }
         job = scope.launch {
-            val page = try {
-                fetch(container, offset)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+            var kept = _state.value.extra
+            var page = read(container, TaskPaging.merge(snapshot, kept).size)
+            if (page != null && kept.isNotEmpty() && !bringsNewTask(page.tasks, snapshot, kept)) {
+                kept = emptyList()
+                page = read(container, snapshot.size)
             }
             _state.update {
                 if (page == null) it.copy(loading = false, failed = true)
-                else it.copy(extra = TaskPaging.addPage(it.extra, page.tasks), loading = false)
+                else it.copy(extra = TaskPaging.addPage(kept, page.tasks), loading = false)
             }
         }
+    }
+
+    private fun bringsNewTask(page: List<TaskDto>, snapshot: List<TaskDto>, kept: List<TaskDto>): Boolean {
+        val known = HashSet<String>(snapshot.size + kept.size).apply {
+            snapshot.forEach { add(it.id) }
+            kept.forEach { add(it.id) }
+        }
+        return page.any { it.id !in known }
+    }
+
+    /** One page, or null when the read fails. A read that runs out of time is a failure too (the row shows Retry). */
+    private suspend fun read(container: StoredContainer, offset: Int): ContainerTaskPage? = try {
+        fetch(container, offset)
+    } catch (_: TimeoutCancellationException) {
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 }
 

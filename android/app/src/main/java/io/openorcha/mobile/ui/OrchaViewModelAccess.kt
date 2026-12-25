@@ -56,6 +56,8 @@ internal interface OrchaViewModelAccess {
     val deviceAuthSession: DeviceAuthSession
     val _uiState: MutableStateFlow<OrchaUiState>
     val scope: CoroutineScope
+    /** Tasks read past the snapshot cap ("Load more (N more)"); null where a screen keeps its own. */
+    val taskPages: TaskPagesController? get() = null
 
     fun showWorkspace()
     fun refreshSelected()

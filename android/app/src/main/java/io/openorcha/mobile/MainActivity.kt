@@ -213,6 +213,7 @@ class MainActivity : ComponentActivity() {
                             onConfirmPerson = viewModel::confirmPerson,
                             workflows = viewModel.workflows,
                             quality = viewModel.quality,
+                            taskPages = viewModel.taskPages,
                             onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
                         )
                     }

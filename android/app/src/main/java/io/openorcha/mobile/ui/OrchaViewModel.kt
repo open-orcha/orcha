@@ -59,6 +59,9 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
     /** Workflows tab state (design #373): list, open detail and unresolved operation outlive tab switches. */
     val workflows by lazy { WorkflowsController(viewModelScope, api, application) }
 
+    /** Tasks read past the snapshot's 1000 rows: kept while a task or another screen is open, cleared by pull to refresh. */
+    override val taskPages by lazy { TaskPagesController(viewModelScope) }
+
     /** Quality read state: per project, in memory while the app is open. A screen on view starts each load. */
     val quality by lazy {
         QualityController(io.openorcha.mobile.data.QaApiReads(api) { _uiState.value.selectedContainer?.baseUrl.orEmpty() })
