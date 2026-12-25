@@ -21,6 +21,16 @@ import Testing
         #expect(size(value, .accessibility5).height > size(plain, .accessibility5).height + 30)
     }
 
+    @Test func theProjectNameInTheBarStaysBetweenTheButtons() {
+        #expect(SwitcherRoom.showsIcon(.large) && SwitcherRoom.showsIcon(.xxLarge))
+        #expect(!SwitcherRoom.showsIcon(.xxxLarge) && !SwitcherRoom.showsIcon(.accessibility5))
+        #expect(SwitcherRoom.nameWidth(.large, end: 172) == 120)
+        #expect(SwitcherRoom.nameWidth(.xxxLarge, end: nil) == 120)
+        #expect(SwitcherRoom.nameWidth(.xxxLarge, end: 172) == 60)
+        #expect(SwitcherRoom.nameWidth(.accessibility5, end: 300) == 120)
+        #expect(SwitcherRoom.nameWidth(.accessibility5, end: 90) == 48)
+    }
+
     @Test func aChevronStaysNextToTheText() {
         let plain = row { EmptyView() }, chevron = row { Image(systemName: "chevron.right").font(.system(size: 12)) }
         for type in [DynamicTypeSize.large, .accessibility1, .accessibility5] {

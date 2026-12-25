@@ -200,15 +200,6 @@ struct WorkspaceScreen: View {
                     Button("All projects", systemImage: "chevron.backward") { model.closeWorkspace() }
                         .labelStyle(.iconOnly)
                 }
-                ToolbarItem(placement: .principal) {
-                    ProjectSwitcherMenu(dotColor: titleDotColor, dotState: titleDotState)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // The execution chip opens the project-wide wake switch.
-                    ExecutionChip(running: isRunning) {
-                        model.showContainerControls = true
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Metrics & usage", systemImage: "chart.bar") { showMetrics = true }
@@ -224,6 +215,7 @@ struct WorkspaceScreen: View {
                     }
                 }
             }
+            .modifier(SwitcherBar(dotColor: titleDotColor, dotState: titleDotState, running: isRunning))
             .navigationDestination(for: WorkspaceRoute.self) { WorkspaceRouteView(route: $0) }
     }
 
@@ -253,14 +245,55 @@ struct WorkspaceScreen: View {
 }
 
 
+/// The room for the project name between the back button and the buttons at the end of the bar.
+enum SwitcherRoom {
+    static let usual: CGFloat = 120
+
+    /// From xxxLarge the bar has no room for the icon: it went under the back button.
+    static func showsIcon(_ size: DynamicTypeSize) -> Bool { size < .xxxLarge }
+
+    /// `end` = where the first button at the end of the bar starts. The back button ends at 60; the
+    /// chevron and the gaps around the name take 52.
+    static func nameWidth(_ size: DynamicTypeSize, end: CGFloat?) -> CGFloat {
+        guard !showsIcon(size), let end, end > 0 else { return usual }
+        return min(usual, max(48, end - 60 - 52))
+    }
+}
+
+/// The project switcher and the execution chip. A bar gives its own, smaller text size to its content,
+/// so the size of the screen is read here, outside the bar.
+private struct SwitcherBar: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var end: CGFloat?
+    let dotColor: Color
+    let dotState: String
+    let running: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .principal) {
+                ProjectSwitcherMenu(dotColor: dotColor, dotState: dotState, showsIcon: SwitcherRoom.showsIcon(typeSize),
+                                    nameWidth: SwitcherRoom.nameWidth(typeSize, end: end))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                // The execution chip opens the project-wide wake switch.
+                ExecutionChip(running: running) { model.showContainerControls = true }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { end = $0 }
+            }
+        }
+    }
+}
+
 /// Principal-slot project switcher: presence dot + project name + chevron; the
 /// menu lists every paired project (the web sidebar's project picker).
 private struct ProjectSwitcherMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
-    @Environment(\.dynamicTypeSize) private var typeSize
     let dotColor: Color
     let dotState: String
+    let showsIcon: Bool
+    let nameWidth: CGFloat
 
     private var name: String { model.selectedContainer?.displayName ?? "Embodent" }
 
@@ -282,8 +315,7 @@ private struct ProjectSwitcherMenu: View {
             HStack(spacing: 6) {
                 // The status dot rides on the icon's corner so the switcher stays compact
                 // next to a crowded toolbar (Tasks adds filter + new).
-                // The largest text sizes have no room for it: it went under the back button.
-                if typeSize < .xxxLarge {
+                if showsIcon {
                     ProjectIconView(icon: model.projectIcon(for: model.selectedContainer?.id), size: 20, tile: false)
                         .overlay(alignment: .bottomTrailing) {
                             Circle()
@@ -300,7 +332,7 @@ private struct ProjectSwitcherMenu: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .truncationMode(.tail)
-                    .frame(maxWidth: 120, alignment: .leading)
+                    .frame(maxWidth: nameWidth, alignment: .leading)
                     .layoutPriority(1)
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))
