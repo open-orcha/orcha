@@ -275,9 +275,11 @@ class MainActivity : ComponentActivity() {
                         },
                         onRefreshMembership = {
                             state.selectedTask?.id?.let { tid ->
+                                // One read per pull: the forced check reads the member's workflow too; only a
+                                // task in a loaded workflow (no check started) needs the workflow refresh.
                                 listOfNotNull(
-                                    viewModel.workflows.resolveMembership(tid, force = true),
-                                    viewModel.workflows.membershipOf(tid)?.let { w -> viewModel.workflows.refreshMembershipWorkflow(w.id, tid) },
+                                    viewModel.workflows.resolveMembership(tid, force = true)
+                                        ?: viewModel.workflows.membershipOf(tid)?.let { w -> viewModel.workflows.refreshMembershipWorkflow(w.id, tid) },
                                 )
                             } ?: emptyList()
                         },
