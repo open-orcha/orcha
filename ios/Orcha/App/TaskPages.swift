@@ -75,12 +75,16 @@ final class TaskPages {
     /// The 30-second poll reads only the snapshot rows, so a kept row is the copy from the moment its page
     /// was read: after the person turns Autonomy on or closes a task past the 1000 rows, the row would keep
     /// the old values. This reads the same number of rows again, right after the snapshot rows, and replaces
-    /// the kept pages. A read that fails keeps the old copy; "Load more" then stays as it was.
+    /// the kept pages. A read that fails there keeps the old copy; "Load more" then stays as it was.
     ///
     /// A new task that sorts in front (a new in-progress task) moves every later row down, so the same number
     /// of rows can end before the last kept task. The read then goes on, page by page, until each kept task
-    /// is back (at most as many more pages as the kept range has). A kept task still not found (it moved far
-    /// or is gone) keeps its old copy, so its open task page does not turn into "Task not found".
+    /// is back (at most as many more pages as the kept range has). A read that fails there ends the reading.
+    /// A kept task still not found (it moved far, is gone, or the read failed) keeps its old copy, so its open
+    /// task page does not turn into "Task not found".
+    ///
+    /// After `bind` or `reset` (another project, or a pull to refresh) the reread writes nothing: they cancel
+    /// the read in flight, so it fails, and its rows are the last project's or the pages the person dropped.
     func reread(_ container: StoredContainer, snapshot: [TaskDto]) async {
         guard containerId == container.id, !extra.isEmpty else { return }
         let gen = generation
@@ -105,15 +109,16 @@ final class TaskPages {
             var pagesLeft = max(1, (want + TaskPaging.serverPage - 1) / TaskPaging.serverPage)
             while more, pagesLeft > 0, !Self.lost(old, inSnapshot: inSnapshot, rows: rows).isEmpty {
                 pagesLeft -= 1
-                guard let page = await self.read(container, offset: offset) else { break }
+                let page = await self.read(container, offset: offset)
                 guard self.generation == gen else { return }
-                if page.tasks.isEmpty { break }
+                guard let page, !page.tasks.isEmpty else { break }
                 rows = TaskPaging.addPage(rows, page.tasks)
                 offset += page.tasks.count
                 more = page.hasMore ?? true
             }
             rows += Self.lost(old, inSnapshot: inSnapshot, rows: rows)
-            guard rows != self.extra else { return }
+            // No write after `bind` or `reset`.
+            guard self.generation == gen, rows != self.extra else { return }
             self.setExtra(rows)
         }
         job = run
