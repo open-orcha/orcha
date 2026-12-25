@@ -17,14 +17,15 @@ extension OrchaApiClient {
         try await get(base, "/api/tasks/\(tid)/goal-chain")
     }
 
-    /// The task-list rows for one status (`manager_review` rides these rows, not the
-    /// shared `TaskDto`). Used to read the AI manager's pre-review for one task.
-    func taskReviewExtras(_ base: String, _ cid: String, status: String) async throws -> [TaskReviewExtrasDto] {
-        let response: TaskReviewExtrasPage = try await get(
-            base,
-            "/api/containers/\(cid)/tasks" + query(["status": status, "limit": "100"])
-        )
-        return response.tasks
+    /// `GET /api/tasks/{tid}/approvals` — who approved the plan and the finished work, and when.
+    func taskApprovals(_ base: String, _ tid: String) async throws -> TaskApprovalHistoryDto {
+        try await get(base, "/api/tasks/\(tid)/approvals")
+    }
+
+    /// The routines made from this task ("Make recurring…"); the ones that are on come first.
+    func routines(_ base: String, _ cid: String, fromTask tid: String) async throws -> [RoutineDto] {
+        let list: RoutineListResponse = try await get(base, "/api/containers/\(cid)/routines" + query(["origin_task_id": tid]))
+        return list.routines
     }
 
     /// `POST /api/containers/{cid}/routines/preview` — read-only schedule validation.
@@ -59,10 +60,6 @@ extension OrchaApiClient {
             "origin_task_id": draft.originTaskId,
         ])
     }
-}
-
-private struct TaskReviewExtrasPage: Decodable {
-    var tasks: [TaskReviewExtrasDto] = []
 }
 
 // MARK: - close implications + deliverables (Task2 slice)

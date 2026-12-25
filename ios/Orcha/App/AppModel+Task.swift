@@ -2,7 +2,7 @@ import Foundation
 
 /// Task-detail parity — the view-owned load/act surface on AppModel (the `AppModel+*`
 /// per-feature extension pattern). Reads return their value to the calling view, which
-/// owns the state (evidence, goal chain, manager pre-review); a failed read is
+/// owns the state (evidence, goal chain, approvals); a failed read is
 /// shown in place, never the app-wide banner. Writes follow the shared human-action
 /// contract: `actionInFlight`, `error`, and a success `toast`.
 extension AppModel {
@@ -22,18 +22,6 @@ extension AppModel {
     func fetchGoalChain(_ taskId: String) async throws -> GoalChainDto? {
         guard let t = taskSliceTarget else { return nil }
         return try await api.goalChain(t.base, taskId)
-    }
-
-    /// The AI manager's pre-review for one task (nil when none / older server).
-    func fetchManagerReview(_ task: TaskDto) async -> ManagerReviewDto? {
-        await fetchReviewExtras(task)?.managerReview
-    }
-
-    /// The manager pre-review plus the review routing ("Reviewer: X · via Atlas's manager").
-    func fetchReviewExtras(_ task: TaskDto) async -> TaskReviewExtrasDto? {
-        guard let t = taskSliceTarget else { return nil }
-        let rows = try? await api.taskReviewExtras(t.base, t.cid, status: task.status)
-        return rows?.first { $0.id == task.id }
     }
 
     func previewTaskRoutine(cron: String, timezone: String) async -> TaskRoutinePreviewDto? {

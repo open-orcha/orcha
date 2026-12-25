@@ -80,15 +80,6 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         let assigned = try decode(AssignResultDto.self, #"{"task_id":"t","agent_id":"a","alias":"forge","status":"ready","assignment_status":"assigned","woke":true,"released_prior":["b"]}"#)
         #expect(assigned.alias == "forge" && assigned.woke == true)
     }
-
-    @Test func managerReviewDecodes() throws {
-        let rows = try decode([TaskReviewExtrasDto].self, """
-        [{"id":"t","manager_review":{"status":"approved","manager_alias":"atlas","reasons":"covers the DoD"}},
-         {"id":"u","manager_review":null}]
-        """)
-        #expect(rows.first?.managerReview?.managerAlias == "atlas")
-        #expect(rows.last?.managerReview == nil)
-    }
 }
 
 @Suite struct TaskParityLogicTests {
