@@ -7,6 +7,7 @@ import SwiftUI
 struct AgentReportsToRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let agentId: String
     var alias: String = "This agent"
     /// Retired agents' lines can't change (server 409) — no edit affordance.
@@ -30,19 +31,26 @@ struct AgentReportsToRow: View {
                 // Not LSection: its header joins its children into one heading, which
                 // would hide the button from VoiceOver.
                 VStack(alignment: .leading, spacing: LSpace.s) {
-                    HStack(spacing: 6) {
-                        Text("Reports to")
-                            .ltype(.meta)
-                            .fontWeight(.medium)
-                            .foregroundStyle(p.text2)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: LSpace.s)
-                        if canEdit { changeButton }
+                    // At accessibility text sizes the button goes on its own line under the
+                    // header, so neither wraps beside the other.
+                    Group {
+                        if typeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 0) {
+                                header
+                                if canEdit { changeButton }
+                            }
+                        } else {
+                            HStack(spacing: 6) {
+                                header
+                                Spacer(minLength: LSpace.s)
+                                if canEdit { changeButton }
+                            }
+                        }
                     }
                     .padding(.horizontal, 4)
                     LCard(padding: 0) {
                         if line.chain.isEmpty {
-                            card(title: "Nobody", sub: "Top of the org chart — no manager set", chevron: false)
+                            nobodyRow
                                 .accessibilityElement(children: .combine)
                         } else {
                             VStack(spacing: 0) {
@@ -69,6 +77,14 @@ struct AgentReportsToRow: View {
         }
     }
 
+    private var header: some View {
+        Text("Reports to")
+            .ltype(.meta)
+            .fontWeight(.medium)
+            .foregroundStyle(p.text2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var changeButton: some View {
         Button {
             editing = true
@@ -83,32 +99,18 @@ struct AgentReportsToRow: View {
         .accessibilityHint("Pick who \(alias) reports to")
     }
 
-    private func card(title: String, sub: String?, chevron: Bool) -> some View {
-        HStack(spacing: LSpace.s) {
-            Image(systemName: "person.2.wave.2")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(p.text2)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .ltype(.bodyEmph)
-                    .foregroundStyle(p.text)
-                if let sub {
-                    Text(sub)
-                        .ltype(.meta)
-                        .foregroundStyle(p.muted)
-                        .lineLimit(2)
-                }
-            }
-            Spacer(minLength: 0)
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(p.faint)
-                    .accessibilityHidden(true)
-            }
+    /// Android's "Nobody" row: no icon, and the fixed sentence shows in full at every size.
+    private var nobodyRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Nobody")
+                .ltype(.bodyEmph)
+                .foregroundStyle(p.text)
+            Text("Top of the org chart — no manager set")
+                .ltype(.meta)
+                .foregroundStyle(p.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: 32)
+        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         .padding(LSpace.m)
     }
 

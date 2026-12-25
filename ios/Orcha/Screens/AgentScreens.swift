@@ -66,7 +66,6 @@ struct AgentDetailScreen: View {
                 attentionBanners(agent)
                 // Time words redraw every 30 seconds (see ClockTicking).
                 ClockTicking { header(agent) }
-                AgentReportsToRow(agentId: agent.id, alias: agent.alias, retired: dead)
                 if agent.kind == "ai" && !dead {
                     NavigationLink(value: WorkspaceRoute.converse(agent.id)) {
                         Label("Converse", systemImage: "bubble.left.and.text.bubble.right")
@@ -81,6 +80,8 @@ struct AgentDetailScreen: View {
                     AgentBudgetSection(agentId: agent.id, alias: agent.alias)
                     historyLink(agent)
                 }
+                // Android order: Budget (and History), then Reports to, then Persona.
+                AgentReportsToRow(agentId: agent.id, alias: agent.alias, retired: dead)
                 persona(agent)
                 ClockTicking { memory() }
                 requestsSummary()
