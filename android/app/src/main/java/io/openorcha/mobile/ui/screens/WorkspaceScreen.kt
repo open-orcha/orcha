@@ -81,6 +81,8 @@ fun WorkspaceScreen(
     workflows: io.openorcha.mobile.ui.WorkflowsController? = null,
     /** Quality read state for the Home card; null in previews and tests that do not show it. */
     quality: io.openorcha.mobile.ui.QualityController? = null,
+    /** Tasks read past the snapshot cap; the view model owns it, so the pages outlive a task opened from the list. */
+    taskPages: io.openorcha.mobile.ui.TaskPagesController? = null,
     onOpenQuality: (QualityHomeOpen) -> Unit = {},
 ) {
     val snapshot = state.snapshot
@@ -108,7 +110,8 @@ fun WorkspaceScreen(
     var controlsSheetOpen by remember { mutableStateOf(false) }
     var metricsOpen by remember { mutableStateOf(false) }
     // Tasks read past the snapshot cap ("Load more (N more)"): kept across polls and tabs, cleared by pull to refresh.
-    val taskPages = io.openorcha.mobile.ui.rememberTaskPages()
+    val ownPages = io.openorcha.mobile.ui.rememberTaskPages()
+    val pages = taskPages ?: ownPages
 
     val dotState = workspaceDotState(snapshot != null, state.loading, containerPaused)
     val running = !containerPaused && wakesEnabled
@@ -202,7 +205,7 @@ fun WorkspaceScreen(
                 val refreshAll = {
                     onRefresh()
                     // Pull to refresh drops the task pages read past the snapshot cap (back to the first 1000 rows).
-                    taskPages.reset()
+                    pages.reset()
                     // Pull to refresh on Home also re-loads the Quality card (it is not part of the main poll).
                     val qualityCid = state.selectedContainer?.id
                     if (state.selectedTab == WorkspaceTab.Home && quality != null && qualityCid != null) {
@@ -246,7 +249,7 @@ fun WorkspaceScreen(
                         onTaskChanged = onRefresh,
                         onPlanSheet = { approvalError = null; planSheetTask = it },
                         onVerifySheet = { approvalError = null; verifySheetTask = it },
-                        taskPages = taskPages,
+                        taskPages = pages,
                     )
                     WorkspaceTab.Requests -> RequestsTab(snapshot.requests, snapshot.agents, humanId, onOpenRequest)
                     WorkspaceTab.Agents -> AgentsTab(snapshot.agents, onOpenAgent, baseUrl = selected?.baseUrl, containerId = selected?.id)

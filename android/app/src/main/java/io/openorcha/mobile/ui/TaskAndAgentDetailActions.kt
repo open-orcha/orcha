@@ -38,7 +38,12 @@ import kotlinx.serialization.json.jsonPrimitive
 /** Owns task threads, agent detail loading, and close implications. */
 internal interface TaskAndAgentDetailActions : OrchaViewModelAccess {
 override fun openTask(taskId: String) {
-    val task = _uiState.value.snapshot?.tasks?.firstOrNull { it.id == taskId } ?: return
+    val now = _uiState.value
+    // A task past the snapshot's 1000 rows is in the pages the Tasks tab read with "Load more".
+    val task = now.snapshot?.tasks?.firstOrNull { it.id == taskId }
+        ?: taskPages?.state?.value?.takeIf { it.containerId == now.selectedContainer?.id }
+            ?.extra?.firstOrNull { it.id == taskId }
+        ?: return
     cancelRunStream()
     _uiState.update {
         it.copy(

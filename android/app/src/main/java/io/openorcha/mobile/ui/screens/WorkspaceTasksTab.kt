@@ -321,7 +321,7 @@ internal fun TasksTab(
                 ServerLoadMoreRow(remaining, pageState.loading, pageState.failed) {
                     // Show the whole new page at once, not 30 of it.
                     shown = maxOf(shown, orderedCount + TaskPaging.SERVER_PAGE)
-                    pages.loadMore(pagedContainer, allTasks.size)
+                    pages.loadMore(pagedContainer, tasks)
                 }
             }
         }
