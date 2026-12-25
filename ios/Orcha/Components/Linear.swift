@@ -361,11 +361,12 @@ struct LEmptyState: View {
     @Environment(\.palette) private var p
     let icon: String
     let title: String
-    let message: String
+    /// nil: the title alone (a chat a person cannot write to says only "No conversation yet").
+    let message: String?
     var actionTitle: String?
     var action: (() -> Void)?
 
-    init(icon: String, title: String, message: String, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+    init(icon: String, title: String, message: String?, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.icon = icon
         self.title = title
         self.message = message
@@ -388,11 +389,13 @@ struct LEmptyState: View {
                     .foregroundStyle(p.text)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(message)
-                    .ltype(.meta)
-                    .foregroundStyle(p.muted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let message {
+                    Text(message)
+                        .ltype(.meta)
+                        .foregroundStyle(p.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let actionTitle, let action {
                 LButton(actionTitle, kind: .secondary, size: .small, action: action)

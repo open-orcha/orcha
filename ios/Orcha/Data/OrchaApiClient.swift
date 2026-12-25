@@ -151,11 +151,13 @@ struct OrchaApiClient {
     /// Issue 3: incremental SSE reader for a RUNNING run's log. Yields one event per parsed
     /// `data:` frame; heartbeat comment lines (`:`) and blanks are skipped. The stream ends on
     /// the terminal `done` frame, an error, or cancellation (which cancels the URLSession task).
-    func runStream(_ base: String, _ aid: String, _ runId: String) -> AsyncThrowingStream<RunStreamEvent, Error> {
+    /// `afterSeq`: the lines up to it are not sent again (a stream opened again goes on).
+    func runStream(_ base: String, _ aid: String, _ runId: String, afterSeq: Int = 0) -> AsyncThrowingStream<RunStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let work = Task {
                 do {
-                    var request = try makeRequest(base, "/api/agents/\(aid)/runs/\(runId)/stream")
+                    let path = "/api/agents/\(aid)/runs/\(runId)/stream" + (afterSeq > 0 ? "?after_seq=\(afterSeq)" : "")
+                    var request = try makeRequest(base, path)
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     let (bytes, response) = try await streamSession.bytes(for: request)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }

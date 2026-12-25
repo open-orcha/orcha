@@ -699,15 +699,35 @@ struct ConversationScreen: View {
                 await model.loadConversation(agentId)
                 hasLoaded = true
             }
-            .task(id: streamActive) {
-                guard streamActive else { return }
-                await stream.follow(model: model, agentId: agentId)
+            // Starts again when the chat starts (Android keys on the chat id too); the run on
+            // screen stays across that.
+            .task(id: StreamKey(active: streamActive, conversationId: model.conversation?.id)) {
+                guard streamActive else { stream.reset(); return }
+                await stream.follow(
+                    model: model,
+                    agentId: agentId,
+                    replyDue: { replyDue },
+                    conversationId: { model.conversation?.id }
+                )
             }
+            // No reply is due: the text of a run is no reply (Android ChatLiveReplyState).
+            .onChange(of: replyDue) { if !replyDue { stream.text = "" } }
+    }
+
+    private struct StreamKey: Equatable {
+        let active: Bool
+        let conversationId: String?
     }
 
     /// A reply is in flight (just sent) or the agent is working: stream its run.
     private var streamActive: Bool {
         model.sendFlow.showsAwaitingReply || working
+    }
+
+    /// A reply is owed: one was just sent, or the newest message is the person's (row 316,
+    /// Android ConversationScreen.kt). Only then is a run's text shown as the reply.
+    private var replyDue: Bool {
+        model.sendFlow.showsAwaitingReply || (model.turns.last.map(isMine) ?? false)
     }
 
     // MARK: working strip (top inset)
@@ -746,7 +766,9 @@ struct ConversationScreen: View {
                         .frame(maxWidth: .infinity)
                     }
                     if model.turns.isEmpty {
-                        if hasLoaded {
+                        if hasLoaded, let failure = model.conversationLoadError {
+                            loadFailed(failure)
+                        } else if hasLoaded {
                             emptyConversation
                         } else {
                             ProgressView()
@@ -761,19 +783,28 @@ struct ConversationScreen: View {
                             .transition(insertion)
                     }
                     // One status row at a time: awaiting-reply (just sent) is the most
-                    // specific, then the overdue note, then the ambient "working" pulse.
+                    // specific, then the overdue note, then the ambient "working" pulse. A live
+                    // run on screen takes the place of the awaiting and working rows (row 316).
                     if model.sendFlow.showsAwaitingReply {
-                        LiveWorkingRow(alias: agent?.alias ?? "Agent", text: stream.headline ?? awaitingReplyCopy)
-                            .transition(insertion)
-                        ChatLiveSteps(rows: stream.rows)
+                        if !stream.showing {
+                            LiveWorkingRow(alias: agent?.alias ?? "Agent", text: awaitingReplyCopy)
+                                .transition(insertion)
+                        }
                     } else if model.sendFlow.showsOverdueNote {
                         Text("No reply yet — \(alias) may still be starting up. Pull down to refresh.")
                             .ltype(.meta)
                             .foregroundStyle(p.muted)
-                    } else if working {
-                        LiveWorkingRow(alias: agent?.alias ?? "Agent", text: stream.headline ?? "Working…")
+                    }
+                    if stream.showing {
+                        ChatLiveReplyBlock(stream: stream, alias: agent?.alias ?? "agent", replyDue: replyDue) { reply in
+                            ChatMarkdownView(text: reply, tasks: model.wsTasks, onTapTask: { linkedTaskId = $0 }, portalBase: model.portalBase, onTapPortal: openPortal)
+                                .ltype(.body)
+                                .foregroundStyle(p.text)
+                        }
+                        .transition(insertion)
+                    } else if working, !model.sendFlow.showsAwaitingReply, !model.sendFlow.showsOverdueNote {
+                        LiveWorkingRow(alias: agent?.alias ?? "Agent", text: "Working…")
                             .transition(insertion)
-                        ChatLiveSteps(rows: stream.rows)
                     }
                     if let error = model.error {
                         Banner(kind: .danger, text: error)
@@ -809,9 +840,12 @@ struct ConversationScreen: View {
                     hasUnseen = true
                 }
             }
-            .onChange(of: model.sendFlow.phase) { scrollToBottom(proxy) }
-            // Streamed steps grow the live row without a new turn: stay pinned if at bottom.
+            // Row 422 (Android ConversationScroll.kt): idle is the end of a send. The reply that
+            // ended it follows the rule above, so a reader further up gets "New messages".
+            .onChange(of: model.sendFlow.phase) { if Self.followsPhase(model.sendFlow.phase) { scrollToBottom(proxy) } }
+            // Streamed steps and reply text grow the live block without a new turn: stay pinned if at bottom.
             .onChange(of: stream.rows) { if atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: stream.text) { if atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 scrollToBottom(proxy)
             }
@@ -836,12 +870,39 @@ struct ConversationScreen: View {
         }
     }
 
+    /// A send step scrolls to the end, but not its end (idle): the reply that ended it scrolls
+    /// only for a reader at the end, else the "New messages" pill shows (row 422).
+    static func followsPhase(_ phase: ChatSendFlow.Phase) -> Bool { phase != .idle }
+
+    /// The line under "No conversation yet": only for a person who can write.
+    static func emptyMessage(alias: String, canWrite: Bool) -> String? {
+        canWrite ? "Send a message to wake \(alias)." : nil
+    }
+
+    /// Row 423: the chat did not load. Its error and "Try again", not "No conversation yet".
+    private func loadFailed(_ failure: String) -> some View {
+        LEmptyState(
+            icon: "exclamationmark.triangle",
+            title: "Couldn't load the conversation",
+            message: failure,
+            actionTitle: "Try again"
+        ) {
+            hasLoaded = false
+            Task {
+                await model.loadConversation(agentId)
+                hasLoaded = true
+            }
+        }
+    }
+
     @ViewBuilder
     private var emptyConversation: some View {
         LEmptyState(
             icon: "bubble.left.and.text.bubble.right",
             title: "No conversation yet",
-            message: "Send a message to wake \(alias)."
+            // Row 426 (Android ConversationScreen.kt, PR #520): a person who cannot write sees
+            // only the title.
+            message: ConversationScreen.emptyMessage(alias: alias, canWrite: model.access.canWrite)
         )
         // The hint chips feed the composer — hidden for read-only roles right along
         // with it (collab v1).
@@ -1076,7 +1137,7 @@ struct ConversationScreen: View {
 
     /// "Worked for 47 sec" / "Worked for 3 min" — nil for non-positive or > 2h gaps
     /// (a reply that late isn't an honest "work" span).
-    private static func workedForLabel(_ secs: TimeInterval) -> String? {
+    static func workedForLabel(_ secs: TimeInterval) -> String? {
         guard secs >= 1, secs < 7200 else { return nil }
         let s = Int(secs.rounded())
         if s < 60 { return "Worked for \(s) sec" }
