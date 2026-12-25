@@ -94,6 +94,19 @@ class DeliverablesUxTest {
         assertEquals(10, DeliverablesUx.MAX_PHOTOS)
     }
 
+    @Test fun everyExifOrientationTurnsUpright() {
+        // mirror first, then turn clockwise (Glide's rotate-then-mirror, written the other way round)
+        assertEquals(false to 0, DeliverablesUx.exifUpright(1))
+        assertEquals(true to 0, DeliverablesUx.exifUpright(2))
+        assertEquals(false to 180, DeliverablesUx.exifUpright(3))
+        assertEquals(true to 180, DeliverablesUx.exifUpright(4))
+        assertEquals(true to 270, DeliverablesUx.exifUpright(5))
+        assertEquals(false to 90, DeliverablesUx.exifUpright(6))
+        assertEquals(true to 90, DeliverablesUx.exifUpright(7))
+        assertEquals(false to 270, DeliverablesUx.exifUpright(8))
+        assertEquals(false to 0, DeliverablesUx.exifUpright(0)) // no tag
+    }
+
     @Test
     fun reassignRulesMatchIos() {
         assertTrue(TaskInsightsUx.canReassign(false, "in_progress"))
