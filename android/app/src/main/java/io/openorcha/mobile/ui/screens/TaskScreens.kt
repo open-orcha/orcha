@@ -73,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -624,8 +625,8 @@ private fun TaskDetailHeader(task: TaskDto, projectName: String?, agents: List<A
 }
 
 /**
- * One line: status · priority · assignee · age. Never wraps — if it doesn't fit, the
- * age (and its dot) is dropped first, then the assignee name truncates.
+ * status · priority · assignee · age, as on iPhone (`ViewThatFits`, row 449): the full line when it fits,
+ * else the line without the age, else each item on its own line (with the age), so nothing is cut.
  */
 @Composable
 private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
@@ -634,53 +635,69 @@ private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
     val ago = MobileUx.agoLabel(task.completedAt ?: task.startedAt ?: task.createdAt)
     val meta = ltype(LType.Meta)
     val dot: @Composable () -> Unit = { Text("·", style = meta, color = p.faint, modifier = Modifier.semantics { contentDescription = "" }) }
-    // custom layout: measure the age group last and drop it if the row would overflow
     Layout(
         content = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AnimatedContent(
-                        task.shownStatus,
-                        transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith fadeOut() },
-                        label = "status-glyph",
-                    ) { LStatusGlyph(it, size = 15.dp) }
-                    Text(MobileUx.statusCopy(task.shownStatus).capitalizedFirst(), style = meta, color = p.text2, maxLines = 1)
-                }
-                dot()
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LPriorityGlyph(task.priority, size = 13.dp)
-                    Text(priorityLabel(task.priority), style = meta, color = p.text2, maxLines = 1)
-                }
-                dot()
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f, fill = false)) {
-                    if (assignee != null) {
-                        LAvatar(assignee, isAI = isAiAlias(assignee, agents), size = 18.dp)
-                        Text(assignee, style = meta, color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Text("Unassigned", style = meta, color = p.faint, maxLines = 1)
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnimatedContent(
+                    task.shownStatus,
+                    transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith fadeOut() },
+                    label = "status-glyph",
+                ) { LStatusGlyph(it, size = 15.dp) }
+                Text(MobileUx.statusCopy(task.shownStatus).capitalizedFirst(), style = meta, color = p.text2, maxLines = 1)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LPriorityGlyph(task.priority, size = 13.dp)
+                Text(priorityLabel(task.priority), style = meta, color = p.text2, maxLines = 1)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (assignee != null) {
+                    LAvatar(assignee, isAI = isAiAlias(assignee, agents), size = 18.dp)
+                    Text(assignee, style = meta, color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text("Unassigned", style = meta, color = p.faint, maxLines = 1)
                 }
             }
-            if (ago != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                    dot()
-                    Text(ago, style = meta, color = p.faint, maxLines = 1)
-                }
-            }
+            if (ago != null) Text(ago, style = meta, color = p.faint, maxLines = 1)
+            dot(); dot(); dot()
         },
     ) { measurables, constraints ->
+        val items = measurables.dropLast(3)
+        val dots = measurables.takeLast(3)
         val gap = LSpace.s.roundToPx()
-        val loose = constraints.copy(minWidth = 0)
-        val agePlaceable = measurables.getOrNull(1)?.measure(loose.copy(maxWidth = Int.MAX_VALUE.coerceAtMost(constraints.maxWidth)))
-        val mainNatural = measurables[0].maxIntrinsicWidth(constraints.maxHeight.coerceAtMost(10_000))
-        val showAge = agePlaceable != null && mainNatural + gap + agePlaceable.width <= constraints.maxWidth
-        val mainMax = if (showAge) constraints.maxWidth - gap - agePlaceable!!.width else constraints.maxWidth
-        val main = measurables[0].measure(loose.copy(maxWidth = mainMax))
-        val height = maxOf(main.height, if (showAge) agePlaceable!!.height else 0)
-        val width = if (showAge) main.width + gap + agePlaceable!!.width else main.width
-        layout(width, height) {
-            main.placeRelative(0, (height - main.height) / 2)
-            if (showAge) agePlaceable!!.placeRelative(main.width + gap, (height - agePlaceable.height) / 2)
+        val widths = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val dotWidth = dots[0].maxIntrinsicWidth(Constraints.Infinity)
+        fun lineWidth(n: Int) = widths.take(n).sum() + (n - 1) * (dotWidth + 2 * gap)
+        val max = constraints.maxWidth
+        val inLine = when {
+            items.size == 4 && lineWidth(4) <= max -> 4
+            lineWidth(3) <= max -> 3
+            else -> 0
+        }
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        if (inLine > 0) {
+            val placed = items.take(inLine).map { it.measure(loose) }
+            val dotsPlaced = dots.take(inLine - 1).map { it.measure(loose) }
+            val height = (placed + dotsPlaced).maxOf { it.height }
+            val width = placed.sumOf { it.width } + dotsPlaced.sumOf { it.width + 2 * gap }
+            layout(width.coerceAtMost(max), height) {
+                var x = 0
+                placed.forEachIndexed { i, item ->
+                    if (i > 0) {
+                        val d = dotsPlaced[i - 1]
+                        x += gap; d.placeRelative(x, (height - d.height) / 2); x += d.width + gap
+                    }
+                    item.placeRelative(x, (height - item.height) / 2); x += item.width
+                }
+            }
+        } else {
+            // One item a line, like the iPhone's stacked fallback (no dots).
+            val lineGap = 6.dp.roundToPx()
+            val placed = items.map { it.measure(loose) }
+            val height = placed.sumOf { it.height } + lineGap * (placed.size - 1)
+            layout(placed.maxOf { it.width }, height) {
+                var y = 0
+                placed.forEach { item -> item.placeRelative(0, y); y += item.height + lineGap }
+            }
         }
     }
 }
