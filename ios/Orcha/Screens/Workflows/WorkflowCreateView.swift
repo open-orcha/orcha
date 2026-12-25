@@ -212,11 +212,15 @@ private struct WorkflowCreateStepCard: View {
     var body: some View {
         LCard {
             VStack(alignment: .leading, spacing: LSpace.m) {
-                WorkflowFormLine("Draft · Autonomy OFF", .micro, p.muted)
+                WorkflowFormLine(step.kind.hasNoAgent ? "Draft" : "Draft · Autonomy OFF", .micro, p.muted)
+                stepType
                 WorkflowTextField(label: "Step \(number)", text: $step.title, lines: 1...6)
                 WorkflowTextField(label: "Done when", text: $step.doneWhen)
-                WorkflowAgentPicker(label: "Assignee", task: "Step \(number)", agents: agents, keep: "Keep the current assignment", chosen: $step.assignee)
-                WorkflowFormLine("The agent asks you to approve its plan and its finished work before anything counts.", .meta, p.muted)
+                if step.kind == .watch { watch }
+                if !step.kind.hasNoAgent {
+                    WorkflowAgentPicker(label: "Assignee", task: "Step \(number)", agents: agents, keep: step.kind == .qa ? "Your QA agent" : "Keep the current assignment", chosen: $step.assignee)
+                    WorkflowFormLine("The agent asks you to approve its plan and its finished work before anything counts.", .meta, p.muted)
+                }
                 dependsOn
                 WorkflowLinkButton(showsInstructions ? "Hide instructions" : "Instructions…") { showsInstructions.toggle() }
                 if showsInstructions { WorkflowTextField(label: "Instructions", text: $step.instructions) }
@@ -228,6 +232,46 @@ private struct WorkflowCreateStepCard: View {
             }
         }
         .onAppear { if !step.instructions.isEmpty { showsInstructions = true } }
+    }
+
+    /// The web's "Add a step": the kinds, and for QA what it tests.
+    private var stepType: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            WorkflowFieldLabel("Step type")
+            WrapLayout {
+                ForEach(WorkflowStepKind.allCases, id: \.self) { kind in
+                    WorkflowPickChip(text: WorkflowUx.word(kind), on: step.kind == kind) { draft.choose(kind, for: step) }
+                }
+            }
+            WorkflowFormLine(WorkflowUx.about(step.kind), .meta, p.muted)
+            if step.kind == .qa {
+                WorkflowFieldLabel("QA work")
+                WrapLayout {
+                    ForEach(["map", "explore", "draft", "check", "triage"], id: \.self) { work in
+                        WorkflowPickChip(text: WorkflowUx.sentence(work), on: step.qaWork == work) { draft.choose(.qa, for: step, qa: work) }
+                    }
+                }
+                WorkflowFieldLabel("Platform")
+                WrapLayout {
+                    ForEach([nil, "ios", "android", "web"], id: \.self) { platform in
+                        WorkflowPickChip(text: platform.map(QaUx.platformWord) ?? "Any", on: step.platform == platform) { step.platform = platform }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Step \(number), type")
+    }
+
+    @ViewBuilder private var watch: some View {
+        WorkflowTextField(label: "Status command or web address", text: $step.source, lines: 1...6)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        WorkflowFormLine("It answers with JSON like {\"state\": \"waiting\"}. A command runs on the computer that runs Orcha, from the project folder, and only a project owner can start it.", .meta, p.muted)
+        WorkflowTextField(label: "States that finish the step", text: $step.doneStates, lines: 1...4)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        WorkflowFormLine("Separate them with commas. Any other state keeps watching.", .meta, p.muted)
     }
 
     @ViewBuilder private var dependsOn: some View {
@@ -249,12 +293,17 @@ private struct WorkflowCreateStepCard: View {
     @ViewBuilder private var outcomes: some View {
         let suggestions = WorkflowCreateDraft.suggestions
         WorkflowFormLine("Outcomes this step can report", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
-        WrapLayout {
-            ForEach(suggestions + step.outcomes.filter { !suggestions.contains($0) }, id: \.self) { outcome in
-                WorkflowPickChip(text: outcome, on: step.outcomes.contains(outcome), box: true) { draft.toggle(outcome: outcome, of: step) }
+        // The kinds that are not an agent's have fixed outcomes: the server or the answer of the person needs them.
+        if step.kind == .agent {
+            WrapLayout {
+                ForEach(suggestions + step.outcomes.filter { !suggestions.contains($0) }, id: \.self) { outcome in
+                    WorkflowPickChip(text: outcome, on: step.outcomes.contains(outcome), box: true) { draft.toggle(outcome: outcome, of: step) }
+                }
             }
+        } else {
+            WorkflowFormLine(step.outcomes.joined(separator: " · "), .body, p.text2)
         }
-        if step.outcomes.count < WorkflowCreateDraft.mostOutcomes {
+        if step.kind == .agent, step.outcomes.count < WorkflowCreateDraft.mostOutcomes {
             HStack(alignment: .bottom, spacing: LSpace.s) {
                 WorkflowTextField(label: "Other outcome", text: Binding { otherOutcome } set: { otherOutcome = String($0.prefix(40)) }, lines: 1...3)
                 Button {

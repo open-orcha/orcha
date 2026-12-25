@@ -5,7 +5,37 @@ import Foundation
 struct WorkflowDraftBody: Encodable, Equatable, Sendable {
     struct Objective: Encodable, Equatable, Sendable { let title: String, criteria: String }
 
-    struct Outcome: Encodable, Equatable, Sendable { let name: String }
+    struct Outcome: Encodable, Equatable, Sendable {
+        let name: String
+        /// "success" or "failure"; nil: the server's "custom".
+        var kind: String?
+    }
+
+    /// `StepSpec`. A step of an agent has none.
+    struct Kind: Encodable, Equatable, Sendable {
+        struct Watch: Encodable, Equatable, Sendable {
+            struct Adapter: Encodable, Equatable, Sendable { var command: String?, http: String? }
+            let adapter: Adapter
+            var interval_s = 300
+            /// Each state that ends the step, and the outcome it leads to.
+            let state_map: [String: String]
+        }
+
+        struct Gate: Encodable, Equatable, Sendable {
+            var choices = ["go", "no_go"]
+            var require_reason = ["no_go"]
+        }
+
+        let kind: String
+        var watch: Watch?
+        var gate: Gate?
+    }
+
+    struct Qa: Encodable, Equatable, Sendable {
+        let kind: String
+        var platform: String?
+        var focus: String?
+    }
 
     struct Route: Encodable, Equatable, Sendable {
         let outcome: String
@@ -22,6 +52,8 @@ struct WorkflowDraftBody: Encodable, Equatable, Sendable {
         var depends_on: [String]?
         var outcomes: [Outcome]?
         var routes: [Route]?
+        var step: Kind?
+        var qa: Qa?
     }
 
     struct Group: Encodable, Equatable, Sendable {

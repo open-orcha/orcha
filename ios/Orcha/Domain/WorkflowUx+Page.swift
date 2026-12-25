@@ -119,7 +119,9 @@ extension WorkflowUx {
     }
 
     static func taskTags(_ t: WorkflowTaskDto) -> [(text: String, tone: Tone?)] {
-        var tags: [(text: String, tone: Tone?)] = [("Autonomy \(t.autonomy.uppercased())", nil)]
+        // No agent works on a person step, a gate or a watch: autonomy says nothing about it.
+        var tags: [(text: String, tone: Tone?)] = t.kind.hasNoAgent ? [] : [("Autonomy \(t.autonomy.uppercased())", nil)]
+        if let line = outwardLine(t) { tags.append((line, .warn)) }
         if t.displayState.listWarning { tags.append((t.displayState.warning ?? "Check this task", .warn)) }
         if t.routeState == "not_selected" { tags.append(("Not selected", nil)) }
         return tags
