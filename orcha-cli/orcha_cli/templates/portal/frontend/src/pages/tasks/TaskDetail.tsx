@@ -3321,6 +3321,8 @@ function TaskDetail({
             </span>
             {budgetStop ? <BudgetPausedChip status={budgetStop} /> : null}
             <TaskPausedChip t={t} />
+            {/* on a phone the rail's own button sits inside the closed Properties section */}
+            {phone ? <TaskPauseControl t={t} /> : null}
           </div>
         ) : null}
         <WorkflowTaskInspector taskId={t.id} />

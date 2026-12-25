@@ -81,6 +81,19 @@ describe("a paused task on the task page", () => {
     expect(document.querySelector(".tl-pausechip")?.textContent).toMatch(/Paused by kedar/);
   });
 
+  it("shows Resume next to the label on a phone's full page, where Properties is closed", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: /max-width/.test(query), media: query, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {},
+    }));
+    pause = PAUSED;
+    open("/tasks?task=t1aaaaaa&full=1");
+    await waitForButton("Resume");
+    const summary = document.querySelector(".td-meta-full");
+    expect(summary?.querySelector(".td-pause-chip")?.textContent).toMatch(/Paused by kedar/);
+    expect(summary?.querySelector("[data-task-pause]")?.textContent).toBe("Resume");
+  });
+
   it("changes the label and the button when the server confirms, before any project load ends", async () => {
     open();
     await waitForButton("Pause");
