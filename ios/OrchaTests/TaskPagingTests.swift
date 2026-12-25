@@ -311,6 +311,78 @@ struct TaskPagingTests {
         #expect(Set(pages.extra.map(\.id)).isSuperset(of: (1000..<1100).map { "t\($0)" }))
     }
 
+    // MARK: a project switch or a pull to refresh during the reread (Code Reviewer round 3)
+
+    /// Project "p1", 1200 tasks, one kept page (t1000...t1099); then a task in front moves every row down
+    /// one, so the reread reads on at offset 1100. `readOn` runs inside that read, which then fails (a
+    /// cancelled `URLSession` read throws).
+    private static func rereadThatReadsOn(readOn: @escaping () -> Void)
+        -> (fetch: TaskPages.Fetch, shift: () -> [TaskDto]) {
+        var all = Self.rows(1200)
+        let fetch: TaskPages.Fetch = { _, offset in
+            if offset == 1100, all.count == 1201 {
+                readOn()
+                throw ReadFailed()
+            }
+            let tasks = Self.slice(all, offset)
+            return ContainerTaskPage(tasks: tasks, total: all.count, hasMore: offset + tasks.count < all.count)
+        }
+        let shift = {
+            all.insert(Self.task(5000, "in_progress"), at: 1)
+            return Array(all[0..<1000])
+        }
+        return (fetch, shift)
+    }
+
+    @Test func anotherProjectDuringTheReadOnKeepsTheOldRowsOut() async {
+        let pages = TaskPages()
+        var readOn = false
+        let laptop = Self.rereadThatReadsOn { readOn = true; pages.bind("p2") }
+        pages.fetch = laptop.fetch
+        pages.loadMore(Self.project, snapshot: Array(Self.rows(1200)[0..<1000]))
+        await pages.settle()
+        #expect(pages.extra.count == 100)
+        await pages.reread(Self.project, snapshot: laptop.shift())
+        #expect(readOn)
+        #expect(pages.containerId == "p2")
+        #expect(pages.extra.isEmpty && pages.extraOrdered.isEmpty)
+    }
+
+    @Test func aPullToRefreshDuringTheReadOnKeepsThePagesDropped() async {
+        let pages = TaskPages()
+        var readOn = false
+        let laptop = Self.rereadThatReadsOn { readOn = true; pages.reset() }
+        pages.fetch = laptop.fetch
+        pages.loadMore(Self.project, snapshot: Array(Self.rows(1200)[0..<1000]))
+        await pages.settle()
+        await pages.reread(Self.project, snapshot: laptop.shift())
+        #expect(readOn)
+        #expect(pages.containerId == "p1")
+        #expect(pages.extra.isEmpty)
+        #expect(!pages.loading && !pages.failed)
+    }
+
+    /// Through the model: the person switches to another project while the reread reads on. That project's
+    /// Tasks tab and task lookup show none of the last project's tasks.
+    @Test func theModelShowsNoneOfTheLastProjectsTasksAfterASwitch() async {
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "task-pages-r3-\(UUID().uuidString)")!))
+        let other = StoredContainer(id: "p2", displayName: "Q", baseUrl: "http://y", humanAgentId: "h1",
+                                    humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        var readOn = false
+        let laptop = Self.rereadThatReadsOn { readOn = true; model.selectedContainer = other }
+        model.taskPages.fetch = laptop.fetch
+        model.selectedContainer = Self.project
+        model.taskPages.loadMore(Self.project, snapshot: Array(Self.rows(1200)[0..<1000]))
+        await model.taskPages.settle()
+        #expect(model.task("t1050") != nil)
+        await model.taskPages.reread(Self.project, snapshot: laptop.shift())
+        #expect(readOn)
+        #expect(model.taskPages.containerId == "p2")
+        #expect(model.taskPages.extra.isEmpty)
+        #expect(model.tasksTabRows.isEmpty)
+        #expect(model.task("t1050") == nil)
+    }
+
     @Test func aPatchChangesTheKeptRow() async {
         let server = Server { _ in [Self.task(1000)] }
         let pages = Self.pages(server)
