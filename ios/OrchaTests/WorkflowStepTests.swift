@@ -128,3 +128,74 @@ import Testing
         #expect(d.stepsReady && d.steps[0].outcomes.isEmpty)
     }
 }
+
+/// A person answers a step, against a real HTTP answer.
+@MainActor @Suite struct WorkflowStepAnswerTests {
+    private func open(_ laptop: Laptop, person: String = "h1") async throws -> (WorkflowPageModel, WorkflowStepAnswerModel) {
+        let (_, page) = await WorkflowSaveTests().open(laptop, human: person)
+        let task = try #require(page.detail?.tasks.first)
+        page.answer(task)
+        guard case let .action(sheet as WorkflowStepAnswerModel)? = page.sheet else { throw CancellationError() }
+        return (page, sheet)
+    }
+
+    private let gate = #""status":"ready","step":{"kind":"gate","person_id":"h2"},"outcomes":[{"name":"go"},{"name":"no_go"}]"#
+
+    @Test func goNeedsTheProofAndNoGoNeedsAReason() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        // No loop: the gate has nowhere to send the work back to.
+        #expect(sheet.choices.map(\.id) == ["go", "no_go"] && sheet.title == "Build: Go or No-go" && !sheet.canConfirm)
+        sheet.choice = "go"
+        #expect(sheet.hint == "Assembling the proof…")
+        await sheet.readProof()
+        #expect(sheet.proof?.digest == "ab12" && sheet.canConfirm && sheet.reasonLabel == "A note (optional)")
+        sheet.choice = "no_go"
+        #expect(sheet.hint == "Say why, so the team knows what to change." && sheet.reasonLabel == "Why? (required)")
+        sheet.reason = "It crashes"
+        #expect(sheet.canConfirm && sheet.confirmLabel == "Say No-go")
+        sheet.confirm()
+        try await WorkflowSaveTests().wait { !page.saves.busy }
+        let sent = try #require(laptop.calls("POST").last)
+        #expect(sent.path == "/api/workflows/w1/steps/t1/decide" && sent.header("X-Orcha-Local-Actor") == "h1")
+        #expect(sent.body == #"{"choice":"no_go","proof_digest":"ab12","reason":"It crashes"}"#)
+        #expect(page.saves.notice?.text == "No-go. The release stops here; nothing reaches a store." && page.sheet == nil)
+    }
+
+    @Test func aGateWithALoopCanSendTheWorkBack() async throws {
+        let laptop = try await Laptop()
+        laptop.groups = #"[{"id":"r","member_tasks":["t0","t1"],"review_task":"t1"}]"#
+        laptop.task = gate + #"},{"id":"t0","title":"Fix""#
+        let (_, sheet) = try await open(laptop)
+        #expect(sheet.choices.map(\.id) == ["go", "no_go", "send_back"] && sheet.title == "Build: Go, No-go or Send back")
+        sheet.choice = "send_back"
+        sheet.reason = "Again"
+        let write = try #require(sheet.write(revision: 1, key: "k"))
+        #expect(String(decoding: write.body, as: UTF8.self) == #"{"choice":"send_back","reason":"Again","send_back_to":"t0"}"#)
+        #expect(sheet.notice?.text == "Sent back to Fix.")
+    }
+
+    @Test func anotherPersonCannotAnswer() async throws {
+        let laptop = try await Laptop()
+        laptop.task = #""status":"ready","step":{"kind":"person"},"outcomes":[{"name":"done"}]"#
+        let (_, sheet) = try await open(laptop, person: "h3")
+        // One answer is chosen at once.
+        #expect(sheet.choice == "done" && !sheet.canConfirm && sheet.hint == "This step belongs to someone else.")
+    }
+
+    @Test func aWatchTakesTheStateBehindTheAnswerAndCanBeReadNow() async throws {
+        let laptop = try await Laptop()
+        laptop.task = #""status":"ready","step":{"kind":"watch","watch":{"state_map":{"live":"done","released":"done","rejected":"no"}}},"#
+            + #""watch":{"needs_owner":"Look in Play.","outcomes":["done","no","other"],"latest":{"state":"unknown"}}"#
+        let (page, sheet) = try await open(laptop)
+        #expect(sheet.choices.map(\.id) == ["done", "no"] && sheet.about == "Look in Play." && sheet.reasonLabel == nil)
+        sheet.choice = "done"
+        #expect(sheet.write(revision: 1, key: "k").map { String(decoding: $0.body, as: UTF8.self) } == #"{"state":"live"}"#)
+        page.sheet = nil
+        page.checkNow(sheet.task)
+        try await WorkflowSaveTests().wait { page.saves.notice != nil }
+        #expect(page.saves.operation == nil && page.saves.notice?.text == "Status: Unknown")
+        #expect(laptop.calls("POST").last?.path == "/api/workflows/w1/steps/t1/check-now")
+    }
+}
