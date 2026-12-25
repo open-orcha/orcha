@@ -47,6 +47,7 @@ import io.openorcha.mobile.ui.components.NeutralButton
 import io.openorcha.mobile.ui.components.ConnChip
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
 /* Container workspace scaffold: top bar, bottom nav, tab routing, connection-state
@@ -200,10 +201,12 @@ fun WorkspaceScreen(
                 }
                 if (selected != null) PersonCheckCard(selected, snapshot, state.containers, onConfirmPerson)
                 // The Quality load of a Home pull to refresh lives only while the Home tab of this project
-                // shows: another tab or another project ends the scope, and the load with it.
-                val refreshScope = androidx.compose.runtime.key(
-                    state.selectedTab == WorkspaceTab.Home, state.selectedContainer?.id,
-                ) { rememberQaScope() }
+                // shows: another tab or another project stops it. One scope, stopped by an effect: a key()
+                // around the scope left the old tab's content on screen when the key changed.
+                val refreshScope = rememberQaScope()
+                androidx.compose.runtime.DisposableEffect(
+                    refreshScope, state.selectedTab == WorkspaceTab.Home, state.selectedContainer?.id,
+                ) { onDispose { refreshScope.coroutineContext.cancelChildren() } }
                 val refreshAll = {
                     onRefresh()
                     // Pull to refresh drops the task pages read past the snapshot cap (back to the first 1000 rows).
