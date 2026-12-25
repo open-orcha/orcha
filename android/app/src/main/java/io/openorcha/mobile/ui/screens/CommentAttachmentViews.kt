@@ -239,7 +239,7 @@ private fun AttachmentPreviewBody(a: Attachment, load: AttachmentLoader) {
         DeliverablesUx.Preview.Image -> RawImagePreview(
             key = "viewer:" + a.url, description = a.name, maxHeight = 2000.dp, failedText = "Couldn't load this image.",
         ) { load(a.url) }
-        DeliverablesUx.Preview.Pdf -> PdfPreview(key = "attachment:" + a.url, description = a.name, failedText = CANT_PREVIEW) { load(a.url) }
+        DeliverablesUx.Preview.Pdf -> PdfPreview(key = "attachment:" + a.url, description = a.name, height = 560.dp, failedText = CANT_PREVIEW) { load(a.url) }
         DeliverablesUx.Preview.Browser -> Text(CANT_PREVIEW, style = ltype(LType.Meta), color = p.faint)
         else -> {
             var text by remember(a.url) { mutableStateOf<CommentAttachments.PreviewText?>(null) }

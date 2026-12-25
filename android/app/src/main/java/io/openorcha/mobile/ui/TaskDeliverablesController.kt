@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** One picked file: its name, MIME type and a lazy byte reader (read off the main thread). */
+class PendingUpload(val name: String, val mime: String, val read: () -> ByteArray?)
+
 data class TaskDeliverablesState(
     val taskId: String? = null,
     /** false until the first answer; a 404 (an older server) keeps the section hidden */
@@ -70,36 +73,49 @@ class TaskDeliverablesController(
 
     fun clearNotice() = _state.update { it.copy(notice = null) }
 
-    fun upload(container: StoredContainer, taskId: String, fileName: String, mimeType: String, read: () -> ByteArray?) {
+    /**
+     * Uploads a pick of one or more files (iPhone `uploadDeliverables`): one request per file, in
+     * order. A file that fails leaves its error (the last one shows) and the rest still go; the
+     * toast counts the new and the unchanged files; the list reloads when any file went in.
+     */
+    fun upload(container: StoredContainer, taskId: String, files: List<PendingUpload>) {
+        if (files.isEmpty()) return
         val actor = container.humanAgentId ?: run {
             _state.update { it.copy(uploadError = "Pairing is missing the human identity. Reconnect this Embodent first.") }
             return
         }
         val limits = _state.value.limits
-        if (!DeliverablesUx.extensionAllowed(fileName, limits.allowedExtensions)) {
-            _state.update {
-                it.copy(uploadError = "Embodent can't attach “$fileName”. Allowed: " + limits.allowedExtensions.joinToString(", ") { e -> ".$e" } + ".")
-            }
-            return
-        }
         scope.launch {
             _state.update { it.copy(uploading = true, uploadError = null) }
-            runCatching {
-                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }
-                    ?: throw Unreadable()
-                if (limits.maxBytes > 0 && bytes.size > limits.maxBytes) throw TooLarge(limits.maxBytes)
-                api.uploadDeliverable(container.baseUrl, taskId, actor, fileName, mimeType, bytes)
-            }.onSuccess { r ->
-                _state.update { it.copy(uploading = false, notice = DeliverablesUx.uploadNotice(fileName, r.deduplicated)) }
-                load(container, taskId)
-            }.onFailure { e ->
-                val msg = when {
-                    e is TooLarge -> DeliverablesUx.tooLargeCopy(e.max)
-                    e is Unreadable -> "Couldn't read “$fileName” from the phone."
-                    else -> "Couldn't attach $fileName — " + TaskInsightsController.errorText(e).replaceFirstChar { c -> c.lowercase() }
+            var added = 0
+            var unchanged = 0
+            var error: String? = null
+            for (f in files) {
+                if (!DeliverablesUx.extensionAllowed(f.name, limits.allowedExtensions)) {
+                    error = "Embodent can't attach “${f.name}”. Allowed: " + limits.allowedExtensions.joinToString(", ") { e -> ".$e" } + "."
+                    continue
                 }
-                _state.update { it.copy(uploading = false, uploadError = msg) }
+                runCatching {
+                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.read() }
+                        ?: throw Unreadable()
+                    if (limits.maxBytes > 0 && bytes.size > limits.maxBytes) throw TooLarge(limits.maxBytes)
+                    api.uploadDeliverable(container.baseUrl, taskId, actor, f.name, f.mime, bytes)
+                }.onSuccess { r ->
+                    if (r.deduplicated) unchanged += 1 else added += 1
+                }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    error = when (e) {
+                        is TooLarge -> DeliverablesUx.tooLargeCopy(e.max)
+                        is Unreadable -> "Couldn't read “${f.name}” from the phone."
+                        else -> "Couldn't attach ${f.name} — " + TaskInsightsController.errorText(e).replaceFirstChar { c -> c.lowercase() }
+                    }
+                }
             }
+            val any = added + unchanged > 0
+            _state.update {
+                it.copy(uploading = false, uploadError = error, notice = if (any) DeliverablesUx.uploadNotice(added, unchanged) else it.notice)
+            }
+            if (any) load(container, taskId)
         }
     }
 

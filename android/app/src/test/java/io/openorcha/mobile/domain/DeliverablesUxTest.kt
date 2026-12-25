@@ -75,13 +75,23 @@ class DeliverablesUxTest {
 
     @Test
     fun copyMatchesWeb() {
-        assertEquals("No changes — identical to the latest version", DeliverablesUx.uploadNotice("a.md", true))
-        assertEquals("Attached a.md", DeliverablesUx.uploadNotice("a.md", false))
+        assertEquals("No changes — identical to the latest version", DeliverablesUx.uploadNotice(0, 1))
+        assertEquals("No changes — identical to the latest version", DeliverablesUx.uploadNotice(0, 3))
+        assertEquals("Attached 1 file", DeliverablesUx.uploadNotice(1, 0))
+        assertEquals("Attached 3 files", DeliverablesUx.uploadNotice(3, 0))
+        assertEquals("Attached 2 files · 1 unchanged", DeliverablesUx.uploadNotice(2, 1))
         assertEquals("None yet. Agents publish files by writing to .orcha/outputs; you can also attach one.", DeliverablesUx.emptyCopy(".orcha/outputs", true))
         assertEquals(
             "v1 → v2: file changed (1.0 KB → 2.0 KB). Binary files have no text diff — preview each version to compare.",
             DeliverablesUx.binaryDiffCopy(DeliverableVersionDto(version = 1, sizeBytes = 1024), DeliverableVersionDto(version = 2, sizeBytes = 2048), true),
         )
+    }
+
+    @Test fun photoNamesMatchIphone() {
+        assertEquals("photo-1700000000.jpg", DeliverablesUx.photoFileName(1700000000, 0, 1))
+        assertEquals("photo-1700000000-1.jpg", DeliverablesUx.photoFileName(1700000000, 0, 3))
+        assertEquals("photo-1700000000-3.jpg", DeliverablesUx.photoFileName(1700000000, 2, 3))
+        assertEquals(10, DeliverablesUx.MAX_PHOTOS)
     }
 
     @Test
