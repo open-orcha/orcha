@@ -25,11 +25,13 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     var proof: WorkflowProofDto? { read.flatMap { $0.of.round == proofKey?.round ? $0.proof : nil } }
     /// Another step can add a finding: Go waits until the proof is read again.
     private var proofIsNew: Bool { read.map { $0.of == proofKey } ?? false }
-    /// The last Go did not go: the proof was not the one that the person saw.
-    var proofChanged: Bool { goStopped && choice == "go" }
-    private var goStopped = false
-    /// Go reads the proof one more time.
-    private var readsAgain = false
+    /// How many times a Go did not go because the proof was not the one that the person saw. It goes back
+    /// to 0 when an answer goes out.
+    private(set) var stops = 0
+    var proofChanged: Bool { stops > 0 }
+    /// Go reads the proof one more time. Nothing is on its way to the server yet, so the sheet can close.
+    private var reading: Task<Void, Never>?
+    var readsAgain: Bool { reading != nil }
 
     init(_ task: WorkflowTaskDto, page: WorkflowPageModel) {
         opened = task
@@ -93,33 +95,50 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         }
     }
 
-    override var locked: Bool { super.locked || readsAgain }
-
     /// The page does not follow the work by itself, and a Go can release to a store. So Go reads the
     /// workflow and the proof again first, and it goes only when the proof is the one that the person saw.
     override func confirm(leave: @escaping @MainActor () -> Void = {}) {
-        guard isGate, choice == "go" else { return super.confirm(leave: leave) }
+        guard isGate, choice == "go" else { return send(leave) }
         guard canConfirm, let seen = proof?.digest else { return }
-        readsAgain = true
-        goStopped = false
-        Task {
-            defer { readsAgain = false }
+        reading = Task {
             do {
                 _ = try await page.readForCheck()
                 await readProof()
             } catch is CancellationError {
+                if !Task.isCancelled { reading = nil }
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 read = nil
                 proofError = WorkflowPageModel.message(error)
             }
-            readsAgain = false
-            // Another person answered the gate: its sheet is closed.
-            guard proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
-            if proofIsNew, proof?.digest == seen { send(leave) } else { goStopped = true }
+            // The person closed the sheet, or wants to.
+            guard !Task.isCancelled else { return }
+            reading = nil
+            // Another person answered the gate, or the sheet is closed.
+            guard isOpen, proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
+            guard proofIsNew, proof?.digest == seen else {
+                // A second tap must not send a Go for a proof that nobody read.
+                choice = nil
+                stops += 1
+                return
+            }
+            // The person chose another answer in the meantime: that one needs its own tap.
+            if choice == "go" { send(leave) }
         }
     }
-    private func send(_ leave: @escaping @MainActor () -> Void) { super.confirm(leave: leave) }
+
+    private func send(_ leave: @escaping @MainActor () -> Void) {
+        guard canConfirm else { return }
+        stops = 0
+        super.confirm(leave: leave)
+    }
+
+    /// Close stops a Go that did not go out yet.
+    override func willLeave() {
+        reading?.cancel()
+        reading = nil
+    }
 
     /// The counts in the proof are not real.
     private var isDryRun: Bool { isGate && (page.detail?.dryRun == true || proof?.dryRun == true) }

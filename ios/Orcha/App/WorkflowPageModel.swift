@@ -136,6 +136,12 @@ final class WorkflowPageModel {
     }
 
     /// Closes this sheet. Another one that opened in the meantime stays.
+    func isOpen(_ action: WorkflowActionModel) -> Bool {
+        if taskAction === action { return true }
+        if case let .action(open)? = sheet { return open === action }
+        return false
+    }
+
     func close(_ action: WorkflowActionModel) {
         if taskAction === action { taskAction = nil }
         if case let .action(open)? = sheet, open === action { sheet = action.back.map { .action($0) } }

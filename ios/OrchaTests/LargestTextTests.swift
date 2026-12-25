@@ -31,7 +31,8 @@ import Testing
     @Test func aLongSubtitleShowsMoreLinesAtTheLargestSizes() {
         let short = LRow(title: "Agent worktrees", subtitle: "Clean-up") { EmptyView() }
         let long = LRow(title: "Agent worktrees", subtitle: "Automatic clean-up and grace period of each worktree") { EmptyView() }
-        #expect(size(long, .large).height == size(short, .large).height)
+        #expect(size(long, .large).height == size(short, .large).height && size(long, .xLarge).height == size(short, .xLarge).height)
+        #expect(size(long, .xxLarge).height > size(short, .xxLarge).height + 10 && size(long, .xxxLarge).height > size(short, .xxxLarge).height + 10)
         #expect(size(long, .accessibility5).height > size(short, .accessibility5).height * 1.5)
     }
 
@@ -52,6 +53,22 @@ import Testing
         let tile = UsageStatTile(label: "Tasks", value: "48 done")
         #expect(size(tiles, .large).height < size(tile, .large).height * 1.5)
         #expect(size(tiles, .accessibility5).height >= size(tile, .accessibility5).height * 2)
+    }
+
+    /// One size above the usual one, a request with an end time has no room for its tags on one line.
+    @Test func theTagsOfARequestWrapInsteadOfACut() throws {
+        func row(_ ends: String) throws -> RequestRowCard {
+            let json = #"{"id":"r1","type":"info","status":"open","payload":"Which colour?","requester_id":"a1","target_id":"h1","requester_alias":"Milo"\#(ends)}"#
+            return RequestRowCard(request: try JSONDecoder().decode(RequestDto.self, from: Data(json.utf8)), humanId: "h1")
+        }
+        let plain = try row(""), ended = try row(#","expires_at":"2026-01-01T00:00:00Z""#)
+        #expect(size(ended, .large).height == size(plain, .large).height)
+        #expect(size(ended, .xxxLarge).height > size(plain, .xxxLarge).height + 10)
+    }
+
+    @Test func voiceOverSaysTheCaptionOfAScreenshot() {
+        #expect(QaThumbnailStrip.label(0, of: 6, caption: "The cart is empty") == "Screenshot 1 of 6. The cart is empty")
+        #expect(QaThumbnailStrip.label(1, of: 6, caption: "") == "Screenshot 2 of 6" && QaThumbnailStrip.label(1, of: 6, caption: nil) == "Screenshot 2 of 6")
     }
 
     @Test func theNumberOfAPullRequestHasNoComma() {

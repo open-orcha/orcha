@@ -312,18 +312,64 @@ import Testing
         laptop.proof = "cd34"
         #expect(page.detail?.revision == known)
         sheet.confirm()
-        #expect(sheet.locked && !sheet.canConfirm && sheet.hint == "Reading the proof again…")
-        try await wait { !sheet.locked }
-        #expect(laptop.calls("POST").isEmpty && sheet.proofChanged && sheet.proof?.digest == "cd34" && sheet.canConfirm)
+        // Nothing is on its way to the server yet: Close stays on.
+        #expect(!sheet.locked && !sheet.canConfirm && sheet.hint == "Reading the proof again…")
+        try await wait { !sheet.readsAgain }
+        #expect(laptop.calls("POST").isEmpty && sheet.stops == 1 && sheet.proofChanged && sheet.proof?.digest == "cd34")
+        // A second tap cannot send a Go for a proof that nobody read.
+        #expect(sheet.choice == nil && sheet.confirmLabel == "Save" && !sheet.canConfirm && sheet.hint == "Choose an answer.")
+        // The proof changes one more time: the person hears it again.
+        sheet.choice = "go"
+        laptop.title = "Release 2"
+        laptop.proof = "ef56"
+        sheet.confirm()
+        try await wait { !sheet.readsAgain }
+        #expect(laptop.calls("POST").isEmpty && sheet.stops == 2 && sheet.choice == nil && sheet.proof?.digest == "ef56")
+        // The line stays until an answer goes out.
         sheet.choice = "no_go"
-        #expect(!sheet.proofChanged)
+        #expect(sheet.proofChanged)
         sheet.choice = "go"
         // The person saw the new proof. Another step changed the workflow, but the proof is the same.
-        laptop.title = "Release 2"
+        laptop.title = "Release 3"
         sheet.confirm()
-        #expect(!sheet.proofChanged)
+        #expect(sheet.proofChanged)
         try await wait { page.sheet == nil }
-        #expect(laptop.calls("POST").map(\.body) == [#"{"choice":"go","proof_digest":"cd34"}"#])
+        #expect(!sheet.proofChanged)
+        #expect(laptop.calls("POST").map(\.body) == [#"{"choice":"go","proof_digest":"ef56"}"#])
+    }
+
+    /// Close, a swipe down and another answer each stop a Go that still reads the proof.
+    @Test func aGoThatStillReadsCanBeStopped() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let wait = WorkflowSaveTests().wait
+        func reads() async throws -> (WorkflowPageModel, WorkflowStepAnswerModel) {
+            let (page, sheet) = try await open(laptop)
+            sheet.choice = "go"
+            await sheet.readProof()
+            sheet.confirm()
+            #expect(sheet.readsAgain && !sheet.locked)
+            return (page, sheet)
+        }
+        // Close, with a typed text: the sheet asks first, and the Go must not go out behind the question.
+        let (page, closed) = try await reads()
+        closed.reason = "Looks good"
+        closed.willLeave()
+        #expect(!closed.readsAgain && closed.isOpen)
+        await page.refresh()
+        await closed.readProof()
+        #expect(laptop.calls("POST").isEmpty && closed.isOpen && closed.canConfirm && !closed.proofChanged && closed.proofError == nil)
+        // A swipe down.
+        let (other, swiped) = try await reads()
+        other.sheet = nil
+        try await wait { !swiped.readsAgain }
+        #expect(laptop.calls("POST").isEmpty && !swiped.isOpen)
+        // Another answer: it needs its own tap.
+        let (_, changed) = try await reads()
+        changed.choice = "no_go"
+        changed.reason = "It crashes"
+        try await wait { !changed.readsAgain }
+        #expect(laptop.calls("POST").isEmpty && changed.isOpen && changed.canConfirm && !changed.proofChanged)
     }
 
     @Test func goDoesNotGoWhenTheProofCannotBeReadAgain() async throws {
@@ -335,7 +381,7 @@ import Testing
         await sheet.readProof()
         laptop.proofDown = true
         sheet.confirm()
-        try await wait { !sheet.locked }
+        try await wait { !sheet.readsAgain }
         #expect(laptop.calls("POST").isEmpty && sheet.proof == nil && sheet.proofError != nil && !sheet.proofChanged && !sheet.canConfirm)
     }
 
@@ -348,7 +394,7 @@ import Testing
         await sheet.readProof()
         laptop.task = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
         sheet.confirm()
-        try await wait { !sheet.locked }
+        try await wait { !sheet.readsAgain }
         #expect(laptop.calls("POST").isEmpty && page.sheet == nil && !sheet.proofChanged)
     }
 

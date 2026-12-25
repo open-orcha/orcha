@@ -1109,6 +1109,10 @@ actor GatedHubFetcher: GitHubHubFetching {
         }
         let lost = try state("repo_not_connected", repo: "acme/garden")
         #expect(lost.title == "Can't reach acme/garden" && lost.message.hasPrefix("GitHub does not show this repository to Embodent."))
+        // The page of the web portal is called Integrations.
+        #expect(lost.message.hasSuffix("then check Settings › Integrations on the portal."))
+        let app = try state("no_token", repo: nil)
+        #expect(app.message.hasSuffix("under Settings › Integrations."))
         for repo in [nil, ""] {
             let none = try state("repo_not_connected", repo: repo)
             #expect(none.title == "No repository connected" && none.message.hasPrefix("No GitHub repository is connected"))

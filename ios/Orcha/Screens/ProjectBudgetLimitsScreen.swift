@@ -97,7 +97,7 @@ struct ProjectBudgetLimitsScreen: View {
                     if let invalid = budgetInvalidText {
                         Text(invalid).ltype(.micro).foregroundStyle(p.danger)
                     }
-                    HStack(spacing: LSpace.s) {
+                    WrapLayout(spacing: LSpace.s) {
                         LButton("Save budget", kind: .primary, size: .small) { Task { await saveBudget(b) } }
                             .disabled(busy || budgetInvalidText != nil || !budgetDirty(b))
                         if b.state == "exceeded" && !b.override.active {
@@ -130,11 +130,16 @@ struct ProjectBudgetLimitsScreen: View {
     }
 
     private func limitField(_ label: String, text: Binding<String>, placeholder: String, keyboard: UIKeyboardType) -> some View {
-        LabeledContent(label) {
+        // At the largest text sizes the name takes most of the line, and a long amount was cut.
+        let big = typeSize.isAccessibilitySize
+        let line = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: LSpace.s))
+        return line {
+            Text(label).accessibilityHidden(true)
             TextField(placeholder, text: text)
                 .keyboardType(keyboard)
-                .multilineTextAlignment(.trailing)
+                .multilineTextAlignment(big ? .leading : .trailing)
                 .frame(minHeight: 44)
+                .accessibilityLabel(label)
         }
         .ltype(.meta)
         .foregroundStyle(p.text)

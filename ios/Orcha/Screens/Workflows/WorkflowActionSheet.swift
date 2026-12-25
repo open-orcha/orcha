@@ -144,6 +144,10 @@ private struct WorkflowActionForm: View {
     @State private var asksDiscard = false
 
     var body: some View {
+        ScrollViewReader { scroll in form(scroll) }
+    }
+
+    private func form(_ scroll: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LSpace.m) {
                 if !sheet.titleInBar { line(sheet.title, .headline, p.text).accessibilityAddTraits(.isHeader) }
@@ -157,7 +161,7 @@ private struct WorkflowActionForm: View {
                 } else if let decision = sheet as? WorkflowDecisionModel {
                     WorkflowDecisionFields(sheet: decision)
                 } else if let answer = sheet as? WorkflowStepAnswerModel {
-                    WorkflowStepAnswerFields(sheet: answer)
+                    WorkflowStepAnswerFields(sheet: answer, scroll: scroll)
                 } else if let acceptance = sheet as? WorkflowAcceptanceModel {
                     WorkflowAcceptanceFields(sheet: acceptance)
                 } else if let round = sheet as? WorkflowReviewRoundModel {
@@ -218,7 +222,10 @@ private struct WorkflowActionForm: View {
     }
 
     /// Close, or a swipe down.
-    private func leave() { if sheet.isDirty { asksDiscard = true } else { sheet.close() } }
+    private func leave() {
+        sheet.willLeave()
+        if sheet.isDirty { asksDiscard = true } else { sheet.close() }
+    }
 
     private var check: some View {
         VStack(alignment: .leading, spacing: LSpace.xs) {

@@ -316,7 +316,8 @@ struct LRow<Leading: View, Trailing: View>: View {
                 Text(subtitle)
                     .ltype(.meta)
                     .foregroundStyle(subtitleWarns ? p.warn : p.muted)
-                    .lineLimit(subtitleWarns ? nil : subtitleLines.map { $0 * lines })
+                    // Two sizes above the usual one, a subtitle of the usual length needs a second line.
+                    .lineLimit(subtitleWarns ? nil : subtitleLines.map { $0 * (typeSize >= .xxLarge ? max(lines, 2) : lines) })
             }
         }
     }

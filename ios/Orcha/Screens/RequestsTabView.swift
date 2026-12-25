@@ -265,8 +265,7 @@ struct RequestRowCard: View {
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
                     .lineLimit(big ? 4 : 1)
-                let line = big ? AnyLayout(WrapLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-                line {
+                WrapLayout(spacing: 6) {
                     Text("\(ends.from) → \(ends.to)")
                         .ltype(.meta)
                         .foregroundStyle(p.muted)
