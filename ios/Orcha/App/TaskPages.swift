@@ -19,7 +19,11 @@ final class TaskPages {
     typealias Fetch = (StoredContainer, Int) async throws -> ContainerTaskPage
     /// Reads one page; the model sets it (tests pass their own).
     @ObservationIgnored var fetch: Fetch?
+    /// The last read (a "Load more" or a reread). Each read waits for the one before it, so two
+    /// reads never change `extra` at the same time.
     @ObservationIgnored private var job: Task<Void, Never>?
+    /// `bind` and `reset` add one: a read that started before them changes nothing when it ends.
+    @ObservationIgnored private var generation = 0
     /// Runs after `extra` changes (the model rebuilds the Tasks tab rows).
     @ObservationIgnored var onChange: (() -> Void)?
 
@@ -48,21 +52,61 @@ final class TaskPages {
         guard !loading else { return }
         loading = true
         failed = false
-        let kept0 = extra
+        let gen = generation
+        let before = job
         job = Task { [weak self] in
-            guard let self else { return }
-            var kept = kept0
+            await before?.value
+            guard let self, self.generation == gen else { return }
+            var kept = self.extra
             var page = await self.read(container, offset: TaskPaging.merge(snapshot, kept).count)
             if let read = page, !kept.isEmpty, !Self.bringsNewTask(read.tasks, snapshot: snapshot, kept: kept) {
                 kept = []
                 page = await self.read(container, offset: snapshot.count)
             }
-            // `bind` or `reset` cancelled this read and cleared the state already.
-            guard !Task.isCancelled, self.containerId == container.id else { return }
+            // `bind` or `reset` stopped this read and cleared the state already.
+            guard self.generation == gen else { return }
             if let page { self.setExtra(TaskPaging.addPage(kept, page.tasks)) } else { self.failed = true }
             self.loading = false
-            self.job = nil
         }
+    }
+
+    /// Reads the kept pages again, after the person changed something (a refresh that follows a write).
+    ///
+    /// The 30-second poll reads only the snapshot rows, so a kept row is the copy from the moment its page
+    /// was read: after the person turns Autonomy on or closes a task past the 1000 rows, the row would keep
+    /// the old values. This reads the same number of rows again, right after the snapshot rows, and replaces
+    /// the kept pages. A read that fails keeps the old copy; "Load more" then stays as it was.
+    func reread(_ container: StoredContainer, snapshot: [TaskDto]) async {
+        guard containerId == container.id, !extra.isEmpty else { return }
+        let gen = generation
+        let before = job
+        let run = Task { [weak self] in
+            await before?.value
+            guard let self, self.generation == gen, !self.extra.isEmpty else { return }
+            let want = TaskPaging.merge(snapshot, self.extra).count - snapshot.count
+            let end = snapshot.count + want
+            var rows: [TaskDto] = []
+            var offset = snapshot.count
+            while offset < end {
+                guard let page = await self.read(container, offset: offset), self.generation == gen else { return }
+                if page.tasks.isEmpty { break }
+                rows = TaskPaging.addPage(rows, page.tasks)
+                offset += page.tasks.count
+            }
+            guard rows != self.extra else { return }
+            self.setExtra(rows)
+        }
+        job = run
+        await run.value
+    }
+
+    /// Changes one kept row in place (the model calls it next to the same change on a snapshot row).
+    func patch(_ id: String, _ change: (inout TaskDto) -> Void) {
+        guard let i = extra.firstIndex(where: { $0.id == id }) else { return }
+        var rows = extra
+        change(&rows[i])
+        guard rows != extra else { return }
+        setExtra(rows)
     }
 
     /// Waits for the page read in flight (tests).
@@ -81,6 +125,7 @@ final class TaskPages {
     }
 
     private func clear() {
+        generation += 1
         job?.cancel()
         job = nil
         loading = false

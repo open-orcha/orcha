@@ -198,4 +198,166 @@ struct TaskPagingTests {
         #expect(TaskPaging.loadingLabel == "Loading more tasks")
         #expect(TaskPaging.loadMoreLabel(58) == "Load more (58 more)")
     }
+
+    // MARK: kept pages after the person's own write (Code Reviewer round 1)
+
+    @Test func aRereadReplacesTheKeptRowsWithTheServersNewCopy() async {
+        let rows = Self.rows(1000)
+        let server = Server { offset in offset == 1000 ? [Self.task(1000)] : [] }
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: rows)
+        await pages.settle()
+        server.answer = { offset in offset == 1000 ? [Self.task(1000, "cancelled")] : [] }
+        await pages.reread(Self.project, snapshot: rows)
+        #expect(server.offsets == [1000, 1000])
+        #expect(pages.extra.map(\.status) == ["cancelled"])
+        // The same number of rows stays loaded: "Load more" offers the same next page.
+        #expect(TaskPaging.merge(rows, pages.extra).count == 1001)
+    }
+
+    @Test func aRereadCoversEveryKeptPage() async {
+        let rows = Self.rows(1000)
+        let server = Server { offset in (offset..<min(offset + 100, 1150)).map { Self.task($0) } }
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: rows)
+        await pages.settle()
+        pages.loadMore(Self.project, snapshot: rows)
+        await pages.settle()
+        #expect(pages.extra.count == 150)
+        await pages.reread(Self.project, snapshot: rows)
+        #expect(server.offsets == [1000, 1100, 1000, 1100])
+        #expect(pages.extra.count == 150)
+    }
+
+    @Test func aFailedRereadKeepsTheOldCopy() async {
+        let rows = Self.rows(1000)
+        let server = Server { _ in [Self.task(1000)] }
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: rows)
+        await pages.settle()
+        server.answer = { _ in throw ReadFailed() }
+        await pages.reread(Self.project, snapshot: rows)
+        #expect(pages.extra.map(\.id) == ["t1000"])
+        #expect(!pages.failed)
+    }
+
+    @Test func noPagesMeansNoReread() async {
+        let server = Server { _ in [Self.task(1000)] }
+        let pages = Self.pages(server)
+        pages.bind("p1")
+        await pages.reread(Self.project, snapshot: Self.rows(1000))
+        #expect(server.offsets.isEmpty)
+    }
+
+    @Test func aPatchChangesTheKeptRow() async {
+        let server = Server { _ in [Self.task(1000)] }
+        let pages = Self.pages(server)
+        var changes = 0
+        pages.onChange = { changes += 1 }
+        pages.loadMore(Self.project, snapshot: Self.rows(1000))
+        await pages.settle()
+        pages.patch("t1000") { $0.autonomy = "on" }
+        pages.patch("t9999") { $0.autonomy = "on" }
+        #expect(pages.extra.first?.autonomyOn == true)
+        #expect(pages.extraOrdered.first?.autonomyOn == true)
+        #expect(changes == 2)
+    }
+}
+
+/// The model with a real `OrchaApiClient` on a `StubServer`: a task read with "Load more" shows what the
+/// person changed, and the 30-second poll does not read the pages (Code Reviewer round 1 on PR #540).
+@MainActor
+struct TaskPagesAfterWriteTests {
+    /// The server's state for task t1000 (past the 1000 rows) and the requests it saw.
+    private final class Laptop: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _autonomy = "off"
+        private var _status = "completed"
+        var autonomy: String { get { lock.withLock { _autonomy } } set { lock.withLock { _autonomy = newValue } } }
+        var status: String { get { lock.withLock { _status } } set { lock.withLock { _status = newValue } } }
+
+        func answer(_ r: StubServer.Request, staticPage: Bool) -> StubServer.Response {
+            if r.path.hasPrefix("/api/containers/A/tasks?") {
+                let a = staticPage ? "off" : autonomy, s = staticPage ? "completed" : status
+                let rev = a == "on" ? 2 : 1
+                return .init(json: #"{"tasks":[{"id":"t1000","title":"Past the cap","status":"\#(s)","autonomy":"\#(a)","autonomy_revision":\#(rev)}],"total":1001,"has_more":false}"#)
+            }
+            if r.method == "PUT", r.path == "/api/tasks/t1000/autonomy" {
+                autonomy = "on"
+                return .init(json: #"{"autonomy":"on","autonomy_revision":2}"#)
+            }
+            if r.method == "POST", r.path == "/api/tasks/t1000/cancel" {
+                status = "cancelled"
+                return .init(json: "{}")
+            }
+            if r.path == "/api/containers/A" {
+                return .init(json: #"{"container":{"id":"A","name":"A","status":"active"},"agents":[],"requests":[],"tasks":[],"task_total":1001,"task_status_counts":{"completed":1001}}"#)
+            }
+            return .init(status: 404, json: #"{"detail":"Not Found"}"#)
+        }
+    }
+
+    private static func model(_ base: String) -> AppModel {
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "task-pages-\(UUID().uuidString)")!))
+        model.selectedContainer = StoredContainer(id: "A", displayName: "A", baseUrl: base, humanAgentId: "h1",
+                                                  humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        return model
+    }
+
+    private static func pageReads(_ server: StubServer) -> Int {
+        server.requests.filter { $0.path.hasPrefix("/api/containers/A/tasks?") }.count
+    }
+
+    @Test func autonomyOnAPagedTaskShowsTheNewValue() async throws {
+        let laptop = Laptop()
+        let server = try await StubServer { laptop.answer($0, staticPage: false) }
+        let model = Self.model(server.base)
+        model.loadMoreTasks()
+        await model.taskPages.settle()
+        #expect(model.task("t1000")?.autonomyOn == false)
+        try await model.setTaskAutonomy("t1000", on: true)
+        #expect(model.task("t1000")?.autonomyOn == true)
+        #expect(model.task("t1000")?.autonomyRevision == 2)
+    }
+
+    /// The server's answer to the write lands on the kept copy even when the page read after it is old.
+    @Test func autonomyLandsFromTheWriteAnswer() async throws {
+        let laptop = Laptop()
+        let server = try await StubServer { r in
+            // No snapshot: the refresh after the write fails, so no reread.
+            if r.path == "/api/containers/A" { return .init(status: 503, json: #"{"detail":"down"}"#) }
+            return laptop.answer(r, staticPage: true)
+        }
+        let model = Self.model(server.base)
+        model.loadMoreTasks()
+        await model.taskPages.settle()
+        try await model.setTaskAutonomy("t1000", on: true)
+        #expect(model.task("t1000")?.autonomyOn == true)
+    }
+
+    @Test func closingAPagedTaskShowsItClosed() async throws {
+        let laptop = Laptop()
+        let server = try await StubServer { laptop.answer($0, staticPage: false) }
+        let model = Self.model(server.base)
+        model.loadMoreTasks()
+        await model.taskPages.settle()
+        #expect(model.task("t1000")?.status == "completed")
+        #expect(await model.cancelTask("t1000", reason: nil))
+        #expect(model.task("t1000")?.status == "cancelled")
+        #expect(model.tasksTabRows.first { $0.id == "t1000" }?.status == "cancelled")
+    }
+
+    @Test func thePollDoesNotReadThePages() async throws {
+        let laptop = Laptop()
+        let server = try await StubServer { laptop.answer($0, staticPage: false) }
+        let model = Self.model(server.base)
+        model.loadMoreTasks()
+        await model.taskPages.settle()
+        #expect(Self.pageReads(server) == 1)
+        await model.refresh(rereadPages: false)
+        #expect(Self.pageReads(server) == 1)
+        await model.refresh()
+        #expect(Self.pageReads(server) == 2)
+        #expect(model.task("t1000") != nil)
+    }
 }

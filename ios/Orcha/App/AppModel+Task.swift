@@ -90,6 +90,11 @@ extension AppModel {
             snapshot?.tasks[i].autonomy = r.autonomy
             snapshot?.tasks[i].autonomyRevision = r.autonomyRevision
         }
+        // A task read with "Load more" (past the 1000 rows) has no snapshot row: change its kept copy too.
+        taskPages.patch(taskId) {
+            $0.autonomy = r.autonomy
+            $0.autonomyRevision = r.autonomyRevision
+        }
         await refresh()
         // Autonomy changes Send to QA on the server: read it again.
         await qa.loadTaskQa(base: sel.baseUrl, cid: sel.id, tid: taskId)
