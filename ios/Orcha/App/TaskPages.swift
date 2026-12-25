@@ -1,5 +1,10 @@
 import Foundation
 
+/// One open task page. The page holds it, so it goes when the page closes.
+final class OpenTask {
+    var id = ""
+}
+
 /// The pages the Tasks tab reads past the snapshot's 1000 rows, for one project (Android
 /// `TaskPagesController`). The pages stay across the 30-second polls and while a task or another
 /// screen is open, until the project changes (`bind`) or the person pulls to refresh (`reset`).
@@ -85,13 +90,22 @@ final class TaskPages {
     ///
     /// After `bind` or `reset` (another project, or a pull to refresh) the reread writes nothing: they cancel
     /// the read in flight, so it fails, and its rows are the last project's or the pages the person dropped.
-    func reread(_ container: StoredContainer, snapshot: [TaskDto]) async {
-        guard containerId == container.id, !extra.isEmpty else { return }
+    ///
+    /// `open`: the tasks on the open task pages. One that is not in the snapshot rows is looked for to the last
+    /// page (finished tasks sort last, so a task that the person just accepted can be there). With no page read
+    /// before, that search adds no rows to the Tasks tab.
+    ///
+    /// Returns the rows that the server sent now, never an old copy (Android `TaskPagesController.reread`).
+    @discardableResult
+    func reread(_ container: StoredContainer, snapshot: [TaskDto], open: Set<String> = []) async -> [TaskDto] {
+        let sought = open.subtracting(snapshot.map(\.id))
+        guard containerId == container.id, !extra.isEmpty || !sought.isEmpty else { return [] }
+        var answer: [TaskDto] = []
         let gen = generation
         let before = job
         let run = Task { [weak self] in
             await before?.value
-            guard let self, self.generation == gen, !self.extra.isEmpty else { return }
+            guard let self, self.generation == gen, !self.extra.isEmpty || !sought.isEmpty else { return }
             let old = self.extra
             let inSnapshot = Set(snapshot.map(\.id))
             let want = TaskPaging.merge(snapshot, old).count - snapshot.count
@@ -107,15 +121,21 @@ final class TaskPages {
                 more = page.hasMore ?? true
             }
             var pagesLeft = max(1, (want + TaskPaging.serverPage - 1) / TaskPaging.serverPage)
-            while more, pagesLeft > 0, !Self.lost(old, inSnapshot: inSnapshot, rows: rows).isEmpty {
+            while more {
+                let seeks = !sought.isSubset(of: rows.map(\.id))
+                guard seeks || (pagesLeft > 0 && !Self.lost(old, inSnapshot: inSnapshot, rows: rows).isEmpty) else { break }
                 pagesLeft -= 1
+                let before = rows.count
                 let page = await self.read(container, offset: offset)
                 guard self.generation == gen else { return }
                 guard let page, !page.tasks.isEmpty else { break }
                 rows = TaskPaging.addPage(rows, page.tasks)
                 offset += page.tasks.count
-                more = page.hasMore ?? true
+                // A page without a new task: the server does not page any further.
+                more = (page.hasMore ?? true) && rows.count > before
             }
+            answer = rows
+            guard !old.isEmpty else { return }
             rows += Self.lost(old, inSnapshot: inSnapshot, rows: rows)
             // No write after `bind` or `reset`.
             guard self.generation == gen, rows != self.extra else { return }
@@ -123,6 +143,7 @@ final class TaskPages {
         }
         job = run
         await run.value
+        return generation == gen ? answer : []
     }
 
     /// Kept rows that are neither in the snapshot nor in the rows read again.

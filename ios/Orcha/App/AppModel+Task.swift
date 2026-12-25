@@ -91,7 +91,7 @@ extension AppModel {
             snapshot?.tasks[i].autonomyRevision = r.autonomyRevision
         }
         // A task read with "Load more" (past the 1000 rows) has no snapshot row: change its kept copy too.
-        taskPages.patch(taskId) {
+        patchPagedTask(taskId) {
             $0.autonomy = r.autonomy
             $0.autonomyRevision = r.autonomyRevision
         }

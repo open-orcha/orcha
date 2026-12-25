@@ -30,6 +30,8 @@ struct TaskDetailScreen: View {
     @State private var acceptTick = 0
     @State private var page = TaskPageModel()
     @State private var linkedTaskId: String?
+    /// Lives as long as this page is on a stack, so the model keeps the row of its task.
+    @State private var opened = OpenTask()
     /// GH #378: open Activity comments by id. Kept here, above the Activity / Runs switch, so a trip
     /// to Runs and back keeps them open for as long as this task page lives.
     @State private var expandedCommentIds: Set<String> = []
@@ -130,6 +132,10 @@ struct TaskDetailScreen: View {
         .sensoryFeedback(.success, trigger: acceptTick)
         .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         .portalLinkNavigation($portalRoute)
+        .onAppear {
+            opened.id = taskId
+            model.opened(opened)
+        }
         .task { await model.loadTaskDetail(taskId) }
         .task(id: [model.selectedContainer?.baseUrl, model.humanId]) {
             await model.workflows.check(taskId, in: model.selectedContainer)
