@@ -216,7 +216,6 @@ extension View {
 private struct RoutineRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
-    @Environment(\.dynamicTypeSize) private var typeSize
     let routine: RoutineDto
     let busy: Bool
     let onChanged: () async -> Void
@@ -224,6 +223,11 @@ private struct RoutineRow: View {
     let onToggle: () -> Void
     let onRun: () -> Void
     let onDelete: () -> Void
+
+    private var nextRun: some View { Text(RoutineUx.nextRunText(enabled: routine.enabled, nextRunAt: routine.nextRunAt)) }
+    private var lastResult: some View {
+        RoutineResultLabel(outcome: routine.lastRun?.outcome, taskId: routine.lastRun?.taskId, taskStatus: routine.lastRun?.taskStatus)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: LSpace.m) {
@@ -245,10 +249,17 @@ private struct RoutineRow: View {
                     Text(routine.scheduleText)
                         .ltype(.meta)
                         .foregroundStyle(p.text2)
-                    WrapLayout(spacing: LSpace.s) {
-                        Text(RoutineUx.nextRunText(enabled: routine.enabled, nextRunAt: routine.nextRunAt))
-                        if !typeSize.isAccessibilitySize { Text("·").accessibilityHidden(true) }
-                        RoutineResultLabel(outcome: routine.lastRun?.outcome, taskId: routine.lastRun?.taskId, taskStatus: routine.lastRun?.taskStatus)
+                    // Two lines have no dot: it stood alone at the end of the first one.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: LSpace.s) {
+                            nextRun
+                            Text("·").accessibilityHidden(true)
+                            lastResult
+                        }
+                        VStack(alignment: .leading, spacing: LSpace.xs) {
+                            nextRun
+                            lastResult
+                        }
                     }
                     .ltype(.micro)
                     .foregroundStyle(p.muted)

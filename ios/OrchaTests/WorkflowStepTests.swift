@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Orcha
 
@@ -309,21 +310,24 @@ import Testing
         // A QA run ended while the sheet was open: a newer workflow, which this phone did not read yet.
         let known = page.detail?.revision
         laptop.title = "Release 1"
-        laptop.proof = "cd34"
+        laptop.proof = #"cd34","unit_only":[{"title":"Sign in"}],"next":""#
         #expect(page.detail?.revision == known)
         sheet.confirm()
         // Nothing is on its way to the server yet: Close stays on.
         #expect(!sheet.locked && !sheet.canConfirm && sheet.hint == "Reading the proof again…")
         try await wait { !sheet.readsAgain }
         #expect(laptop.calls("POST").isEmpty && sheet.stops == 1 && sheet.proofChanged && sheet.proof?.digest == "cd34")
+        #expect(sheet.stopLine == WorkflowStepAnswerModel.changedLine)
         // A second tap cannot send a Go for a proof that nobody read.
         #expect(sheet.choice == nil && sheet.confirmLabel == "Save" && !sheet.canConfirm && sheet.hint == "Choose an answer.")
         // The proof changes one more time: the person hears it again.
         sheet.choice = "go"
         laptop.title = "Release 2"
-        laptop.proof = "ef56"
+        laptop.proof = #"ef56","unit_only":[{"title":"Sign in"}],"next":""#
         sheet.confirm()
         try await wait { !sheet.readsAgain }
+        // Only a step that the sheet does not show moved on: it does not send the person to look for a change.
+        #expect(sheet.stopLine == WorkflowStepAnswerModel.movedOnLine)
         #expect(laptop.calls("POST").isEmpty && sheet.stops == 2 && sheet.choice == nil && sheet.proof?.digest == "ef56")
         // The line stays until an answer goes out.
         sheet.choice = "no_go"
@@ -372,6 +376,66 @@ import Testing
         #expect(laptop.calls("POST").isEmpty && changed.isOpen && changed.canConfirm && !changed.proofChanged)
     }
 
+    /// The Go was for the project that was open when the person said it.
+    @Test func goStopsWhenAnotherProjectOpensDuringTheRead() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let saves = WorkflowSaveTests()
+        let (flows, page) = await saves.open(laptop)
+        page.answer(try #require(page.detail?.tasks.first))
+        guard case let .action(sheet as WorkflowStepAnswerModel)? = page.sheet else { throw CancellationError() }
+        sheet.choice = "go"
+        await sheet.readProof()
+        let session = page.saves.session
+        sheet.confirm()
+        await flows.bind(saves.project(laptop.server.base, id: "p2", human: "h9"))
+        try await saves.wait { !sheet.readsAgain }
+        #expect(page.saves.session != session && page.saves.operation == nil && laptop.calls("POST").isEmpty)
+    }
+
+    @Test func goDoesNotGoWhenTheWorkflowCannotBeReadAgain() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (_, sheet) = try await open(laptop)
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.lost = true
+        sheet.confirm()
+        try await WorkflowSaveTests().wait { !sheet.readsAgain }
+        #expect(laptop.calls("POST").isEmpty && sheet.proof == nil && sheet.proofError != nil && !sheet.canConfirm)
+    }
+
+    /// Go and the page can read the proof at the same time. The last answer counts, also after a failed one.
+    @Test func anErrorOfAnotherReadGoesWhenTheProofIsThere() async throws {
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let server = try await StubServer { [gate] request in
+            let path = request.path.components(separatedBy: "?")[0]
+            if path.hasSuffix("/capability") { return .init(json: #"{"workflow_read":true,"workflow_human_write":true}"#) }
+            if path.hasSuffix("/proof") {
+                let mine = reads.withLock { $0 += 1; return $0 }
+                if mine == 1 { Thread.sleep(forTimeInterval: 0.5) }
+                return mine == 2 ? .init(status: 503, json: "{}") : .init(json: #"{"digest":"ab12","platforms":[],"warnings":[]}"#)
+            }
+            if path.hasSuffix("/workflows") { return .init(json: #"{"workflows":[],"next_cursor":null}"#) }
+            return .init(json: #"{"id":"w1","title":"Ship","owner_human_id":"h1","status":"active","revision":12,"semantics_version":2,"capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\#(gate)}],"repeat_groups":[]}"#)
+        }
+        let api = OrchaApiClient()
+        let flows = WorkflowsModel(api: api, store: ContainerStore(defaults: UserDefaults(suiteName: "two-reads-\(UUID().uuidString)")!))
+        let project = WorkflowSaveTests().project(server.base)
+        await flows.bind(project)
+        let page = WorkflowPageModel(WorkflowPlace(id: "w1"), api: api, flows: flows)
+        await page.open(in: project)
+        page.answer(try #require(page.detail?.tasks.first))
+        guard case let .action(sheet as WorkflowStepAnswerModel)? = page.sheet else { throw CancellationError() }
+        sheet.choice = "go"
+        let slow = Task { await sheet.readProof() }
+        try await WorkflowSaveTests().wait { reads.withLock { $0 } == 1 }
+        await sheet.readProof()
+        #expect(sheet.proof == nil && sheet.proofError != nil)
+        await slow.value
+        #expect(sheet.proof?.digest == "ab12" && sheet.proofError == nil && sheet.canConfirm)
+    }
+
     @Test func goDoesNotGoWhenTheProofCannotBeReadAgain() async throws {
         let laptop = try await Laptop()
         laptop.task = gate
@@ -406,7 +470,7 @@ import Testing
         #expect(page.detail?.dryRun == false && sheet.about == real)
         laptop.more = #","dry_run":true"#
         await page.refresh()
-        #expect(page.detail?.dryRun == true && sheet.about == "Dry run: the QA counts are canned. " + real)
+        #expect(page.detail?.dryRun == true && sheet.about == "Dry run: the QA counts are canned; coverage is this project's real Quality data. " + real)
     }
 
     @Test func aGateWithALoopCanSendTheWorkBack() async throws {

@@ -1121,6 +1121,24 @@ actor GatedHubFetcher: GitHubHubFetching {
         #expect(down.title == "GitHub isn't available" && down.message.hasPrefix("Couldn't reach GitHub"))
     }
 
+    /// The list of pull requests keeps the name of the repository that GitHub does not show, on the
+    /// first page and on a later one.
+    @MainActor @Test func thePullRequestListNamesTheRepositoryThatItCannotReach() async throws {
+        let lost = #"{"available":false,"reason":"repo_not_connected","repo":"acme/garden"}"#
+        let server = try await StubServer { request in
+            guard request.path.hasPrefix("/api/containers/A/github/pulls") else { return .init(status: 404, json: "{}") }
+            return .init(json: request.path.contains("page=2") ? lost
+                         : #"{"available":true,"repo":"acme/garden","pulls":[{"number":1}],"page":1,"has_more":true}"#)
+        }
+        let model = AppModel(store: ContainerStore(defaults: UserDefaults(suiteName: "hub-\(UUID().uuidString)")!))
+        model.selectedContainer = StoredContainer(id: "A", displayName: "A", baseUrl: server.base, humanAgentId: "h1",
+                                                  humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        await model.loadGithubPulls()
+        await model.loadMoreGithubPulls()
+        guard case let .unavailable(reason, _, repo) = model.githubPullsPhase else { Issue.record("\(model.githubPullsPhase)"); return }
+        #expect(reason == "repo_not_connected" && repo == "acme/garden")
+    }
+
     @Test func emptyMineNamesWhatMineMeans() {
         #expect(GitHubHubUx.emptyState(kind: .pulls, filter: .mine).title == "No pull requests by you")
         #expect(GitHubHubUx.emptyState(kind: .issues, filter: .mine).title == "Nothing assigned to you")

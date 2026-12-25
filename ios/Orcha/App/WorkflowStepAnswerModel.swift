@@ -29,6 +29,11 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     /// to 0 when an answer goes out.
     private(set) var stops = 0
     var proofChanged: Bool { stops > 0 }
+    /// The code of a proof also covers steps that this sheet does not show, so a person can look for a
+    /// change that is not there. Then the line says what happened.
+    private(set) var stopLine = ""
+    static let changedLine = "The proof changed after you opened it. Read it again, then choose."
+    static let movedOnLine = "Another step of this workflow moved on. The proof here is the same. Choose again."
     /// Go reads the proof one more time. Nothing is on its way to the server yet, so the sheet can close.
     private var reading: Task<Void, Never>?
     var readsAgain: Bool { reading != nil }
@@ -85,7 +90,10 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         proofError = nil
         do {
             let fresh = try await page.readProof(gate: opened.id)
-            if asked == proofKey { read = (fresh, asked) }
+            guard asked == proofKey else { return }
+            read = (fresh, asked)
+            // Two reads can overlap: an error of the other one does not belong to this proof.
+            proofError = nil
         } catch is CancellationError {
         } catch {
             guard asked == proofKey else { return }
@@ -99,7 +107,8 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     /// workflow and the proof again first, and it goes only when the proof is the one that the person saw.
     override func confirm(leave: @escaping @MainActor () -> Void = {}) {
         guard isGate, choice == "go" else { return send(leave) }
-        guard canConfirm, let seen = proof?.digest else { return }
+        guard canConfirm, let seen = proof else { return }
+        let session = page.saves.session
         reading = Task {
             do {
                 _ = try await page.readForCheck()
@@ -116,8 +125,12 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
             guard !Task.isCancelled else { return }
             reading = nil
             // Another person answered the gate, or the sheet is closed.
-            guard isOpen, proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
-            guard proofIsNew, proof?.digest == seen else {
+            // An alert can open another project during the read: this Go is not for that one.
+            guard isOpen, page.saves.session == session, proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
+            guard proofIsNew, proof?.digest == seen.digest else {
+                var same = seen
+                same.digest = proof?.digest ?? ""
+                stopLine = same == proof ? Self.movedOnLine : Self.changedLine
                 // A second tap must not send a Go for a proof that nobody read.
                 choice = nil
                 stops += 1
@@ -156,7 +169,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     override var taskId: String? { opened.id }
     override var about: String {
         switch opened.kind {
-        case .gate: (isDryRun ? "Dry run: the QA counts are canned. " : "") + "Nothing reaches a store or production before you say Go here."
+        case .gate: (isDryRun ? "Dry run: the QA counts are canned; coverage is this project's real Quality data. " : "") + "Nothing reaches a store or production before you say Go here."
         case .watch: task.watch?.needsOwner ?? ""
         case .person, .agent, .qa: task.definitionOfDone
         }
