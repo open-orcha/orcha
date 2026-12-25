@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Renders agent-authored chat content as chat-scale markdown (web `mdText`
 /// parity): headings, bold/italic, inline code, fenced blocks (mono + horizontal
-/// scroll), lists, links, and rules. Task-id references stay tappable (GH #140),
+/// scroll), lists, tick boxes, tables (horizontal scroll), links, and rules. Task-id references stay tappable (GH #140),
 /// external links open in Safari; any other scheme is discarded, mirroring the
 /// portal's http(s)-only rule.
 struct ChatMarkdownView: View {
@@ -94,6 +94,20 @@ struct ChatMarkdownView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.leading, CGFloat(min(depth, 4)) * 14)
+        case let .task(checked, depth, text):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(checked ? p.ok : p.muted)
+                    .accessibilityLabel(checked ? "Done" : "Not done")
+                Text(styledInline(text))
+                    .foregroundStyle(checked ? p.muted : p.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .ltype(.body)
+            .padding(.leading, CGFloat(min(depth, 4)) * 14)
+            .accessibilityElement(children: .combine)
+        case let .table(table):
+            ChatMarkdownTable(table: table, styled: styledInline)
         case .rule:
             LDivider()
                 .padding(.vertical, 4)
@@ -123,5 +137,54 @@ struct ChatInlineText: View {
         Text(ChatMarkdownView.styledInline(text, tasks: tasks, portalLinks: onTapPortal != nil,
                                            portalBase: portalBase, workflows: workflowLinks, accent: p.accent))
             .environment(\.openURL, ChatMarkdownView.linkRouting(onTapTask: onTapTask, onTapPortal: onTapPortal))
+    }
+}
+
+/// A pipe table. Each column is as wide as its longest text, up to a limit; longer text wraps in its
+/// cell, and a table that is wider than the screen scrolls to the side.
+private struct ChatMarkdownTable: View {
+    @Environment(\.palette) private var p
+    // Android counts 7 dp a letter for its 12 sp text; the 13 pt text here is wider, so 7 made
+    // "Thyme" wrap in its own column. 8 keeps a short word on one line.
+    @ScaledMetric(relativeTo: .footnote) private var letter: CGFloat = 8
+    let table: ChatMarkdown.Table
+    let styled: (String) -> AttributedString
+
+    var body: some View {
+        let widths = table.longest.map { min(max(CGFloat($0) * letter + 20, 36), max(220, letter * 26)) }
+        ScrollView(.horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                row(table.header, widths, header: true)
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { _, cells in
+                    LDivider()
+                    row(cells, widths, header: false)
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1).allowsHitTesting(false))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Table, \(table.rows.count) \(table.rows.count == 1 ? "row" : "rows")")
+    }
+
+    private func row(_ cells: [String], _ widths: [CGFloat], header: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(cells.enumerated()), id: \.offset) { c, cell in
+                let align = table.aligns[c]
+                Text(styled(cell))
+                    .ltype(.meta)
+                    .fontWeight(header ? .semibold : nil)
+                    .foregroundStyle(header ? p.text : p.text2)
+                    .multilineTextAlignment(align == .leading ? .leading : align == .center ? .center : .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(width: widths[c], alignment: align == .leading ? .leading : align == .center ? .center : .trailing)
+                    .accessibilityAddTraits(header ? .isHeader : [])
+            }
+        }
+        .background(header ? p.surface2 : .clear)
     }
 }

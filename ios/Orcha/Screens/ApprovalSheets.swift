@@ -15,7 +15,6 @@ struct PlanApprovalSheet: View {
     @State private var rejecting = false
     @State private var reason = ""
     @State private var answer = PlanAnswerModel()
-    private static let failure = "failure"
     @State private var approvedTick = 0
     /// GH #140 — a tapped task-id link pushes onto this sheet's own `NavigationStack`.
     @State private var linkedTaskId: String?
@@ -41,9 +40,7 @@ struct PlanApprovalSheet: View {
                             LSection("Proposed plan") {
                                 LCard(padding: LSpace.l) {
                                     if let body = task.planMessage?.body, !body.isEmpty {
-                                        LinkedMessageText(text: body, tasks: model.snapshot?.tasks ?? [], onTapTask: { linkedTaskId = $0 })
-                                            .ltype(.body)
-                                            .foregroundStyle(p.text)
+                                        ChatMarkdownView(text: body, tasks: model.snapshot?.tasks ?? [], onTapTask: { linkedTaskId = $0 })
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     } else {
                                         Text("No plan text found on the thread.")
@@ -64,7 +61,7 @@ struct PlanApprovalSheet: View {
                                     text: $reason
                                 )
                             }
-                            if let error = answer.error { Banner(kind: .danger, text: error).id(Self.failure) }
+                            if let error = answer.error { Banner(kind: .danger, text: error).id(answerFailure) }
                         }
                         .padding(.horizontal, LSpace.l)
                         .padding(.vertical, LSpace.m)
@@ -72,12 +69,7 @@ struct PlanApprovalSheet: View {
                     }
                     .background(p.surface)
                     .safeAreaInset(edge: .bottom) { actions }
-                    .onChange(of: answer.error) { _, error in
-                        guard let error else { return }
-                        // Under a long plan the banner is out of view.
-                        withAnimation(.lQuick) { proxy.scrollTo(Self.failure, anchor: .bottom) }
-                        AccessibilityNotification.Announcement(error).post()
-                    }
+                    .onChange(of: answer.error) { showFailure(answer.error, in: proxy) }
                 }
             }
             .navigationTitle("Review plan")
@@ -127,74 +119,74 @@ struct VerifySheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let task: TaskDto
+    /// Says why the answer was not saved when the sheet is closed, on a screen that does not show `model.error`.
+    var late: ((String) -> Void)?
     @State private var rejecting: Bool
     @State private var feedback = ""
+    @State private var answer = PlanAnswerModel()
     @State private var acceptedTick = 0
     /// GH #140 — a tapped task-id link pushes onto this sheet's own `NavigationStack`.
     @State private var linkedTaskId: String?
 
-    init(task: TaskDto, startRejecting: Bool = false) {
+    init(task: TaskDto, startRejecting: Bool = false, late: ((String) -> Void)? = nil) {
         self.task = task
+        self.late = late
         _rejecting = State(initialValue: startRejecting)
     }
 
     var body: some View {
         NavigationStack {
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: LSpace.l) {
-                        ApprovalHeader(kicker: "Verify task", title: task.title, shortId: task.shortId)
-                        if let stopped = task.qaStoppedText { Banner(kind: .warn, text: stopped) }
-                        if let claimed = task.result ?? task.messageSummary?.last.map({ ActivityCopy.humanize($0.body) }) {
-                            LSection("Result") {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: LSpace.l) {
+                            ApprovalHeader(kicker: "Verify task", title: task.title, shortId: task.shortId)
+                            if let stopped = task.qaStoppedText { Banner(kind: .warn, text: stopped) }
+                            if let claimed = task.result ?? task.messageSummary?.last.map({ ActivityCopy.humanize($0.body) }) {
+                                LSection("Result") {
+                                    LCard(padding: LSpace.l) {
+                                        ChatMarkdownView(text: claimed, tasks: model.snapshot?.tasks ?? [], onTapTask: { linkedTaskId = $0 })
+                                            // GH #378: the Verify sheet shows the whole result, like Android.
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                            }
+                            LSection("Done when") {
                                 LCard(padding: LSpace.l) {
-                                    LinkedMessageText(text: claimed, tasks: model.snapshot?.tasks ?? [], onTapTask: { linkedTaskId = $0 })
-                                        .ltype(.body)
-                                        .foregroundStyle(p.text2)
-                                        // GH #378: the Verify sheet shows the whole result, like Android.
+                                    DoneWhenLines(definitionOfDone: task.definitionOfDone)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
-                        }
-                        LSection("Done when") {
-                            LCard(padding: LSpace.l) {
-                                HStack(alignment: .firstTextBaseline, spacing: LSpace.s) {
-                                    Image(systemName: "checkmark.circle")
-                                        .foregroundStyle(p.ok)
-                                        .accessibilityHidden(true)
-                                    Text(task.definitionOfDone ?? "No definition of done was provided.")
-                                        .ltype(.body)
-                                        .foregroundStyle(p.text)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
+                            // Collab v1: the assigned-reviewer chip ("review: <login>")
+                            // when this verify belongs to someone else — informational,
+                            // never a lock (the verify gate stays permissive).
+                            if let tag = MobileUx.reviewTag(for: task, identity: model.identity) {
+                                Banner(kind: .info, text: "Assigned to \(tag) for review — you can still verify if needed.")
                             }
+                            // Honest gating — a viewer / trusted non-member sees WHY the
+                            // buttons are off (the server 403s the write anyway).
+                            if let denial = model.access.writeDenialReason {
+                                Banner(kind: .info, text: denial)
+                            }
+                            if rejecting {
+                                FeedbackField(
+                                    prompt: "What's missing?",
+                                    note: "Returns the task to in progress. Required.",
+                                    text: $feedback
+                                )
+                            }
+                            if let error = answer.error { Banner(kind: .danger, text: error).id(answerFailure) }
                         }
-                        // Collab v1: the assigned-reviewer chip ("review: <login>")
-                        // when this verify belongs to someone else — informational,
-                        // never a lock (the verify gate stays permissive).
-                        if let tag = MobileUx.reviewTag(for: task, identity: model.identity) {
-                            Banner(kind: .info, text: "Assigned to \(tag) for review — you can still verify if needed.")
-                        }
-                        // Honest gating — a viewer / trusted non-member sees WHY the
-                        // buttons are off (the server 403s the write anyway).
-                        if let denial = model.access.writeDenialReason {
-                            Banner(kind: .info, text: denial)
-                        }
-                        if rejecting {
-                            FeedbackField(
-                                prompt: "What's missing?",
-                                note: "Returns the task to in progress. Required.",
-                                text: $feedback
-                            )
-                        }
+                        .padding(.horizontal, LSpace.l)
+                        .padding(.vertical, LSpace.m)
+                        .animation(.lQuick, value: rejecting)
                     }
-                    .padding(.horizontal, LSpace.l)
-                    .padding(.vertical, LSpace.m)
-                    .animation(.lQuick, value: rejecting)
+                    .background(p.surface)
+                    .safeAreaInset(edge: .bottom) { actions }
+                    .onChange(of: answer.error) { showFailure(answer.error, in: proxy) }
                 }
-                .background(p.surface)
-                .safeAreaInset(edge: .bottom) { actions }
             }
             .navigationTitle("Verify")
             .navigationBarTitleDisplayMode(.inline)
@@ -202,8 +194,11 @@ struct VerifySheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         }
+        .onAppear { answer.closed = false }
+        .onDisappear { answer.closed = true }
         .closesForWorkflows()
-        .presentationDetents([.medium, .large])
+        // At the largest text sizes, half the screen holds only the title and the buttons.
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: acceptedTick)
     }
@@ -212,32 +207,39 @@ struct VerifySheet: View {
         ApprovalActionBar {
             if rejecting {
                 LButton("Cancel", kind: .ghost) { rejecting = false }
-                LButton("Send back", kind: .danger, action: sendBack)
-                    .disabled(feedback.isEmpty || model.actionInFlight || !model.access.canWrite)
+                LButton("Send back", kind: .danger, outlineWhenOff: true) { send(approve: false) }
+                    .disabled(missing.isEmpty || busy)
             } else {
-                LButton("Reject…", kind: .secondary) { rejecting = true }
-                    .disabled(!model.access.canWrite)
-                LButton("Accept", icon: "checkmark", kind: .primary, action: accept)
-                    .disabled(model.actionInFlight || !model.access.canWrite)
+                LButton("Reject…", kind: .secondary, outlineWhenOff: true) { rejecting = true }
+                    .disabled(busy)
+                LButton("Accept", icon: "checkmark", kind: .primary, outlineWhenOff: true) { send(approve: true) }
+                    .disabled(busy)
             }
         }
     }
 
-    private func accept() {
+    private var missing: String { feedback.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var busy: Bool { answer.sending || model.actionInFlight || !model.access.canWrite }
+
+    private func send(approve: Bool) {
         Task {
-            if await model.verifyTask(task.id, approve: true, feedback: nil) {
-                acceptedTick += 1
-                dismiss()
-            }
+            guard await answer.verify(task, approve: approve, feedback: approve ? nil : missing, in: model, late: late) else { return }
+            if approve { acceptedTick += 1 }
+            dismiss()
         }
-    }
-
-    private func sendBack() {
-        Task { if await model.verifyTask(task.id, approve: false, feedback: feedback) { dismiss() } }
     }
 }
 
 // MARK: - shared pieces
+
+private let answerFailure = "failure"
+
+/// Under a long plan or result the banner is out of view: scroll to it, and say it.
+@MainActor private func showFailure(_ error: String?, in proxy: ScrollViewProxy) {
+    guard let error else { return }
+    withAnimation(.lQuick) { proxy.scrollTo(answerFailure, anchor: .bottom) }
+    AccessibilityNotification.Announcement(error).post()
+}
 
 private struct ApprovalHeader: View {
     @Environment(\.palette) private var p
