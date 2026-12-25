@@ -32,6 +32,12 @@ enum AgentChangesUx {
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// The word in place of +/− counts for a file without line counts, as Android writes
+    /// it: "Image" for an image the app can preview, "Binary" for any other file.
+    static func binaryLabel(_ path: String) -> String {
+        isImage(path) ? "Image" : "Binary"
+    }
+
     /// Plain copy for an unavailable payload's reason.
     static func unavailableCopy(_ reason: String?, detail: String?) -> String {
         switch reason {

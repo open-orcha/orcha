@@ -46,6 +46,15 @@ struct RunParityTests {
         #expect(AgentChangesUx.fileLine(atRoot) == "Added")
     }
 
+    // MARK: row 455 — the word for a file without line counts
+
+    @Test func aFileWithoutCountsSaysImageOrBinaryAsOnAndroid() {
+        #expect(AgentChangesUx.binaryLabel("assets/leaf.png") == "Image")
+        #expect(AgentChangesUx.binaryLabel("assets/Photo.JPEG") == "Image")
+        #expect(AgentChangesUx.binaryLabel("build/app.zip") == "Binary")
+        #expect(AgentChangesUx.binaryLabel("Makefile") == "Binary")
+    }
+
     // MARK: row 308 — an open diff follows the live run
 
     /// Server answers in order; records each `since` the follower sent and each reload.
