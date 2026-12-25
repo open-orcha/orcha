@@ -268,13 +268,10 @@ struct LRow<Leading: View, Trailing: View>: View {
     /// nil = show all of the text.
     var titleLines: Int? = 2
     var subtitleLines: Int? = 1
-    /// At the largest text sizes the trailing part goes under the text, which then has the full width.
-    var stacks = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
     init(title: String, subtitle: String? = nil, subtitleWarns: Bool = false, titleLines: Int? = 2, subtitleLines: Int? = 1,
-         stacks: Bool = false,
          @ViewBuilder leading: () -> Leading,
          @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -282,35 +279,23 @@ struct LRow<Leading: View, Trailing: View>: View {
         self.subtitleWarns = subtitleWarns
         self.titleLines = titleLines
         self.subtitleLines = subtitleLines
-        self.stacks = stacks
         self.leading = leading()
         self.trailing = trailing()
     }
 
     var body: some View {
-        let under = stacks && typeSize.isAccessibilitySize
-        let atTop = subtitle != nil || under
+        let big = typeSize.isAccessibilitySize, atTop = subtitle != nil || big
+        // A line has room for few words at the largest text sizes.
+        let lines = big ? 4 : 1
         HStack(alignment: atTop ? .top : .center, spacing: LSpace.m) {
             leading
                 .padding(.top, atTop ? 2 : 0)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .ltype(.bodyEmph)
-                    .foregroundStyle(p.text)
-                    .lineLimit(titleLines)
-                if let subtitle, !subtitle.isEmpty {
-                    // GH #378: no Show more here. LRow sits inside a Button / NavigationLink, so a nested
-                    // control would steal the row's tap and VoiceOver would merge it into the row; the
-                    // subtitle is a short label and the row itself opens the full item.
-                    Text(subtitle)
-                        .ltype(.meta)
-                        .foregroundStyle(subtitleWarns ? p.warn : p.muted)
-                        .lineLimit(subtitleWarns ? nil : subtitleLines)
-                }
-                if under { end.padding(.top, LSpace.xs) }
+            if big {
+                EndUnderText { words(lines); end }
+            } else {
+                words(lines).frame(maxWidth: .infinity, alignment: .leading)
+                end
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !under { end }
         }
         .padding(.horizontal, LSpace.m)
         .padding(.vertical, LSpace.s)
@@ -318,7 +303,57 @@ struct LRow<Leading: View, Trailing: View>: View {
         .contentShape(Rectangle())
     }
 
+    private func words(_ lines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .ltype(.bodyEmph)
+                .foregroundStyle(p.text)
+                .lineLimit(titleLines.map { $0 * lines })
+            if let subtitle, !subtitle.isEmpty {
+                // GH #378: no Show more here. LRow sits inside a Button / NavigationLink, so a nested
+                // control would steal the row's tap and VoiceOver would merge it into the row; the
+                // subtitle is a short label and the row itself opens the full item.
+                Text(subtitle)
+                    .ltype(.meta)
+                    .foregroundStyle(subtitleWarns ? p.warn : p.muted)
+                    .lineLimit(subtitleWarns ? nil : subtitleLines.map { $0 * lines })
+            }
+        }
+    }
+
     private var end: some View { trailing.ltype(.meta).foregroundStyle(p.muted) }
+}
+
+/// The text of a row and what stands at its end, for the largest text sizes. A narrow end, as a
+/// chevron, stays next to the text. A wider one goes under it, so no word breaks.
+private struct EndUnderText: Layout {
+    private static let narrow: CGFloat = 44
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let frames = place(subviews, width: width)
+        return CGSize(width: width.isFinite ? width : frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, place(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func place(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        guard let words = subviews.first else { return [] }
+        func size(_ view: LayoutSubview, _ width: CGFloat) -> CGSize { view.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        guard subviews.count > 1 else { return [CGRect(origin: .zero, size: size(words, width))] }
+        let end = subviews[1].sizeThatFits(.unspecified)
+        if end.width <= Self.narrow {
+            let text = size(words, max(0, width - end.width - LSpace.m))
+            return [CGRect(origin: .zero, size: text),
+                    CGRect(origin: CGPoint(x: max(text.width + LSpace.m, width.isFinite ? width - end.width : 0), y: 0), size: end)]
+        }
+        let text = size(words, width)
+        return [CGRect(origin: .zero, size: text), CGRect(origin: CGPoint(x: 0, y: text.height + LSpace.xs), size: size(subviews[1], width))]
+    }
 }
 
 extension LRow where Trailing == EmptyView {
@@ -417,6 +452,7 @@ enum LSize { case small, regular }
 /// 44pt hit target.
 struct LButton: View {
     @Environment(\.lButtonsFillWidth) private var fillsWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var icon: String?
     var kind: LButtonStyleKind = .secondary
@@ -446,7 +482,7 @@ struct LButton: View {
                     .ltype(size == .small ? .meta : .bodyEmph)
                     .fontWeight(.medium)
                     // Large Dynamic Type: shrink slightly, then wrap, instead of "Acc…".
-                    .lineLimit(1...2)
+                    .lineLimit(1...(typeSize.isAccessibilitySize ? 4 : 2))
                     .minimumScaleFactor(0.85)
                     .multilineTextAlignment(.center)
             }
@@ -519,11 +555,12 @@ struct LButtonStyle: ButtonStyle {
 /// Compact filter / label chip.
 struct LChip: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let text: String
     var icon: String?
     var tint: Color?
     var selected: Bool = false
-    /// Long text goes to more lines instead of "…".
+    /// Long text goes to more lines instead of "…". The largest text sizes always do that.
     var wraps = false
     var action: (() -> Void)?
 
@@ -549,10 +586,11 @@ struct LChip: View {
     }
 
     /// A capsule; more lines of text have the corners of one line.
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: wraps ? 13 : 100, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 22 : wraps ? 13 : 100, style: .continuous) }
 
     private var label: some View {
-        HStack(spacing: 5) {
+        let wraps = self.wraps || typeSize.isAccessibilitySize
+        return HStack(spacing: 5) {
             if let icon {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
@@ -1121,11 +1159,12 @@ struct LBadgeCount: View {
 /// Compact neutral tag; an optional tint shows as a leading dot.
 struct LTag: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let text: String
     var tint: Color?
     /// A model id / runtime: shows its provider mark (Claude / OpenAI / Gemini) before the text.
     var markModel: String?
-    /// Long text goes to more lines instead of "…".
+    /// Long text goes to more lines instead of "…". The largest text sizes always do that.
     var wraps = false
     /// Half the height of a capital letter: the dot sits in the middle of the first line.
     @ScaledMetric(relativeTo: .caption2) private var capMiddle = 4.0
@@ -1138,6 +1177,7 @@ struct LTag: View {
     }
 
     var body: some View {
+        let wraps = self.wraps || typeSize.isAccessibilitySize
         HStack(alignment: wraps ? .firstTextBaseline : .center, spacing: 5) {
             if let tint {
                 Circle().fill(tint).frame(width: 6, height: 6).accessibilityHidden(true)

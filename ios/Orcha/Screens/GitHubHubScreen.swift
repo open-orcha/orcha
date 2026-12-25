@@ -9,6 +9,7 @@ import SwiftUI
 struct GitHubHubScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var kind: GitHubHubKind = .pulls
     @State private var filter: GitHubHubFilter = .open
@@ -61,7 +62,9 @@ struct GitHubHubScreen: View {
         VStack(spacing: 8) {
             LSegmented(GitHubHubKind.allCases.map { ($0, $0.title) }, selection: $kind)
 
-            HStack(spacing: 8) {
+            let big = typeSize.isAccessibilitySize
+            let line = big ? AnyLayout(WrapLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            line {
                 ForEach(GitHubHubFilter.allCases, id: \.self) { f in
                     LChip(f.label, selected: filter == f) { setFilter(f) }
                 }
@@ -76,16 +79,17 @@ struct GitHubHubScreen: View {
                     }
                     .accessibilityLabel(filterRowExpanded ? "Hide filters" : "Show filters")
                 }
-                Spacer()
+                if !big { Spacer() }
                 if let repo = boundRepo {
                     Text(repo)
                         .ltype(.micro)
                         .monospaced()
                         .foregroundStyle(p.faint)
-                        .lineLimit(1)
+                        .lineLimit(big ? nil : 1)
                         .truncationMode(.head)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if kind == .pulls, filterRowExpanded {
                 PullsFilterRow(
@@ -397,7 +401,7 @@ private struct PullsFilterRow: View {
             .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, lineWidth: 1))
 
-            HStack(spacing: 8) {
+            WrapLayout(spacing: 8) {
                 involvementChip(.assigned)
                 involvementChip(.reviewRequested)
             }
@@ -467,6 +471,7 @@ private struct PullsFilterRow: View {
 /// Start. The row itself navigates to the PR detail.
 struct GitHubPullRowCard: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let pull: GitHubPullRow
     /// Bare Start (unassigned) and the agent-picker path.
     let onStartUnassigned: () -> Void
@@ -489,7 +494,7 @@ struct GitHubPullRowCard: View {
                     .ltype(.micro)
                     .monospaced()
                     .foregroundStyle(p.muted)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.middle)
             }
             ChecksChip(checks: pull.checks)
@@ -543,6 +548,7 @@ struct GitHubIssueRowCard: View {
 /// The shared Linear row anatomy for the hub lists.
 private struct GitHubHubRow<Meta: View>: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let glyph: String
     let glyphTint: Color
     let stateLabel: String
@@ -561,32 +567,31 @@ private struct GitHubHubRow<Meta: View>: View {
                     .foregroundStyle(glyphTint)
                     .frame(width: 18, height: 20)
                     .accessibilityLabel(stateLabel)
+                let big = typeSize.isAccessibilitySize
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("#\(number)")
+                    let head = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+                    head {
+                        Text(GitHubHubUx.numberLabel(number))
                             .ltype(.mono)
                             .foregroundStyle(p.faint)
                         Text(title)
                             .ltype(.bodyEmph)
                             .foregroundStyle(p.text)
-                            .lineLimit(2)
+                            .lineLimit(big ? 8 : 2)
                             .multilineTextAlignment(.leading)
                     }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) { meta }
+                    if big {
+                        WrapLayout(spacing: 6) { meta }
+                        WrapLayout(spacing: LSpace.m) { end }
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) { meta }
+                        }
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                     }
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 6) {
-                    if let ago = MobileUx.agoLabel(updatedAt) {
-                        Text(ago)
-                            .ltype(.micro)
-                            .foregroundStyle(p.faint)
-                            .accessibilityLabel("Updated \(ago)")
-                    }
-                    StartRowButton(onStartUnassigned: onStartUnassigned, onStartWithAgent: onStartWithAgent)
-                }
+                if !big { VStack(alignment: .trailing, spacing: 6) { end } }
             }
             .padding(.horizontal, LSpace.l)
             .padding(.vertical, LSpace.m)
@@ -594,6 +599,16 @@ private struct GitHubHubRow<Meta: View>: View {
             LDivider()
                 .padding(.leading, LSpace.l + 18 + LSpace.m)
         }
+    }
+
+    @ViewBuilder private var end: some View {
+        if let ago = MobileUx.agoLabel(updatedAt) {
+            Text(ago)
+                .ltype(.micro)
+                .foregroundStyle(p.faint)
+                .accessibilityLabel("Updated \(ago)")
+        }
+        StartRowButton(onStartUnassigned: onStartUnassigned, onStartWithAgent: onStartWithAgent)
     }
 }
 
@@ -622,7 +637,7 @@ private struct StartRowButton: View {
             }
             .foregroundStyle(p.text2)
             .padding(.horizontal, 9)
-            .frame(height: 24)
+            .frame(minHeight: 24)
             .background(p.surface2, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.border2, lineWidth: 1))
             .contentShape(Rectangle().inset(by: -10))

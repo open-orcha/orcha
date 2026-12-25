@@ -7,6 +7,7 @@ import SwiftUI
 struct ProjectBudgetLimitsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var budgets: ProjectBudgetsDto?
     @State private var limits: ContainerLimitsDto?
@@ -65,11 +66,13 @@ struct ProjectBudgetLimitsScreen: View {
     private func budgetCard(_ b: AgentBudgetDto) -> some View {
         LCard {
             VStack(alignment: .leading, spacing: LSpace.m) {
-                HStack {
+                let big = typeSize.isAccessibilitySize
+                let head = big ? AnyLayout(WrapLayout(spacing: LSpace.s)) : AnyLayout(HStackLayout())
+                head {
                     if let label = AgentBudgetUx.healthLabel(b) {
                         LTag(label, tint: b.state == "exceeded" ? p.danger : (b.state == "warning" ? p.warn : p.ok))
                     }
-                    Spacer(minLength: 0)
+                    if !big { Spacer(minLength: 0) }
                     Label(canBudget ? "Human-only" : "Read-only", systemImage: "lock.shield")
                         .ltype(.micro).foregroundStyle(p.faint)
                 }

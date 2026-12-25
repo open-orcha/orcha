@@ -400,8 +400,7 @@ struct SettingsScreen: View {
         LRow(
             title: member.githubLogin.map { "@\($0)" } ?? member.alias,
             subtitle: (member.githubLogin != nil && member.alias != member.githubLogin) ? member.alias : nil,
-            titleLines: typeSize.isAccessibilitySize ? nil : 2,
-            stacks: true
+            titleLines: typeSize.isAccessibilitySize ? nil : 2
         ) {
             LAvatar(name: member.githubLogin ?? member.alias, size: 28)
         } trailing: {

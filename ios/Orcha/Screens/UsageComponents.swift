@@ -11,22 +11,24 @@ struct UsageAgentRoute: Hashable {
 /// A figure tile: muted label, big value, one-line caption (web `Stat`).
 struct UsageStatTile: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let label: String
     let value: String
     var sub: String?
     var unknown = false
 
     var body: some View {
+        let big = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).ltype(.micro).foregroundStyle(p.muted).lineLimit(1)
+            Text(label).ltype(.micro).foregroundStyle(p.muted).lineLimit(big ? nil : 1)
             Text(value)
                 .ltype(unknown ? .meta : .title)
                 .monospacedDigit()
                 .foregroundStyle(unknown ? p.faint : p.text)
-                .lineLimit(1)
+                .lineLimit(big ? nil : 1)
                 .minimumScaleFactor(0.6)
             if let sub {
-                Text(sub).ltype(.micro).foregroundStyle(p.faint).lineLimit(2)
+                Text(sub).ltype(.micro).foregroundStyle(p.faint).lineLimit(big ? nil : 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -37,12 +39,13 @@ struct UsageStatTile: View {
     }
 }
 
-/// Two flexible columns of tiles.
+/// Two flexible columns of tiles, and one at the largest text sizes.
 struct UsageTileGrid<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder var content: Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: LSpace.s), GridItem(.flexible(), spacing: LSpace.s)],
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: LSpace.s), count: typeSize.isAccessibilitySize ? 1 : 2),
                   spacing: LSpace.s) { content }
     }
 }
