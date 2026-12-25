@@ -355,6 +355,7 @@ private struct WorkflowCreateGroupCard: View {
                     rows("Review step", draft.steps.filter { group.members.contains($0.id) }) { step in
                         WorkflowRadioRow(title: step.name, on: group.review == step.id) { draft.choose(review: step) }
                     }
+                    if draft.groupNeedsReview { WorkflowFormLine("Choose the review step.", .meta, p.danger) }
                     exit(group)
                     rounds(group)
                     VStack(alignment: .leading, spacing: 0) {
@@ -388,7 +389,7 @@ private struct WorkflowCreateGroupCard: View {
         let outcomes = draft.step(group.review)?.outcomes ?? []
         return VStack(alignment: .leading, spacing: 6) {
             WorkflowFormLine("Exit when the review step reports", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
-            if outcomes.isEmpty { WorkflowFormLine("Give the review step an outcome first.", .meta, p.muted) }
+            if group.review != nil, outcomes.isEmpty { WorkflowFormLine("Give the review step an outcome first.", .meta, p.muted) }
             WrapLayout {
                 ForEach(outcomes, id: \.self) { outcome in
                     WorkflowPickChip(text: outcome, on: group.exit == outcome) { draft.group?.exit = outcome }
