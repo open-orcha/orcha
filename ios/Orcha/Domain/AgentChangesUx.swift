@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure helpers for the live-changes list.
 enum AgentChangesUx {
-    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tif", "tiff", "ico"]
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "ico"]
 
     static func isImage(_ path: String) -> Bool {
         guard let ext = path.split(separator: ".").last, path.contains(".") else { return false }

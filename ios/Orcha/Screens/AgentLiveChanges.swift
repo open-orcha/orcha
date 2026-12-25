@@ -143,8 +143,10 @@ private struct RunChangedFileRow: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(AgentChangesUx.fileName(file.path))
                 .ltype(.mono).foregroundStyle(p.text).lineLimit(lines).truncationMode(.middle)
+            // Android draws this line LType.Meta + muted (RunLiveChanges.kt:198); faint was
+            // under 4.5:1 in the Swiss and Minimal skins, and the line now carries the old path.
             Text(AgentChangesUx.fileLine(file))
-                .ltype(.micro).foregroundStyle(p.faint).lineLimit(lines)
+                .ltype(.meta).foregroundStyle(p.muted).lineLimit(lines)
         }
     }
 
