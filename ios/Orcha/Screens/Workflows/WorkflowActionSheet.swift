@@ -274,6 +274,13 @@ struct WorkflowTextField: View {
                 .contentShape(shape)
                 .onTapGesture { focused = true }
                 .accessibilityLabel(label)
+                // An empty field takes a drag for itself, and the page does not scroll. This cover
+                // gives the drag to the page and the tap to the field.
+                .overlay {
+                    if text.isEmpty, !focused {
+                        Color.clear.contentShape(shape).onTapGesture { focused = true }.accessibilityHidden(true)
+                    }
+                }
         }
     }
 }
