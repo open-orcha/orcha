@@ -22,6 +22,10 @@ struct ReportsToPickerSheet: View {
 
     private var people: [AgentDto] { model.snapshot?.agents ?? [] }
 
+    static func loopNote(_ alias: String) -> String {
+        "Agents that already report to \(alias) aren't listed — that would make a loop."
+    }
+
     private var candidates: [AgentDto] {
         let ai = MobileUx.orderAgents(people.filter { $0.kind == "ai" })
         let humans = people.filter { $0.kind == "human" }
@@ -45,6 +49,10 @@ struct ReportsToPickerSheet: View {
                         Text("Who does \(alias) report to? Escalations follow this line up the org chart.")
                             .ltype(.meta)
                             .foregroundStyle(p.text2)
+                        // Row 284 (Android ManagerPickerSheet): say why some agents are missing.
+                        Text(Self.loopNote(alias))
+                            .ltype(.meta)
+                            .foregroundStyle(p.muted)
                         LCard(padding: 0) {
                             row(id: nil, title: "Nobody (top of org)", sub: "No manager — top of the chart") {
                                 Image(systemName: "arrow.up.to.line")

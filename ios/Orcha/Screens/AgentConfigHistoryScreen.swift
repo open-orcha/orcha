@@ -223,7 +223,7 @@ private struct ConfigRevisionCard: View {
     private var previewCopy: String {
         guard let detail else { return "" }
         return detail.restorePreview.map {
-            "\(AgentConfigHistoryUx.fieldLabel($0.field)): \(AgentConfigHistoryUx.value($0.field, $0.current)) → \(AgentConfigHistoryUx.value($0.field, $0.target))"
+            AgentConfigHistoryUx.restoreLine(field: $0.field, current: $0.current, target: $0.target)
         }.joined(separator: "\n")
     }
 

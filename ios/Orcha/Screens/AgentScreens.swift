@@ -404,19 +404,35 @@ struct AgentDetailScreen: View {
 
     // MARK: Requests summary (flow 09 §8)
 
+    private func openRequestsButton<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
+        Button { model.selectedTab = .requests } label: {
+            label()
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the Requests tab")
+    }
+
     @ViewBuilder
     private func requestsSummary() -> some View {
         let extras = model.agentExtras
         if extras.inboxCount != nil || extras.outboxOpen != nil {
             SectionH(title: "Requests")
             OrchaCard {
-                KVRow(key: "Incoming open", value: "\(extras.inboxCount ?? 0)")
+                // Row 290 (Android AgentDetailContent onOpenRequests): each count opens the
+                // Requests tab. The quote stays outside the button so its Show more works.
+                openRequestsButton {
+                    KVRow(key: "Incoming open", value: "\(extras.inboxCount ?? 0)")
+                }
                 if let preview = extras.inboxPreview {
                     ExpandableText(collapsedLines: 1) {
                         Text("“\(preview)”").font(p.uiFont(13)).foregroundStyle(p.muted)
                     }
                 }
-                KVRow(key: "Outgoing open / answered", value: "\(extras.outboxOpen ?? 0) / \(extras.outboxAnswered ?? 0)")
+                openRequestsButton {
+                    KVRow(key: "Outgoing open / answered", value: "\(extras.outboxOpen ?? 0) / \(extras.outboxAnswered ?? 0)")
+                }
             }
         }
     }
@@ -458,9 +474,7 @@ struct AgentDetailScreen: View {
         }
     }
 
-    private func cadence(_ secs: Int) -> String {
-        secs < 3600 ? "Every \(secs / 60)m" : "Every \(secs / 3600)h"
-    }
+    private func cadence(_ secs: Int) -> String { AutoWakeSheet.cadence(secs) }
 
     /// Fill in agent identity on a run row (headless runs may omit it) so the row
     /// and the pushed run-log route both resolve the owning agent.
@@ -573,7 +587,8 @@ struct ModelPickerSheet: View {
 
 // MARK: - Flow 09: auto-wake cadence picker
 
-/// Off / 5m / 15m / 1h presets (secs 300 / 900 / 3600); apply on change.
+/// Off / 5m / 15m / 1h presets (secs 300 / 900 / 3600); apply on change. A non-preset
+/// server cadence shows as one more read-only option.
 struct AutoWakeSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -583,7 +598,30 @@ struct AutoWakeSheet: View {
 
     @State private var picked: Int?
 
-    private let presets: [(String, Int?)] = [("Off", nil), ("5m", 300), ("15m", 900), ("1h", 3600)]
+    static let presets: [(String, Int?)] = [("Off", nil), ("5m", 300), ("15m", 900), ("1h", 3600)]
+
+    static func cadence(_ secs: Int) -> String {
+        secs < 3600 ? "Every \(secs / 60)m" : "Every \(secs / 3600)h"
+    }
+
+    /// Row 280 (Android AgentAutoWakeSheet): a cadence the server holds that is not a
+    /// preset shows as its own read-only option after the presets, e.g. "Every 2h".
+    static func options(current: Int?) -> [(Int?, String)] {
+        var all = presets.map { ($0.1, $0.0) }
+        if let current, !presets.contains(where: { $0.1 == current }) {
+            all.append((current, cadence(current)))
+        }
+        return all
+    }
+
+    /// Only a preset can be picked; tapping the read-only option keeps the choice.
+    static func pick(_ value: Int?, into picked: Int?) -> Int? {
+        presets.contains(where: { $0.1 == value }) ? value : picked
+    }
+
+    private var selection: Binding<Int?> {
+        Binding(get: { picked }, set: { picked = Self.pick($0, into: picked) })
+    }
 
     var body: some View {
         NavigationStack {
@@ -593,7 +631,7 @@ struct AutoWakeSheet: View {
                         Text("Wakes the agent on a clock while idle. Off relies on events only.")
                             .ltype(.meta)
                             .foregroundStyle(p.muted)
-                        LSegmented(presets.map { ($0.1, $0.0) }, selection: $picked)
+                        LSegmented(Self.options(current: current), selection: selection)
                         LButton("Apply", kind: .primary) { onConfirm(picked) }
                             .disabled(picked == current || model.actionInFlight)
                             .frame(maxWidth: .infinity, alignment: .trailing)
