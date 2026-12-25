@@ -519,6 +519,7 @@ private struct OperatorNote: View {
 /// "opened ago", status glyph, and the expiry tag when under 2h / expired.
 private struct RequestFlowHeader: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let request: RequestDto
     let isRequester: Bool
     let isTarget: Bool
@@ -531,13 +532,15 @@ private struct RequestFlowHeader: View {
 
     // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
-        ClockTicking { rowBody }
+        ClockTicking { VStack(alignment: .leading, spacing: LSpace.xs) { rowBody } }
     }
 
     @ViewBuilder
     private var rowBody: some View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
-        HStack(spacing: LSpace.s) {
+        let big = typeSize.isAccessibilitySize
+        let line = big ? AnyLayout(WrapLayout(spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
+        line {
             RequestAvatarPair(
                 from: requesterAlias ?? (isRequester ? "You" : "A"), fromHuman: isRequester || MobileUx.isPerson(request.requesterId, in: agents),
                 to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: isTarget || MobileUx.isPerson(request.targetId, in: agents),
@@ -546,14 +549,14 @@ private struct RequestFlowHeader: View {
             Text(MobileUx.requestDirection(request, agents: agents, humanId: humanId))
                 .ltype(.meta)
                 .foregroundStyle(p.text2)
-                .lineLimit(1)
+                .lineLimit(big ? nil : 1)
             LTag(request.type == "task" ? "Task" : "Question")
             switch expiry {
             case let .warn(label): LTag(label, tint: p.warn)
             case .expired: LTag("Expired", tint: p.danger)
             case nil: EmptyView()
             }
-            Spacer(minLength: 0)
+            if !big { Spacer(minLength: 0) }
             HStack(spacing: 5) {
                 LStatusGlyph(status: RequestRowCard.glyphStatus(request.status, escalated: escalated), size: 12)
                 Text(escalated ? "To a human" : MobileUx.statusCopy(request.status).capitalized)
@@ -566,7 +569,6 @@ private struct RequestFlowHeader: View {
             Text("Opened \(opened)")
                 .ltype(.micro)
                 .foregroundStyle(p.faint)
-                .padding(.top, -LSpace.s)
         }
     }
 }

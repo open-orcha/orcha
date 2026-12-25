@@ -216,6 +216,7 @@ extension View {
 private struct RoutineRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let routine: RoutineDto
     let busy: Bool
     let onChanged: () async -> Void
@@ -234,7 +235,7 @@ private struct RoutineRow: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
+                    WrapLayout(spacing: 6) {
                         Text(routine.displayTitle)
                             .ltype(.bodyEmph)
                             .foregroundStyle(routine.enabled ? p.text : p.muted)
@@ -244,9 +245,9 @@ private struct RoutineRow: View {
                     Text(routine.scheduleText)
                         .ltype(.meta)
                         .foregroundStyle(p.text2)
-                    HStack(spacing: LSpace.s) {
+                    WrapLayout(spacing: LSpace.s) {
                         Text(RoutineUx.nextRunText(enabled: routine.enabled, nextRunAt: routine.nextRunAt))
-                        Text("·").accessibilityHidden(true)
+                        if !typeSize.isAccessibilitySize { Text("·").accessibilityHidden(true) }
                         RoutineResultLabel(outcome: routine.lastRun?.outcome, taskId: routine.lastRun?.taskId, taskStatus: routine.lastRun?.taskStatus)
                     }
                     .ltype(.micro)
@@ -343,7 +344,7 @@ struct RoutineDetailScreen: View {
                 if let notice { Banner(kind: .info, text: notice) }
                 if let actionError { Banner(kind: .danger, text: actionError) }
 
-                HStack(spacing: LSpace.s) {
+                WrapLayout(spacing: LSpace.s) {
                     LButton("Run now", icon: "play", kind: .primary, size: .small) { confirm = .run(routine) }
                     LButton(routine.enabled ? "Pause" : "Enable", icon: routine.enabled ? "pause" : "play.circle", size: .small) {
                         Task { await toggle() }
@@ -444,12 +445,15 @@ struct RoutineDetailScreen: View {
     }
 
     private func runFacts(_ run: RoutineRunDto) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
+        let big = typeSize.isAccessibilitySize
+        let head = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 3) {
+            head {
                 Text(RoutineUx.triggerWord(trigger: run.trigger, missedCount: run.missedCount, actorAlias: run.actorAlias))
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                if !big { Spacer() }
                 Text(MobileUx.agoLabel(run.createdAt) ?? "")
                     .ltype(.micro)
                     .foregroundStyle(p.faint)
@@ -458,12 +462,13 @@ struct RoutineDetailScreen: View {
                 .ltype(.meta)
                 .foregroundStyle(p.text2)
             if let title = run.taskTitle, !title.isEmpty {
-                Text(title).ltype(.meta).foregroundStyle(p.muted).lineLimit(2).multilineTextAlignment(.leading)
+                Text(title).ltype(.meta).foregroundStyle(p.muted).lineLimit(big ? 6 : 2).multilineTextAlignment(.leading)
             }
             if let detail = run.detail, !detail.isEmpty, run.outcome != "created" {
                 Text(detail).ltype(.micro).foregroundStyle(p.muted)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

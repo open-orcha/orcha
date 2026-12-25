@@ -28,7 +28,7 @@ struct GitHubStartPickerSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: LSpace.l) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(kind == .pulls ? "PR" : "Issue") #\(number)")
+                            Text("\(kind == .pulls ? "PR" : "Issue") \(GitHubHubUx.numberLabel(number))")
                                 .ltype(.mono)
                                 .foregroundStyle(p.faint)
                             Text(title)

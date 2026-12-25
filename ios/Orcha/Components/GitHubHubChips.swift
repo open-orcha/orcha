@@ -98,6 +98,7 @@ struct MergeStateChip: View {
 /// A single GitHub label chip (issue/PR label names).
 struct GitHubLabelChip: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let label: GitHubLabel
 
     var body: some View {
@@ -113,7 +114,7 @@ struct GitHubLabelChip: View {
                 .ltype(.micro)
                 .fontWeight(.medium)
                 .foregroundStyle(p.text2)
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 2.5)

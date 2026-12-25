@@ -266,7 +266,7 @@ struct MetricsFigures: View {
         let md = PerfUx.median(metrics)
         let cost = PerfUx.costPerVerified(metrics)
         let plan = PerfUx.planApproval(metrics)
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: LSpace.s), GridItem(.flexible(), spacing: LSpace.s)], spacing: LSpace.s) {
+        UsageTileGrid {
             FigureCard(title: "Verified", value: "\(metrics.tasksVerified)", sub: "tasks", known: true)
             FigureCard(title: "First pass", value: fp.text, sub: fp.sub, known: fp.known, tint: tone)
             FigureCard(title: "Rework", value: "\(metrics.rework.total)", sub: PerfUx.rework(metrics), known: true)
@@ -289,6 +289,7 @@ struct MetricsFigures: View {
 
 private struct FigureCard: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let value: String
     let sub: String
@@ -302,9 +303,9 @@ private struct FigureCard: View {
                 Text(value)
                     .ltype(known ? .title : .meta)
                     .foregroundStyle(known ? (tint ?? p.text) : p.faint)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.7)
-                Text(sub).ltype(.micro).foregroundStyle(p.faint).lineLimit(2)
+                Text(sub).ltype(.micro).foregroundStyle(p.faint).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -315,9 +316,34 @@ private struct FigureCard: View {
 /// Verified (and rework) per bucket — a small Swift Charts bar chart.
 struct PerfBars: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let series: [PerfBucketDto]
 
     var body: some View {
+        if typeSize.isAccessibilitySize {
+            // An axis has no room for its words at the largest text sizes: the dates and the sums stand
+            // under the chart.
+            VStack(alignment: .leading, spacing: LSpace.s) {
+                chart.chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden).frame(height: 140)
+                Group {
+                    if let first = series.first, let last = series.last {
+                        Text(day(first) + (first == last ? "" : " to \(day(last))")).ltype(.micro).foregroundStyle(p.muted)
+                    }
+                    WrapLayout {
+                        LTag("Verified \(series.reduce(0) { $0 + $1.verified })", tint: p.accent)
+                        LTag("Rework \(series.reduce(0) { $0 + $1.rework })", tint: p.warn)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        } else {
+            chart.chartLegend(position: .bottom, alignment: .leading).frame(height: 140)
+        }
+    }
+
+    private func day(_ bucket: PerfBucketDto) -> String { UsageUx.day(String(bucket.start.prefix(10))) }
+
+    private var chart: some View {
         Chart(series) { bucket in
             let date = MobileUx.parseInstant(bucket.start) ?? .now
             BarMark(x: .value("Day", date, unit: .day), y: .value("Verified", bucket.verified))
@@ -328,8 +354,6 @@ struct PerfBars: View {
             }
         }
         .chartForegroundStyleScale(["Verified": p.accent, "Rework": p.warn])
-        .chartLegend(position: .bottom, alignment: .leading)
-        .frame(height: 140)
         .accessibilityLabel("Verified and rework per period")
         .accessibilityValue("\(series.reduce(0) { $0 + $1.verified }) verified, \(series.reduce(0) { $0 + $1.rework }) rework")
     }

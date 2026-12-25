@@ -29,7 +29,7 @@ struct GitHubPullDetailScreen: View {
                 loaded(pull)
             }
         }
-        .navigationTitle("PR #\(number)")
+        .navigationTitle("PR \(GitHubHubUx.numberLabel(number))")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if case .loaded = phase {
@@ -412,7 +412,7 @@ struct GitHubDetailHeader<Meta: View>: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(state.tint(p).opacity(0.12), in: Capsule())
-                Text("#\(number)")
+                Text(GitHubHubUx.numberLabel(number))
                     .ltype(.mono)
                     .foregroundStyle(p.faint)
             }

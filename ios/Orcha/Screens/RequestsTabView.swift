@@ -227,6 +227,7 @@ private struct RequestListPanel<Content: View>: View {
 /// the question as the title, "from → to" + kind tag as meta, status glyph + time trailing.
 struct RequestRowCard: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let request: RequestDto
     let humanId: String?
     var agents: [AgentDto] = []
@@ -253,7 +254,8 @@ struct RequestRowCard: View {
     private var rowBody: some View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
         let ends = MobileUx.requestEnds(request, agents: agents, humanId: humanId)
-        HStack(alignment: .center, spacing: LSpace.m) {
+        let big = typeSize.isAccessibilitySize
+        HStack(alignment: big ? .top : .center, spacing: LSpace.m) {
             RequestAvatarPair(
                 from: requesterAlias ?? (fromIsYou ? "You" : "agent"), fromHuman: fromIsYou || MobileUx.isPerson(request.requesterId, in: agents),
                 to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: toIsYou || MobileUx.isPerson(request.targetId, in: agents)
@@ -262,12 +264,13 @@ struct RequestRowCard: View {
                 Text(title)
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
+                    .lineLimit(big ? 4 : 1)
+                let line = big ? AnyLayout(WrapLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+                line {
                     Text("\(ends.from) → \(ends.to)")
                         .ltype(.meta)
                         .foregroundStyle(p.muted)
-                        .lineLimit(1)
+                        .lineLimit(big ? nil : 1)
                     LTag(request.type == "task" ? "Task" : "Question")
                     if request.chainDepth > 0 { LTag("↳ chain") }
                     switch expiry {
@@ -276,14 +279,10 @@ struct RequestRowCard: View {
                     case nil: EmptyView()
                     }
                 }
+                if big { HStack(spacing: LSpace.s) { state } }
             }
-            Spacer(minLength: LSpace.xs)
-            VStack(alignment: .trailing, spacing: 4) {
-                LStatusGlyph(status: Self.glyphStatus(request.status, escalated: escalated))
-                Text(MobileUx.agoLabel(request.createdAt) ?? "")
-                    .ltype(.micro)
-                    .foregroundStyle(p.faint)
-            }
+            Spacer(minLength: big ? 0 : LSpace.xs)
+            if !big { VStack(alignment: .trailing, spacing: 4) { state } }
         }
         .padding(.horizontal, LSpace.m)
         .padding(.vertical, LSpace.m)
@@ -293,6 +292,13 @@ struct RequestRowCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title). \(ends.from) to \(ends.to), \(request.type == "task" ? "task request" : "question")")
         .accessibilityValue([escalated ? "to a human" : MobileUx.statusCopy(request.status), MobileUx.agoLabel(request.createdAt)].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    @ViewBuilder private var state: some View {
+        LStatusGlyph(status: Self.glyphStatus(request.status, escalated: escalated))
+        Text(MobileUx.agoLabel(request.createdAt) ?? "")
+            .ltype(.micro)
+            .foregroundStyle(p.faint)
     }
 
     /// Request status → the shared Linear status glyph vocabulary.

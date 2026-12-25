@@ -226,7 +226,7 @@ struct HomeTabView: View {
             .buttonStyle(.lRow)
         case let .decision(workflow, line):
             Button { model.openWorkflows(at: WorkflowPlace(id: workflow.id)) } label: {
-                LRow(title: line, subtitle: workflow.title, titleLines: nil, subtitleLines: nil, stacks: true) {
+                LRow(title: line, subtitle: workflow.title, titleLines: nil, subtitleLines: nil) {
                     LStatusGlyph(status: "blocked")
                 } trailing: {
                     LTag("Decide", tint: p.warn)
@@ -243,6 +243,7 @@ struct HomeTabView: View {
 
 private struct HomeHeader: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let container: ContainerDto
     let agents: [AgentDto]
     /// `WorkspaceParts.homeTally`: counted once per change, off the main thread.
@@ -310,7 +311,9 @@ private struct HomeHeader: View {
             Text(tally)
                 .ltype(.meta)
                 .foregroundStyle(p.muted)
-            HStack(spacing: LSpace.s) {
+            let big = typeSize.isAccessibilitySize
+            let line = big ? AnyLayout(WrapLayout(spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
+            line {
                 if !aiAgents.isEmpty {
                     // Row 84 (as on Android): one agent opens that agent, more open the Agents tab.
                     if aiAgents.count == 1, let only = aiAgents.first {
@@ -339,7 +342,7 @@ private struct HomeHeader: View {
                     .accessibilityLabel("GitHub hub")
                     .accessibilityHint("Open issues and pull requests to start work")
                 }
-                Spacer(minLength: 0)
+                if !big { Spacer(minLength: 0) }
             }
             .padding(.top, LSpace.xs)
         }
@@ -364,6 +367,9 @@ private struct AgentStack: View {
                 Text("+\(agents.count - 5)")
                     .ltype(.micro)
                     .foregroundStyle(p.text2)
+                    // The circle keeps the size of the faces at every text size.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.2)
                     .frame(width: 27, height: 27)
                     .background(p.surface2, in: Circle())
             }
@@ -407,7 +413,7 @@ private struct NeedsYouRow: View {
     private var rowBody: some View {
         // Row 91: why QA stopped, when it did: the person decides now.
         let lines = [task.qaStoppedText, reviewTag.map { "Review: \($0)" }].compactMap { $0 }
-        LRow(title: task.title, subtitle: lines.isEmpty ? nil : lines.joined(separator: "\n"), subtitleLines: 3, stacks: true) {
+        LRow(title: task.title, subtitle: lines.isEmpty ? nil : lines.joined(separator: "\n"), subtitleLines: 3) {
             LStatusGlyph(status: task.displayStatus)
         } trailing: {
             HStack(spacing: LSpace.s) {
@@ -440,7 +446,7 @@ private struct NeedsYouRequestRow: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        LRow(title: request.payload, subtitle: "\(from) → you", stacks: true) {
+        LRow(title: request.payload, subtitle: "\(from) → you") {
             LAvatar(name: from, isAI: !MobileUx.isPerson(request.requesterId, in: agents), size: 20)
         } trailing: {
             HStack(spacing: LSpace.s) {

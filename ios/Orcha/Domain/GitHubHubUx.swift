@@ -160,6 +160,9 @@ enum GitHubIssueDetailPhase: Equatable {
 /// and the checks-chip summary. No SwiftUI here so it's all unit-testable.
 enum GitHubHubUx {
 
+    /// "#1201". A number is no quantity: a `Text` that gets the number itself shows "#1,201".
+    static func numberLabel(_ number: Int) -> String { "#\(number)" }
+
     // MARK: response → phase
 
     static func phase(from response: GitHubIssuesResponse) -> GitHubIssuesPhase {

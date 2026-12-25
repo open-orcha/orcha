@@ -115,6 +115,7 @@ struct UsageAgentsSection: View {
 
 private struct UsageAgentRow: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let agent: MetricsAgentDto
     let modelName: String?
     let complete: Bool
@@ -125,8 +126,9 @@ private struct UsageAgentRow: View {
         let cost = UsageUx.rowCost(agent.estCostUsd, complete: complete)
         let share = UsageUx.costBarFraction(agent.estCostUsd, max: maxCost, known: known)
         let health = UsageUx.health(failed: agent.failedRuns, total: agent.runs)
+        let big = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: LSpace.s) {
+            HStack(alignment: big ? .top : .center, spacing: LSpace.s) {
                 LAvatar(name: agent.alias ?? "?", isAI: true, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(agent.alias ?? "?").ltype(.bodyEmph).foregroundStyle(p.text).lineLimit(1)
@@ -135,19 +137,13 @@ private struct UsageAgentRow: View {
                         Text(modelName ?? "Model not recorded")
                             .ltype(.micro)
                             .foregroundStyle(modelName == nil ? p.faint : p.muted)
-                            .lineLimit(1)
+                            .lineLimit(big ? nil : 1)
                     }
+                    // Next to the name there is no room for it at the largest text sizes.
+                    if big { spend(cost, share).padding(.top, 2) }
                 }
                 Spacer(minLength: LSpace.s)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(cost ?? "not reported")
-                        .ltype(cost == nil ? .micro : .bodyEmph)
-                        .monospacedDigit()
-                        .foregroundStyle(cost == nil ? p.faint : p.text)
-                    if let share {
-                        UsageShareBar(fraction: share).frame(width: 64)
-                    }
-                }
+                if !big { VStack(alignment: .trailing, spacing: 4) { spend(cost, share) } }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(p.faint)
@@ -167,11 +163,22 @@ private struct UsageAgentRow: View {
     }
 
     @ViewBuilder
+    private func spend(_ cost: String?, _ share: Double?) -> some View {
+        Text(cost ?? (typeSize.isAccessibilitySize ? "Cost not reported" : "not reported"))
+            .ltype(cost == nil ? .micro : .bodyEmph)
+            .monospacedDigit()
+            .foregroundStyle(cost == nil ? p.faint : p.text)
+        if let share {
+            UsageShareBar(fraction: share).frame(width: 64)
+        }
+    }
+
+    @ViewBuilder
     private func facts(_ health: UsageUx.Health) -> some View {
         UsageHealthChip(health: health)
         Text("\(agent.okRuns) / \(agent.runs) runs").ltype(.micro).monospacedDigit().foregroundStyle(p.muted)
         Text(UsageUx.duration(agent.sandboxSeconds)).ltype(.micro).monospacedDigit().foregroundStyle(p.muted)
-        Text(tokensText).ltype(.micro).monospacedDigit().foregroundStyle(p.muted).lineLimit(1)
+        Text(tokensText).ltype(.micro).monospacedDigit().foregroundStyle(p.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
     }
 
     private var tokensText: String {

@@ -28,7 +28,7 @@ struct GitHubIssueDetailScreen: View {
                 loaded(issue)
             }
         }
-        .navigationTitle("Issue #\(number)")
+        .navigationTitle("Issue \(GitHubHubUx.numberLabel(number))")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if case .loaded = phase {
