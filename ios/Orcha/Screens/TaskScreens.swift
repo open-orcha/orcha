@@ -36,7 +36,8 @@ struct TaskDetailScreen: View {
     @State private var portalRoute: WorkspaceRoute?
     @Environment(\.openURL) private var openURL
 
-    private var task: TaskDto? { model.snapshot?.tasks.first { $0.id == taskId } }
+    /// A snapshot row, or a row read with "Load more" past the 1000-row cap.
+    private var task: TaskDto? { model.task(taskId) }
 
     /// A workflow's task is reviewed, stopped and reassigned from the workflow. The page has none of
     /// those controls for it, and none while it is not known if the task is in a workflow.
@@ -968,7 +969,8 @@ struct TaskThreadScreen: View {
     @State private var portalRoute: WorkspaceRoute?
     @Environment(\.openURL) private var openURL
 
-    private var task: TaskDto? { model.snapshot?.tasks.first { $0.id == taskId } }
+    /// A snapshot row, or a row read with "Load more" past the 1000-row cap.
+    private var task: TaskDto? { model.task(taskId) }
     private var assignee: String? { task?.assignees.first ?? task?.ownerAlias }
 
     var body: some View {

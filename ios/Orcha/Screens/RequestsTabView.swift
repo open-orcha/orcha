@@ -52,7 +52,7 @@ struct RequestsTabView: View {
             .padding(.vertical, LSpace.m)
         }
         .background(p.bg)
-        .refreshable { await model.refresh() }
+        .refreshable { await model.pullToRefresh() }
     }
 
     // MARK: lens chips

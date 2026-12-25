@@ -50,7 +50,8 @@ struct TasksTabView: View {
 
     /// Already in the tab order (sorted once per change, off the main thread — lag fix).
     /// Filters keep that order, so `content` does not sort.
-    private var allTasks: [TaskDto] { model.tasksOrdered }
+    /// With the rows read past the snapshot's 1000-row cap ("Load more (N more)").
+    private var allTasks: [TaskDto] { model.tasksTabRows }
 
     private var lensed: [TaskDto] {
         let tasks = allTasks
@@ -86,7 +87,10 @@ struct TasksTabView: View {
 
     private var content: some View {
         let lensed = lensed
-        let counts = Dictionary(grouping: lensed, by: { TaskScope.of($0.status) }).mapValues(\.count)
+        // True totals only for the whole project: a lens or a search counts the loaded rows.
+        let counts = TaskPaging.scopeCounts(
+            lensed, serverCounts: filter == "All" && query.isEmpty ? model.wsTaskStatusCounts : nil
+        )
         let filtered = scope == .all ? lensed : lensed.filter { TaskScope.of($0.status) == scope }
         // Issue 4: cap the flat status/priority-ordered list to `shown`, then group THAT slice
         // (web mechanism, tasks.html:246-250); "Load more" reveals the next page.
@@ -95,9 +99,12 @@ struct TasksTabView: View {
         let visible = Array(ordered.prefix(shown))
         let groups = Dictionary(grouping: visible, by: \.displayStatus)
             .sorted { MobileUx.taskGroupRank($0.key) < MobileUx.taskGroupRank($1.key) }
+        // Past the snapshot cap: after the loaded rows all show, read the next page from the server.
+        let remaining = TaskPaging.remaining(taskTotal: model.wsTaskTotal, loaded: allTasks.count)
+        let serverMore = ordered.count == visible.count && remaining > 0
+        let pages = model.taskPages
         let options: [(TaskScope, String)] = TaskScope.allCases.map { s in
-            let n = s == .all ? lensed.count : (counts[s] ?? 0)
-            return (s, "\(s.label) \(n)")
+            (s, "\(s.label) \(counts[s] ?? 0)")
         }
 
         return List {
@@ -141,7 +148,14 @@ struct TasksTabView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(p.bg)
             }
-            if filtered.isEmpty {
+            if serverMore {
+                ServerLoadMoreRow(remaining: remaining, loading: pages.loading, failed: pages.failed) {
+                    // Show the whole new page at once, not 30 of it.
+                    shown = max(shown, ordered.count + TaskPaging.serverPage)
+                    model.loadMoreTasks()
+                }
+            }
+            if filtered.isEmpty && !serverMore {
                 LEmptyState(
                     icon: "checklist",
                     title: query.isEmpty ? "No tasks here" : "No matches",
@@ -168,7 +182,7 @@ struct TasksTabView: View {
             shown = Self.TASKS_PAGE
             collapsed = scope.collapsed(collapsed)
         }
-        .refreshable { await model.refresh() }
+        .refreshable { await model.pullToRefresh() }
     }
 
     private func row(_ task: TaskDto) -> some View {
@@ -205,6 +219,39 @@ struct TasksTabView: View {
 
     private func toggle(_ status: String) {
         if collapsed.contains(status) { collapsed.remove(status) } else { collapsed.insert(status) }
+    }
+}
+
+/// "Load more (N more)" past the snapshot cap: a spinner while it loads, the retry words after a failure.
+private struct ServerLoadMoreRow: View {
+    @Environment(\.palette) private var p
+    let remaining: Int
+    let loading: Bool
+    let failed: Bool
+    let onLoad: () -> Void
+
+    var body: some View {
+        Group {
+            if loading {
+                // Not a disabled button: that would grey the spinner (Android draws it in the accent).
+                ProgressView()
+                    .tint(p.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel(TaskPaging.loadingLabel)
+            } else {
+                Button(action: onLoad) {
+                    Text(failed ? TaskPaging.retryLabel : TaskPaging.loadMoreLabel(remaining))
+                        .ltype(.bodyEmph)
+                        .foregroundStyle(failed ? p.danger : p.accent)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(p.bg)
     }
 }
 
