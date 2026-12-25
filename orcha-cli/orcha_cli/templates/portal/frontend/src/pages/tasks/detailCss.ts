@@ -73,6 +73,11 @@ export const taskDetailCss = String.raw`
     font-size: var(--v2-fs-meta); color: var(--v2-text-2); line-height: 20px; white-space: nowrap; }
   .td-meta > * { flex: none; }
   .td-meta > .td-meta-who { flex: 0 1 auto; }
+  /* a paused task: the line wraps, so "Paused by <name>" and Resume are never cut off */
+  .td-meta:has(> .td-pause-chip) { flex-wrap: wrap; row-gap: 2px; }
+  .td-meta > .td-pause-chip { flex: 0 1 auto; }
+  .td-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; max-width: 100%; }
+  .td-pause-chip { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .td-meta .v2-si-wrap.has-label { display: inline-flex; align-items: center; gap: 6px; }
   .td-meta .td-prio { gap: 6px; }
   .td-meta-sep { width: 3px; height: 3px; border-radius: 50%; background: var(--v2-text-3); opacity: .7; flex: none; }

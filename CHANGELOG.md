@@ -24,6 +24,7 @@ missing.
 - Quality runs show a live Activity panel on the pending, live session and run pages: what the agent is doing now, what happened before and why it waits (device holder, time waited, a free device to switch to, Cancel), from the new `GET /api/qa/run-log`.
 - Run pages no longer freeze on a slow portal: reads wait for their answer instead of being restarted, retry after failures, and catch up when the tab returns. "Can't reach Embodent" now takes repeated failures.
 - Explorations count real findings as issues and show automatic measured checks (contrast, tap size) apart.
+- A paused task now shows "Paused by <name>" and Resume in the portal (task page and task list). The portal dropped the pause it got from the server, so the page kept showing Pause. The label and button change as soon as the server confirms.
 
 ### Added
 - QA handoff: any agent or person can send a task to QA (`orcha qa request`, the `orcha-qa-request` skill, or the

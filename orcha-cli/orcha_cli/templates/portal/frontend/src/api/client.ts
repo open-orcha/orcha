@@ -184,6 +184,11 @@ export function mapSnapshot(rawIn: any): Snapshot {
     ...(t.waits_for_person ? { waits_for_person: t.waits_for_person } : {}),
     ...(t.qa_hold ? { qa_hold: typeof t.qa_hold === "string" ? JSON.parse(t.qa_hold) : t.qa_hold } : {}),
     ...(t.helper_parent_task_id ? { helper_parent_task_id: String(t.helper_parent_task_id) } : {}),
+    // GH #343: a person's pause (SQLite sends paused_via_workflow as 0/1)
+    paused_at: t.paused_at ?? null,
+    paused_by_alias: t.paused_by_alias ?? null,
+    paused_reason: t.paused_reason ?? null,
+    paused_via_workflow: !!t.paused_via_workflow,
     workflow_id: t.workflow_id ?? null,
     work_revision: typeof t.work_revision === "number" ? t.work_revision : 1,
     priority: t.priority,

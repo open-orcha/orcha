@@ -96,6 +96,9 @@ export interface SnapshotCtx {
   /** the server's detail for that failure, as plain text (e.g. "not a member of this project") */
   errorDetail: string | null;
   refresh: () => Promise<void>;
+  /** Show a task change the server has CONFIRMED now, without waiting for the next full
+   *  project load. A load that started before the confirmation cannot undo it. */
+  patchTask: (taskId: string, fields: Partial<Task>) => void;
   bump: number; // increments every applied refresh (for effects keyed to polls)
   lastOkAt: number | null; // epoch ms of the last successful snapshot refresh
   connection: Connection;
@@ -166,6 +169,7 @@ const Ctx = createContext<SnapshotCtx>({
   errorStatus: null,
   errorDetail: null,
   refresh: async () => {},
+  patchTask: () => {},
   bump: 0,
   lastOkAt: null,
   connection: "polling",
@@ -208,6 +212,9 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
   // after a newer one is dropped.
   const seqRef = useRef(0);
   const appliedRef = useRef(0);
+  // Confirmed task changes (patchTask), each with the newest request number at that moment:
+  // that request and the older ones may still carry the task as it was before the change.
+  const patchesRef = useRef<TaskPatch[]>([]);
   // true while the latest applied refresh was an answered 4xx (see ANSWERED_BACKOFF_MS)
   const answeredRef = useRef(false);
 
@@ -396,7 +403,9 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
       applyContainerIcons([s.container]);
       // structural sharing: an idle poll re-uses every unchanged row (and whole unchanged
       // lists), so memoized consumers comparing by identity skip their render
-      setSnap((prev) => shareSnapshot(prev, s));
+      patchesRef.current = patchesRef.current.filter((p) => p.seq >= my);
+      const current = applyTaskPatches(s, patchesRef.current);
+      setSnap((prev) => shareSnapshot(prev, current));
       setError(null);
       setErrorStatus(null);
       setErrorDetail(null);
@@ -437,6 +446,12 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
       if (timer) clearTimeout(timer);
     }
   }, [runIdentity]);
+
+  const patchTask = useCallback((taskId: string, fields: Partial<Task>) => {
+    const patch: TaskPatch = { seq: seqRef.current, taskId, fields };
+    patchesRef.current = [...patchesRef.current, patch];
+    setSnap((prev) => prev && applyTaskPatches(prev, [patch]));
+  }, []);
 
   // FEATURE 3: one document-level capture-phase click interceptor upgrades
   // same-origin anchors with ?cid= on multi-container stacks (no-op otherwise).
@@ -526,7 +541,7 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
   return (
     <Ctx.Provider value={{
       snap, cid, multi, identity, identityPending, identityTrusted, identityUnverified, retryIdentity,
-      error, errorKind, errorStatus, errorDetail, refresh, bump, lastOkAt, connection, stale,
+      error, errorKind, errorStatus, errorDetail, refresh, patchTask, bump, lastOkAt, connection, stale,
       errorSince, recoveredAt,
     }}>
       {children}
@@ -539,6 +554,16 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
 function isNoVerdict(e: unknown): boolean {
   const n = e && typeof e === "object" ? (e as { name?: unknown }).name : null;
   return n === "IdentityTimeoutError" || n === "TimeoutError" || n === "AbortError";
+}
+
+interface TaskPatch { seq: number; taskId: string; fields: Partial<Task> }
+
+/** `snap` with each confirmed task change laid over its row, oldest change first. */
+function applyTaskPatches(snap: Snapshot, patches: readonly TaskPatch[]): Snapshot {
+  if (!patches.length) return snap;
+  const tasks = snap.tasks.map((t) =>
+    patches.reduce((row, p) => (String(row.id) === String(p.taskId) ? { ...row, ...p.fields } : row), t));
+  return { ...snap, tasks };
 }
 
 /** Deep equality for JSON-shaped snapshot data (plain objects, arrays, primitives). */
