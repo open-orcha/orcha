@@ -82,9 +82,18 @@ object DeliverablesUx {
         "None yet. Agents publish files by writing to ${outputsFolder.ifBlank { ".orcha/outputs" }}" +
             if (canAttach) "; you can also attach one." else "."
 
-    /** Web toast after an upload batch. */
-    fun uploadNotice(fileName: String, deduplicated: Boolean): String =
-        if (deduplicated) "No changes — identical to the latest version" else "Attached $fileName"
+    /** Toast after an upload batch (iPhone `DeliverableUx.uploadToast`): new files, then unchanged ones. */
+    fun uploadNotice(added: Int, unchanged: Int): String {
+        if (added == 0) return "No changes — identical to the latest version"
+        return "Attached $added file${if (added == 1) "" else "s"}" + if (unchanged > 0) " · $unchanged unchanged" else ""
+    }
+
+    /** Most photos one library pick takes (iPhone `maxSelectionCount: 10`). */
+    const val MAX_PHOTOS = 10
+
+    /** "photo-<seconds>.jpg", or "photo-<seconds>-2.jpg" when several photos go in one pick (iPhone names). */
+    fun photoFileName(stampSeconds: Long, index: Int, count: Int): String =
+        "photo-$stampSeconds" + (if (count > 1) "-${index + 1}" else "") + ".jpg"
 
     /** The server only accepts allow-listed extensions; check before sending the bytes. */
     fun extensionAllowed(fileName: String, allowed: List<String>): Boolean {

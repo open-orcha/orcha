@@ -221,8 +221,8 @@ fun TaskDetailScreen(
     LaunchedEffect(dlv.notice) {
         if (dlv.notice != null) { delay(4_000); deliverables.clearNotice() }
     }
-    val attachDeliverable = rememberDeliverablePicker { name, mime, read ->
-        if (task != null && container != null) deliverables.upload(container, task.id, name, mime, read)
+    val attachDeliverables = rememberDeliverablePickers { files ->
+        if (task != null && container != null) deliverables.upload(container, task.id, files)
     }
     val afterChange: () -> Unit = { sheet = null; onTaskChanged?.invoke() ?: onRefresh() }
     val access = LocalAccess.current
@@ -459,7 +459,8 @@ fun TaskDetailScreen(
                     TaskDeliverablesSection(
                         state = dlv,
                         canAttach = DeliverablesUx.canAttach(task, hasHuman && !access.readsOnly),
-                        onAttach = attachDeliverable,
+                        pickers = attachDeliverables,
+                        onRetry = { if (container != null) deliverables.load(container, task.id) },
                         onOpen = { openDeliverable = it },
                     )
                 }

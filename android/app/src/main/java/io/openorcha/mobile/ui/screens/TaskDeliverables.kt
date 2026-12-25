@@ -3,24 +3,52 @@ package io.openorcha.mobile.ui.screens
 /**
  * Task deliverables (web P2 parity): the non-code files a task produced, as Linear-calm rows
  * (kind badge, mono path, version, who produced it, size, age). A row opens a sheet with the
- * preview for the selected version (markdown / table / JSON / text, images, PDFs page by
- * page), its version history, and "Compare" — the text diff against an earlier version in the
- * shared [DiffViewer]. Humans attach a file through the system picker (a write the server
- * re-checks; closed tasks are frozen).
+ * preview for the selected version (markdown / table / JSON / text, images, PDFs as one zoomable
+ * scroll of pages), its version history, and "Compare" — the text diff against an earlier version
+ * in the shared [DiffViewer]. Humans attach several files, or up to 10 photos, through the system
+ * pickers (a write the server re-checks; closed tasks are frozen).
  */
 
+import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import io.openorcha.mobile.domain.PdfZoom
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,11 +62,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -71,6 +102,7 @@ import io.openorcha.mobile.data.endpoint
 import io.openorcha.mobile.domain.DeliverablesUx
 import io.openorcha.mobile.domain.DeliverablesUx.Preview
 import io.openorcha.mobile.domain.MobileUx
+import io.openorcha.mobile.ui.PendingUpload
 import io.openorcha.mobile.ui.TaskDeliverablesController
 import io.openorcha.mobile.ui.TaskDeliverablesState
 import io.openorcha.mobile.ui.components.Banner
@@ -91,6 +123,8 @@ import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /* ---------- picker (Storage Access Framework) ---------- */
@@ -98,26 +132,75 @@ import java.io.File
 /** MIME filters for the system picker; the server's extension allow-list is re-checked before upload. */
 private val PICKER_TYPES = arrayOf("text/*", "application/json", "application/pdf", "image/*")
 
+/** The two attach choices (iPhone attach menu): "Choose file…" and "Photo library…". */
+internal class DeliverablePickers(val chooseFiles: () -> Unit, val choosePhotos: () -> Unit)
+
 /**
- * Registers the system file picker at screen level (so the result survives the list item
- * scrolling away). [onPicked] gets the display name, MIME type and a lazy byte reader.
+ * Registers the system pickers at screen level (so the result survives the list item scrolling
+ * away). "Choose file…" takes several files at once; "Photo library…" takes up to
+ * [DeliverablesUx.MAX_PHOTOS] photos and re-encodes each one as JPEG (the server accepts
+ * png/jpg/gif/webp, never HEIC), the way the iPhone does. [onPicked] gets the whole pick.
  */
 @Composable
-internal fun rememberDeliverablePicker(onPicked: (name: String, mime: String, read: () -> ByteArray?) -> Unit): () -> Unit {
+internal fun rememberDeliverablePickers(onPicked: (List<PendingUpload>) -> Unit): DeliverablePickers {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri ?: return@rememberLauncherForActivityResult
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val resolver = context.contentResolver
-        val name = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
-        onPicked(name, mime) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+        onPicked(
+            uris.map { uri ->
+                val name = runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+                val mime = resolver.getType(uri) ?: "application/octet-stream"
+                PendingUpload(name, mime) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+            },
+        )
     }
-    return { launcher.launch(PICKER_TYPES) }
+    val photos = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(DeliverablesUx.MAX_PHOTOS),
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val resolver = context.contentResolver
+        val stamp = System.currentTimeMillis() / 1000
+        onPicked(
+            uris.mapIndexed { i, uri ->
+                PendingUpload(DeliverablesUx.photoFileName(stamp, i, uris.size), "image/jpeg") { photoAsJpeg(resolver, uri) }
+            },
+        )
+    }
+    return remember(files, photos) {
+        DeliverablePickers(
+            chooseFiles = { files.launch(PICKER_TYPES) },
+            choosePhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        )
+    }
 }
+
+/** A photo as JPEG at quality 90 (iPhone `jpegData(compressionQuality: 0.9)`), turned upright from its EXIF. */
+private fun photoAsJpeg(resolver: ContentResolver, uri: Uri): ByteArray? = runCatching {
+    val raw = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+    val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
+    val degrees = runCatching {
+        when (ExifInterface(ByteArrayInputStream(raw)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270
+            else -> 0
+        }
+    }.getOrDefault(0)
+    val upright = if (degrees == 0) decoded else {
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+            .also { if (it !== decoded) decoded.recycle() }
+    }
+    ByteArrayOutputStream().use { out ->
+        upright.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        upright.recycle()
+        out.toByteArray()
+    }
+}.getOrNull()
 
 /* ---------- the section ---------- */
 
@@ -125,10 +208,12 @@ internal fun rememberDeliverablePicker(onPicked: (name: String, mime: String, re
 internal fun TaskDeliverablesSection(
     state: TaskDeliverablesState,
     canAttach: Boolean,
-    onAttach: () -> Unit,
+    pickers: DeliverablePickers,
+    onRetry: () -> Unit,
     onOpen: (DeliverableDto) -> Unit,
 ) {
     val p = Orcha.palette
+    var attachMenu by remember { mutableStateOf(false) }
     LSection(
         "Deliverables",
         count = state.items.size.takeIf { it > 0 },
@@ -138,16 +223,36 @@ internal fun TaskDeliverablesSection(
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
                 }
             } else if (canAttach) {
-                IconButton(onClick = onAttach) { Icon(OrchaIcons.Add, "Attach deliverable", tint = p.text2) }
+                Box {
+                    IconButton(onClick = { attachMenu = true }) { Icon(OrchaIcons.Add, "Attach deliverable", tint = p.text2) }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                        DropdownMenuItem(text = { Text("Choose file…") }, onClick = { attachMenu = false; pickers.chooseFiles() })
+                        DropdownMenuItem(text = { Text("Photo library…") }, onClick = { attachMenu = false; pickers.choosePhotos() })
+                    }
+                }
             }
         },
     ) {
         state.uploadError?.let { Banner(BannerKind.Danger, it) }
         when {
+            state.error != null -> Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LSpace.s),
+            ) {
+                Text(state.error, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.weight(1f))
+                if (state.loading) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = p.accent)
+                    }
+                } else {
+                    TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Retry", style = ltype(LType.Meta), color = p.accent)
+                    }
+                }
+            }
             state.loading && state.items.isEmpty() ->
                 Text("Loading deliverables…", style = ltype(LType.Meta), color = p.faint, modifier = Modifier.padding(horizontal = 4.dp))
-            state.error != null ->
-                Text(state.error, style = ltype(LType.Meta), color = p.danger, modifier = Modifier.padding(horizontal = 4.dp))
             state.items.isEmpty() ->
                 Text(
                     DeliverablesUx.emptyCopy(state.limits.outputsFolder, canAttach),
@@ -462,71 +567,127 @@ internal fun CsvTable(text: String, path: String) {
     }
 }
 
-/* ---------- PDF: one page at a time through android.graphics.pdf.PdfRenderer ---------- */
+/* ---------- PDF: every page in one scroll, pinch to zoom (iPhone PDFKit `singlePageContinuous`) ---------- */
 
-/** Rendered page width — sharp on a phone without holding big bitmaps. */
+/** Page bitmap width at 1x zoom, and once the reader zooms in (text stays sharp; one page stays under 20 MB). */
 private const val PDF_RENDER_WIDTH = 1200
+private const val PDF_RENDER_WIDTH_ZOOMED = 1800
+
+/** The page sizes the reader lays out before any page is drawn (width / height of each page). */
+private class PdfDoc(val file: File, val aspects: List<Float>)
 
 @Composable
 internal fun PdfPreview(
     key: String,
     description: String,
+    height: Dp = 520.dp,
     failedText: String = "This PDF can't be previewed on the phone — open it in the browser.",
     load: suspend () -> ByteArray,
 ) {
     val p = Orcha.palette
     val context = LocalContext.current
-    var file by remember(key) { mutableStateOf<Load<Pair<File, Int>>>(Load.Loading) }
-    var page by remember(key) { mutableIntStateOf(0) }
-    var bitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
+    var doc by remember(key) { mutableStateOf<Load<PdfDoc>>(Load.Loading) }
     LaunchedEffect(key) {
-        file = runCatching {
+        doc = runCatching {
             val bytes = load()
             withContext(Dispatchers.IO) {
                 val f = File(context.cacheDir, "deliverable-${key.hashCode()}.pdf")
                 f.writeBytes(bytes)
-                ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { f to it.pageCount } }
+                ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { r ->
+                        PdfDoc(f, (0 until r.pageCount).map { i -> r.openPage(i).use { pg -> pg.width.coerceAtLeast(1).toFloat() / pg.height.coerceAtLeast(1) } })
+                    }
+                }
             }
         }.fold({ Load.Ready(it) }, { Load.Failed(failedText) })
     }
     DisposableEffect(key) {
-        onDispose { (file as? Load.Ready)?.value?.first?.delete() }
+        onDispose { (doc as? Load.Ready)?.value?.file?.delete() }
     }
-    val ready = file as? Load.Ready
-    LaunchedEffect(ready, page) {
-        val (f, count) = ready?.value ?: return@LaunchedEffect
-        if (count == 0) return@LaunchedEffect
-        bitmap = withContext(Dispatchers.IO) { runCatching { renderPdfPage(f, page) }.getOrNull() }
-    }
-    when (val s = file) {
+    when (val s = doc) {
         Load.Loading -> Text("Loading preview…", style = ltype(LType.Meta), color = p.faint)
         is Load.Failed -> Text(s.message, style = ltype(LType.Meta), color = p.faint)
-        is Load.Ready -> {
-            val count = s.value.second
-            Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                PreviewFrame {
-                    val bmp = bitmap
-                    if (bmp == null) {
-                        Text("Rendering page…", style = ltype(LType.Meta), color = p.faint, modifier = Modifier.padding(LSpace.m))
+        is Load.Ready -> PreviewFrame {
+            if (s.value.aspects.isEmpty()) Text("This PDF has no pages.", style = ltype(LType.Meta), color = p.faint, modifier = Modifier.padding(LSpace.m))
+            else PdfPages(s.value, description, height)
+        }
+    }
+}
+
+@Composable
+private fun PdfPages(doc: PdfDoc, description: String, height: Dp) {
+    val count = doc.aspects.size
+    val list = rememberLazyListState()
+    val hScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var zoom by remember(doc) { mutableFloatStateOf(1f) }
+    // PdfRenderer allows one open page per renderer: draw the pages one after another.
+    val renderLock = remember(doc) { Mutex() }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clipToBounds()
+            .pointerInput(doc) {
+                // Two fingers zoom (both scrolls keep one finger); the point under the fingers stays put.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            val factor = event.calculateZoom()
+                            val old = zoom
+                            val next = (old * factor).coerceIn(PdfZoom.MIN, PdfZoom.MAX)
+                            if (next != old) {
+                                val c = event.calculateCentroid(useCurrent = true)
+                                val f = next / old
+                                zoom = next
+                                val first = list.firstVisibleItemIndex
+                                val offset = list.firstVisibleItemScrollOffset
+                                val x = hScroll.value
+                                scope.launch {
+                                    list.scrollToItem(first, PdfZoom.keepPoint(offset.toFloat(), c.y, f).toInt().coerceAtLeast(0))
+                                    hScroll.scrollTo(PdfZoom.keepPoint(x.toFloat(), c.x, f).toInt().coerceAtLeast(0))
+                                }
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .semantics { contentDescription = "PDF preview of $description, $count page${if (count == 1) "" else "s"}" },
+    ) {
+        val pageWidth = maxWidth * zoom
+        val sharp = zoom > 1.5f
+        Box(Modifier.fillMaxSize().horizontalScroll(hScroll, enabled = zoom > 1f)) {
+            LazyColumn(
+                Modifier.width(pageWidth).fillMaxHeight(),
+                state = list,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(count, key = { it }) { i ->
+                    var bmp by remember(doc, i, sharp) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(doc, i, sharp) {
+                        bmp = renderLock.withLock {
+                            withContext(Dispatchers.IO) {
+                                runCatching { renderPdfPage(doc.file, i, if (sharp) PDF_RENDER_WIDTH_ZOOMED else PDF_RENDER_WIDTH) }.getOrNull()
+                            }
+                        }
+                    }
+                    val pageModifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(doc.aspects[i])
+                        .background(Color.White)
+                    val b = bmp
+                    if (b == null) {
+                        Box(pageModifier)
                     } else {
                         Image(
-                            bmp.asImageBitmap(),
-                            contentDescription = "$description, page ${page + 1} of $count",
+                            b.asImageBitmap(),
+                            contentDescription = "$description, page ${i + 1} of $count",
                             contentScale = ContentScale.FillWidth,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = pageModifier,
                         )
-                    }
-                }
-                if (count > 1) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        LButton("Previous", { page -= 1 }, kind = LButtonKind.Ghost, size = LSize.Small, enabled = page > 0)
-                        Text(
-                            "Page ${page + 1} of $count",
-                            style = ltype(LType.Meta), color = p.text2,
-                            modifier = Modifier.weight(1f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
-                        LButton("Next", { page += 1 }, kind = LButtonKind.Ghost, size = LSize.Small, enabled = page < count - 1)
                     }
                 }
             }
@@ -534,13 +695,12 @@ internal fun PdfPreview(
     }
 }
 
-private fun renderPdfPage(f: File, index: Int): Bitmap =
+private fun renderPdfPage(f: File, index: Int, width: Int): Bitmap =
     ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
         PdfRenderer(fd).use { r ->
             r.openPage(index.coerceIn(0, r.pageCount - 1)).use { pg ->
-                val w = PDF_RENDER_WIDTH
-                val h = (w.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceIn(1, w * 4)
-                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+                val h = (width.toFloat() * pg.height / pg.width.coerceAtLeast(1)).toInt().coerceIn(1, width * 4)
+                Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888).also { bmp ->
                     bmp.eraseColor(android.graphics.Color.WHITE)
                     pg.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 }
