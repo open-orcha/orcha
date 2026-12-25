@@ -93,8 +93,10 @@ struct WorkflowStepPart: View {
 
 /// The fields of an answer: the proof of a gate, the choices, where the work goes back to, and why.
 struct WorkflowStepAnswerFields: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Bindable var sheet: WorkflowStepAnswerModel
+    @State private var viewer: QaViewerItem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.m) {
@@ -123,6 +125,22 @@ struct WorkflowStepAnswerFields: View {
             if let label = sheet.reasonLabel { WorkflowTextField(label: label, text: $sheet.reason) }
         }
         .task(id: sheet.proofKey) { await sheet.readProof() }
+        .fullScreenCover(item: $viewer) { item in
+            OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
+                QaScreenshotViewer(frames: item.frames, start: item.start, base: sheet.page.project?.baseUrl ?? "")
+            }
+        }
+    }
+
+    /// The screenshots of the QA run, as the Quality screens show them.
+    @ViewBuilder private func pictures(_ frames: [WorkflowProofDto.Frame]) -> some View {
+        if !frames.isEmpty, let base = sheet.page.project?.baseUrl {
+            QaThumbnailStrip(frameIds: frames.map(\.id), base: base) { i in
+                viewer = QaViewerItem(frames: frames.map { QaViewerFrame(id: $0.id, caption: $0.caption.isEmpty ? nil : $0.caption) }, start: i)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Screenshots")
+        }
     }
 
     private func tint(_ verdict: WorkflowUx.ProofVerdict) -> Color {
@@ -156,12 +174,14 @@ struct WorkflowStepAnswerFields: View {
                             }
                             WorkflowFormLine("\(n.passed) passed · \(n.failed) failed · \(n.blocked) blocked · \(n.skipped) skipped", .meta, n.failed > 0 ? p.danger : p.text2)
                             if let build = WorkflowUx.buildLine(platform) { WorkflowFormLine(build, .meta, p.text2) }
+                            if let coverage = platform.coverage { WorkflowFormLine(WorkflowUx.coverageLine(coverage), .meta, coverage.warn ? p.warn : p.text2) }
                             ForEach(Array(platform.failures.enumerated()), id: \.offset) { _, failure in
                                 WorkflowFormLine("• \(failure.title)" + (failure.reason.isEmpty ? "" : ": \(failure.reason)"), .meta, p.text2)
                             }
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    pictures(WorkflowUx.pictures(proof))
                     if !proof.findings.isEmpty {
                         WorkflowFormLine("Findings", .bodyEmph, p.text)
                         ForEach(Array(proof.findings.enumerated()), id: \.offset) { _, finding in
