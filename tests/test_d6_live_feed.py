@@ -51,7 +51,9 @@ def test_snapshot_provider_subscribes_to_the_container_event_stream():
     assert "es?.close()" in js and "setTimeout(connect, answeredRef.current ? ANSWERED_BACKOFF_MS : 3000)" in js, \
         "doesn't manage reconnect from the cursor"
     # an event triggers a refresh; bursts coalesce; the 3s poll remains the fallback
-    assert "void refresh()" in js, "an event doesn't refresh the snapshot"
+    # (load() is the read itself; refresh() is load() plus the "a page asked" count, #544)
+    assert "pending = false; if (alive) void load();" in js, "an event doesn't refresh the snapshot"
+    assert "return load();" in js, "a page's refresh() doesn't read the snapshot"
     assert "pending" in js, "no coalescing of an event burst"
     assert "setInterval(" in js and "pollMs" in js, "the 3s poll fallback was removed"
 
