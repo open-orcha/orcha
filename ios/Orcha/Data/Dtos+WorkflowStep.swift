@@ -188,6 +188,38 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
         var type: String?, version: String?, build: String?, commit: String?, env: String?
     }
 
+    /// One screenshot of the QA run.
+    struct Frame: Decodable, Equatable, Sendable {
+        var id = ""
+        var caption = ""
+
+        private enum CodingKeys: String, CodingKey { case id, caption }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.value(.id, or: "")
+            caption = try c.value(.caption, or: "")
+        }
+    }
+
+    /// The validated scenarios of a platform against the number that the project wants.
+    struct Coverage: Decodable, Equatable, Sendable {
+        var validated = 0, shared = 0, draft = 0, threshold = 0
+        /// Fewer validated scenarios than wanted.
+        var warn = false
+
+        private enum CodingKeys: String, CodingKey { case validated, shared, draft, threshold, warn }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            validated = try c.value(.validated, or: 0)
+            shared = try c.value(.shared, or: 0)
+            draft = try c.value(.draft, or: 0)
+            threshold = try c.value(.threshold, or: 0)
+            warn = try c.value(.warn, or: false)
+        }
+    }
+
     /// One QA step of a platform.
     struct Step: Decodable, Equatable, Sendable {
         var scope: String?
@@ -197,8 +229,9 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
         var build: Build?
         var buildTested = false
         var failures: [Failure] = []
+        var frames: [Frame] = []
 
-        private enum CodingKeys: String, CodingKey { case scope, status, outcome, build, build_tested, failures }
+        private enum CodingKeys: String, CodingKey { case scope, status, outcome, build, build_tested, failures, frames }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -208,6 +241,7 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
             build = try c.decodeIfPresent(Build.self, forKey: .build)
             buildTested = try c.value(.build_tested, or: false)
             failures = try c.value(.failures, or: [])
+            frames = try c.value(.frames, or: [])
         }
     }
 
@@ -217,9 +251,10 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
         var totals = Counts()
         var checked = false
         var steps: [Step] = []
+        var coverage: Coverage?
         var failures: [Failure] { steps.flatMap(\.failures) }
 
-        private enum CodingKeys: String, CodingKey { case platform, word, totals, checked, steps }
+        private enum CodingKeys: String, CodingKey { case platform, word, totals, checked, steps, coverage }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -228,6 +263,7 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
             totals = try c.value(.totals, or: Counts())
             checked = try c.value(.checked, or: false)
             steps = try c.value(.steps, or: [])
+            coverage = try c.decodeIfPresent(Coverage.self, forKey: .coverage)
         }
     }
 

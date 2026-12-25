@@ -204,6 +204,19 @@ extension WorkflowUx {
         return (step.buildTested ? "Build QA tested: " : "Planned build (QA has not named the one it tested): ") + parts.joined(separator: " · ")
     }
 
+    /// "Coverage: 3 validated of 5 wanted (1 shared) · 2 drafts" (web `ProofPack`).
+    static func coverageLine(_ c: WorkflowProofDto.Coverage) -> String {
+        "Coverage: \(c.validated) validated" + (c.threshold > 0 ? " of \(c.threshold) wanted" : "")
+            + (c.shared > 0 ? " (\(c.shared) shared)" : "") + (c.draft > 0 ? " · \(c.draft) \(c.draft == 1 ? "draft" : "drafts")" : "")
+    }
+
+    /// The first 16 screenshots of the proof, each one time: two scenarios can share a picture.
+    static func pictures(_ proof: WorkflowProofDto) -> [WorkflowProofDto.Frame] {
+        var seen: Set<String> = []
+        let all = platforms(proof).flatMap(\.steps).flatMap(\.frames).filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
+        return Array(all.prefix(16))
+    }
+
     static func qaLine(_ qa: WorkflowQaStepDto) -> String {
         let platform = qa.platform.map { ["ios": "iOS", "android": "Android", "web": "Web"][$0] ?? $0 }
         return (["QA \(qa.kind)", platform, qa.device, qa.focus] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")

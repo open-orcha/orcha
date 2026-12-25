@@ -158,6 +158,23 @@ import Testing
         let proof = try JSONDecoder().decode(WorkflowProofDto.self, from: Data(#"{"platforms":[{"platform":"api","word":"API"},{"platform":"ios","word":"iOS"}]}"#.utf8))
         #expect(WorkflowUx.platforms(proof).map(\.word) == ["iOS"])
     }
+
+    @Test func theProofShowsTheScreenshotsAndTheCoverage() throws {
+        func proof(_ platforms: String) throws -> WorkflowProofDto { try JSONDecoder().decode(WorkflowProofDto.self, from: Data(#"{"platforms":[\#(platforms)]}"#.utf8)) }
+        func frames(_ ids: [String]) -> String { "[" + ids.map { #"{"id":"\#($0)","caption":"Login \#($0)"}"# }.joined(separator: ",") + "]" }
+        // Two scenarios can share a picture. A check of the API that did not run has no place.
+        let one = try proof(#"{"platform":"ios","steps":[{"frames":\#(frames(["a", "b"]))},{"frames":\#(frames(["b", "c"]))}]},{"platform":"api","steps":[{"frames":\#(frames(["x"]))}]}"#)
+        #expect(WorkflowUx.pictures(one).map(\.id) == ["a", "b", "c"] && WorkflowUx.pictures(one).first?.caption == "Login a")
+        let many = try proof(#"{"platform":"web","steps":[{"frames":\#(frames((1...20).map(String.init)))}]}"#)
+        #expect(WorkflowUx.pictures(many).map(\.id) == (1...16).map(String.init))
+        let none = try proof(#"{"platform":"ios","steps":[{}]}"#)
+        #expect(WorkflowUx.pictures(none).isEmpty && none.platforms[0].coverage == nil)
+
+        func coverage(_ json: String) throws -> WorkflowProofDto.Coverage { try JSONDecoder().decode(WorkflowProofDto.Coverage.self, from: Data(json.utf8)) }
+        let low = try coverage(#"{"platform":"ios","validated":3,"shared":1,"draft":2,"paused":0,"threshold":5,"warn":true}"#)
+        #expect(WorkflowUx.coverageLine(low) == "Coverage: 3 validated of 5 wanted (1 shared) · 2 drafts" && low.warn)
+        #expect(try WorkflowUx.coverageLine(coverage(#"{"validated":7,"shared":0,"draft":1,"threshold":0,"warn":false}"#)) == "Coverage: 7 validated · 1 draft")
+    }
 }
 
 @MainActor @Suite struct WorkflowStepDraftTests {
