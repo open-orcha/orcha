@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Agent detail "Reports to" row (org chart parity): the direct manager, tappable, plus
-/// the chain above them — or "Top of the org chart" when nobody is above. Owners and
-/// `manage_agents` holders get "Change manager…" (web Org panel's Reports to picker).
+/// Agent detail "Reports to" section (org chart parity, Android AgentReportsToSection): one
+/// row per manager up the line — direct manager first — each tappable, or "Nobody" at the
+/// top of the org chart. Owners and `manage_agents` holders get "Change manager…".
 /// Hidden only on an older server without reporting lines.
 struct AgentReportsToRow: View {
     @Environment(AppModel.self) private var model
@@ -24,29 +24,35 @@ struct AgentReportsToRow: View {
         // fire and the row could never load itself.
         VStack(alignment: .leading, spacing: LSpace.s) {
             if let line {
-                if let managerId = line.reportsToAgentId {
-                    NavigationLink(value: WorkspaceRoute.agent(managerId)) {
-                        card(title: "Reports to \(line.reportsToAlias ?? "a manager")", sub: chainText(line), chevron: true)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens \(line.reportsToAlias ?? "the manager")")
-                } else {
-                    card(title: "Reports to nobody", sub: "Top of the org chart — no manager set", chevron: false)
-                        .accessibilityElement(children: .combine)
-                }
-                if canEdit {
-                    Button {
-                        editing = true
-                    } label: {
-                        Label("Change manager…", systemImage: "arrow.triangle.branch")
+                // Row 283 (Android AgentReportsToSection): a "Reports to" section; every
+                // manager up the line is its own row with its level, and each one opens
+                // (retired ones do not). "Change manager…" sits at the section's right.
+                // Not LSection: its header joins its children into one heading, which
+                // would hide the button from VoiceOver.
+                VStack(alignment: .leading, spacing: LSpace.s) {
+                    HStack(spacing: 6) {
+                        Text("Reports to")
                             .ltype(.meta)
-                            .foregroundStyle(p.accent)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                            .fontWeight(.medium)
+                            .foregroundStyle(p.text2)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: LSpace.s)
+                        if canEdit { changeButton }
                     }
-                    .buttonStyle(.plain)
-                    .padding(.leading, 4)
-                    .accessibilityHint("Pick who \(alias) reports to")
+                    .padding(.horizontal, 4)
+                    LCard(padding: 0) {
+                        if line.chain.isEmpty {
+                            card(title: "Nobody", sub: "Top of the org chart — no manager set", chevron: false)
+                                .accessibilityElement(children: .combine)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(line.chain.enumerated()), id: \.element.id) { i, m in
+                                    if i > 0 { LDivider().padding(.leading, LSpace.m) }
+                                    chainRow(m, depth: i)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -63,46 +69,100 @@ struct AgentReportsToRow: View {
         }
     }
 
+    private var changeButton: some View {
+        Button {
+            editing = true
+        } label: {
+            Text("Change manager…")
+                .ltype(.meta)
+                .foregroundStyle(p.accent)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Pick who \(alias) reports to")
+    }
+
     private func card(title: String, sub: String?, chevron: Bool) -> some View {
-        LCard {
-            HStack(spacing: LSpace.s) {
-                Image(systemName: "person.2.wave.2")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(p.text2)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .ltype(.bodyEmph)
-                        .foregroundStyle(p.text)
-                    if let sub {
-                        Text(sub)
-                            .ltype(.meta)
-                            .foregroundStyle(p.muted)
-                            .lineLimit(2)
-                    }
-                }
-                Spacer(minLength: 0)
-                if chevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(p.faint)
-                        .accessibilityHidden(true)
+        HStack(spacing: LSpace.s) {
+            Image(systemName: "person.2.wave.2")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(p.text2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .ltype(.bodyEmph)
+                    .foregroundStyle(p.text)
+                if let sub {
+                    Text(sub)
+                        .ltype(.meta)
+                        .foregroundStyle(p.muted)
+                        .lineLimit(2)
                 }
             }
-            .frame(minHeight: 32)
+            Spacer(minLength: 0)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(p.faint)
+                    .accessibilityHidden(true)
+            }
         }
+        .frame(minHeight: 32)
+        .padding(LSpace.m)
+    }
+
+    @ViewBuilder
+    private func chainRow(_ m: ReportsToChainEntry, depth: Int) -> some View {
+        let name = Self.name(m)
+        let row = HStack(spacing: LSpace.s) {
+            LAvatar(name: name, isAI: m.kind != "human", size: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .ltype(.bodyEmph)
+                    .foregroundStyle(p.text)
+                    .lineLimit(1)
+                Text(Self.chainSubtitle(m, depth: depth))
+                    .ltype(.meta)
+                    .foregroundStyle(p.muted)
+            }
+            Spacer(minLength: 0)
+            if m.terminated != true {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(p.faint)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, LSpace.m)
+        .padding(.vertical, LSpace.s)
+        .contentShape(Rectangle())
+        if m.terminated == true {
+            row.accessibilityElement(children: .combine)
+        } else {
+            NavigationLink(value: WorkspaceRoute.agent(m.id)) { row }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens \(name)")
+        }
+    }
+
+    static func name(_ m: ReportsToChainEntry) -> String {
+        let a = (m.alias ?? "").trimmingCharacters(in: .whitespaces)
+        return a.isEmpty ? "Unknown" : a
+    }
+
+    /// Android ChainRow: "Direct manager · AI agent", "Manager · 2 levels up · Human · Retired".
+    static func chainSubtitle(_ m: ReportsToChainEntry, depth: Int) -> String {
+        let place = depth == 0 ? "Direct manager" : "Manager · \(depth) level\(depth == 1 ? "" : "s") up"
+        let kind = m.kind == "human" ? "Human" : "AI agent"
+        return ([place, kind] + (m.terminated == true ? ["Retired"] : [])).joined(separator: " · ")
     }
 
     private func load() async {
         guard let base = model.selectedContainer?.baseUrl else { return }
         if let fresh = try? await model.api.reportsTo(base, agentId) { line = fresh }
-    }
-
-    /// "atlas › lead › owner" — the chain from the direct manager upward, when it is
-    /// longer than the manager alone.
-    private func chainText(_ line: ReportsToDto) -> String? {
-        let names = line.chain.compactMap(\.alias)
-        guard names.count > 1 else { return nil }
-        return "Chain: " + names.joined(separator: " › ")
     }
 }

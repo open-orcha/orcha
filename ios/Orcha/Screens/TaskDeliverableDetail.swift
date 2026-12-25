@@ -338,7 +338,7 @@ private struct DeliverablePicture: View {
             do {
                 guard let data = try await model.fetchDeliverableRaw(taskId, deliverable.id, version: version) else { return }
                 image = await CommentAttachmentImages.decode(data, maxEdge: CommentAttachmentImages.viewerMaxEdge)
-                if image == nil { error = "Couldn't show this image." }
+                if image == nil { error = "Couldn't load this version of the image." }
             } catch is CancellationError {
             } catch {
                 self.error = "Preview unavailable — \(model.friendly(error))"

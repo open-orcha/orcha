@@ -85,20 +85,30 @@ struct AgentsOrgView: View {
             .buttonStyle(.plain)
             .accessibilityHint(depth > 0 ? "Reports to \(managerAlias(agent.id) ?? "a manager")" : "")
         } else {
-            HStack(spacing: LSpace.m) {
-                AgentAvatar(alias: agent.alias, human: true, githubLogin: agent.githubLogin, size: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(agent.githubLogin ?? agent.alias).ltype(.bodyEmph).foregroundStyle(p.text).lineLimit(1)
-                    Text(agent.memberRole?.capitalized ?? "Human authority").ltype(.meta).foregroundStyle(p.muted)
-                }
-                Spacer(minLength: 0)
+            // Row 263: a person in the Org view opens the agent page too (Android onOpenAgent).
+            NavigationLink(value: WorkspaceRoute.agent(agent.id)) {
+                humanRow(agent, indent: indent)
             }
-            .padding(.horizontal, LSpace.m)
-            .padding(.vertical, LSpace.m)
-            .padding(.leading, indent)
-            .frame(minHeight: 60)
-            .accessibilityElement(children: .combine)
+            .buttonStyle(.plain)
         }
+    }
+
+    private func humanRow(_ agent: AgentDto, indent: CGFloat) -> some View {
+        HStack(spacing: LSpace.m) {
+            AgentAvatar(alias: agent.alias, human: true, githubLogin: agent.githubLogin, size: 32)
+                .accessibilityHidden(true) // the name follows as text: read it once
+            VStack(alignment: .leading, spacing: 2) {
+                Text(agent.githubLogin ?? agent.alias).ltype(.bodyEmph).foregroundStyle(p.text).lineLimit(1)
+                Text(agent.memberRole?.capitalized ?? "Human authority").ltype(.meta).foregroundStyle(p.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, LSpace.m)
+        .padding(.vertical, LSpace.m)
+        .padding(.leading, indent)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func managerAlias(_ id: String) -> String? {

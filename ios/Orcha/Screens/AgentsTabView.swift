@@ -63,7 +63,11 @@ struct AgentsTabView: View {
                         LSection("Humans", count: humans.count) {
                             RosterList {
                                 ForEach(humans) { human in
-                                    HumanRosterRow(human: human)
+                                    // Row 263: a person opens the same agent page as on Android.
+                                    NavigationLink(value: WorkspaceRoute.agent(human.id)) {
+                                        HumanRosterRow(human: human)
+                                    }
+                                    .buttonStyle(.plain)
                                     if human.id != humans.last?.id { LDivider().padding(.leading, 56) }
                                 }
                             }
@@ -199,12 +203,16 @@ private struct HumanRosterRow: View {
 
     var body: some View {
         HStack(spacing: LSpace.m) {
-            if human.githubLogin != nil {
-                // Collab v1: GitHub members render their real avatar.
-                AgentAvatar(alias: human.alias, human: true, githubLogin: human.githubLogin, size: 32)
-            } else {
-                LAvatar(name: human.alias, isAI: false, size: 32)
+            Group {
+                if human.githubLogin != nil {
+                    // Collab v1: GitHub members render their real avatar.
+                    AgentAvatar(alias: human.alias, human: true, githubLogin: human.githubLogin, size: 32)
+                } else {
+                    LAvatar(name: human.alias, isAI: false, size: 32)
+                }
             }
+            // The name follows as text; the row is a button now (263), so read it once.
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(human.githubLogin ?? human.alias)
                     .ltype(.bodyEmph)
@@ -223,6 +231,7 @@ private struct HumanRosterRow: View {
         .padding(.horizontal, LSpace.m)
         .padding(.vertical, LSpace.m)
         .frame(minHeight: 60)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

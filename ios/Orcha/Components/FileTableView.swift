@@ -78,7 +78,7 @@ struct FileTextPreview: View {
     let table: FileTable?
 
     /// Off the main actor: a file can have many cells.
-    static func prepare(_ text: String, name: String, csv: Bool, json: Bool, truncated: Bool) -> (text: String, table: FileTable?) {
+    nonisolated static func prepare(_ text: String, name: String, csv: Bool, json: Bool, truncated: Bool) -> (text: String, table: FileTable?) {
         if csv { return (text, FileTable(text, name: name)) }
         // The start of a long JSON file is not JSON.
         return (json && !truncated ? FileJson.pretty(text) : text, nil)
