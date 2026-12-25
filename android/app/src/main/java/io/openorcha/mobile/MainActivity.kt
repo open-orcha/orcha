@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
                         onOpenRun = viewModel::openRun,
                         onSendMessage = viewModel::sendTaskMessage,
                         onTaskChanged = viewModel::refreshSelected,
+                        onLoadPage = { listOfNotNull(viewModel.loadSelected(), viewModel.loadSelectedTask()) },
                         quality = viewModel.quality,
                         onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = state.selectedTask?.id) },
                         membership = run {

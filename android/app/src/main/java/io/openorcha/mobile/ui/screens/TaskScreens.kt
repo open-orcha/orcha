@@ -63,6 +63,7 @@ import io.openorcha.mobile.domain.DeliverablesUx
 import io.openorcha.mobile.data.DeliverableDto
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -171,6 +172,11 @@ fun TaskDetailScreen(
     onOpenTaskControls: (() -> Unit)? = null,
     /** W16 "Task authority" section (autonomy switch, approval history); null hides it. */
     taskAuthority: (@Composable (switches: @Composable () -> Unit) -> Unit)? = null,
+    /** Starts the project load and this task's thread load and hands back both, so the pull
+     *  spinner stays until the last one ends (iPhone `.refreshable` awaits the whole refresh).
+     *  Wire `viewModel::loadSelected` and `viewModel::loadSelectedTask`. Null = [onTaskChanged]
+     *  and [onRefresh], and the spinner follows `state.loading`. */
+    onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
 ) {
     val p = Orcha.palette
     val task = state.selectedTask
@@ -245,26 +251,38 @@ fun TaskDetailScreen(
     val canAssignReviewer = hasHuman && !access.readsOnly && access.canManage(Grant.ASSIGN_REVIEWERS)
     // One refresh for the menu item and the pull (iOS parity row 152): the project, this task's
     // thread and runs, its files and its workflow membership.
-    val refreshPage: () -> Unit = {
-        onTaskChanged?.invoke()
-        onRefresh()
+    // Hands back the loads it started (empty without [onLoadPage]).
+    val refreshPage: () -> List<kotlinx.coroutines.Job> = {
+        val jobs = onLoadPage?.invoke()?.toMutableList() ?: run {
+            onTaskChanged?.invoke()
+            onRefresh()
+            mutableListOf()
+        }
         if (task != null && container != null) {
-            deliverables.load(container, task.id)
+            jobs += deliverables.load(container, task.id)
             // The Recurring line, the evidence and the goal chain (iPhone pull re-reads the routine).
-            insights.load(container, task.id)
+            jobs += insights.load(container, task.id)
         }
         onRefreshMembership()
+        jobs
     }
     // The pull spinner shows only for a pull, as on iPhone. Opens, the 30-second poll and sends
     // also set state.loading; they show no spinner here.
     var pulling by remember(task?.id) { mutableStateOf(false) }
+    var pullJobs by remember(task?.id) { mutableStateOf<List<kotlinx.coroutines.Job>>(emptyList()) }
     val loadingNow by androidx.compose.runtime.rememberUpdatedState(state.loading)
     LaunchedEffect(pulling) {
         if (pulling) {
-            kotlinx.coroutines.withTimeoutOrNull(1_000) {
-                androidx.compose.runtime.snapshotFlow { loadingNow }.first { it }
+            if (onLoadPage != null) {
+                // Until the last load ends: the project values change only while the spinner shows.
+                pullJobs.joinAll()
+            } else {
+                kotlinx.coroutines.withTimeoutOrNull(1_000) {
+                    androidx.compose.runtime.snapshotFlow { loadingNow }.first { it }
+                }
+                androidx.compose.runtime.snapshotFlow { loadingNow }.first { !it }
             }
-            androidx.compose.runtime.snapshotFlow { loadingNow }.first { !it }
+            pullJobs = emptyList()
             pulling = false
         }
     }
@@ -357,7 +375,7 @@ fun TaskDetailScreen(
         }
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = pulling,
-            onRefresh = { pulling = true; refreshPage() },
+            onRefresh = { pullJobs = refreshPage(); pulling = true },
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
         LazyColumn(
