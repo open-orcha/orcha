@@ -10,6 +10,21 @@ import Testing
 
     private let gate = #"{"id":"g","title":"Go-ahead","status":"ready","step":{"kind":"gate","person_id":"h2"},"outcomes":[{"name":"go"},{"name":"no_go"}]}"#
 
+    @Test func aMixedWorkflowNamesTheKindOfEachStep() throws {
+        let mixed = try workflow(#"{"id":"a"},{"id":"p","step":{"kind":"person"}}"#), plain = try workflow(#"{"id":"a"},{"id":"b"}"#)
+        #expect(mixed.tasks.map { WorkflowUx.kindTag($0, in: mixed) } == [.agent, .person])
+        #expect(plain.tasks.allSatisfy { WorkflowUx.kindTag($0, in: plain) == nil })
+    }
+
+    @Test func theErrorOfAStatusCommandStaysInItsSentence() throws {
+        func problem(_ error: String) throws -> String? {
+            let w = try workflow(#"{"id":"w","step":{"kind":"watch"},"watch":{"error":\#(error),"latest":{"state":"error"}}}"#)
+            return WorkflowUx.watchProblem(try #require(w.tasks.first?.watch))
+        }
+        #expect(try problem(#""No such file.\n""#) == "Couldn't read the status: No such file. This is the status command failing, not the store; it tries again.")
+        #expect(try problem("null") == "Couldn't read the status. This is the status command failing, not the store; it tries again.")
+    }
+
     @Test func eachKindIsReadAndAnOldServerHasAgents() throws {
         let w = try workflow(#"{"id":"a"},{"id":"q","qa":{"kind":"check","platform":"ios","focus":"Login"}},{"id":"p","step":{"kind":"person"}},"#
             + #"{"id":"w","step":{"kind":"watch"}},\#(gate),{"id":"n","step":{"kind":"new_kind"}},{"id":"x","step":null,"watch":null,"history":null}"#)

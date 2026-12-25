@@ -89,6 +89,11 @@ extension WorkflowUx {
         func qa(focus: String) -> WorkflowDraftBody.Qa? { kind == .qa ? .init(kind: qaWork, platform: platform, focus: focus) : nil }
     }
 
+    /// The kind that a task shows. In a workflow with only agents' steps the tag would say nothing.
+    static func kindTag(_ task: WorkflowTaskDto, in workflow: WorkflowDto) -> WorkflowStepKind? {
+        workflow.tasks.contains { $0.kind != .agent } ? task.kind : nil
+    }
+
     static func symbol(_ kind: WorkflowStepKind) -> String {
         switch kind {
         case .agent: "cpu"
@@ -164,7 +169,9 @@ extension WorkflowUx {
 
     static func watchProblem(_ watch: WorkflowWatchDto) -> String? {
         guard watch.latest?.state == "error" else { return nil }
-        return "Couldn't read the status" + (watch.error.map { ": \($0)" } ?? "") + ". This is the status command failing, not the store; it tries again."
+        // The error of a command ends with a line break, and often with a full stop.
+        let error = (watch.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        return "Couldn't read the status" + (error.isEmpty ? "" : ": \(error)") + ". This is the status command failing, not the store; it tries again."
     }
 
     static func qaLine(_ qa: WorkflowQaStepDto) -> String {

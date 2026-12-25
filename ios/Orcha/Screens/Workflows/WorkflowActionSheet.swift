@@ -141,6 +141,7 @@ private struct WorkflowActionForm: View {
     @Environment(\.palette) private var p
     @Bindable var sheet: WorkflowActionModel
     @State private var asksAgain = false
+    @State private var asksDiscard = false
 
     var body: some View {
         ScrollView {
@@ -191,11 +192,14 @@ private struct WorkflowActionForm: View {
         .navigationTitle(sheet.titleInBar ? sheet.title : "")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { sheet.close() } label: { Text("Close").foregroundStyle(sheet.locked ? p.muted : p.accent) }
+                Button { leave() } label: { Text("Close").foregroundStyle(sheet.locked ? p.muted : p.accent) }
                     .disabled(sheet.locked)
             }
         }
-        .sheetStays(while: sheet.locked) { sheet.page.saves.say(WorkflowSaves.stillSaving) }
+        // A swipe also hides the keyboard, so it must not throw a typed text away.
+        .sheetStays(while: sheet.locked || sheet.isDirty || sheet.back?.isDirty == true) {
+            if sheet.locked { sheet.page.saves.say(WorkflowSaves.stillSaving) } else { leave() }
+        }
         .onChange(of: sheet.checkError ?? sheet.checkedNote) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
@@ -205,7 +209,16 @@ private struct WorkflowActionForm: View {
         } message: {
             Text("This cannot be undone from the phone. \(sheet.about)")
         }
+        .alert("Discard your changes?", isPresented: $asksDiscard) {
+            Button("Discard", role: .destructive) { sheet.close() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("What you changed here was not saved.")
+        }
     }
+
+    /// Close, or a swipe down.
+    private func leave() { if sheet.isDirty { asksDiscard = true } else { sheet.close() } }
 
     private var check: some View {
         VStack(alignment: .leading, spacing: LSpace.xs) {

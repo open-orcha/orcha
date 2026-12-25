@@ -20,8 +20,8 @@ class WorkflowActionModel: Identifiable {
 
     /// The text without the part that is too long for the server, or nil when it fits. The server
     /// counts code points: one flag or family emoji is more than one.
-    nonisolated static func cut(_ text: String) -> String? {
-        let scalars = text.unicodeScalars, limit = 4000
+    nonisolated static func cut(_ text: String, _ limit: Int = 4000) -> String? {
+        let scalars = text.unicodeScalars
         return scalars.count > limit ? String(scalars.prefix(limit)) : nil
     }
 
@@ -65,6 +65,9 @@ class WorkflowActionModel: Identifiable {
     func saved() { close() }
     /// The page closes too after the save.
     var closesPage: Bool { false }
+
+    /// The person typed or ticked something: the sheet asks before it throws that away.
+    var isDirty: Bool { hasReason }
 
     static let fillIn = "Fill in the fields above, then check again."
 

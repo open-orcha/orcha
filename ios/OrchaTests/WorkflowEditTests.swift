@@ -150,6 +150,44 @@ import Testing
         #expect(page.sheet == nil)
     }
 
+    /// Every order of two people at the settings: what this person changes (title, limit), what the other person
+    /// changes (title, goal, limit), and if this person types before or after the check that reads it.
+    @Test func theSettingsDoNotTakeBackWhatAnotherPersonChanged() async throws {
+        for order in 0..<64 {
+            func bit(_ n: Int) -> Bool { order & (1 << n) > 0 }
+            let (myTitle, myLimit, newTitle, newGoal, newLimit, early) = (bit(0), bit(1), bit(2), bit(3), bit(4), bit(5))
+            let laptop = try await Laptop()
+            laptop.title = "Old"
+            laptop.more = #","goal":"Out","execution_mode":"serial","task_limit":20,"round_limit":5,"turn_allowance":40"#
+            let (page, sheet) = try await open(.settings, laptop, as: WorkflowSettingsModel.self)
+            sheet.reason = "Why"
+            func change() {
+                // A text that goes back to the one of the workflow is no change.
+                let old = sheet.goal
+                sheet.goal = "Mine"
+                sheet.goal = old
+                if myTitle { sheet.name = "Mine" }
+                if myLimit { sheet.taskLimit = "30" }
+            }
+            if early { change() }
+            laptop.title = newTitle ? "New" : "Old"
+            laptop.more = #","goal":"\#(newGoal ? "In" : "Out")","execution_mode":"serial","task_limit":\#(newLimit ? 50 : 20),"round_limit":5,"turn_allowance":40"#
+            await sheet.check()
+            #expect(sheet.goal == (newGoal ? "In" : "Out"), "order \(order)")
+            #expect(early && myTitle || sheet.name == (newTitle ? "New" : "Old"), "order \(order)")
+            if !early {
+                change()
+                await sheet.check()
+            }
+            #expect(sheet.canConfirm, "order \(order)")
+            sheet.confirm()
+            try await kit.wait { !page.saves.busy }
+            let body = try #require(laptop.calls("PATCH").last).body
+            #expect(body.contains(#""title":"Mine""#) == myTitle && body.contains(#""title""#) == myTitle, "order \(order)")
+            #expect(body.contains(#""task_limit":30"#) == myLimit && body.contains(#""task_limit""#) == myLimit && !body.contains(#""goal""#), "order \(order)")
+        }
+    }
+
     @Test func aRunningWorkflowDoesNotChangeHowTasksRun() async throws {
         let laptop = try await Laptop()
         laptop.more = #","goal":"Out","execution_mode":"serial","task_limit":20,"round_limit":5,"turn_allowance":40"#
@@ -182,6 +220,24 @@ import Testing
         #expect(back === settings && settings.reason == "Kept")
     }
 
+    @Test func anObjectiveKeepsTheTitleThatAnotherPersonChanged() async throws {
+        let laptop = try await Laptop()
+        func objective(_ title: String) -> String {
+            #","goal":"Out","objectives":[{"id":"o1","title":"\#(title)","criteria":"2 s","available_actions":[{"action":"edit_objective","enabled":true}]}]"#
+        }
+        laptop.more = objective("Fast")
+        let (page, settings) = try await open(.settings, laptop, as: WorkflowSettingsModel.self)
+        settings.edit(try #require(page.detail?.objectives.first))
+        guard case let .action(sheet as WorkflowObjectiveModel)? = page.sheet else { throw CancellationError() }
+        #expect(!sheet.isDirty)
+        sheet.criteria = "1 s"
+        sheet.reason = "Users wait"
+        #expect(sheet.isDirty)
+        laptop.more = objective("Very fast")
+        let sent = try await send(sheet, page, laptop, "PATCH")
+        #expect(sent.body.contains(#""title":"Very fast""#) && sent.body.contains(#""criteria":"1 s""#))
+    }
+
     @Test func theOwnerIsAPersonThatWasChecked() async throws {
         let laptop = try await Laptop()
         let (page, sheet) = try await open(.transferOwner, laptop, as: WorkflowTransferModel.self)
@@ -209,6 +265,54 @@ import Testing
         let sent = try await send(sheet, page, laptop)
         #expect(sent.path == "/api/workflows/w1/move" && sent.body.contains(#""task_ids":["t1"]"#))
         #expect(sent.body.contains(#""destination_workflow_id":"w2""#) && sent.body.contains(#""destination_revision":5"#))
+    }
+
+    /// The list on the phone is older than the workflow that the tasks go to.
+    @Test func aMoveNamesTheDestinationAsItIsNow() async throws {
+        let laptop = try await Laptop()
+        laptop.hasAnother = true
+        let (page, sheet) = try await open(.move, laptop, as: WorkflowMoveModel.self)
+        sheet.toggle("t1")
+        sheet.reason = "Later"
+        sheet.destination = "w2"
+        laptop.next = ("paused", 8)
+        await sheet.check()
+        #expect(sheet.checkError == "The destination is no longer available for these tasks. Choose another active workflow." && !sheet.canConfirm)
+        laptop.next = ("active", 9)
+        let sent = try await send(sheet, page, laptop)
+        #expect(sent.body.contains(#""destination_workflow_id":"w2""#) && sent.body.contains(#""destination_revision":9"#))
+    }
+
+    @Test func aSearchSaysNoMatchOnlyAfterAnAnswer() async throws {
+        let laptop = try await Laptop()
+        let (_, sheet) = try await open(.importTasks, laptop, as: WorkflowImportModel.self)
+        #expect(sheet.noMatch == nil)
+        sheet.search = "nothing"
+        #expect(sheet.noMatch == nil && !sheet.isDirty)
+        laptop.searchDown = true
+        await sheet.find()
+        #expect(sheet.noMatch == nil && sheet.searchError == "Task search failed.")
+        laptop.searchDown = false
+        await sheet.find()
+        #expect(sheet.noMatch == "No tasks match this search." && sheet.searchError == nil)
+        sheet.toggle("t9")
+        #expect(sheet.noMatch == nil && sheet.isDirty)
+        await sheet.find()
+        #expect(sheet.noMatch == "No other tasks match this search.")
+    }
+
+    /// The new owner has its own sheet, so that right alone does not open the settings.
+    @Test func theSettingsNeedTheRightForThemOrForAnObjective() throws {
+        func reason(_ patch: Bool, objective: Bool) throws -> String? {
+            let w = try JSONDecoder().decode(WorkflowDto.self, from: Data("""
+            {"id":"w","capability":{"workflow_read":true,"workflow_human_write":true},"available_actions":[{"action":"transfer_owner","enabled":true},
+             {"action":"patch","enabled":\(patch),"reason":"workflow_owner_required"}],
+             "objectives":[{"id":"o","title":"O","criteria":"C","available_actions":[{"action":"edit_objective","enabled":\(objective)}]}]}
+            """.utf8))
+            return WorkflowUx.menuReason(w, .settings, hasHuman: true)
+        }
+        #expect(try reason(false, objective: false) == "Only this workflow’s owner can make this change.")
+        #expect(try reason(true, objective: false) == nil && reason(false, objective: true) == nil)
     }
 
     @Test func newTasksOfEachTypeAreOneSave() async throws {

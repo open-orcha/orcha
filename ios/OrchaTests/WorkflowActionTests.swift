@@ -66,7 +66,7 @@ final class Laptop: @unchecked Sendable {
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
                          task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, chain: false, evidence: #"{"sets":[]}"#, version: 2,
-                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none, another: false,
+                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none, another: false, next: (status: "active", revision: 5), searchDown: false, title: "Ship",
                          preview: #"{"preview_digest":"d1","blockers":[],"task_impacts":[]}"#)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
@@ -140,6 +140,11 @@ final class Laptop: @unchecked Sendable {
         set { lock.withLock { state.more = newValue; state.revision += 1 } }
     }
 
+    var title: String {
+        get { lock.withLock { state.title } }
+        set { lock.withLock { state.title = newValue; state.revision += 1 } }
+    }
+
     /// More actions that the server allows.
     var allowed: [String] {
         get { lock.withLock { state.allowed } }
@@ -162,6 +167,18 @@ final class Laptop: @unchecked Sendable {
     var hasAnother: Bool {
         get { lock.withLock { state.another } }
         set { lock.withLock { state.another = newValue } }
+    }
+
+    /// The workflow "Next" now; the list keeps what it had.
+    var next: (status: String, revision: Int) {
+        get { lock.withLock { state.next } }
+        set { lock.withLock { state.next = newValue } }
+    }
+
+    /// The search of tasks does not answer.
+    var searchDown: Bool {
+        get { lock.withLock { state.searchDown } }
+        set { lock.withLock { state.searchDown = newValue } }
     }
 
     /// The answer to the check of tasks that join the workflow.
@@ -198,7 +215,7 @@ final class Laptop: @unchecked Sendable {
 
     private var workflow: String {
         """
-        {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
+        {"id":"w1","title":"\(state.title)","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
          "revision":\(state.revision),"semantics_version":\(state.version),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
          "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[\(tasks)],"repeat_groups":\(state.groups),
          "available_actions":[\(actions)]\(impact)\(state.more)}
@@ -283,6 +300,8 @@ final class Laptop: @unchecked Sendable {
         }
         if path.hasSuffix("/import-preview") { return .init(json: state.preview) }
         if path.hasSuffix("/workflow-task-search") {
+            if state.searchDown { return .init(status: 503, json: #"{"detail":{"message":"Task search failed."}}"#) }
+            if request.path.contains("nothing") { return .init(json: #"{"results":[],"selected":[]}"#) }
             return .init(json: #"{"results":[{"id":"t8","title":"Docs","status":"pending"},{"id":"t9","title":"Old","status":"completed"}],"selected":[]}"#)
         }
         if path.hasSuffix("/workflows"), request.method == "GET" {
@@ -307,6 +326,11 @@ final class Laptop: @unchecked Sendable {
             let outcome = request.body.contains("Changes needed") ? "Changes needed" : "Approved"
             return .init(json: #"{"outcome":"\#(outcome)","message":"Leads on from \#(outcome)."}"#)
         }
+        if path.hasSuffix("/workflows/w2") {
+            return .init(json: #"{"id":"w2","title":"Next","status":"\#(state.next.status)","revision":\#(state.next.revision),"#
+                + #""capability":{"workflow_read":true,"workflow_human_write":true},"available_actions":[{"action":"import","enabled":true}]}"#)
+        }
+        if path.hasSuffix("/workflows/gone") { return .init(status: 404, json: #"{"detail":{"code":"not_found","message":"Workflow not found."}}"#) }
         guard request.method == "POST" else { return .init(json: workflow) }
         if state.reply == .refuse { return .init(status: 409, json: #"{"detail":{"code":"stale","message":"The workflow changed."}}"#) }
         if state.reply == .outdated {

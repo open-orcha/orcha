@@ -129,6 +129,52 @@ import Testing
         #expect(labels(gone) == ["Exit the repeat group", lost] && !gone.stepsReady)
     }
 
+    @Test func theGroupEndsOnAnOutcomeThatItsReviewStepHas() {
+        let d = draft()
+        d.group = .init()
+        d.toggleMember("s1")
+        d.toggleMember("s2")
+        #expect(!d.groupNeedsExit)
+        d.choose(review: d.steps[1])
+        #expect(d.group?.exit == "Pass" && !d.groupNeedsExit && d.stepsReady)
+        d.toggle(outcome: "Pass", of: d.steps[1])
+        #expect(d.groupNeedsExit && !d.stepsReady)
+        d.group?.exit = "Changes requested"
+        #expect(!d.groupNeedsExit && d.stepsReady)
+        // A review step with no outcome has none to end on.
+        d.choose(review: d.steps[0])
+        #expect(d.groupNeedsExit && !d.stepsReady)
+    }
+
+    @Test func anObjectiveWithoutATitleIsNotLost() {
+        let d = draft()
+        #expect(d.goalReady)
+        d.addObjective()
+        #expect(d.goalReady)
+        d.objectives[0].doneWhen = "2 s"
+        #expect(d.needsTitle(d.objectives[0]) && !d.goalReady)
+        d.objectives[0].title = "Fast"
+        #expect(d.goalReady && d.body.objectives == [.init(title: "Fast", criteria: "2 s")])
+    }
+
+    /// The server counts code points: this emoji is seven.
+    @Test func aFieldIsAsLongAsTheServerCountsIt() {
+        let d = draft(), family = "👨‍👩‍👧‍👦"
+        let long = String(repeating: family, count: 1000)
+        d.title = long
+        d.goal = long
+        d.steps[0].title = long
+        d.steps[0].doneWhen = long
+        d.addObjective()
+        d.objectives[0].title = long
+        d.group = .init()
+        d.group?.name = long
+        #expect([d.title, d.steps[0].title, d.objectives[0].title].allSatisfy { $0.unicodeScalars.count == 200 })
+        #expect([d.goal, d.steps[0].doneWhen].allSatisfy { $0.unicodeScalars.count == 4000 } && d.group?.name.unicodeScalars.count == 80)
+        d.add(outcome: long, to: d.steps[0])
+        #expect(d.steps[0].outcomes.first?.unicodeScalars.count == 40)
+    }
+
     @Test func aStepSaysWhyItCannotWaitForAnother() {
         let d = draft()
         #expect(d.hasDependents(d.steps[0]) && d.reason(d.steps[0], "s2") == "Would create a cycle")

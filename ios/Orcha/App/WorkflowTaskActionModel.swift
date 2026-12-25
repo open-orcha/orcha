@@ -31,8 +31,13 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     private var ticked: Set<String>
     private(set) var impact: WorkflowImpactDto?
     private var checkedHolds: Set<String>?
-    /// Edit prerequisites: the ticked tasks, and what they were at the last check.
-    private(set) var prerequisites: [String]
+    /// Edit prerequisites: the ones of the newest task, with the ticks of this person on them. One that
+    /// another person added stays until this person unticks it.
+    var prerequisites: [String] {
+        task.dependsOn.filter { !unticked.contains($0) } + added.filter { !task.dependsOn.contains($0) }
+    }
+    private var added: [String] = []
+    private var unticked: Set<String> = []
     private var checkedPrerequisites: [String]?
     /// Submit outside result and Replace missing evidence. The two texts of a result go out as one.
     var result = "" { didSet { if result.unicodeScalars.count > 1900 { result = String(result.unicodeScalars.prefix(1900)) } } }
@@ -52,7 +57,6 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
         self.action = action
         opened = task
         ticked = Set(WorkflowUx.releasableHolds(task))
-        prerequisites = task.dependsOn
         super.init(page: page)
     }
 
@@ -73,6 +77,11 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     }
 
     override var fieldsHint: String? { complete ? nil : Self.fillIn }
+
+    override var isDirty: Bool {
+        super.isDirty || typed != nil || chosen != nil || !added.isEmpty || !unticked.isEmpty
+            || [result, evidence, producedBy].contains { !WorkflowUx.isBlank($0) }
+    }
 
     private var complete: Bool {
         switch action {
@@ -102,15 +111,22 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     }
     func togglePrerequisite(_ other: WorkflowTaskDto) {
         checkedPrerequisites = nil
-        if let at = prerequisites.firstIndex(of: other.id) { prerequisites.remove(at: at) } else { prerequisites.append(other.id) }
+        let saved = task.dependsOn.contains(other.id)
+        if isPrerequisite(other) {
+            added.removeAll { $0 == other.id }
+            if saved { unticked.insert(other.id) }
+        } else {
+            unticked.remove(other.id)
+            if !saved { added.append(other.id) }
+        }
     }
 
     override func ask() async throws -> (problem: String?, revision: Int) {
         guard action == .release else {
-            let asked = prerequisites
+            let asked = (added, unticked)
             let fresh = try await page.readForCheck()
             checkedTask = task
-            if serverReason == nil { checkedPrerequisites = asked }
+            if serverReason == nil, asked == (added, unticked) { checkedPrerequisites = prerequisites }
             return (serverReason, fresh.revision)
         }
         let asked = holds
