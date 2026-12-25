@@ -21,6 +21,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -754,6 +756,7 @@ private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
  * The finished-work card. Awaiting your verification: result, proof, Done when and the buttons.
  * In QA ([inQa], row 156): the same card as on iPhone, with what QA does now and no buttons.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VerificationCard(
     task: TaskDto,
@@ -772,13 +775,20 @@ private fun VerificationCard(
     val canWrite = LocalAccess.current.canWrite
     LCard(padding = LSpace.l) {
         Column(verticalArrangement = Arrangement.spacedBy(LSpace.m)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                LStatusGlyph(if (inQa) task.shownStatus else "needs_verification", Modifier.clearAndSetSemantics {}, size = 14.dp)
-                Text(
-                    if (inQa) "In QA" else "Awaiting your verification", style = ltype(LType.Headline), color = p.text,
-                    modifier = Modifier.weight(1f, fill = false).semantics { heading() },
-                )
-                if (!inQa) reviewTag?.let { Spacer(Modifier.weight(1f)); LTag("Review: $it", tint = p.accent) }
+            // The tag sits at the end of the title line; when the two do not fit (large text) it moves to the next line.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+                    LStatusGlyph(if (inQa) task.shownStatus else "needs_verification", Modifier.clearAndSetSemantics {}, size = 14.dp)
+                    Text(
+                        if (inQa) "In QA" else "Awaiting your verification", style = ltype(LType.Headline), color = p.text,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                if (!inQa) reviewTag?.let { LTag("Review: $it", tint = p.accent, modifier = Modifier.align(Alignment.CenterVertically)) }
             }
             if (inQa) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
