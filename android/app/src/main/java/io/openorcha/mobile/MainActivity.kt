@@ -469,6 +469,12 @@ class MainActivity : ComponentActivity() {
         AppScreen.shown()
     }
 
+    /** Always after onCreate and onNewIntent, so a tapped alert or link has already opened its project. */
+    override fun onResume() {
+        super.onResume()
+        AppScreen.ready()
+    }
+
     /**
      * The app goes to the background: resolves still inside their undo window go out now, so
      * closing the app cannot lose them. A rotation or theme change is not a background move.
