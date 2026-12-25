@@ -171,6 +171,7 @@ internal fun WorkflowCreateScreen(
     if (confirmDiscard) {
         KeepInList()
         AlertDialog(
+            containerColor = Orcha.palette.surface,
             onDismissRequest = { confirmDiscard = false },
             title = { Text("Discard this draft?") },
             text = { Text("The steps, routes and repeat group you set here are removed. Nothing was saved to the server.") },
@@ -245,7 +246,7 @@ private fun StepCard(draft: WorkflowCreateDraft, index: Int, step: Step, workers
         if (!step.type.kind.hasNoAgent) {
             AgentPicker(
                 "Assignee", workers, step.assigneeId, allowKeep = true,
-                keepLabel = if (step.type.kind == WorkflowStepKind.Qa) "Your QA agent" else "Keep the current assignment",
+                keepLabel = if (step.type.kind == WorkflowStepKind.Qa) "Your QA agent" else "Unassigned",
             ) { update(step.copy(assigneeId = it)) }
             Text("The agent asks you to approve its plan and its finished work before anything counts.", style = ltype(LType.Meta), color = p.muted)
         }

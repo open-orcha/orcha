@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -203,6 +205,7 @@ private fun RequestPanel(list: List<RequestDto>, agents: List<AgentDto>, humanId
 }
 
 /** Linear request row: avatar pair, question as title, "from → to" + kind tag, glyph + time. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RequestRow(req: RequestDto, agents: List<AgentDto>, humanId: String?, onOpenRequest: (String) -> Unit) {
     val p = Orcha.palette
@@ -243,9 +246,12 @@ fun RequestRow(req: RequestDto, agents: List<AgentDto>, humanId: String?, onOpen
             to = if (req.targetId == null) "Human" else toAlias ?: "A", toHuman = toHuman,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("$fromLabel → $toLabel", style = ltype(LType.Meta), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // The names and the tags wrap: at large text one line had no room for the names.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text("$fromLabel → $toLabel", style = ltype(LType.Meta), color = p.muted, modifier = Modifier.align(Alignment.CenterVertically))
                 LTag(kind)
                 if (req.chainDepth > 0) LTag("↳ chain")
                 when (expiry) {

@@ -86,14 +86,17 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
                     from = fromAlias ?: "?", fromHuman = fromHuman,
                     to = if (req.targetId == null) "Human" else toAlias ?: "A", toHuman = toHuman, size = 24,
                 )
-                Text(
-                    "${if (isRequester) "You" else fromAlias ?: "agent"} → ${if (isTarget) "you" else toAlias ?: "agent"}",
-                    style = ltype(LType.Meta), color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                LTag(if (req.type == "task") "Task" else "Question")
-                if (req.chainDepth > 0) LTag("↳ chain")
-                Spacer(Modifier.weight(1f))
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(LSpace.s), verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        "${if (isRequester) "You" else fromAlias ?: "agent"} → ${if (isTarget) "you" else toAlias ?: "agent"}",
+                        style = ltype(LType.Meta), color = p.text2, modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    LTag(if (req.type == "task") "Task" else "Question")
+                    if (req.chainDepth > 0) LTag("↳ chain")
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LStatusGlyph(requestGlyphStatus(shownStatus, escalated))
                     Text(

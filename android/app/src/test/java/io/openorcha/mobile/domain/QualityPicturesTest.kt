@@ -35,6 +35,8 @@ class QualityPicturesTest {
         assertEquals("2 of 3", QaPictures.counter(1, 3))
         assertEquals("Picture 2 of 3", QaPictures.counterSpoken(1, 3))
         assertEquals("Screenshot 1 of 3", QaPictures.thumbLabel(0, 3))
+        assertEquals("Screenshot 1 of 3", QaPictures.thumbLabel(0, 3, " "))
+        assertEquals("Screenshot 2 of 3: Login page", QaPictures.thumbLabel(1, 3, "Login page"))
     }
 
     @Test

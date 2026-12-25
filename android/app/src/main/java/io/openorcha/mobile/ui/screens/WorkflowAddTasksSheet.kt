@@ -101,7 +101,10 @@ internal fun WorkflowAddTasksSheet(
             OutlinedTextField(task.title, { update(task.copy(title = it.cutTo(200))) }, Modifier.fillMaxWidth(), label = { Text("New task ${index + 1}") })
             OutlinedTextField(task.done, { update(task.copy(done = it.cutTo(4000))) }, Modifier.fillMaxWidth(), label = { Text("Done when") }, minLines = 2)
             if (task.type.kind == WorkflowStepKind.Watch) WatchFields(task.type) { update(task.copy(type = it)) }
-            if (!task.type.kind.hasNoAgent) AgentPicker("Assignee", agents, task.assigneeId, allowKeep = true) { update(task.copy(assigneeId = it)) }
+            if (!task.type.kind.hasNoAgent) AgentPicker(
+                "Assignee", agents, task.assigneeId, allowKeep = true,
+                keepLabel = if (task.type.kind == WorkflowStepKind.Qa) "Your QA agent" else "Unassigned",
+            ) { update(task.copy(assigneeId = it)) }
             Text("Depends on", style = ltype(LType.BodyEmph), color = p.text)
             (existing.map { it.id to it.title } + drafts.filter { it.key != task.key }.map { it.key to it.title.ifBlank { "Untitled task" } })
                 .forEach { (id, title) ->

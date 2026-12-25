@@ -226,6 +226,7 @@ internal fun WorkflowActionSheet(
     if (asksDiscard) {
         KeepInList()
         AlertDialog(
+            containerColor = p.surface,
             onDismissRequest = { asksDiscard = false },
             title = { Text("Discard your changes?") },
             text = { Text("What you changed here was not saved.") },
@@ -236,6 +237,7 @@ internal fun WorkflowActionSheet(
     if (confirmDanger) {
         KeepInList()
         AlertDialog(
+            containerColor = p.surface,
             onDismissRequest = { confirmDanger = false },
             title = { Text(title) },
             text = { Text("This cannot be undone from the phone. $description") },
