@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Orcha
 
 /// Lag fix (task 724bff25): the tab bodies read parts of the snapshot that are built once per
@@ -278,5 +280,101 @@ private enum Fixture {
         // "Today" becomes "Yesterday" after midnight.
         _ = cache.rows(turns: edited, revealed: 30, humanId: "h1", now: now.addingTimeInterval(86_400), make: make)
         #expect(made == 5)
+    }
+}
+
+/// Code Reviewer round 1 of PR #531: the same-answer skip must not stop the seen list, the
+/// widget and the time words. Unique project ids, so the shared seen list and widget store
+/// of the test host never hold an earlier test's entry.
+@MainActor @Suite struct SameAnswerSideEffectsTests {
+    nonisolated private static func json(_ cid: String) -> String {
+        #"""
+        {"container":{"id":"\#(cid)","name":"P","status":"active"},
+         "agents":[{"id":"h1","alias":"Kedar","kind":"human"},{"id":"a1","alias":"Ann","kind":"ai","status":"idle"}],
+         "tasks":[{"id":"t4","title":"Task t4","status":"needs_verification","created_at":"2026-12-02T10:00:00Z"}],
+         "requests":[{"id":"r1","type":"info","status":"open","payload":"Q r1","created_at":"2026-12-20T10:00:00Z","target_id":"h1"}]}
+        """#
+    }
+
+    private func seen(_ cid: String) -> Set<String> {
+        Set((UserDefaults.standard.stringArray(forKey: "orcha_notified_ids") ?? []).filter { $0.hasPrefix(cid) })
+    }
+
+    private func widget(_ cid: String) -> WidgetWorkspace? { WidgetStore.load().first { $0.id == cid } }
+
+    @Test func pairingThenTheSameAnswerMarksSeenAndFeedsTheWidget() async throws {
+        let cid = "pair-\(UUID().uuidString)"
+        let server = try await StubServer { request in
+            if request.path == "/api/containers" { return .init(json: #"{"containers":[{"id":"\#(cid)","name":"P","status":"active"}]}"#) }
+            return .init(json: Self.json(cid))
+        }
+        let name = "same-answer-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(store: ContainerStore(defaults: defaults))
+        defer { model.closeWorkspace() }
+        // The address form of the pairing code, as the app reads it from a camera.
+        let base = server.base.replacingOccurrences(of: "127.0.0.1", with: "0.0.0.0")
+        #expect(await model.connect(#"{"kind":"orcha-pair","v":1,"baseUrl":"\#(base)","containerId":"\#(cid)","humanAgentId":"h1"}"#))
+        await model.refresh()
+        #expect(seen(cid) == ["\(cid)|task|t4|verify", "\(cid)|request|r1"])
+        let entry = try #require(widget(cid))
+        #expect(entry.verify == 1 && entry.escalations == 1)
+    }
+
+    @Test func theAddressSwapThenTheSameAnswerMarksSeenAndFeedsTheWidget() async throws {
+        let cid = "swap-\(UUID().uuidString)"
+        let lan = try await StubServer { _ in .init(status: 500, json: #"{"detail":"down"}"#) }
+        let remote = try await StubServer { _ in .init(json: Self.json(cid)) }
+        let store = ContainerStore(defaults: try #require(UserDefaults(suiteName: "same-answer-\(UUID().uuidString)")))
+        let model = AppModel(store: store)
+        defer { model.closeWorkspace() }
+        model.selectedContainer = StoredContainer(id: cid, displayName: "P", baseUrl: lan.base, humanAgentId: "h1",
+                                                  humanAlias: nil, pairingToken: nil, remoteBaseUrl: remote.base)
+        await model.refresh()
+        #expect(model.selectedContainer?.baseUrl == remote.base && model.snapshot != nil)
+        await model.refresh()
+        #expect(seen(cid) == ["\(cid)|task|t4|verify", "\(cid)|request|r1"])
+        #expect(widget(cid)?.escalations == 1)
+    }
+
+    @Test func aRenameReachesTheWidgetAtTheNextSameAnswer() async throws {
+        let cid = "rename-\(UUID().uuidString)"
+        let server = try await StubServer { _ in .init(json: Self.json(cid)) }
+        let store = ContainerStore(defaults: try #require(UserDefaults(suiteName: "same-answer-\(UUID().uuidString)")))
+        let model = AppModel(store: store)
+        defer { model.closeWorkspace() }
+        let stored = StoredContainer(id: cid, displayName: "P", baseUrl: server.base, humanAgentId: "h1",
+                                     humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        model.containers = store.upsert(stored)
+        model.selectedContainer = stored
+        await model.refresh()
+        #expect(widget(cid)?.name == "P")
+        var renamed = stored
+        renamed.displayName = "Garden"
+        model.containers = store.upsert(renamed)
+        model.selectedContainer = renamed
+        await model.refresh()
+        #expect(widget(cid)?.name == "Garden")
+    }
+
+    private final class Count { var n = 0 }
+
+    /// "5m ago" and "expires in 4m" redraw on the clock alone: no data change, no refresh.
+    @Test func timeWordsRedrawWithoutAnyDataChange() async throws {
+        let count = Count()
+        let view = ClockTicking(every: 0.1) { () -> Text in
+            count.n += 1
+            return Text(MobileUx.agoLabel("2026-12-20T10:00:00Z") ?? "")
+        }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 100))
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(100))
+        let first = count.n
+        #expect(first >= 1)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(count.n >= first + 3, "redraws: \(count.n - first)")
     }
 }

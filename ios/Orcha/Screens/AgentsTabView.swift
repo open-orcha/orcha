@@ -110,7 +110,13 @@ struct AgentRosterRow: View {
         agent.activeRun?.taskTitle ?? agent.currentTask?.title
     }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         HStack(spacing: LSpace.m) {
             LAvatar(name: agent.alias, isAI: true, size: 32, status: status)
             VStack(alignment: .leading, spacing: 2) {

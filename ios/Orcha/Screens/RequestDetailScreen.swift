@@ -515,7 +515,13 @@ private struct RequestFlowHeader: View {
     private var targetAlias: String? { MobileUx.aliasFor(request.targetId, in: agents) }
     private var escalated: Bool { request.status == "open" && MobileUx.isToHuman(request, agents: agents) }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
         HStack(spacing: LSpace.s) {
             RequestAvatarPair(
@@ -641,7 +647,13 @@ private struct TimelineDotRow: View {
     let at: String?
     let reached: Bool
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         HStack(spacing: LSpace.m) {
             Circle()
                 .fill(reached ? p.text2 : Color.clear)

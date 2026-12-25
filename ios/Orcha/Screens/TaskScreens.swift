@@ -280,7 +280,13 @@ private struct TaskDetailHeader: View {
 
     private var assignee: String? { task.assignees.first ?? task.ownerAlias }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         VStack(alignment: .leading, spacing: LSpace.s) {
             HStack(spacing: 6) {
                 Text(projectName ?? "Project")
@@ -490,7 +496,13 @@ private struct TaskPropertiesSection: View {
     let routine: String?
     let onPickReviewer: () -> Void
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         LSection("Properties") {
             LCard(padding: 0) {
                 VStack(spacing: 0) {
@@ -682,7 +694,13 @@ private struct ActivityTimeline: View {
         return out.sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
     }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !messages.isEmpty {
                 NavigationLink(value: WorkspaceRoute.thread(taskId)) {
@@ -803,7 +821,13 @@ struct RunRowCard: View {
         }
     }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         HStack(spacing: 10) {
             LStatusGlyph(status: glyphStatus, size: 14)
             VStack(alignment: .leading, spacing: 2) {
@@ -979,7 +1003,7 @@ struct TaskThreadScreen: View {
                     // Keyed by message id, not position: a reload or "Load earlier" must not move
                     // a bubble's state (an open attachment viewer) to another message.
                     ForEach(MobileUx.threadRows(model.taskMessages)) { row in
-                        threadBubble(row.message)
+                        ClockTicking { threadBubble(row.message) }
                     }
                     if let unsent = pendingSend {
                         VStack(alignment: .trailing, spacing: 2) {
@@ -1169,7 +1193,7 @@ struct RunDetailScreen: View {
             }
             .pickerStyle(.segmented)
             if run.status != "running" {
-                terminalBanner
+                ClockTicking { terminalBanner }
             }
             if let note = model.runStreamNote {
                 Banner(kind: .info, text: note)

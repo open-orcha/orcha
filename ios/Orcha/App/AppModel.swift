@@ -804,13 +804,18 @@ final class AppModel {
             // Only when set: Home and the chat read `error`, and a write redraws them.
             if error != nil { error = nil }
             let shown = selectedContainer ?? sel
-            if changed {
-                // Anything visible in the open app counts as seen — it must never
-                // fire later as a background needs-you notification.
-                NotificationCoordinator.shared.markSeen(snap, container: shown)
-                WidgetPublisher.publish(snap, container: shown)
-            }
+            // Every refresh, also an unchanged one (as before the lag fix): pairing, the
+            // address swap and a rename set the data without these, and the next answer
+            // is usually the same. Neither redraws a screen; publish returns early when
+            // nothing the widget shows changed.
+            // Anything visible in the open app counts as seen — it must never
+            // fire later as a background needs-you notification.
+            NotificationCoordinator.shared.markSeen(snap, container: shown)
+            WidgetPublisher.publish(snap, container: shown)
             await waitForParts()
+            // The person closed or switched the project during the wait: the shown
+            // parts are not this project's, so they must not become its last-seen.
+            guard selectedContainer?.id == sel.id else { return }
             // Every refresh, also an unchanged one: last-seen must stay fresh while the
             // person looks, or the catch-up card shows after 30 minutes on one screen.
             noteSeen(digest: appliedParts.digest, container: shown)

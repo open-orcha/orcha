@@ -471,3 +471,17 @@ struct FeedRow: View {
         .accessibilityHint(hasDetail ? (expanded ? "Collapses details" : "Expands details") : "")
     }
 }
+
+/// Redraws its content every 30 seconds, and only that content. Time words such as
+/// "5m ago" and "expires in 4m" are made from the clock inside view bodies; since the
+/// lag fix a refresh with the same answer redraws nothing, so without this they stop
+/// moving on a quiet project. Wrap the smallest view that shows such a word.
+struct ClockTicking<Content: View>: View {
+    /// Seconds between redraws; tests pass a short one.
+    var every: TimeInterval = 30
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: every)) { _ in content() }
+    }
+}
