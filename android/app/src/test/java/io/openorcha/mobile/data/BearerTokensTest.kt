@@ -78,6 +78,35 @@ class BearerTokensTest {
         assertEquals("tok-1", BearerTokens.token("https://one.example:8443/api/me"))
     }
 
+    /**
+     * PR #529 review round 2: project loads now read this map on a background thread, and
+     * forgetting a project calls [BearerTokens.seed] on main. A project that stays must never be
+     * missing its token while seed runs, or its load goes out without one (a 401).
+     */
+    @Test
+    fun aReaderOnAnotherThreadNeverSeesAStayingTokenMissingDuringSeed() {
+        val keep = StoredContainer(id = "c1", displayName = "One", baseUrl = "http://192.168.1.2:8000", accessToken = "tok-1")
+        val gone = StoredContainer(id = "c2", displayName = "Two", baseUrl = "https://two.example:8443", accessToken = "tok-2")
+        BearerTokens.seed(listOf(keep, gone))
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val reads = java.util.concurrent.atomic.AtomicLong(0)
+        val misses = java.util.concurrent.atomic.AtomicLong(0)
+        val reader = Thread {
+            while (!stop.get()) {
+                if (BearerTokens.token("http://192.168.1.2:8000/api/containers/c1/snapshot") != "tok-1") misses.incrementAndGet()
+                reads.incrementAndGet()
+            }
+        }
+        reader.start()
+        repeat(20_000) { i -> BearerTokens.seed(if (i % 2 == 0) listOf(keep) else listOf(keep, gone)) }
+        stop.set(true)
+        reader.join()
+        assertEquals(0L, misses.get(), "the staying token was missing on ${misses.get()} of ${reads.get()} reads")
+        BearerTokens.seed(listOf(keep))
+        assertNull(BearerTokens.token("https://two.example:8443/api/me"))
+        assertEquals("tok-1", BearerTokens.token("http://192.168.1.2:8000/api/me"))
+    }
+
     @Test
     fun originOfRejectsNonHttpInput() {
         assertNull(BearerTokens.originOf("not a url"))
