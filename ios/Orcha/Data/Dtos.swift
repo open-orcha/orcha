@@ -7,7 +7,7 @@ struct ContainersResponse: Decodable {
     var containers: [ContainerDto] = []
 }
 
-struct ContainerSnapshot: Decodable {
+struct ContainerSnapshot: Decodable, Equatable {
     let container: ContainerDto
     var agents: [AgentDto] = []
     var tasks: [TaskDto] = []
@@ -41,7 +41,7 @@ struct ContainerSnapshot: Decodable {
     }
 }
 
-struct ContainerDto: Decodable {
+struct ContainerDto: Decodable, Equatable {
     let id: String
     let name: String
     var description: String?
@@ -64,7 +64,7 @@ struct ContainerDto: Decodable {
     }
 }
 
-struct AgentDto: Decodable, Identifiable {
+struct AgentDto: Decodable, Identifiable, Equatable {
     let id: String
     let alias: String
     var role: String?
@@ -97,7 +97,7 @@ struct AgentDto: Decodable, Identifiable {
     }
 }
 
-struct AgentTaskRef: Decodable {
+struct AgentTaskRef: Decodable, Equatable {
     var taskId: String?
     var title: String?
 
@@ -107,7 +107,7 @@ struct AgentTaskRef: Decodable {
     }
 }
 
-struct ActiveRunDto: Decodable {
+struct ActiveRunDto: Decodable, Equatable {
     let runId: String
     var wakeEvent: String?
     var wakeKind: String?
@@ -129,7 +129,7 @@ struct ActiveRunDto: Decodable {
     }
 }
 
-struct TaskDto: Decodable, Identifiable {
+struct TaskDto: Decodable, Identifiable, Equatable {
     let id: String
     let title: String
     var description: String?
@@ -312,7 +312,7 @@ enum LenientValue: Decodable {
     }
 }
 
-struct MessageSummaryDto: Decodable {
+struct MessageSummaryDto: Decodable, Equatable {
     var count: Int = 0
     var last: TaskMessageDto?
 }
@@ -360,7 +360,7 @@ private struct LossyAttachment: Decodable {
     init(from decoder: Decoder) throws { value = try? TaskAttachmentDto(from: decoder) }
 }
 
-struct TaskMessageDto: Decodable {
+struct TaskMessageDto: Decodable, Equatable {
     var messageId: String?
     var authorId: String?
     var authorAlias: String?
@@ -402,7 +402,7 @@ struct TaskMessageDto: Decodable {
     }
 }
 
-struct RequestDto: Decodable, Identifiable {
+struct RequestDto: Decodable, Identifiable, Equatable {
     let id: String
     var type: String = "info"
     var status: String = "open"
@@ -478,7 +478,7 @@ struct RequestDto: Decodable, Identifiable {
     }
 }
 
-struct TaskLinkDto: Decodable {
+struct TaskLinkDto: Decodable, Equatable {
     var taskId: String?
     var title: String?
 
@@ -597,7 +597,7 @@ struct ConversationResponse: Decodable {
     }
 }
 
-struct TurnDto: Decodable, Identifiable {
+struct TurnDto: Decodable, Identifiable, Equatable {
     var id: String?
     var seq: Int = 0
     var role: String = "human"

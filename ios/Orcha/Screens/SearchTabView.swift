@@ -80,10 +80,10 @@ struct SearchTabView: View {
 
     @ViewBuilder
     private var results: some View {
-        let snapshot = model.snapshot
-        let tasks = matchTasks(snapshot?.tasks ?? [])
-        let agents = matchAgents(snapshot?.agents ?? [])
-        let requests = matchRequests(snapshot?.requests ?? [])
+        // The parts (lag fix): the Search tab stays alive behind the others.
+        let tasks = matchTasks(model.wsTasks)
+        let agents = matchAgents(model.wsAgents)
+        let requests = matchRequests(model.wsRequests)
 
         if tasks.isEmpty && agents.isEmpty && requests.isEmpty {
             LEmptyState(

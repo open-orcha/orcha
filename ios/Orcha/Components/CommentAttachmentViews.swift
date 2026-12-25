@@ -316,7 +316,7 @@ struct AttachmentViewer: View {
             }
             if CommentAttachments.preview(attachment) == .markdown {
                 LCard {
-                    ChatMarkdownView(text: t.text, tasks: model.snapshot?.tasks ?? [])
+                    ChatMarkdownView(text: t.text, tasks: model.wsTasks)
                         .ltype(.body).foregroundStyle(p.text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

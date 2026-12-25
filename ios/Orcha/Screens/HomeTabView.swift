@@ -16,9 +16,11 @@ struct HomeTabView: View {
 
     var body: some View {
         Group {
-            if let snapshot = model.snapshot {
-                content(snapshot)
-            } else if model.loading {
+            // The parts, not `model.snapshot` (lag fix): Home stays alive behind the other tabs
+            // and must not redraw or sort again when a refresh changed nothing it shows.
+            if let container = model.wsContainer {
+                content(container)
+            } else if model.loading || model.partsPending {
                 skeleton
             } else {
                 UnreachableState()
@@ -40,7 +42,7 @@ struct HomeTabView: View {
             ConnectRepoSheet()
         }
         .sheet(isPresented: $showObjectiveEditor) {
-            ObjectiveEditorSheet(current: model.snapshot?.container.description ?? "")
+            ObjectiveEditorSheet(current: model.wsContainer?.description ?? "")
         }
         .sheet(isPresented: $showPlanUsage) {
             PlanUsageSheet()
@@ -70,23 +72,14 @@ struct HomeTabView: View {
         }
     }
 
-    private func content(_ snapshot: ContainerSnapshot) -> some View {
-        let tasks = snapshot.tasks
+    private func content(_ container: ContainerDto) -> some View {
         // One Needs you list (QA rows included) feeds this count and the Home tab badge.
         let needs = model.needsYouItems
         let needsCount = needs.count
-        let active = tasks
-            .filter { ["in_progress", "blocked", "ready"].contains($0.status) }
-            .sorted { lhs, rhs in
-                let l = MobileUx.taskGroupRank(lhs.status), r = MobileUx.taskGroupRank(rhs.status)
-                return l != r ? l < r : (lhs.priority ?? 100) < (rhs.priority ?? 100)
-            }
-            .prefix(8)
-        let activity: [(TaskDto, TaskMessageDto)] = tasks
-            .compactMap { task in task.messageSummary?.last.map { (task, $0) } }
-            .sorted { ($0.1.createdAt ?? "") > ($1.1.createdAt ?? "") }
-            .prefix(8)
-            .map { $0 }
+        // Filtered and sorted once per change, off the main thread (`WorkspaceParts.build`).
+        let active = model.homeActive
+        let activity = model.homeActivity
+        let digest = model.wsDigest
 
         return ScrollView {
             // Not lazy: after a scroll, a LazyVStack here can place its last section again and again with the
@@ -95,7 +88,9 @@ struct HomeTabView: View {
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     ConnectionBanners()
                     HomeHeader(
-                        snapshot: snapshot,
+                        container: container,
+                        agents: model.wsAgents,
+                        tally: model.homeTally,
                         canEditObjective: model.access.canManage(Grant.manageAutonomy),
                         onConnectRepo: { showRepoConnect = true },
                         onEditObjective: { showObjectiveEditor = true }
@@ -112,12 +107,12 @@ struct HomeTabView: View {
                     if let cu = model.catchUp {
                         CatchUpCard(
                             previous: cu.previous,
-                            current: WorkspaceDigest.make(snapshot),
+                            current: digest,
                             gap: cu.gapLabel,
                             onDismiss: { model.catchUp = nil }
                         )
                     }
-                    WorkspaceBriefCard(digest: WorkspaceDigest.make(snapshot))
+                    WorkspaceBriefCard(digest: digest)
                     // Quality: after the Workspace brief, directly above Needs you.
                     QualityHomeCard()
                 }
@@ -154,10 +149,10 @@ struct HomeTabView: View {
                 if !activity.isEmpty {
                     LSection("Updates", count: activity.count) {
                         VStack(spacing: 0) {
-                            ForEach(Array(activity.enumerated()), id: \.element.0.id) { index, item in  // one row per task; summary messages often carry no message_id
-                                UpdateRow(task: item.0, message: item.1)
+                            ForEach(Array(activity.enumerated()), id: \.element.task.id) { index, item in  // one row per task; summary messages often carry no message_id
+                                UpdateRow(task: item.task, message: item.message)
                                     // A newer comment on the task starts a fresh row (collapsed, nothing fetched).
-                                    .id("\(item.0.id)|\(item.1.createdAt ?? "")")
+                                    .id("\(item.task.id)|\(item.message.createdAt ?? "")")
                                     .shellRowEntrance(index)
                             }
                         }
@@ -245,31 +240,22 @@ struct HomeTabView: View {
 
 private struct HomeHeader: View {
     @Environment(\.palette) private var p
-    let snapshot: ContainerSnapshot
+    let container: ContainerDto
+    let agents: [AgentDto]
+    /// `WorkspaceParts.homeTally`: counted once per change, off the main thread.
+    let tally: String
     let canEditObjective: Bool
     let onConnectRepo: () -> Void
     let onEditObjective: () -> Void
 
     private var aiAgents: [AgentDto] {
-        MobileUx.orderAgents(snapshot.agents.filter { $0.kind == "ai" })
-    }
-
-    private var tally: String {
-        let t = snapshot.tasks
-        let inProgress = t.filter { $0.displayStatus == "in_progress" }.count
-        let verify = t.filter { $0.waitsForVerification && $0.waitsForPerson == nil }.count
-        let inQa = t.filter(\.isInQa).count
-        // A task that waits for a person counts as blocked, as in the task list.
-        let blocked = t.filter { $0.displayStatus == "blocked" }.count
-        // Same set as the Tasks "Done" filter (completed + cancelled + failed).
-        let done = t.filter { TaskScope.of($0.status) == .done }.count
-        return "\(inProgress) in progress · \(verify) to verify · \(inQa > 0 ? "\(inQa) in QA · " : "")\(blocked) blocked · \(done) done"
+        MobileUx.orderAgents(agents.filter { $0.kind == "ai" })
     }
 
     /// The objective; owners / manage_autonomy tap it to edit (web ObjectiveRow).
     @ViewBuilder
     private var objective: some View {
-        let text = (snapshot.container.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (container.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if canEditObjective && text.isEmpty {
             Button(action: onEditObjective) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -312,7 +298,7 @@ private struct HomeHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.s) {
-            Text(snapshot.container.name)
+            Text(container.name)
                 .ltype(.title)
                 .foregroundStyle(p.text)
                 .accessibilityAddTraits(.isHeader)
@@ -324,8 +310,8 @@ private struct HomeHeader: View {
                 if !aiAgents.isEmpty {
                     AgentStack(agents: aiAgents)
                 }
-                GitHubRepoChip(repo: snapshot.container.githubRepo, action: onConnectRepo)
-                if snapshot.container.githubRepo != nil {
+                GitHubRepoChip(repo: container.githubRepo, action: onConnectRepo)
+                if container.githubRepo != nil {
                     // The portal's GitHub hub (issues/PRs) — only once a repo is bound.
                     NavigationLink(value: WorkspaceRoute.githubHub) {
                         Label("Hub", systemImage: "arrow.triangle.pull")

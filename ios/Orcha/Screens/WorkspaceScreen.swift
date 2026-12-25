@@ -35,9 +35,8 @@ struct WorkspaceScreen: View {
     @State private var showSettings = ProcessInfo.processInfo.arguments.contains("-orchaOpenSettings")
     @State private var showMetrics = false
 
-    private var requestGroups: RequestGroups {
-        MobileUx.requestGroups(model.snapshot?.requests ?? [], humanId: model.humanId)
-    }
+    /// Built once per change, off the main thread (lag fix): it was sorted twice per body.
+    private var requestGroups: RequestGroups { model.requestGroups }
 
     /// The Home tab badge: the size of the one Needs you list (QA rows included), the same
     /// number the Home section shows.
@@ -218,17 +217,17 @@ struct WorkspaceScreen: View {
 
     /// Running = the project is active and its notifier is on (agents wake).
     private var isRunning: Bool {
-        guard let container = model.snapshot?.container else { return true }
+        guard let container = model.wsContainer else { return true }
         return container.status == "active" && (container.wakesEnabled ?? true)
     }
 
     private var connState: String {
-        (model.snapshot?.container.status ?? "active") != "active" ? "paused" : "polling"
+        (model.wsContainer?.status ?? "active") != "active" ? "paused" : "polling"
     }
 
     /// Title presence dot: the toolbar ConnChip's states, dot-only.
     private var titleDotState: String {
-        model.snapshot == nil ? (model.loading ? "probing" : "unreachable") : connState
+        model.wsContainer == nil ? (model.loading || model.partsPending ? "probing" : "unreachable") : connState
     }
 
     private var titleDotColor: Color {
@@ -368,10 +367,10 @@ struct ConnectionBanners: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let snapshot = model.snapshot {
-            if snapshot.container.status != "active" {
+        if let container = model.wsContainer {
+            if container.status != "active" {
                 Banner(kind: .info, text: "This Embodent is paused or stopped on the laptop — resume it there to continue.")
-            } else if !(snapshot.container.wakesEnabled ?? true) {
+            } else if !(container.wakesEnabled ?? true) {
                 Banner(kind: .warn, text: "Notifier paused — agents won't wake.", action: "Resume") {
                     model.showContainerControls = true
                 }

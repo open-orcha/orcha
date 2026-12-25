@@ -12,11 +12,13 @@ enum ExpiryChip: Equatable {
 }
 
 /// The four request groups of flow 07 — a BINDING matrix from the design package.
-struct RequestGroups {
+struct RequestGroups: Equatable {
     let needsYourAnswer: [RequestDto]
     let waitingOnOthers: [RequestDto]
     let answeredActOnIt: [RequestDto]
     let done: [RequestDto]
+
+    static let empty = RequestGroups(needsYourAnswer: [], waitingOnOthers: [], answeredActOnIt: [], done: [])
 
     /// Requests-tab badge = things the human can act on right now.
     var badgeCount: Int { needsYourAnswer.count + answeredActOnIt.count }

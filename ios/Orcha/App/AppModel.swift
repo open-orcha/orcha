@@ -97,7 +97,32 @@ final class AppModel {
     var deviceAuth = DeviceAuthFlow()
 
     // workspace data
-    var snapshot: ContainerSnapshot?
+    /// The whole project answer. Detail screens read it. The tab bodies read the parts below
+    /// instead (lag fix, task 724bff25), so a refresh redraws only what changed.
+    var snapshot: ContainerSnapshot? {
+        didSet { snapshotDidChange() }
+    }
+    /// The parts of `snapshot` that the tab bodies read, built off the main thread by
+    /// `WorkspaceParts.build`. Each one is replaced only when its value changed. They follow
+    /// `snapshot` one step later; `waitForParts()` waits for that step.
+    private(set) var wsContainer: ContainerDto?
+    private(set) var wsAgents: [AgentDto] = []
+    private(set) var wsTasks: [TaskDto] = []
+    private(set) var wsRequests: [RequestDto] = []
+    private(set) var tasksOrdered: [TaskDto] = []
+    private(set) var homeActive: [TaskDto] = []
+    private(set) var homeActivity: [HomeActivityItem] = []
+    private(set) var homeTally = ""
+    private(set) var requestGroups = RequestGroups.empty
+    private(set) var needsTasks: [TaskDto] = []
+    private(set) var needsRequests: [RequestDto] = []
+    private(set) var wsDigest = ""
+    @ObservationIgnored private var appliedParts = WorkspaceParts.empty
+    @ObservationIgnored private var partsGeneration = 0
+    @ObservationIgnored private var partsTask: Task<Void, Never>?
+    /// Goes up at each change of `snapshot`, so a refresh can tell that another write came
+    /// in while it compared off the main thread.
+    @ObservationIgnored private var snapshotRevision = 0
     /// Collab v1 — the acting GitHub identity for the SELECTED project (`/api/me`),
     /// and whether a trusted proxy identity was present on that request. Drives
     /// honest role/grant gating (`access`) and the acting-identity display.
@@ -389,6 +414,7 @@ final class AppModel {
             Task { await refreshIdentity() }
             Task { await syncPrefs() }
             startPolling()
+            await waitForParts()
             return true
         } catch {
             if error is OrchaAuthRequiredError {
@@ -595,8 +621,7 @@ final class AppModel {
     /// finds the last save ≥30 minutes old means they were away (backgrounded
     /// counts — iOS keeps the app alive for hours, and returning never re-runs
     /// openContainer). Arms the delta card whenever the state also changed.
-    private func noteSeen(_ snap: ContainerSnapshot, container: StoredContainer) {
-        let digest = WorkspaceDigest.make(snap)
+    private func noteSeen(digest: String, container: StoredContainer) {
         if catchUp == nil,
            let seen = store.lastSeen(for: container.id),
            seen.digest != digest,
@@ -681,6 +706,60 @@ final class AppModel {
         }
     }
 
+    // MARK: workspace parts (lag fix, task 724bff25)
+
+    /// Builds the parts of the new `snapshot` off the main thread. Only the newest build is
+    /// applied; a nil snapshot clears the parts at once.
+    private func snapshotDidChange() {
+        snapshotRevision += 1
+        partsGeneration += 1
+        let gen = partsGeneration
+        guard let snap = snapshot else {
+            partsTask = nil
+            applyParts(.empty)
+            return
+        }
+        let old = appliedParts
+        let human = humanId
+        partsTask = Task { [weak self] in
+            let built = await Task.detached(priority: .userInitiated) {
+                WorkspaceParts.build(snap, humanId: human, old: old)
+            }.value
+            guard let self, gen == self.partsGeneration else { return }
+            self.applyParts(built)
+            self.partsTask = nil
+        }
+    }
+
+    /// Replaces each part only when it changed: an unchanged part must not redraw its readers.
+    private func applyParts(_ p: WorkspaceParts) {
+        appliedParts = p
+        if wsContainer != p.container { wsContainer = p.container }
+        if wsAgents != p.agents { wsAgents = p.agents }
+        if wsTasks != p.tasks { wsTasks = p.tasks }
+        if wsRequests != p.requests { wsRequests = p.requests }
+        if tasksOrdered != p.tasksOrdered { tasksOrdered = p.tasksOrdered }
+        if homeActive != p.homeActive { homeActive = p.homeActive }
+        if homeActivity != p.homeActivity { homeActivity = p.homeActivity }
+        if homeTally != p.homeTally { homeTally = p.homeTally }
+        if requestGroups != p.requestGroups { requestGroups = p.requestGroups }
+        if needsTasks != p.needsTasks { needsTasks = p.needsTasks }
+        if needsRequests != p.needsRequests { needsRequests = p.needsRequests }
+        if wsDigest != p.digest { wsDigest = p.digest }
+    }
+
+    /// Waits until the parts belong to the current `snapshot`.
+    func waitForParts() async {
+        while let t = partsTask {
+            await t.value
+            if partsTask == t { return }
+        }
+    }
+
+    /// True while a snapshot is there but its parts are not built yet (a tab shows its
+    /// loading state then, not the unreachable state).
+    var partsPending: Bool { wsContainer == nil && snapshot != nil }
+
     // MARK: workspace refresh + 30s polling (SSE is the listed follow-up)
 
     func refresh() async {
@@ -693,10 +772,18 @@ final class AppModel {
             // it belongs to the old project, so it must not replace the new one's data
             // or switch the selection back.
             guard selectedContainer?.id == sel.id else { return }
-            snapshot = snap
+            // Lag fix: compare with the shown answer off the main thread. The same answer
+            // replaces nothing, so no screen redraws (most 30-second refreshes).
+            let old = snapshot
+            let revision = snapshotRevision
+            let same = await Task.detached(priority: .userInitiated) { old == snap }.value
+            guard selectedContainer?.id == sel.id else { return }
+            let changed = !same || revision != snapshotRevision
             // Resolve the human identity lazily for projects paired via discovery:
             // match the connection's operator alias first (the same person across a
             // box's projects), else the sole human — never guess among several.
+            // Before the snapshot is set, so the request groups are built for this human.
+            var upgradedHuman = false
             if sel.humanAgentId == nil {
                 let humans = snap.agents.filter { $0.kind == "human" }
                 let match = humans.first { $0.alias == sel.humanAlias } ?? (humans.count == 1 ? humans.first : nil)
@@ -706,14 +793,27 @@ final class AppModel {
                     upgraded.humanAlias = human.alias
                     containers = store.upsert(upgraded)
                     selectedContainer = upgraded
+                    upgradedHuman = true
                 }
             }
-            error = nil
-            // Anything visible in the open app counts as seen — it must never
-            // fire later as a background needs-you notification.
-            NotificationCoordinator.shared.markSeen(snap, container: selectedContainer ?? sel)
-            noteSeen(snap, container: selectedContainer ?? sel)
-            WidgetPublisher.publish(snap, container: selectedContainer ?? sel)
+            if changed {
+                snapshot = snap
+            } else if upgradedHuman {
+                snapshotDidChange()
+            }
+            // Only when set: Home and the chat read `error`, and a write redraws them.
+            if error != nil { error = nil }
+            let shown = selectedContainer ?? sel
+            if changed {
+                // Anything visible in the open app counts as seen — it must never
+                // fire later as a background needs-you notification.
+                NotificationCoordinator.shared.markSeen(snap, container: shown)
+                WidgetPublisher.publish(snap, container: shown)
+            }
+            await waitForParts()
+            // Every refresh, also an unchanged one: last-seen must stay fresh while the
+            // person looks, or the catch-up card shows after 30 minutes on one screen.
+            noteSeen(digest: appliedParts.digest, container: shown)
             // Collab v1: keep the acting identity fresh on the same cadence the
             // snapshot polls (role/grant changes propagate within a poll).
             await refreshIdentity()
@@ -734,6 +834,7 @@ final class AppModel {
                 snapshot = snap
                 self.error = nil
                 toast = "Connected via \(remote)"
+                await waitForParts()
                 return
             }
             self.error = friendly(error)

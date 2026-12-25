@@ -23,7 +23,7 @@ struct AgentDetailScreen: View {
     @State private var confirmRetire = false
 
     private var agent: AgentDto? {
-        model.snapshot?.agents.first { $0.id == agentId }
+        model.wsAgents.first { $0.id == agentId }
     }
 
     var body: some View {
@@ -125,7 +125,7 @@ struct AgentDetailScreen: View {
 
     @ViewBuilder
     private func attentionBanners(_ agent: AgentDto) -> some View {
-        let gated = (model.snapshot?.tasks ?? []).filter { t in
+        let gated = model.wsTasks.filter { t in
             (t.assignees.contains(agent.alias) || t.ownerAlias == agent.alias) &&
             (t.waitsForVerification || t.waitsForPlanApproval)
         }
@@ -621,7 +621,12 @@ struct ConversationScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let agentId: String
 
-    @State private var draft = ""
+    /// The text in the message box. A reference the body never reads (lag fix, task
+    /// 724bff25): only `ChatComposer` reads `draft.text`, so a key press redraws the box,
+    /// not the whole chat (it rebuilt every message row and parsed every date before).
+    @State private var draft = ChatDraft()
+    /// The message rows, made again only when the messages or the window change.
+    @State private var rowsCache = ChatRowsCache()
     @State private var confirmEnd = false
     /// Issue 4 — client-side reveal window over the already-fetched turns (web parity:
     /// start at the last 10, +20 per "Load earlier" tap). No refetch; the fetch window is 80.
@@ -642,7 +647,7 @@ struct ConversationScreen: View {
     @State private var stream = ChatRunStream()
 
     private var agent: AgentDto? {
-        model.snapshot?.agents.first { $0.id == agentId }
+        model.wsAgents.first { $0.id == agentId }
     }
     private var alias: String { agent?.alias ?? "the agent" }
     private var working: Bool { agent?.status == "working" }
@@ -841,7 +846,7 @@ struct ConversationScreen: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: LSpace.s) {
                     ForEach(hints, id: \.self) { hint in
-                        LChip(hint, icon: "sparkles") { draft = hint }
+                        LChip(hint, icon: "sparkles") { draft.text = hint }
                     }
                 }
             }
@@ -852,7 +857,9 @@ struct ConversationScreen: View {
     @ViewBuilder
     private var turnRows: some View {
         let humanId = model.humanId
-        let rows = withDayDividers(Array(model.turns.suffix(revealed)), all: model.turns)
+        let rows = rowsCache.rows(turns: model.turns, revealed: revealed, humanId: humanId) {
+            withDayDividers(Array(model.turns.suffix(revealed)), all: model.turns)
+        }
         ForEach(rows) { row in
             switch row {
             case let .day(label):
@@ -872,7 +879,7 @@ struct ConversationScreen: View {
     @ViewBuilder
     private func turnBubble(_ turn: TurnDto, humanId: String?, workedFor: String?) -> some View {
         let mine = turn.authorAgentId == humanId || turn.role == "human"
-        let tasks = model.snapshot?.tasks ?? []
+        let tasks = model.wsTasks
         let author = agent?.alias ?? "agent"
         if turn.role == "system" {
             Bubble(.system, turn.content, tasks: tasks, onTapTask: { linkedTaskId = $0 }, portalBase: model.portalBase, onTapPortal: openPortal)
@@ -956,7 +963,7 @@ struct ConversationScreen: View {
 
     private func restoreFailedSend() {
         guard model.sendFlow.isFailed, let restored = model.takeFailedSendContent() else { return }
-        draft = draft.isEmpty ? restored : restored + "\n\n" + draft
+        draft.text = draft.text.isEmpty ? restored : restored + "\n\n" + draft.text
     }
 
     // MARK: composer
@@ -981,9 +988,9 @@ struct ConversationScreen: View {
             .overlay(alignment: .top) { LDivider() }
         } else {
             ChatComposer(
-                draft: $draft,
+                draft: draft,
                 placeholder: "Message \(alias)…",
-                canSend: canSend,
+                sendAllowed: sendAllowed,
                 isSending: model.sendFlow.isSending,
                 onSend: send
             )
@@ -991,22 +998,41 @@ struct ConversationScreen: View {
     }
 
     private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = ""
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The composer gates the button on a non-empty draft; this keeps that rule for any caller.
+        guard !text.isEmpty, sendAllowed else { return }
+        draft.text = ""
         Task { await model.sendTurn(agentId, content: text) }
     }
 
-    /// Send gate: non-empty draft, no global action in flight, and the send machine
-    /// allows re-entry (never mid-POST, never over an unretried failed bubble).
-    private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !model.actionInFlight
-            && model.sendFlow.canBegin
+    /// Send gate without the draft: no global action in flight, and the send machine
+    /// allows re-entry (never mid-POST, never over an unretried failed bubble). The
+    /// composer adds the non-empty-draft rule (`ChatDraft.canSend`).
+    private var sendAllowed: Bool {
+        !model.actionInFlight && model.sendFlow.canBegin
     }
 
     // MARK: day dividers + "worked for"
 
-    private enum ChatRow: Identifiable {
+    /// Caches `withDayDividers` (it parses every date of the chat): made again only when the
+    /// messages, the shown window, the human or today's date change ("Today" / "Yesterday"
+    /// labels). A class, so filling it during `body` is not a state change.
+    final class ChatRowsCache {
+        private var key: (turns: [TurnDto], revealed: Int, humanId: String?, today: Date)?
+        private var cached: [ChatRow] = []
+
+        func rows(turns: [TurnDto], revealed: Int, humanId: String?, now: Date = Date(), make: () -> [ChatRow]) -> [ChatRow] {
+            let today = Calendar.current.startOfDay(for: now)
+            if let key, key.revealed == revealed, key.humanId == humanId, key.today == today, key.turns == turns {
+                return cached
+            }
+            cached = make()
+            key = (turns, revealed, humanId, today)
+            return cached
+        }
+    }
+
+    enum ChatRow: Identifiable {
         case day(String)
         case turn(TurnDto, workedFor: String?)
 
@@ -1232,16 +1258,19 @@ private struct NewMessagesPill: View {
 /// dictation mic and the send button.
 private struct ChatComposer: View {
     @Environment(\.palette) private var p
-    @Binding var draft: String
+    @Bindable var draft: ChatDraft
     let placeholder: String
-    let canSend: Bool
+    /// The gate without the draft (see `ConversationScreen.sendAllowed`).
+    let sendAllowed: Bool
     let isSending: Bool
     let onSend: () -> Void
     @FocusState private var focused: Bool
 
+    private var canSend: Bool { sendAllowed && draft.canSend }
+
     var body: some View {
         HStack(alignment: .bottom, spacing: LSpace.xs) {
-            TextField(placeholder, text: $draft, axis: .vertical)
+            TextField(placeholder, text: $draft.text, axis: .vertical)
                 .ltype(.body)
                 .foregroundStyle(p.text)
                 .lineLimit(1...6)
@@ -1250,7 +1279,7 @@ private struct ChatComposer: View {
                 .accessibilityHint(placeholder)
                 .padding(.leading, LSpace.m)
                 .padding(.vertical, 10)
-            DictationMicButton(text: $draft)
+            DictationMicButton(text: $draft.text)
             Button(action: onSend) {
                 Group {
                     if isSending {
@@ -1284,4 +1313,19 @@ private struct ChatComposer: View {
         .background(p.bg)
         .overlay(alignment: .top) { LDivider() }
     }
+}
+
+
+/// The chat message box text (lag fix, task 724bff25). An observable reference held in
+/// `ConversationScreen` state: the screen writes it from actions only, and the composer is
+/// the only view that reads it, so typing redraws the composer alone.
+@MainActor
+@Observable
+final class ChatDraft {
+    var text: String
+
+    init(_ text: String = "") { self.text = text }
+
+    /// The draft part of the send gate: something to send besides blanks.
+    var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
