@@ -897,22 +897,21 @@ private enum class InsightSheetKind { Reassign, Reviewer, Recurring }
 
 /** "Review: name" when the review belongs to someone else (row 158, iOS MobileUx.reviewTag). */
 internal fun reviewTagFor(task: TaskDto, agents: List<AgentDto>, identity: ActingIdentityDto?): String? =
-    TaskInsightsUx.reviewTag(
-        task.reviewerAgentId,
-        task.reviewerAgentId?.let { id -> agents.firstOrNull { it.id == id }?.let { it.githubLogin ?: it.alias } },
-        identity,
-    )
+    TaskInsightsUx.reviewTag(task.reviewerAgentId, reviewerMemberName(task, agents), identity)
+
+/** The snapshot member for `reviewer_agent_id`: GitHub login, else alias (iOS `task.reviewer`). */
+private fun reviewerMemberName(task: TaskDto, agents: List<AgentDto>): String? =
+    task.reviewerAgentId?.let { id -> agents.firstOrNull { it.id == id }?.let { it.githubLogin ?: it.alias } }
 
 /** The reviewer's display name: the snapshot member for `reviewer_agent_id`, else the routed alias. */
 private fun reviewerName(task: TaskDto, agents: List<AgentDto>): String? =
-    task.reviewerAgentId?.let { id -> agents.firstOrNull { it.id == id }?.let { it.githubLogin ?: it.alias } }
-        ?: task.reviewRouting?.reviewerAlias
+    reviewerMemberName(task, agents) ?: task.reviewRouting?.reviewerAlias
 
 /** iOS parity: "Reviewer" property; tappable (picker) for owners / members who may assign reviewers. */
 @Composable
 private fun ReviewerPropertyRow(task: TaskDto, agents: List<AgentDto>, onPick: (() -> Unit)?) {
     val p = Orcha.palette
-    val name = task.reviewerAgentId?.let { id -> agents.firstOrNull { it.id == id }?.let { it.githubLogin ?: it.alias } ?: "Member" }
+    val name = task.reviewerAgentId?.let { reviewerMemberName(task, agents) ?: "Member" }
     PropertyRow(
         "Reviewer",
         modifier = if (onPick != null) {

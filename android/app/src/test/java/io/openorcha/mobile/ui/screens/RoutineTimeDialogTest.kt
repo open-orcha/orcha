@@ -83,3 +83,28 @@ class RoutineTimeDialogTest {
         rule.onNodeWithContentDescription("Switch to typing the time").assertIsDisplayed()
     }
 }
+
+/**
+ * Row 172, Code Reviewer round 1: in phone landscape the side-by-side picker is taller than the
+ * screen. Only the title and picker scroll; the Cancel / Done row stays pinned and in full view.
+ * 800 x 320 dp = a 360 dp-wide phone sideways after the status and navigation bars.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w800dp-h320dp-land-xxhdpi")
+class RoutineTimeDialogLandscapeTest {
+    @get:Rule val rule = createComposeRule()
+
+    private var done: Pair<Int, Int>? = null
+
+    @Test fun inShortLandscapeCancelAndDoneStayOnScreen() {
+        rule.setContent {
+            OrchaTheme {
+                RoutineTimeDialog(hour = 9, minute = 30, is24Hour = false, onDone = { h, m -> done = h to m }, onDismiss = {})
+            }
+        }
+        rule.onNodeWithText("Cancel").assertIsDisplayed()
+        rule.onNodeWithText("Done").assertIsDisplayed()
+        rule.onNodeWithText("Done").performClick()
+        assertEquals(9 to 30, done)
+    }
+}
