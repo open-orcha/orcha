@@ -98,11 +98,11 @@ struct WorkflowStepAnswerFields: View {
     @Bindable var sheet: WorkflowStepAnswerModel
     let scroll: ScrollViewProxy
     @State private var viewer: QaViewerItem?
-    static let changed = "The proof changed after you opened it. Read it again, then choose."
+    private static let stopped = "stopped"
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.m) {
-            if sheet.proofChanged { Banner(kind: .warn, text: Self.changed).id(Self.changed) }
+            if sheet.proofChanged { Banner(kind: .warn, text: sheet.stopLine).id(Self.stopped) }
             if sheet.proofKey != nil { proof }
             if let watch = sheet.task.watch { WorkflowFormLine(WorkflowUx.readings(watch), .body, p.text) }
             WorkflowFormCard {
@@ -131,8 +131,8 @@ struct WorkflowStepAnswerFields: View {
         .onChange(of: sheet.stops) { _, stops in
             guard stops > 0 else { return }
             // The button is one or more screens under the proof.
-            withAnimation { scroll.scrollTo(Self.changed, anchor: .top) }
-            AccessibilityNotification.Announcement(Self.changed).post()
+            withAnimation { scroll.scrollTo(Self.stopped, anchor: .top) }
+            AccessibilityNotification.Announcement(sheet.stopLine).post()
         }
         .fullScreenCover(item: $viewer) { item in
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {

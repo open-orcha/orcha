@@ -51,7 +51,8 @@ final class WorkflowSaves {
     @ObservationIgnored private let saved: @MainActor (WorkflowDto) -> Void
     @ObservationIgnored private var project: StoredContainer?
     /// Goes up with each other project or person: an answer for the one before is dropped.
-    @ObservationIgnored private var session = 0
+    /// Another project or person: a change that is not sent yet belongs to the old one.
+    @ObservationIgnored private(set) var session = 0
     @ObservationIgnored private var notices = 0
 
     /// How many saves came back, and the last answer for each workflow.
