@@ -13,6 +13,8 @@ struct GitHubPullDetailScreen: View {
     @State private var phase: GitHubPullDetailPhase = .loading
     @State private var showStartPicker = false
     @State private var startedTask: String?
+    /// Started here; the server's answer takes over at the next load.
+    @State private var tracked: String?
 
     var body: some View {
         Group {
@@ -43,6 +45,7 @@ struct GitHubPullDetailScreen: View {
                     kind: .pulls, number: pull.number, title: pull.title,
                     bodyExcerpt: nil, htmlUrl: pull.htmlUrl
                 ) { response in
+                    tracked = response.taskId
                     startedTask = response.taskId
                 }
             }
@@ -55,6 +58,7 @@ struct GitHubPullDetailScreen: View {
 
     private func load() async {
         phase = await model.loadGithubPullDetail(number)
+        if case .loaded = phase { tracked = nil }
     }
 
     private var loadingState: some View {
@@ -72,7 +76,7 @@ struct GitHubPullDetailScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: LSpace.xl) {
                 header(pull)
-                GitHubTrackedCard(startedTaskId: startedTask, disabled: model.actionInFlight) {
+                GitHubTrackedCard(trackedTaskId: tracked ?? pull.trackedTaskId, disabled: model.actionInFlight) {
                     showStartPicker = true
                 }
                 if !pull.bodyMarkdown.isEmpty {
@@ -310,11 +314,9 @@ struct GitHubDetailUnavailable: View {
     let retry: () async -> Void
 
     var body: some View {
+        let state = GitHubHubUx.unavailableState(reason: reason, detail: detail)
         ScrollView {
-            StateLayout(
-                title: reason == "not_found" ? "Not on GitHub" : "GitHub isn't connected",
-                sub: GitHubHubUx.unavailableCopy(reason: reason, detail: detail)
-            ) {
+            StateLayout(title: state.title, sub: state.message) {
                 GitHubMark().frame(width: 34, height: 34).foregroundStyle(p.muted)
             } actions: {
                 EmptyView()
@@ -449,7 +451,7 @@ struct GitHubPersonMeta: View {
 /// offers Start (the same agent picker as the toolbar).
 struct GitHubTrackedCard: View {
     @Environment(\.palette) private var p
-    let startedTaskId: String?
+    let trackedTaskId: String?
     let disabled: Bool
     let onStart: () -> Void
 
@@ -458,15 +460,15 @@ struct GitHubTrackedCard: View {
             BrandMark(size: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(startedTaskId == nil ? "Not tracked in Embodent" : "Tracked in Embodent")
+                Text(trackedTaskId == nil ? "Not tracked in Embodent" : "Tracked in Embodent")
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                Text(startedTaskId == nil ? "Start a task to hand this to an agent." : "A task is following this item.")
+                Text(trackedTaskId == nil ? "Start a task to hand this to an agent." : "A task is following this item.")
                     .ltype(.meta)
                     .foregroundStyle(p.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let taskId = startedTaskId {
+            if let taskId = trackedTaskId {
                 NavigationLink {
                     TaskDetailScreen(taskId: taskId)
                 } label: {

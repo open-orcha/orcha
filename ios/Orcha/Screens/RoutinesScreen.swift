@@ -78,7 +78,9 @@ struct RoutinesScreen: View {
                 action: canManage ? { editor = .create } : nil
             )
         } else {
-            if lastTickAt == nil {
+            if let checked = RoutineUx.schedulerText(lastTickAt: lastTickAt) {
+                Text(checked).ltype(.meta).foregroundStyle(p.muted)
+            } else {
                 Banner(kind: .warn, text: "The scheduler hasn't checked in yet — routines fire while the Embodent notifier is running (orcha up starts it).")
             }
             section("Active", routines.filter(\.enabled))
@@ -186,8 +188,9 @@ extension View {
     func routineConfirmation(_ item: Binding<RoutineConfirm?>, perform: @escaping (RoutineConfirm) async -> Void) -> some View {
         confirmationDialog(
             item.wrappedValue.map { action -> String in
-                if case .run = action { return "Create a task now?" }
-                return "Delete routine"
+                let title = action.routine.displayTitle
+                if case .run = action { return "Run “\(title)” now?" }
+                return "Delete “\(title)”?"
             } ?? "",
             isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
             titleVisibility: .visible,
@@ -202,7 +205,7 @@ extension View {
             Button("Cancel", role: .cancel) {}
         } message: { action in
             switch action {
-            case let .run(r): Text("“\(r.displayTitle)” runs once now, off its schedule.")
+            case let .run(r): Text(RoutineUx.runNowMessage(skipIfOpen: r.skipIfOpen))
             case .delete: Text("It stops creating tasks. Its run history and the tasks it already created are kept.")
             }
         }
@@ -322,6 +325,7 @@ struct RoutineDetailScreen: View {
     @State private var busy = false
     @State private var confirm: RoutineConfirm?
     @State private var editing = false
+    @State private var openTask: TaskSheetItem?
 
     var body: some View {
         ScrollView {
@@ -349,10 +353,11 @@ struct RoutineDetailScreen: View {
 
                 LCard {
                     VStack(alignment: .leading, spacing: LSpace.s) {
-                        fact("Next run", RoutineUx.nextRunText(enabled: routine.enabled, nextRunAt: routine.nextRunAt))
-                        fact("Timezone", routine.timezone ?? "UTC")
-                        fact("Assignee", routine.assigneeAlias ?? "Unassigned — normal assignment")
+                        fact("Next run", RoutineUx.nextRunDetail(enabled: routine.enabled, nextRunAt: routine.nextRunAt, timezone: routine.timezone))
+                        fact("Timezone", (routine.timezone ?? "UTC").replacingOccurrences(of: "_", with: " "))
+                        fact("Assignee", RoutineUx.assigneeText(alias: routine.assigneeAlias, retired: routine.assigneeRetired))
                         fact("If still open", routine.skipIfOpen ? "Skip the run" : "Create another task")
+                        if !routine.definitionOfDone.isEmpty { fact("Done when", routine.definitionOfDone) }
                     }
                 }
 
@@ -379,6 +384,7 @@ struct RoutineDetailScreen: View {
         .sheet(isPresented: $editing) {
             RoutineEditorSheet(routineId: routine.id, onSaved: { await reloadRoutine() })
         }
+        .sheet(item: $openTask) { TaskSheet(taskId: $0.id) }
     }
 
     /// After an edit: the list row (schedule words, next run) comes back from the list read.
@@ -412,33 +418,52 @@ struct RoutineDetailScreen: View {
             LCard(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(runs) { run in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(RoutineUx.triggerWord(trigger: run.trigger, missedCount: run.missedCount, actorAlias: run.actorAlias))
-                                    .ltype(.bodyEmph)
-                                    .foregroundStyle(p.text)
-                                Spacer()
-                                Text(MobileUx.agoLabel(run.createdAt) ?? "")
-                                    .ltype(.micro)
-                                    .foregroundStyle(p.faint)
+                        if run.outcome == "created", let taskId = run.taskId {
+                            Button { openTask = TaskSheetItem(id: taskId) } label: {
+                                HStack(spacing: LSpace.s) {
+                                    runFacts(run)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(p.faint)
+                                        .accessibilityHidden(true)
+                                }
+                                .padding(LSpace.m)
+                                .contentShape(Rectangle())
                             }
-                            RoutineResultLabel(outcome: run.outcome, taskId: run.taskId, taskStatus: run.taskStatus)
-                                .ltype(.meta)
-                                .foregroundStyle(p.text2)
-                            if let title = run.taskTitle, !title.isEmpty {
-                                ExpandableText(collapsedLines: 2) { Text(title).ltype(.meta).foregroundStyle(p.muted) }
-                            }
-                            if let detail = run.detail, !detail.isEmpty, run.outcome != "created" {
-                                Text(detail).ltype(.micro).foregroundStyle(p.muted)
-                            }
+                            .buttonStyle(.lRow)
+                            .accessibilityHint("Opens the task")
+                        } else {
+                            runFacts(run).padding(LSpace.m)
                         }
-                        .padding(LSpace.m)
-                        .accessibilityElement(children: .combine)
                         if run.id != runs.last?.id { LDivider(inset: LSpace.m) }
                     }
                 }
             }
         }
+    }
+
+    private func runFacts(_ run: RoutineRunDto) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(RoutineUx.triggerWord(trigger: run.trigger, missedCount: run.missedCount, actorAlias: run.actorAlias))
+                    .ltype(.bodyEmph)
+                    .foregroundStyle(p.text)
+                Spacer()
+                Text(MobileUx.agoLabel(run.createdAt) ?? "")
+                    .ltype(.micro)
+                    .foregroundStyle(p.faint)
+            }
+            RoutineResultLabel(outcome: run.outcome, taskId: run.taskId, taskStatus: run.taskStatus)
+                .ltype(.meta)
+                .foregroundStyle(p.text2)
+            if let title = run.taskTitle, !title.isEmpty {
+                Text(title).ltype(.meta).foregroundStyle(p.muted).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            if let detail = run.detail, !detail.isEmpty, run.outcome != "created" {
+                Text(detail).ltype(.micro).foregroundStyle(p.muted)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func fact(_ label: String, _ value: String) -> some View {

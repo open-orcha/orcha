@@ -1081,3 +1081,40 @@ actor GatedHubFetcher: GitHubHubFetching {
         await gate.pendingChecksCount()
     }
 }
+
+/// iPhone parity rows 244, 246, 249 and 256.
+@Suite struct GitHubParityTests {
+
+    @Test func theUnavailableStateSaysWhatIsWrong() {
+        func title(_ reason: String?, _ detail: String? = nil) -> String { GitHubHubUx.unavailableState(reason: reason, detail: detail).title }
+        for reason in ["no_token", "app_not_installed", "not_configured"] { #expect(title(reason) == "GitHub isn't connected on this server") }
+        #expect(title(nil, "No installation for this repo") == "GitHub isn't connected on this server")
+        #expect(title("repo_not_connected") == "No repository connected")
+        #expect(title("rate_limited", "token used up") == "GitHub isn't available")
+        #expect(title("unreachable") == "GitHub isn't available")
+        #expect(title("not_found") == "Not on GitHub")
+        #expect(title(nil) == "GitHub isn't available")
+        #expect(GitHubHubUx.unavailableState(reason: "rate_limited", detail: nil).message.contains("rate-limiting"))
+    }
+
+    @Test func emptyMineNamesWhatMineMeans() {
+        #expect(GitHubHubUx.emptyState(kind: .pulls, filter: .mine).title == "No pull requests by you")
+        #expect(GitHubHubUx.emptyState(kind: .issues, filter: .mine).title == "Nothing assigned to you")
+        #expect(GitHubHubUx.emptyState(kind: .pulls, filter: .open).title == "No open pull requests")
+        #expect(GitHubHubUx.emptyState(kind: .issues, filter: .open).title == "No open issues")
+    }
+
+    @Test func theAuthorMenuListsEachLoginOnce() throws {
+        let rows = try JSONDecoder().decode([GitHubPullRow].self, from: Data("""
+        [{"number":1,"author_login":"zoe"},{"number":2,"author_login":"Ann"},{"number":3,"author_login":"zoe"},{"number":4,"author_login":null},{"number":5}]
+        """.utf8))
+        #expect(GitHubHubUx.authors(in: rows) == ["Ann", "zoe"])
+    }
+
+    @Test func aDetailKnowsTheTaskThatWasStartedEarlier() throws {
+        let pull = try JSONDecoder().decode(GitHubPullDetail.self, from: Data(#"{"number":1,"tracked_task_id":"t1"}"#.utf8))
+        let issue = try JSONDecoder().decode(GitHubIssueDetail.self, from: Data(#"{"number":2,"tracked_task_id":null}"#.utf8))
+        #expect(pull.trackedTaskId == "t1")
+        #expect(issue.trackedTaskId == nil)
+    }
+}

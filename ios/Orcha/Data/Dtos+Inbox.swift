@@ -235,6 +235,9 @@ struct RoutineDto: Decodable, Equatable, Identifiable, Hashable {
     var titlePreview: String?
     var description: String?
     var assigneeAlias: String?
+    /// The assignee left the project: new tasks have no assignee.
+    var assigneeRetired = false
+    var definitionOfDone = ""
     var scheduleText: String
     var timezone: String?
     var enabled: Bool
@@ -247,6 +250,8 @@ struct RoutineDto: Decodable, Equatable, Identifiable, Hashable {
         case id, title, description, timezone, enabled
         case titlePreview = "title_preview"
         case assigneeAlias = "assignee_alias"
+        case assigneeRetired = "assignee_retired"
+        case definitionOfDone = "definition_of_done"
         case scheduleText = "schedule_text"
         case skipIfOpen = "skip_if_open"
         case nextRunAt = "next_run_at"
@@ -261,6 +266,8 @@ struct RoutineDto: Decodable, Equatable, Identifiable, Hashable {
         titlePreview = try c.decodeIfPresent(String.self, forKey: .titlePreview)
         description = try c.decodeIfPresent(String.self, forKey: .description)
         assigneeAlias = try c.decodeIfPresent(String.self, forKey: .assigneeAlias)
+        assigneeRetired = try c.decodeIfPresent(Bool.self, forKey: .assigneeRetired) ?? false
+        definitionOfDone = try c.decodeIfPresent(String.self, forKey: .definitionOfDone) ?? ""
         scheduleText = try c.decodeIfPresent(String.self, forKey: .scheduleText) ?? ""
         timezone = try c.decodeIfPresent(String.self, forKey: .timezone)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
@@ -273,6 +280,8 @@ struct RoutineDto: Decodable, Equatable, Identifiable, Hashable {
     static func == (lhs: RoutineDto, rhs: RoutineDto) -> Bool {
         lhs.id == rhs.id && lhs.enabled == rhs.enabled && lhs.nextRunAt == rhs.nextRunAt
             && lhs.lastRun == rhs.lastRun && lhs.title == rhs.title
+            && lhs.assigneeAlias == rhs.assigneeAlias && lhs.assigneeRetired == rhs.assigneeRetired
+            && lhs.definitionOfDone == rhs.definitionOfDone
     }
 
     func hash(into hasher: inout Hasher) { hasher.combine(id) }

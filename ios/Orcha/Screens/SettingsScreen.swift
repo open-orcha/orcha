@@ -70,6 +70,8 @@ struct SettingsScreen: View {
                     Button("Done") { dismiss() }
                 }
             }
+            // A routine's task over this sheet can open the Workflows tab or the Requests list.
+            .closesForWorkflows()
             .task {
                 if model.selectedContainer != nil { await model.loadMembers() }
             }

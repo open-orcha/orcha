@@ -174,6 +174,7 @@ struct GitHubPullRow: Decodable, Equatable, Identifiable {
     var draft = false
     var updatedAt: String?
     var htmlUrl: String?
+    var authorLogin: String?
     var requestedReviewers: [String] = []
     var checks = GitHubChecks()
     /// GitHub's raw `mergeable_state` ("clean" | "dirty" | "blocked" | …) or null.
@@ -185,6 +186,7 @@ struct GitHubPullRow: Decodable, Equatable, Identifiable {
         case number, title, head, draft, checks
         case updatedAt = "updated_at"
         case htmlUrl = "html_url"
+        case authorLogin = "author_login"
         case requestedReviewers = "requested_reviewers"
         case mergeableState = "mergeable_state"
     }
@@ -197,19 +199,21 @@ struct GitHubPullRow: Decodable, Equatable, Identifiable {
         draft = try c.decodeIfPresent(Bool.self, forKey: .draft) ?? false
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         htmlUrl = try c.decodeIfPresent(String.self, forKey: .htmlUrl)
+        authorLogin = try c.decodeIfPresent(String.self, forKey: .authorLogin)
         requestedReviewers = try c.decodeIfPresent([String].self, forKey: .requestedReviewers) ?? []
         checks = try c.decodeIfPresent(GitHubChecks.self, forKey: .checks) ?? GitHubChecks()
         mergeableState = try c.decodeIfPresent(String.self, forKey: .mergeableState)
     }
 
     init(number: Int, title: String = "", head: String = "", draft: Bool = false,
-         updatedAt: String? = nil, htmlUrl: String? = nil, requestedReviewers: [String] = [],
+         updatedAt: String? = nil, htmlUrl: String? = nil, authorLogin: String? = nil, requestedReviewers: [String] = [],
          checks: GitHubChecks = GitHubChecks(), mergeableState: String? = nil) {
         self.number = number
         self.title = title
         self.head = head
         self.draft = draft
         self.updatedAt = updatedAt
+        self.authorLogin = authorLogin
         self.htmlUrl = htmlUrl
         self.requestedReviewers = requestedReviewers
         self.checks = checks
@@ -441,6 +445,9 @@ struct GitHubPullDetail: Decodable, Equatable {
     var commentsCount = 0
     var reviewCommentsCount = 0
 
+    /// The open task that follows this item, also when somebody else started it.
+    var trackedTaskId: String?
+
     enum CodingKeys: String, CodingKey {
         case number, title, state, draft, base, head, assignees, checks, files
         case bodyMarkdown = "body_markdown"
@@ -448,6 +455,7 @@ struct GitHubPullDetail: Decodable, Equatable {
         case updatedAt = "updated_at"
         case createdAt = "created_at"
         case htmlUrl = "html_url"
+        case trackedTaskId = "tracked_task_id"
         case mergeableState = "mergeable_state"
         case requestedReviewers = "requested_reviewers"
         case commentsCount = "comments_count"
@@ -467,6 +475,7 @@ struct GitHubPullDetail: Decodable, Equatable {
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         htmlUrl = try c.decodeIfPresent(String.self, forKey: .htmlUrl)
+        trackedTaskId = try c.decodeIfPresent(String.self, forKey: .trackedTaskId)
         mergeableState = try c.decodeIfPresent(String.self, forKey: .mergeableState)
         assignees = try c.decodeIfPresent([String].self, forKey: .assignees) ?? []
         requestedReviewers = try c.decodeIfPresent([String].self, forKey: .requestedReviewers) ?? []
@@ -525,6 +534,9 @@ struct GitHubIssueDetail: Decodable, Equatable {
     /// Most-recent 20, oldest-first.
     var comments: [GitHubComment] = []
 
+    /// The open task that follows this item, also when somebody else started it.
+    var trackedTaskId: String?
+
     enum CodingKeys: String, CodingKey {
         case number, title, state, labels, assignee, assignees, comments
         case bodyMarkdown = "body_markdown"
@@ -532,6 +544,7 @@ struct GitHubIssueDetail: Decodable, Equatable {
         case updatedAt = "updated_at"
         case createdAt = "created_at"
         case htmlUrl = "html_url"
+        case trackedTaskId = "tracked_task_id"
         case commentsCount = "comments_count"
     }
 
@@ -548,6 +561,7 @@ struct GitHubIssueDetail: Decodable, Equatable {
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         htmlUrl = try c.decodeIfPresent(String.self, forKey: .htmlUrl)
+        trackedTaskId = try c.decodeIfPresent(String.self, forKey: .trackedTaskId)
         commentsCount = try c.decodeIfPresent(Int.self, forKey: .commentsCount) ?? 0
         comments = try c.decodeIfPresent([GitHubComment].self, forKey: .comments) ?? []
     }
