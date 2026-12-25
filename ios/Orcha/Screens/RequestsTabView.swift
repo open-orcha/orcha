@@ -21,12 +21,12 @@ struct RequestsTabView: View {
 
     private static let REQS_PAGE = 15
 
-    private var agents: [AgentDto] { model.snapshot?.agents ?? [] }
+    private var agents: [AgentDto] { model.wsAgents }
 
     var body: some View {
         Group {
-            if model.snapshot == nil {
-                if model.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
+            if model.wsContainer == nil {
+                if model.loading || model.partsPending { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
             } else {
                 content
             }
@@ -137,7 +137,7 @@ struct RequestsTabView: View {
     // MARK: web-parity lenses — flat filtered + sorted + paged list
 
     private var flatList: [RequestDto] {
-        let filtered = MobileUx.filterRequests(model.snapshot?.requests ?? [], lens: lens, agents: agents)
+        let filtered = MobileUx.filterRequests(model.wsRequests, lens: lens, agents: agents)
         return MobileUx.sortRequests(filtered, key: sortKey, ascending: ascending)
     }
 

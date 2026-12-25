@@ -11,8 +11,8 @@ struct AgentsTabView: View {
 
     var body: some View {
         Group {
-            if model.snapshot == nil {
-                if model.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
+            if model.wsContainer == nil {
+                if model.loading || model.partsPending { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
             } else {
                 content
             }
@@ -33,7 +33,7 @@ struct AgentsTabView: View {
     }
 
     private var content: some View {
-        let agents = model.snapshot?.agents ?? []
+        let agents = model.wsAgents
         let ai = MobileUx.orderAgents(agents.filter { $0.kind == "ai" })
         let humans = agents.filter { $0.kind == "human" }
 

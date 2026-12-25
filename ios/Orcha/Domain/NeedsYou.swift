@@ -58,8 +58,10 @@ extension AppModel {
     var needsYouItems: [NeedsYouItem] {
         let cid = selectedContainer?.id ?? ""
         return NeedsYou.items(
-            tasks: snapshot?.tasks ?? [],
-            requests: snapshot?.requests ?? [],
+            // The small pre-filtered parts (lag fix): the badge must not redraw the tab bar
+            // for each change of any task or request.
+            tasks: needsTasks,
+            requests: needsRequests,
             humanId: humanId,
             qa: qa.state(cid).home.value,
             workflows: workflows.known

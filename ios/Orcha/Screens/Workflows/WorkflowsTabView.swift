@@ -182,7 +182,7 @@ private struct WorkflowListView: View {
         .accessibilityValue(flows.ownerId.map(ownerLabel) ?? "Any owner")
     }
 
-    private func name(_ id: String) -> String? { model.snapshot?.agents.first { $0.id == id }?.alias }
+    private func name(_ id: String) -> String? { model.wsAgents.first { $0.id == id }?.alias }
     private func ownerLabel(_ id: String) -> String { name(id) ?? "Unknown owner" }
 
     // MARK: no access

@@ -23,10 +23,10 @@ struct TasksTabView: View {
 
     var body: some View {
         Group {
-            if model.snapshot == nil {
+            if model.wsContainer == nil {
                 VStack(spacing: 0) {
                     WorkflowsPartPills().padding(.horizontal, LSpace.l)
-                    if model.loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
+                    if model.loading || model.partsPending { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { UnreachableState() }
                 }
             } else {
                 content
@@ -48,7 +48,9 @@ struct TasksTabView: View {
 
     // MARK: derived data
 
-    private var allTasks: [TaskDto] { model.snapshot?.tasks ?? [] }
+    /// Already in the tab order (sorted once per change, off the main thread — lag fix).
+    /// Filters keep that order, so `content` does not sort.
+    private var allTasks: [TaskDto] { model.tasksOrdered }
 
     private var lensed: [TaskDto] {
         let tasks = allTasks
@@ -65,7 +67,7 @@ struct TasksTabView: View {
     }
 
     private var lensMenu: some View {
-        let agents = model.snapshot?.agents.filter { $0.kind == "ai" } ?? []
+        let agents = model.wsAgents.filter { $0.kind == "ai" }
         let needsMeCount = MobileUx.needsMe(allTasks).count
         return Menu {
             Picker("Show", selection: $filter) {
@@ -88,13 +90,8 @@ struct TasksTabView: View {
         let filtered = scope == .all ? lensed : lensed.filter { TaskScope.of($0.status) == scope }
         // Issue 4: cap the flat status/priority-ordered list to `shown`, then group THAT slice
         // (web mechanism, tasks.html:246-250); "Load more" reveals the next page.
-        let ordered = filtered.sorted { a, b in
-            let ra = MobileUx.taskGroupRank(a.displayStatus), rb = MobileUx.taskGroupRank(b.displayStatus)
-            if ra != rb { return ra < rb }
-            let pa = a.priority ?? 100, pb = b.priority ?? 100
-            if pa != pb { return pa < pb }
-            return (a.createdAt ?? "") > (b.createdAt ?? "")
-        }
+        // `filtered` is already in `WorkspaceParts.tasksTabOrder` (status group, priority, newest).
+        let ordered = filtered
         let visible = Array(ordered.prefix(shown))
         let groups = Dictionary(grouping: visible, by: \.displayStatus)
             .sorted { MobileUx.taskGroupRank($0.key) < MobileUx.taskGroupRank($1.key) }
@@ -176,7 +173,7 @@ struct TasksTabView: View {
 
     private func row(_ task: TaskDto) -> some View {
         NavigationLink(value: WorkspaceRoute.task(task.id)) {
-            TaskListRow(task: task, agents: model.snapshot?.agents ?? [])
+            TaskListRow(task: task, agents: model.wsAgents)
         }
         .listRowInsets(EdgeInsets(top: 0, leading: LSpace.l, bottom: 0, trailing: LSpace.l))
         .listRowBackground(p.bg)
