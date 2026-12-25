@@ -93,7 +93,7 @@ it("opens the decision from the task inspector and shows its save status once", 
     ? jsonResponse({ detail: { code: "revision_conflict", message: "The workflow changed. Refresh and decide again." } }, 409)
     : jsonResponse({ detail: { code: "not_found", message: "Not found" } }, 404)));
   render(<MemoryRouter><WorkflowTaskInspector detail={detail} task={task} cid={detail.container_id} scope={scope} verified stale={false} agents={[]}
-    actorName={(id) => id} onSaved={vi.fn()} onClose={vi.fn()} onExpand={vi.fn()} request={null} onRequest={vi.fn()} reviewRequest={null} /></MemoryRouter>);
+    actorName={(id) => id} onSaved={vi.fn()} onChanged={vi.fn()} onClose={vi.fn()} onExpand={vi.fn()} request={null} onRequest={vi.fn()} reviewRequest={null} /></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: "Decide…" }));
   fireEvent.click(screen.getByLabelText(/Stop the loop/));
   fireEvent.click(screen.getByRole("button", { name: "Stop the loop" }));

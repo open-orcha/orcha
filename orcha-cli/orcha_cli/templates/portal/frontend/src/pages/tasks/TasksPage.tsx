@@ -43,6 +43,7 @@ import { TaskBoard, TaskGroups, TaskRow, TasksToolbar, useDensity, usePhone } fr
 import { MakeRecurringDialog, makeRecurringItem, useMakeRecurringGate } from "../routines/MakeRecurring";
 import { isRunTaskRow } from "../qa/runTask/model";
 import { useRunTaskIds } from "../qa/runTask/useRunTasks";
+import { useOutsideTask } from "./useOutsideTask";
 import { tasksListCss } from "./tasksListCss";
 import { mainScrollTop, scrollMainTo } from "../../shell/PageChrome";
 import { workCss } from "./workCss";
@@ -240,14 +241,25 @@ function TasksPageContent() {
     snap && splitMode && !urlTask && sel == null && !closed
       ? sorted.find((x) => x.status === "needs_verification" && !inQa(x)) || sorted.find((x) => pendingPlan(x)) || null
       : null;
-  const selTask = selValid && !closed ? tasks.find((x) => x.id === sel) || null : defaultTask;
+  const inList = selValid && !closed ? tasks.find((x) => x.id === sel) || null : null;
   const awaitingNew = !!(justCreated && urlTask === justCreated.id && !selValid && bump - justCreated.bump < JUST_CREATED_BUMPS);
-  const missing = !!(snap && urlTask && sel === urlTask && !selValid);
+  // A link can name a task the snapshot does not hold (it stops at 1000 rows): read that task by id.
+  // A task that leaves the list while it is open (finished in a large project) keeps its last row
+  // until the read answers, so the page never blinks.
+  const outsideId = snap && urlTask && sel === urlTask && !selValid && !closed && !awaitingNew ? urlTask : null;
+  const outside = useOutsideTask(outsideId);
+  const lastInListRef = useRef<Task | null>(null);
+  if (inList) lastInListRef.current = inList;
+  const outsideTask = !outsideId ? null
+    : outside.task ?? (outside.state === "loading" && lastInListRef.current?.id === outsideId ? lastInListRef.current : null);
+  const selTask = inList ?? outsideTask ?? defaultTask;
+  const missing = !!(snap && urlTask && sel === urlTask && !selValid && !outsideTask);
   // In the split list, a selected task the current search/filters hide closes
   // the inspector (the list would otherwise say "No tasks match" beside it);
   // a note above the list names it and offers Clear filters. Full view /
   // narrow detail replace the list, so filters don't apply there.
-  const hiddenSel = selTask && splitMode && !filtered.some((x) => x.id === selTask.id) ? selTask : null;
+  // A task outside the loaded list is not hidden by a filter: it opens.
+  const hiddenSel = selTask && !outsideTask && splitMode && !filtered.some((x) => x.id === selTask.id) ? selTask : null;
   const t = hiddenSel ? null : selTask;
   const effSel = t ? t.id : null;
   const detailOpen = !!t || missing;
@@ -257,7 +269,7 @@ function TasksPageContent() {
   // and forces a refetch even when nothing new is expected; auto (poll-driven) calls stay
   // suppressed while already loading, already current, OR while the latch is set.
   const loadThread = (tid: string, agents: Snapshot["agents"], manual?: boolean) => {
-    const task = tasks.find((x) => x.id === tid);
+    const task = tasks.find((x) => x.id === tid) ?? (outsideTask?.id === tid ? outsideTask : undefined);
     const want = task?.message_summary?.count || 0;
     const have = (threadsRef.current[tid] || []).length;
     if (threadLoadingRef.current[tid]) return;
@@ -443,12 +455,12 @@ function TasksPageContent() {
     setActed((prev) => {
       if (!prev.size) return prev;
       const atGate = new Set(
-        (snap?.tasks ?? []).filter((t) => t.status === "needs_verification" || pendingPlan(t)).map((t) => String(t.id)),
+        [...(snap?.tasks ?? []), ...(outsideTask ? [outsideTask] : [])].filter((t) => t.status === "needs_verification" || pendingPlan(t)).map((t) => String(t.id)),
       );
       const next = new Set([...prev].filter((id) => atGate.has(String(id))));
       return next.size === prev.size ? prev : next;
     });
-  }, [snap]);
+  }, [snap, outsideTask]);
 
   const markActed = (id: string) =>
     setActed((prev) => {
@@ -663,14 +675,22 @@ function TasksPageContent() {
           <div className="tl-newpending" data-new-task-pending="true">
             <Skeleton lines={4} label="Loading the new task" />
           </div>
+        ) : missing && outside.state === "loading" ? (
+          <div className="tl-newpending">
+            <Skeleton lines={4} label="Loading the task" />
+          </div>
+        ) : missing && outside.state === "error" ? (
+          <EmptyState
+            tone="danger"
+            icon="alert"
+            title="Could not load this task"
+            body="Orcha did not answer. Check the connection, then try again."
+            action={<Button variant="secondary" icon="refresh" onClick={outside.retry}>Try again</Button>}
+          />
         ) : missing ? (
           <EmptyState
             title="Task not found"
-            body={
-              truncated
-                ? `Task ${shortId(urlTask)} isn't among the ${tasks.length} tasks loaded (the project has ${snap?.task_total}). It may be beyond the snapshot limit, or it no longer exists.`
-                : `Task ${shortId(urlTask)} isn't in this project — it may have been removed, or the link points at a different project.`
-            }
+            body={`Task ${shortId(urlTask)} isn't in this project — it may have been removed, or the link points at a different project.`}
             action={<Button variant="secondary" icon="arrow-left" onClick={closeDetail}>{backLabel}</Button>}
           />
         ) : null}

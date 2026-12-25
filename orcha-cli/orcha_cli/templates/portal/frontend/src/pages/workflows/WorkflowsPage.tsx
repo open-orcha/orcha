@@ -99,7 +99,9 @@ function WorkflowScreen() {
   const qa = useWorkflowQa(cid, detail);
   // Agents and QA move a running workflow while this page stays open: read it again, quietly, when its
   // steps or requests change. Not a reload: nothing here says the data is stale, and an open dialog stays.
-  const liveKey = `${snap?.tasks?.filter((t) => t.workflow_id === workflowId).map((t) => `${t.id}:${t.status}`).join() ?? ""}|${qa.changed}`;
+  // Autonomy is saved on the task, not through a workflow route, so its change is part of the key too.
+  const [reread, setReread] = useState(0);
+  const liveKey = `${snap?.tasks?.filter((t) => t.workflow_id === workflowId).map((t) => `${t.id}:${t.status}:${t.autonomy_revision ?? ""}`).join() ?? ""}|${qa.changed}|${reread}`;
   const seenLive = useRef(liveKey);
   useEffect(() => {
     if (seenLive.current === liveKey) return;
@@ -292,7 +294,7 @@ function WorkflowScreen() {
     </WorkflowTaskRows>;
   };
   const inspector = detail && selectedTask && cid ? <WorkflowTaskInspector key={selectedTask.id} detail={detail} task={selectedTask} cid={cid} scope={scope} verified={verified} stale={stale}
-    agents={aiAgents} actorName={actorName} onSaved={saved} onExpand={() => openTask(selectedTask.id)} request={taskRequest?.taskId === selectedTask.id && taskRequest.action !== "review" ? { action: taskRequest.action, seq: taskRequest.seq } : null}
+    agents={aiAgents} actorName={actorName} onSaved={saved} onChanged={() => setReread((n) => n + 1)} onExpand={() => openTask(selectedTask.id)} request={taskRequest?.taskId === selectedTask.id && taskRequest.action !== "review" ? { action: taskRequest.action, seq: taskRequest.seq } : null}
     qa={qa.of(selectedTask)} reviewRequest={taskRequest?.taskId === selectedTask.id && taskRequest.action === "review" ? taskRequest.seq : null} onRequest={(action) => setTaskRequest({ taskId: selectedTask.id, action, seq: ++requestSeq.current })}
     onClose={() => { const row = document.getElementById(`workflow-task-${selectedTask.id}`); setSelectedId(null); setTaskRequest(null); row?.focus(); }} /> : null;
   return <Shell page="workflows" title="Workflows" flush><div className="wf-page wf-flush wf-detail">

@@ -24,6 +24,11 @@ def list_container_tasks(
     limit: int = 10,
     offset: int = 0,
     agent: Optional[str] = None,
+    task: Optional[str] = Query(
+        default=None,
+        description="Only this task (uuid): zero or one row. Reads one task of the project "
+        "that is not among the snapshot's rows.",
+    ),
     status: Optional[str] = None,
     unassigned: Optional[bool] = None,
     sort: Optional[str] = None,
@@ -50,6 +55,8 @@ def list_container_tasks(
         raise HTTPException(400, "container_id is not a valid UUID")
     if agent is not None and not valid_uuid(agent):
         raise HTTPException(400, "agent is not a valid UUID")
+    if task is not None and not valid_uuid(task):
+        raise HTTPException(400, "task is not a valid UUID")
     validate_sort(sort, sort_dir)
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
@@ -62,6 +69,9 @@ def list_container_tasks(
         if agent:
             where += " AND EXISTS (SELECT 1 FROM agent_tasks at WHERE at.task_id = t.id AND at.agent_id = %s)"
             params.append(agent)
+        if task:
+            where += " AND t.id = %s"
+            params.append(task)
         if status:
             where += " AND t.status = %s"
             params.append(status)

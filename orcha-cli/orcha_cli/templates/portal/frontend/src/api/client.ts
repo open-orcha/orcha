@@ -4,7 +4,7 @@
  * generic fetch helpers pages use for their own endpoints. The /api contract
  * is governed by /openapi.json — nothing here invents a route.
  */
-import type { Agent, Snapshot, ThreadMsg } from "../types";
+import type { Agent, Snapshot, Task, ThreadMsg } from "../types";
 import { humanizeRequest } from "../lib/requestText";
 
 /** A failed API call: the message keeps the legacy "<url> → <status>[: detail]"
@@ -135,43 +135,9 @@ export async function threadOf(tid: string, agents: Agent[]): Promise<ThreadMsg[
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// pure: raw FastAPI snapshot -> component shape (data.js mapSnapshot, verbatim
-// field-for-field so every page reads what the vanilla pages read).
-export function mapSnapshot(rawIn: any): Snapshot {
-  const raw = rawIn || {};
-  const agents: Agent[] = (raw.agents || []).map((a: any) => ({
-    id: a.id,
-    alias: a.alias,
-    kind: a.kind,
-    github_login: a.github_login != null ? a.github_login : null,
-    member_role: a.member_role != null ? a.member_role : null,
-    reasoning_effort: a.reasoning_effort != null ? a.reasoning_effort : null,
-    autonomy_override: a.autonomy_override != null ? a.autonomy_override : null,
-    effective_autonomy: a.effective_autonomy != null ? a.effective_autonomy : null,
-    role: a.role || "—",
-    model: a.model != null ? a.model : null,
-    status: a.status,
-    embodiment: a.embodiment != null ? a.embodiment : null,
-    wake_enabled: a.wake_enabled != null ? a.wake_enabled : null,
-    auto_wake_interval_secs: a.auto_wake_interval_secs != null ? a.auto_wake_interval_secs : null,
-    prompt_preview: a.prompt_preview != null ? a.prompt_preview : null,
-    last_active: a.last_active || a.updated_at || null,
-    current_task: a.current_task != null ? a.current_task : null,
-    active_run: a.active_run != null ? a.active_run : null,
-    // agent-status parity (additive): only carried when the backend sends them,
-    // so `undefined` still means "older backend — fall back to the old rules".
-    ...("running_run" in a ? { running_run: a.running_run != null ? a.running_run : null } : {}),
-    ...("wakes_paused" in a ? { wakes_paused: !!a.wakes_paused } : {}),
-    ...("wakes_paused_reason" in a ? { wakes_paused_reason: a.wakes_paused_reason != null ? a.wakes_paused_reason : null } : {}),
-    ...("pause_stops_running_run" in a ? { pause_stops_running_run: !!a.pause_stops_running_run } : {}),
-    // Org chart (mig 052, additive): only carried when the backend sends it.
-    ...("reports_to" in a ? { reports_to: a.reports_to != null ? String(a.reports_to) : null } : {}),
-    // PS-33 (additive): null = an invited member who has never signed in.
-    ...("last_heartbeat_at" in a ? { last_heartbeat_at: a.last_heartbeat_at ?? null } : {}),
-  }));
-  const byAlias = Object.fromEntries(agents.map((a) => [a.alias, a]));
-
-  const tasks = (raw.tasks || []).map((t: any) => ({
+// pure: one raw task row (snapshot or GET /containers/{cid}/tasks) -> component shape
+function mapTask(t: any, agents: Agent[]): Task {
+  return {
     id: t.id,
     title: t.title,
     status: t.status,
@@ -214,7 +180,46 @@ export function mapSnapshot(rawIn: any): Snapshot {
     message_summary: t.message_summary || { count: 0, last: null },
     plan_message: t.plan_message,
     thread: mapThread(t.messages, agents),
+  };
+}
+
+// pure: raw FastAPI snapshot -> component shape (data.js mapSnapshot, verbatim
+// field-for-field so every page reads what the vanilla pages read).
+export function mapSnapshot(rawIn: any): Snapshot {
+  const raw = rawIn || {};
+  const agents: Agent[] = (raw.agents || []).map((a: any) => ({
+    id: a.id,
+    alias: a.alias,
+    kind: a.kind,
+    github_login: a.github_login != null ? a.github_login : null,
+    member_role: a.member_role != null ? a.member_role : null,
+    reasoning_effort: a.reasoning_effort != null ? a.reasoning_effort : null,
+    autonomy_override: a.autonomy_override != null ? a.autonomy_override : null,
+    effective_autonomy: a.effective_autonomy != null ? a.effective_autonomy : null,
+    role: a.role || "—",
+    model: a.model != null ? a.model : null,
+    status: a.status,
+    embodiment: a.embodiment != null ? a.embodiment : null,
+    wake_enabled: a.wake_enabled != null ? a.wake_enabled : null,
+    auto_wake_interval_secs: a.auto_wake_interval_secs != null ? a.auto_wake_interval_secs : null,
+    prompt_preview: a.prompt_preview != null ? a.prompt_preview : null,
+    last_active: a.last_active || a.updated_at || null,
+    current_task: a.current_task != null ? a.current_task : null,
+    active_run: a.active_run != null ? a.active_run : null,
+    // agent-status parity (additive): only carried when the backend sends them,
+    // so `undefined` still means "older backend — fall back to the old rules".
+    ...("running_run" in a ? { running_run: a.running_run != null ? a.running_run : null } : {}),
+    ...("wakes_paused" in a ? { wakes_paused: !!a.wakes_paused } : {}),
+    ...("wakes_paused_reason" in a ? { wakes_paused_reason: a.wakes_paused_reason != null ? a.wakes_paused_reason : null } : {}),
+    ...("pause_stops_running_run" in a ? { pause_stops_running_run: !!a.pause_stops_running_run } : {}),
+    // Org chart (mig 052, additive): only carried when the backend sends it.
+    ...("reports_to" in a ? { reports_to: a.reports_to != null ? String(a.reports_to) : null } : {}),
+    // PS-33 (additive): null = an invited member who has never signed in.
+    ...("last_heartbeat_at" in a ? { last_heartbeat_at: a.last_heartbeat_at ?? null } : {}),
   }));
+  const byAlias = Object.fromEntries(agents.map((a) => [a.alias, a]));
+
+  const tasks = (raw.tasks || []).map((t: any) => mapTask(t, agents));
 
   const closeFields = (r: any) => {
     let cd: any = r.close_decision;
@@ -314,4 +319,13 @@ export async function resolveCid(): Promise<string | null> {
 export async function fetchSnapshot(cid: string, signal?: AbortSignal): Promise<Snapshot> {
   const raw = await getJSON("/api/containers/" + encodeURIComponent(cid), signal);
   return mapSnapshot(raw);
+}
+
+/** One task of the project, also when it is past the snapshot's 1000 rows. null = the project has no
+ *  such task. The row is matched by id: a server without the `task` filter answers with other rows. */
+export async function fetchTask(cid: string, taskId: string, agents: Agent[], signal?: AbortSignal): Promise<Task | null> {
+  const q = new URLSearchParams({ task: taskId, limit: "1" });
+  const raw = await getJSON<{ tasks?: { id: string }[] }>(`/api/containers/${encodeURIComponent(cid)}/tasks?${q}`, signal);
+  const row = (raw.tasks ?? []).find((t) => t.id === taskId);
+  return row ? mapTask(row, agents) : null;
 }
