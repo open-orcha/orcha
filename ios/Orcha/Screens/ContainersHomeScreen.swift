@@ -161,7 +161,7 @@ private struct ProjectRow: View {
     }
 
     var body: some View {
-        LRow(title: container.displayName, subtitle: meta, subtitleWarns: health?.state == "signin") {
+        LRow(title: container.displayName, subtitle: meta, subtitleWarns: health?.state == "signin", subtitleLines: nil) {
             ProjectIconView(icon: health?.icon, size: 32)
                 .accessibilityHidden(true)
         } trailing: {

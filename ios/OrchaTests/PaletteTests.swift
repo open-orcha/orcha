@@ -216,3 +216,28 @@ import UIKit
         }
     }
 }
+
+/// Row 447: iOS draws swipe labels white, so each swipe colour must carry white text in every skin.
+@Suite struct SwipeFillTests {
+    private func contrast(_ color: Color) -> CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return Color.whiteContrast(r, g, b)
+    }
+
+    @Test func whiteTextReadsOnEverySwipeColourInEverySkin() {
+        for skin in [SkinMode.classic, .swiss, .minimal] {
+            for dark in [true, false] {
+                let p = Palette.current(.auto, skin: skin, systemDark: dark)
+                for color in [p.ok, p.accent, p.violet] {
+                    #expect(contrast(color.whiteLabelFill) >= 4.49, "\(skin) dark=\(dark)")
+                }
+            }
+        }
+    }
+
+    @Test func aColourThatReadsAlreadyStays() {
+        #expect(abs(contrast(Color(hex: 0x1A5C38).whiteLabelFill) - contrast(Color(hex: 0x1A5C38))) < 0.01)
+        #expect(contrast(Color(hex: 0x38D39A)) < 2.5) // the dark-skin green of the row
+    }
+}
