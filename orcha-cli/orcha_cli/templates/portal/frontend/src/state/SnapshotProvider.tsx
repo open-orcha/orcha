@@ -110,6 +110,9 @@ export interface SnapshotCtx {
   /** SH-130: epoch ms of the last success that ENDED a failure streak — side
    *  panels (notifications) re-load on it instead of waiting for their timer. */
   recoveredAt?: number | null;
+  /** increments when a page asks for a refresh (`refresh()`, for example after a person's action),
+   *  not on a poll or a pushed event */
+  asked: number;
 }
 
 /**
@@ -176,6 +179,7 @@ const Ctx = createContext<SnapshotCtx>({
   stale: false,
   errorSince: null,
   recoveredAt: null,
+  asked: 0,
 });
 
 export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactNode; pollMs?: number }) {
@@ -367,7 +371,7 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
   const failuresRef = useRef(0);
   const [failures, setFailures] = useState(0);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     const my = ++seqRef.current;
     const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), SNAPSHOT_TIMEOUT_MS) : null;
@@ -460,6 +464,12 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
     [],
   );
 
+  const [asked, setAsked] = useState(0);
+  const refresh = useCallback(() => {
+    setAsked((n) => n + 1);
+    return load();
+  }, [load]);
+
   useEffect(() => {
     let alive = true;
     // One poll request at a time: a hung GET skips ticks instead of piling up
@@ -472,7 +482,7 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
       if (answeredRef.current && Date.now() - lastPollAt < ANSWERED_BACKOFF_MS) return;
       polling = true;
       lastPollAt = Date.now();
-      void refresh().finally(() => { polling = false; });
+      void load().finally(() => { polling = false; });
     };
     poll();
     const iv = setInterval(poll, pollMs);
@@ -501,7 +511,7 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
         } catch { /* non-JSON keepalive */ }
         if (pending) return;
         pending = true;
-        setTimeout(() => { pending = false; if (alive) void refresh(); }, 150);
+        setTimeout(() => { pending = false; if (alive) void load(); }, 150);
       };
       es.onerror = () => {
         if (alive) setStreamOpen(false);
@@ -517,7 +527,7 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
       if (reconnectT) clearTimeout(reconnectT);
       try { es?.close(); } catch { /* already closed */ }
     };
-  }, [refresh, pollMs]);
+  }, [load, pollMs]);
 
   // Staleness clock: re-evaluate freshness every 2 s so "stale"/"offline"
   // appear even when no refresh settles (e.g. requests hang). setState only
@@ -540,6 +550,7 @@ export function SnapshotProvider({ children, pollMs = 3000 }: { children: ReactN
   const errorKind = snapshotErrorKind(error, errorStatus);
   return (
     <Ctx.Provider value={{
+      asked,
       snap, cid, multi, identity, identityPending, identityTrusted, identityUnverified, retryIdentity,
       error, errorKind, errorStatus, errorDetail, refresh, patchTask, bump, lastOkAt, connection, stale,
       errorSince, recoveredAt,

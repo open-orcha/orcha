@@ -16,20 +16,28 @@ const task = (over: Partial<FlowTask>): FlowTask => ({ id: "t", title: "Build th
 const proof = { platforms: [], findings: { items: [], tally: {} }, unit_only: [], watches: [], decisions: [], warnings: [], changed_since_last: [], commits: [], digest: "d1" };
 let step: FlowTask;
 let puts: { url: string; body: Record<string, unknown> }[];
+let detailDown: boolean;
+let loseAnswer: boolean;
 
 beforeEach(() => {
   authority.human = { id: "owner", kind: "human", member_role: "owner" };
   step = task({});
   puts = [];
+  detailDown = false;
+  loseAnswer = false;
+  context.bump = 0;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/openapi.json") return json({ paths: { "/api/tasks/{tid}/autonomy": { put: {} }, "/api/tasks/{tid}/approvals": { get: {} } } });
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body));
       puts.push({ url, body });
       step = { ...step, autonomy: body.autonomy, autonomy_revision: step.autonomy_revision! + 1 };
+      if (loseAnswer) throw new TypeError("Failed to fetch"); // saved, but the answer never arrives
       return json({ task_id: step.id, autonomy: step.autonomy, autonomy_revision: step.autonomy_revision, changed: true });
     }
     if (url.includes("/proof")) return json(proof);
+    if (url.startsWith("/api/containers/project/tasks?")) return json({ tasks: [{ ...step, priority: 50, assignees: ["bo"] }], total: 1, has_more: false });
+    if (detailDown) return json({ detail: "down" }, 503);
     return json({ id: "w", container_id: "project", title: "Release", goal: "", owner_human_id: "owner", status: "active", launch_enabled: false, revision: 3, tasks: [step],
       progress: { accepted: 0, total: 1, percent: 0 }, completion: { can_finish: false, blockers: [] }, capability: { workflow_human_write: true, reason: null } } satisfies FlowDetail);
   }));
@@ -37,8 +45,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const row = () => document.getElementById("workflow-task-t")!;
+const page = () => <MemoryRouter initialEntries={["/workflows/w?cid=project"]}><Routes><Route path="/workflows/:workflowId" element={<Run />} /></Routes></MemoryRouter>;
+let rerender: ReturnType<typeof render>["rerender"];
 async function openStep() {
-  render(<MemoryRouter initialEntries={["/workflows/w?cid=project"]}><Routes><Route path="/workflows/:workflowId" element={<Run />} /></Routes></MemoryRouter>);
+  ({ rerender } = render(page()));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${step.title}` }));
 }
 const toggle = () => screen.getByRole("switch", { name: "Task autonomy" });
@@ -78,4 +88,31 @@ it.each(["person", "gate", "watch"] as const)("a %s step has no switch: no agent
   expect(await screen.findByText("Actions")).toBeVisible();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(within(row()).queryByText(/^Autonomy/)).toBeNull();
+});
+
+it("locks the switch while the workflow on screen may be old, and unlocks it after the next good read", async () => {
+  await openStep();
+  await waitFor(() => expect(toggle()).toBeEnabled());
+  detailDown = true;
+  context.bump++;
+  rerender(page());
+  await waitFor(() => expect(toggle()).toBeDisabled());
+  expect(screen.getByText("Refresh before making changes.")).toBeVisible();
+  detailDown = false;
+  context.bump++;
+  rerender(page());
+  await waitFor(() => expect(toggle()).toBeEnabled());
+});
+
+it("reads the workflow again after Check current setting, so the step's row shows the setting", async () => {
+  await openStep();
+  await waitFor(() => expect(toggle()).toBeEnabled());
+  loseAnswer = true;
+  fireEvent.click(toggle());
+  fireEvent.click(screen.getByRole("button", { name: "Save ON" }));
+  const check = await screen.findByRole("button", { name: "Check current setting" });
+  expect(within(row()).getByText("Autonomy OFF")).toBeVisible();
+  fireEvent.click(check);
+  await waitFor(() => expect(within(row()).getByText("Autonomy ON")).toBeVisible());
+  expect(puts).toHaveLength(1);
 });
