@@ -824,7 +824,10 @@ final class AppModel {
         await refresh()
     }
 
-    func refresh() async {
+    /// Reads the snapshot again. `rereadPages` also reads the kept "Load more" pages again, so a task past
+    /// the 1000 rows shows what the person just changed (writes call `refresh()` after the server answers).
+    /// The 30-second poll passes false: it reads the snapshot only, and the kept pages stay as they are.
+    func refresh(rereadPages: Bool = true) async {
         guard let sel = selectedContainer else { return }
         loading = true
         defer { loading = false }
@@ -881,6 +884,10 @@ final class AppModel {
             // Every refresh, also an unchanged one: last-seen must stay fresh while the
             // person looks, or the catch-up card shows after 30 minutes on one screen.
             noteSeen(digest: appliedParts.digest, container: shown)
+            if rereadPages {
+                await taskPages.reread(shown, snapshot: snapshot?.tasks ?? [])
+                guard selectedContainer?.id == sel.id else { return }
+            }
             // Collab v1: keep the acting identity fresh on the same cadence the
             // snapshot polls (role/grant changes propagate within a poll).
             await refreshIdentity()
@@ -921,7 +928,7 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled else { return }
-                await refresh()
+                await refresh(rereadPages: false)
             }
         }
     }
