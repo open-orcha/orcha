@@ -139,14 +139,17 @@ private fun StepSection(title: String, content: @Composable ColumnScope.() -> Un
 @Composable
 private fun WatchReadings(watch: WorkflowWatchDto, waiting: Boolean) {
     val p = Orcha.palette
-    val line = WorkflowStepUx.readings(watch)
+    val line = WorkflowStepUx.readings(watch, is24Hour())
     Text(line, style = ltype(LType.Body), color = p.text, modifier = Modifier.semantics { contentDescription = "Status readings: " + line.replace("→", "then") })
     watch.latest?.takeIf { it.state != "error" }?.summary?.takeIf { it.isNotBlank() }?.let { Text(it, style = ltype(LType.Meta), color = p.text2) }
     WorkflowStepUx.watchProblem(watch)?.let { Banner(BannerKind.Warn, it) }
     if (waiting && watch.needsOwner == null) watch.nextCheckAt?.let {
-        Text("Next check at ${WorkflowStepUx.clock(it)}", style = ltype(LType.Meta), color = p.text2)
+        Text("Next check at ${WorkflowStepUx.clock(it, is24Hour())}", style = ltype(LType.Meta), color = p.text2)
     }
 }
+
+@Composable
+private fun is24Hour() = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
 
 private const val PROOF_CHANGED = "The proof changed after you opened it. Read it again, then choose."
 
@@ -249,7 +252,7 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
                 else -> Text("Assembling the proof…", style = ltype(LType.Body), color = p.muted)
             }
         }
-        t.watch?.let { Text(WorkflowStepUx.readings(it), style = ltype(LType.Body), color = p.text) }
+        t.watch?.let { Text(WorkflowStepUx.readings(it, is24Hour()), style = ltype(LType.Body), color = p.text) }
         choices.forEach { c ->
             val goes = WorkflowStepUx.destination(t, d)?.takeIf { c.id == "go" }
             AnswerRow(c.title, goes?.let { "Go sends this to $it" }, choice == c.id, danger = c.id == "no_go") { choice = c.id }
@@ -330,7 +333,7 @@ private fun ProofCard(proof: WorkflowProofDto, store: QaFrameStore?) {
         }
         if (frames.isNotEmpty() && store != null) {
             Text("Screenshots", style = ltype(LType.BodyEmph), color = p.text)
-            QaThumbnailStrip(store, frames.map { it.id }, "") { viewerAt = it }
+            QaThumbnailStrip(store, frames.map { it.id }, "", frames.map { it.caption }) { viewerAt = it }
         }
         if (proof.findings.items.isNotEmpty()) {
             Text("Findings", style = ltype(LType.BodyEmph), color = p.text)

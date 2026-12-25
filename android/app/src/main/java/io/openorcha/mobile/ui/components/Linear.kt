@@ -268,7 +268,7 @@ fun LRow(
                 if (fullSubtitle) {
                     Text(subtitle!!, style = ltype(LType.Meta), color = p.muted)
                 } else if (onClick != null && !expandSubtitle) {
-                    Text(subtitle!!, style = ltype(LType.Meta), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle!!, style = ltype(LType.Meta), color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 } else {
                     ExpandableText(subtitle!!, style = ltype(LType.Meta), color = p.muted, collapsedLines = 1)
                 }

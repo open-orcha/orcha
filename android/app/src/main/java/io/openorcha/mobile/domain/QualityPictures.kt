@@ -36,7 +36,8 @@ object QaPictures {
     fun counterSpoken(page: Int, count: Int): String = "Picture ${page + 1} of $count"
 
     /** The label of thumbnail [index] (0-based): "Screenshot 1 of 3". */
-    fun thumbLabel(index: Int, count: Int): String = "Screenshot ${index + 1} of $count"
+    fun thumbLabel(index: Int, count: Int, caption: String? = null): String =
+        "Screenshot ${index + 1} of $count" + caption?.trim().orEmpty().let { if (it.isEmpty()) "" else ": $it" }
 
     const val NOT_FOUND = "This picture is no longer on the laptop."
     const val OFFLINE = "Can't reach this Embodent. Pictures you opened before still show."

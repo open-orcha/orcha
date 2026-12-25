@@ -107,16 +107,17 @@ object WorkflowStepUx {
         else -> sentence(name)
     }
 
-    fun clock(iso: String, zone: ZoneId = ZoneId.systemDefault()): String = runCatching {
-        OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+    /** 14:05 or 2:05 PM, as the phone is set. */
+    fun clock(iso: String, is24Hour: Boolean, zone: ZoneId = ZoneId.systemDefault()): String = runCatching {
+        OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", java.util.Locale.US))
     }.getOrDefault("")
 
     /** "Waiting 14:02 → In review 14:05": each state one time, in order. */
-    fun readings(watch: WorkflowWatchDto, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun readings(watch: WorkflowWatchDto, is24Hour: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
         val runs = watch.observations.filterIndexed { i, r -> i == 0 || watch.observations[i - 1].state != r.state }
         if (runs.isEmpty()) return "No reading yet."
         return runs.joinToString(" → ") { r ->
-            (if (r.state.isEmpty()) "Not read yet" else sentence(r.state)) + r.at?.let { " " + clock(it, zone) }.orEmpty().trimEnd()
+            (if (r.state.isEmpty()) "Not read yet" else sentence(r.state)) + r.at?.let { " " + clock(it, is24Hour, zone) }.orEmpty().trimEnd()
         }
     }
 

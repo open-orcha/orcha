@@ -148,7 +148,7 @@ private suspend fun loadFull(frames: QaFrameStore, fid: String): Bitmap {
  * fails is one "Couldn't load picture, Try again" button and the other tiles still show.
  */
 @Composable
-internal fun QaThumbnailStrip(store: QaFrameStore, frameIds: List<String>, emptyText: String, onOpen: (Int) -> Unit) {
+internal fun QaThumbnailStrip(store: QaFrameStore, frameIds: List<String>, emptyText: String, captions: List<String> = emptyList(), onOpen: (Int) -> Unit) {
     val p = Orcha.palette
     if (frameIds.isEmpty()) {
         Box(
@@ -159,7 +159,7 @@ internal fun QaThumbnailStrip(store: QaFrameStore, frameIds: List<String>, empty
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
         itemsIndexed(frameIds, key = { i, fid -> "$i:$fid" }) { i, fid ->
-            QaThumbnailTile(store, fid, QaPictures.thumbLabel(i, frameIds.size)) { onOpen(i) }
+            QaThumbnailTile(store, fid, QaPictures.thumbLabel(i, frameIds.size, captions.getOrNull(i))) { onOpen(i) }
         }
     }
 }
