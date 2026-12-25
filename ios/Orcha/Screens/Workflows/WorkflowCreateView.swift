@@ -394,7 +394,7 @@ private struct WorkflowCreateGroupCard: View {
             note(missing, lost: draft.lostExit)
             WrapLayout {
                 ForEach(outcomes, id: \.self) { outcome in
-                    WorkflowPickChip(text: outcome, on: group.exit == outcome) { draft.group?.exit = outcome }
+                    WorkflowPickChip(text: WorkflowUx.sentence(outcome), on: group.exit == outcome) { draft.group?.exit = outcome }
                 }
             }
         }
