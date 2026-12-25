@@ -88,11 +88,11 @@ final class WorkflowObjectiveModel: WorkflowActionModel {
     private var typedCriteria: String?
     var name: String {
         get { typedName ?? now.title }
-        set { typedName = newValue == now.title ? nil : Self.cut(newValue, 200) ?? newValue }
+        set { typedName = Self.change(newValue, from: now.title, 200) }
     }
     var criteria: String {
         get { typedCriteria ?? now.criteria }
-        set { typedCriteria = newValue == now.criteria ? nil : Self.cut(newValue) ?? newValue }
+        set { typedCriteria = Self.change(newValue, from: now.criteria) }
     }
 
     init(_ objective: WorkflowObjectiveDto, from settings: WorkflowSettingsModel) {

@@ -238,6 +238,29 @@ import Testing
         #expect(sent.body.contains(#""title":"Very fast""#) && sent.body.contains(#""criteria":"1 s""#))
     }
 
+    /// One more character in a full title is cut off again: that is no change, so the title of another
+    /// person stays.
+    @Test func aCharacterThatDoesNotFitIsNoChange() async throws {
+        let laptop = try await Laptop()
+        let full = String(repeating: "a", count: 200)
+        func objective(_ title: String) -> String {
+            #","goal":"Out","objectives":[{"id":"o1","title":"\#(title)","criteria":"2 s","available_actions":[{"action":"edit_objective","enabled":true}]}]"#
+        }
+        laptop.more = objective(full)
+        let (page, settings) = try await open(.settings, laptop, as: WorkflowSettingsModel.self)
+        settings.edit(try #require(page.detail?.objectives.first))
+        guard case let .action(sheet as WorkflowObjectiveModel)? = page.sheet else { throw CancellationError() }
+        sheet.name = full + "b"
+        #expect(sheet.name == full && !sheet.isDirty)
+        sheet.criteria = "1 s"
+        sheet.reason = "Users wait"
+        laptop.more = objective("Title of Ann")
+        let sent = try await send(sheet, page, laptop, "PATCH")
+        #expect(sent.body.contains(#""title":"Title of Ann""#) && sent.body.contains(#""criteria":"1 s""#))
+        let long = String(repeating: "é", count: 4000)
+        #expect(WorkflowActionModel.change(long + "!", from: long) == nil && WorkflowActionModel.change("b" + long, from: long)?.count == 4000)
+    }
+
     @Test func theOwnerIsAPersonThatWasChecked() async throws {
         let laptop = try await Laptop()
         let (page, sheet) = try await open(.transferOwner, laptop, as: WorkflowTransferModel.self)

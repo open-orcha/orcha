@@ -21,6 +21,8 @@ final class WorkflowReviewRoundModel: WorkflowActionModel {
         var doneWhen = "" { didSet { if let short = WorkflowActionModel.cut(doneWhen) { doneWhen = short } } }
         var assignee: String?
 
+        var isWritten: Bool { !WorkflowUx.isBlank(title) || !WorkflowUx.isBlank(doneWhen) }
+
         /// nil when something is missing.
         var body: WorkflowWrite.NewTask? {
             let title = title.trimmingCharacters(in: .whitespacesAndNewlines), doneWhen = doneWhen.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,6 +87,7 @@ final class WorkflowReviewRoundModel: WorkflowActionModel {
     override var serverReason: String? {
         page.detail.flatMap { WorkflowUx.menuReason($0, .reviewRound, hasHuman: page.hasHuman) }
     }
+    override var isDirty: Bool { super.isDirty || correction.isWritten || next.isWritten }
     override var fieldsHint: String? {
         if review == nil || reviewed?.task == nil || evidence == nil {
             return "Choose the review task, the task it reviewed and its current saved evidence."

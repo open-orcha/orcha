@@ -271,8 +271,13 @@ extension WorkflowSaveTests {
         let reported = try #require(sheet.task.reportedOutcome)
         #expect(WorkflowUx.reportedLine(reported, canChange: true) == "The step reported “Changes needed”. Change it here if the result says otherwise.")
         #expect(sheet.findings.map(\.text) == ["Two prices are missing", "No allergens"] && Set(sheet.findings.map(\.id)).count == 2)
+        // The findings of the step are no text of the person, and an empty one is not either.
+        sheet.addFinding()
+        #expect(!sheet.isDirty)
+        sheet.findings.removeLast()
         sheet.choose(.outcome, outcome: "Approved")
         sheet.findings.remove(at: 0)
+        #expect(sheet.isDirty)
         await sheet.check()
         // The check does not bring back what the person took out.
         #expect(sheet.findings.map(\.text) == ["No allergens"])
@@ -298,6 +303,7 @@ extension WorkflowSaveTests {
         #expect(sheet.findings.isEmpty)
         laptop.task += Self.report
         await sheet.check()
+        #expect(!sheet.isDirty)
         #expect(sheet.findings.map(\.text) == ["Two prices are missing", "No allergens"])
         sheet.findings[1].text = "No allergens for the soup"
         laptop.task = laptop.task.replacingOccurrences(of: "Two prices", with: "Three prices")

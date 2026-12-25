@@ -15,9 +15,9 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     /// another person saves a newer text while the sheet is open.
     var doneWhen: String {
         get { typed ?? task.definitionOfDone }
-        set { typed = newValue == task.definitionOfDone ? nil : newValue }
+        set { typed = Self.change(newValue, from: task.definitionOfDone) }
     }
-    private var typed: String? { didSet { if let typed, let short = Self.cut(typed) { self.typed = short } } }
+    private var typed: String?
     /// Prepare and Retry: who does the task. It follows the task like the text. For a retry nil keeps
     /// the assignment.
     var assignee: String? {
