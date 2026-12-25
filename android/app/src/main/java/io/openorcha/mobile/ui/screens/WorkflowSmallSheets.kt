@@ -44,6 +44,8 @@ internal fun WorkflowPlanSheet(
         busy = busy,
         onDismiss = onClose,
         error = error,
+        tasks = snapshot.tasks,
+        onOpenTask = onOpenTask,
         onDecide = { approve, reason ->
             busy = true
             error = null

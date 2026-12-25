@@ -125,13 +125,71 @@ object TaskInsightsUx {
 
     /* ---------- goal ancestry ---------- */
 
-    /** Breadcrumb crumbs above this task: the objective, then each parent (the task itself is the page). */
-    fun goalCrumbs(chain: GoalChainDto?): List<GoalNodeDto> =
-        chain?.goalChain.orEmpty().filter { it.kind != "task" }
+    /** Parents shown in full before the far ones fold into one "…" crumb (iOS `GoalChainUx`, web parity). */
+    const val GOAL_MAX_SHOWN_PARENTS = 2
+
+    /** One crumb of the goal chain bar (iOS `GoalCrumb`). */
+    sealed interface GoalCrumb {
+        /** The project's objective node; its text is blank when none is set. */
+        data class Objective(val node: GoalNodeDto) : GoalCrumb
+        /** Folded parents or a note: [label] is drawn, [hint] is read by TalkBack. */
+        data class Gap(val label: String, val hint: String) : GoalCrumb
+        data class Parent(val id: String, val title: String, val status: String?) : GoalCrumb
+        data object This : GoalCrumb
+    }
+
+    /**
+     * iOS parity (row 173): objective, then at most [GOAL_MAX_SHOWN_PARENTS] parents with their
+     * status. Farther parents fold into "…"; a loop or missing ancestors get a note; "This task" ends it.
+     */
+    fun goalChainCrumbs(chain: GoalChainDto?): List<GoalCrumb> {
+        chain ?: return emptyList()
+        val nodes = chain.goalChain
+        val parents = nodes.filter { it.kind == "parent" && it.id != null }
+        val folded = if (parents.size > GOAL_MAX_SHOWN_PARENTS) parents.dropLast(GOAL_MAX_SHOWN_PARENTS) else emptyList()
+        val shown = parents.takeLast(GOAL_MAX_SHOWN_PARENTS)
+        val out = mutableListOf<GoalCrumb>()
+        nodes.firstOrNull { it.kind == "objective" }?.let { out += GoalCrumb.Objective(it) }
+        val note = when {
+            chain.cycle -> "The parent links loop — showing each task once"
+            chain.truncated -> "More ancestors exist above these"
+            else -> ""
+        }
+        if (folded.isNotEmpty()) {
+            val names = folded.joinToString(" › ") { oneLine(it.title) }
+            val count = folded.size
+            var hint = "$count more parent task${if (count == 1) "" else "s"}: $names"
+            if (note.isNotEmpty()) hint += " — $note"
+            out += GoalCrumb.Gap("…", hint)
+        } else if (note.isNotEmpty()) {
+            out += GoalCrumb.Gap(if (chain.cycle) "(loop)" else "(more above)", note)
+        }
+        shown.forEach { out += GoalCrumb.Parent(it.id.orEmpty(), oneLine(it.title), it.status) }
+        if (nodes.any { it.kind == "task" }) out += GoalCrumb.This
+        return out
+    }
+
+    /** One plain sentence for TalkBack: "Goal chain: Ship v1, then Parent, then This task". */
+    fun goalChainSpoken(crumbs: List<GoalCrumb>): String = "Goal chain: " + crumbs.joinToString(", then ") { c ->
+        when (c) {
+            is GoalCrumb.Objective -> c.node.text?.takeIf { it.isNotBlank() }?.let(::oneLine)
+                ?: if (c.node.title.isBlank()) "no objective set" else "${c.node.title}, no objective set"
+            is GoalCrumb.Gap -> c.hint
+            is GoalCrumb.Parent -> c.title
+            GoalCrumb.This -> "This task"
+        }
+    }
+
+    /** Line breaks and runs of spaces fold to one space: crumbs are single lines (GH #378). */
+    fun oneLine(text: String): String = text.replace(Regex("\\s+"), " ").trim()
+
+    /** Parent crumbs show this many characters (iOS). */
+    const val GOAL_PARENT_MAX_CHARS = 40
 
     fun goalCrumbLabel(node: GoalNodeDto): String = when (node.kind) {
-        "objective" -> node.text?.takeIf { it.isNotBlank() }?.let { clip(it, 60) } ?: node.title.ifBlank { "Project objective" }
-        else -> clip(node.title, 60)
+        "objective" -> node.text?.takeIf { it.isNotBlank() }?.let { clip(it, 60) }
+            ?: if (node.title.isBlank()) "No objective set" else "${node.title} · No objective set"
+        else -> clip(node.title, GOAL_PARENT_MAX_CHARS)
     }
 
     /** GH #378: the objective in full when the 60-character crumb label shortened it (null otherwise; the
@@ -142,9 +200,14 @@ object TaskInsightsUx {
         return full.takeIf { it != goalCrumbLabel(node) }
     }
 
-    /** Worth showing only when there's more than the bare project name above the task. */
-    fun hasAncestry(chain: GoalChainDto?): Boolean =
-        goalCrumbs(chain).any { it.kind == "parent" || !it.text.isNullOrBlank() }
+    /** Worth showing only when there's more than the bare project name above the task (iOS `isWorthShowing`). */
+    fun hasAncestry(chain: GoalChainDto?): Boolean = goalChainCrumbs(chain).any { c ->
+        when (c) {
+            is GoalCrumb.Objective -> !c.node.text.isNullOrBlank()
+            is GoalCrumb.Gap, is GoalCrumb.Parent -> true
+            GoalCrumb.This -> false
+        }
+    }
 
     fun clip(text: String, n: Int): String {
         val s = text.replace(Regex("\\s+"), " ").trim()

@@ -113,6 +113,10 @@ internal fun TasksTab(
     container: StoredContainer? = null,
     /** Reloads the snapshot after a reassign (wire `viewModel::refreshSelected`). */
     onTaskChanged: () -> Unit = {},
+    /** Trailing swipe "Review plan" (iOS parity row 142): opens the workspace plan sheet. */
+    onPlanSheet: ((TaskDto) -> Unit)? = null,
+    /** Trailing swipe "Verify" (iOS parity row 142): opens the workspace verify sheet. */
+    onVerifySheet: ((TaskDto) -> Unit)? = null,
 ) {
     val p = Orcha.palette
     val insights = rememberTaskInsights()
@@ -239,8 +243,16 @@ internal fun TasksTab(
             if (!isCollapsed) {
                 items(rows, key = { it.id }) { task ->
                     Column(Modifier.animateItem()) {
-                        if (canWrite && TaskInsightsUx.canReassign(task.isRoot, task.status)) {
-                            ReassignSwipeRow(onReassign = { insights.clearError(); reassigning = task }) {
+                        val start = if (canWrite && TaskInsightsUx.canReassign(task.isRoot, task.status)) {
+                            TaskSwipeAction("Reassign", OrchaIcons.SmartToy, p.violet) { insights.clearError(); reassigning = task }
+                        } else null
+                        val end = when (trailingTaskAction(task.needsVerify, isPlanWaiting(task), canWrite)) {
+                            "Verify" -> onVerifySheet?.let { open -> TaskSwipeAction("Verify", OrchaIcons.Check, p.ok) { open(task) } }
+                            "Review plan" -> onPlanSheet?.let { open -> TaskSwipeAction("Review plan", OrchaIcons.Checklist, p.accent) { open(task) } }
+                            else -> null
+                        }
+                        if (start != null || end != null) {
+                            TaskSwipeRow(start, end) {
                                 Box(Modifier.background(p.bg)) { TaskRow(task, onOpenTask, agents) }
                             }
                         } else {

@@ -5,6 +5,7 @@ package io.openorcha.mobile.ui.screens
 import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.inQa
 import io.openorcha.mobile.domain.needsVerify
+import io.openorcha.mobile.domain.PreviewText
 import io.openorcha.mobile.domain.qaStoppedReason
 import io.openorcha.mobile.domain.shownStatus
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -135,6 +136,7 @@ import io.openorcha.mobile.ui.theme.Orcha
 
 internal enum class DetailPane { Activity, Runs }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun TaskDetailScreen(
     state: OrchaUiState,
@@ -198,6 +200,15 @@ fun TaskDetailScreen(
     LaunchedEffect(ins.notice) {
         if (ins.notice != null) { delay(4_000); insights.clearNotice() }
     }
+    // The goal chain loads after the page. A new first row would sit above the top that the
+    // list keeps, so the chain was hidden until a scroll up (row 173: iPhone shows it at once).
+    val listState = remember(task?.id) { androidx.compose.foundation.lazy.LazyListState() }
+    val hasGoalChain = TaskInsightsUx.hasAncestry(ins.goalChain)
+    LaunchedEffect(hasGoalChain, task?.id) {
+        if (hasGoalChain && listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0) {
+            listState.scrollToItem(0)
+        }
+    }
     // Deliverables (web P2): own state too, see TaskDeliverablesController.
     val deliverables = rememberTaskDeliverables()
     // Quality section: it loads only while this task page is open and the app is in front.
@@ -228,6 +239,14 @@ fun TaskDetailScreen(
     val access = LocalAccess.current
     val hasHuman = container?.humanAgentId != null
     val canAssignReviewer = hasHuman && !access.readsOnly && access.canManage(Grant.ASSIGN_REVIEWERS)
+    // One refresh for the menu item and the pull (iOS parity row 152): the project, this task's
+    // thread and runs, its files and its workflow membership.
+    val refreshPage: () -> Unit = {
+        onTaskChanged?.invoke()
+        onRefresh()
+        if (task != null && container != null) deliverables.load(container, task.id)
+        onRefreshMembership()
+    }
 
     Scaffold(
         containerColor = p.bg,
@@ -242,11 +261,7 @@ fun TaskDetailScreen(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = p.raised) {
                         DropdownMenuItem(
                             text = { Text("Refresh", style = ltype(LType.Body), color = p.text) },
-                            onClick = {
-                                menuOpen = false
-                                onRefresh()
-                                if (task != null && container != null) deliverables.load(container, task.id)
-                            },
+                            onClick = { menuOpen = false; refreshPage() },
                         )
                         if (task != null && closable) {
                             // Same rule as iOS and the server: no reassign while it awaits review.
@@ -319,14 +334,20 @@ fun TaskDetailScreen(
             )
             return@Scaffold
         }
-        LazyColumn(
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = state.loading,
+            onRefresh = refreshPage,
             modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(horizontal = LSpace.l, vertical = LSpace.m),
             verticalArrangement = Arrangement.spacedBy(LSpace.xl),
         ) {
             ins.notice?.let { item(key = "notice") { Banner(BannerKind.Info, it) } }
             dlv.notice?.let { item(key = "dlv-notice") { Banner(BannerKind.Info, it) } }
-            if (TaskInsightsUx.hasAncestry(ins.goalChain)) {
+            if (hasGoalChain) {
                 item(key = "goal") { GoalChainBreadcrumb(ins.goalChain, onOpenTask) }
             }
             workflow?.let { w ->
@@ -437,7 +458,8 @@ fun TaskDetailScreen(
                 item(key = "plan") { PlanWaitingCard(task) { showPlan = true } }
             }
             task.description?.takeIf { it.isNotBlank() }?.let {
-                item(key = "desc") { MarkdownText(it) }
+                // iOS parity (row 154): task ids in the description open that task.
+                item(key = "desc") { MarkdownText(it, tasks = state.snapshot?.tasks.orEmpty(), onOpenTask = onOpenTask) }
             }
             if (!task.needsVerify) {
                 item(key = "dod") { DoneWhenBlock(task.definitionOfDone) }
@@ -490,6 +512,7 @@ fun TaskDetailScreen(
                 )
             }
             state.error?.let { item(key = "error") { Banner(BannerKind.Danger, it) } }
+        }
         }
     }
 
@@ -546,6 +569,8 @@ fun TaskDetailScreen(
         PlanApprovalSheet(
             task, state.actionInFlight,
             onDismiss = { showPlan = false; approvalError = null },
+            tasks = state.snapshot?.tasks.orEmpty(),
+            onOpenTask = onOpenTask,
             error = approvalError,
         ) { approve, reason ->
             approvalError = null
@@ -729,7 +754,8 @@ private fun VerificationCard(
                 Column(Modifier.commentRevealTarget(reveal), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Result", style = ltype(LType.Micro), color = p.faint)
                     var resultExpanded by rememberSaveable(task.id) { mutableStateOf(false) }
-                    ExpandableCommentText(linkedInlineMarkdown(result, tasks, onOpenTask), expanded = resultExpanded, onExpandedChange = { resultExpanded = it }, reveal = reveal)
+                    // Row 442: the preview drops heading marks and table pipes, like the plan card.
+                    ExpandableCommentText(linkedInlineMarkdown(PreviewText.clean(result), tasks, onOpenTask), expanded = resultExpanded, onExpandedChange = { resultExpanded = it }, reveal = reveal)
                 }
             }
             proof()
@@ -760,8 +786,8 @@ private fun PlanWaitingCard(task: TaskDto, onReview: () -> Unit) {
                 task.planMessage?.authorAlias?.let { LAvatar(it, isAI = true, size = 20.dp) }
             }
             ExpandableText(
-                // Preview: drop markdown heading markers ("## Plan") so the card reads as prose.
-                inlineMarkdown(task.planMessage?.body.orEmpty().lines().joinToString("\n") { it.trimStart().trimStart('#').trimStart() }),
+                // Preview: drop markdown heading markers ("## Plan") and table pipes so the card reads as prose.
+                inlineMarkdown(PreviewText.clean(task.planMessage?.body.orEmpty())),
                 style = ltype(LType.Body), color = p.text2, collapsedLines = 4,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

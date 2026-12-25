@@ -240,6 +240,8 @@ fun WorkspaceScreen(
                         onOpenTask = onOpenTask,
                         onCreateTask = onCreateTask,
                         onTaskChanged = onRefresh,
+                        onPlanSheet = { approvalError = null; planSheetTask = it },
+                        onVerifySheet = { approvalError = null; verifySheetTask = it },
                     )
                     WorkspaceTab.Requests -> RequestsTab(snapshot.requests, snapshot.agents, humanId, onOpenRequest)
                     WorkspaceTab.Agents -> AgentsTab(snapshot.agents, onOpenAgent, baseUrl = selected?.baseUrl, containerId = selected?.id)
@@ -270,6 +272,8 @@ fun WorkspaceScreen(
             busy = state.actionInFlight,
             onDismiss = { planSheetTask = null; approvalError = null },
             error = approvalError,
+            tasks = snapshot?.tasks.orEmpty(),
+            onOpenTask = onOpenTask,
             onDecide = { approve, reason ->
                 approvalError = null
                 onDecidePlanFor(task.id, approve, reason) { failure -> if (failure == null) planSheetTask = null else approvalError = failure }

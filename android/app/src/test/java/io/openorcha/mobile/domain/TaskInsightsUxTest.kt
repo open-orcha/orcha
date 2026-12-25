@@ -80,7 +80,63 @@ class TaskInsightsUxTest {
         assertFalse(TaskInsightsUx.hasAncestry(bare))
         val withParent = bare.copy(goalChain = listOf(bare.goalChain[0], GoalNodeDto("parent", "p", "Parent"), bare.goalChain[1]))
         assertTrue(TaskInsightsUx.hasAncestry(withParent))
-        assertEquals(listOf("proj", "Parent"), TaskInsightsUx.goalCrumbs(withParent).map(TaskInsightsUx::goalCrumbLabel))
+        assertEquals(
+            listOf(
+                TaskInsightsUx.GoalCrumb.Objective(bare.goalChain[0]),
+                TaskInsightsUx.GoalCrumb.Parent("p", "Parent", null),
+                TaskInsightsUx.GoalCrumb.This,
+            ),
+            TaskInsightsUx.goalChainCrumbs(withParent),
+        )
+        // iOS wording when the project has no objective.
+        assertEquals("proj · No objective set", TaskInsightsUx.goalCrumbLabel(bare.goalChain[0]))
+        assertEquals("No objective set", TaskInsightsUx.goalCrumbLabel(GoalNodeDto("objective", "r", "")))
+    }
+
+    // Parity row 173 (iOS GoalChainUx): far parents fold into "…", each parent keeps its status.
+    @Test
+    fun goalChainFoldsFarParentsAndKeepsStatus() {
+        val chain = GoalChainDto(
+            goalChain = listOf(
+                GoalNodeDto("objective", "r", "proj", text = "Ship v1"),
+                GoalNodeDto("parent", "a", "Epic", status = "in_progress"),
+                GoalNodeDto("parent", "b", "Feature\nline two", status = "completed"),
+                GoalNodeDto("parent", "c", "Step", status = "blocked"),
+                GoalNodeDto("task", "t", "me"),
+            ),
+        )
+        val crumbs = TaskInsightsUx.goalChainCrumbs(chain)
+        assertEquals(
+            listOf(
+                TaskInsightsUx.GoalCrumb.Objective(chain.goalChain[0]),
+                TaskInsightsUx.GoalCrumb.Gap("…", "1 more parent task: Epic"),
+                TaskInsightsUx.GoalCrumb.Parent("b", "Feature line two", "completed"),
+                TaskInsightsUx.GoalCrumb.Parent("c", "Step", "blocked"),
+                TaskInsightsUx.GoalCrumb.This,
+            ),
+            crumbs,
+        )
+        assertEquals(
+            "Goal chain: Ship v1, then 1 more parent task: Epic, then Feature line two, then Step, then This task",
+            TaskInsightsUx.goalChainSpoken(crumbs),
+        )
+    }
+
+    // Parity row 173: a loop or missing ancestors get a note, also with nothing folded.
+    @Test
+    fun goalChainNotesLoopsAndMissingAncestors() {
+        val base = listOf(GoalNodeDto("objective", "r", "proj"), GoalNodeDto("parent", "a", "Epic"), GoalNodeDto("task", "t", "me"))
+        val loop = TaskInsightsUx.goalChainCrumbs(GoalChainDto(goalChain = base, cycle = true))
+        assertEquals(TaskInsightsUx.GoalCrumb.Gap("(loop)", "The parent links loop — showing each task once"), loop[1])
+        val more = TaskInsightsUx.goalChainCrumbs(GoalChainDto(goalChain = base, truncated = true))
+        assertEquals(TaskInsightsUx.GoalCrumb.Gap("(more above)", "More ancestors exist above these"), more[1])
+        // With folded parents the note joins the "…" hint.
+        val deep = base.take(1) + listOf("a", "b", "c", "d").map { GoalNodeDto("parent", it, it.uppercase()) } + base.last()
+        val folded = TaskInsightsUx.goalChainCrumbs(GoalChainDto(goalChain = deep, truncated = true))
+        assertEquals(TaskInsightsUx.GoalCrumb.Gap("…", "2 more parent tasks: A › B — More ancestors exist above these"), folded[1])
+        // A loop note alone is worth showing, even without an objective text.
+        assertTrue(TaskInsightsUx.hasAncestry(GoalChainDto(goalChain = listOf(base[0], base[2]), cycle = true)))
+        assertFalse(TaskInsightsUx.hasAncestry(null))
     }
 
     // GH #378: a cut-off objective crumb can open in full; one that fits has nothing to open.

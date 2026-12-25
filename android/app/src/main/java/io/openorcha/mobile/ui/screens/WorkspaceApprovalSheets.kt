@@ -76,6 +76,9 @@ fun PlanApprovalSheet(
     onDismiss: () -> Unit,
     /** Why the last send failed; the sheet stays open with the typed text. */
     error: String? = null,
+    /** iOS parity (row 160): task ids in the plan open that task. The sheet closes first. */
+    tasks: List<TaskDto> = emptyList(),
+    onOpenTask: ((String) -> Unit)? = null,
     onDecide: (Boolean, String?) -> Unit,
 ) {
     val p = Orcha.palette
@@ -102,7 +105,11 @@ fun PlanApprovalSheet(
             }
             SheetCaption("Proposed plan")
             LCard {
-                MarkdownText(task.planMessage?.body ?: "No plan text found on the thread.")
+                MarkdownText(
+                    task.planMessage?.body ?: "No plan text found on the thread.",
+                    tasks = tasks,
+                    onOpenTask = onOpenTask?.let { open -> { id: String -> if (!busy) { onDismiss(); open(id) } } },
+                )
             }
             WriteDenialNote()
             if (rejecting) {
