@@ -338,6 +338,28 @@ extension WorkflowSaveTests {
         #expect(sheet.decision == .outcome && sheet.showsOutcomes)
     }
 
+    /// Without an outcome the next step does not start, so the web asks first (row 427).
+    @Test func aResultIsNotAcceptedBeforeItsStepHasAnOutcome() async throws {
+        let laptop = try await Laptop()
+        laptop.evidence = evidence("saved")
+        let (_, _, sheet) = try await review(laptop, Self.review, Self.steps)
+        let choose = "Choose this step’s outcome before accepting. Its rule decides what happens next."
+        sheet.choose(.accept)
+        await sheet.check()
+        #expect(sheet.hint == choose)
+        sheet.toggleEvidence()
+        #expect(sheet.hint == choose && !sheet.canConfirm)
+        // Work can still go back, and an outcome can be reported.
+        sheet.choose(.reject)
+        sheet.reason = "Too dark"
+        #expect(sheet.canConfirm)
+        // The step reported its outcome: its result can be accepted.
+        laptop.task += #","reported_outcome":{"outcome":"Approved","reporter_kind":"ai"}"#
+        sheet.choose(.accept)
+        await sheet.check()
+        #expect(sheet.canConfirm)
+    }
+
     /// After a review loop the server starts the next step at once, and the result still waits for the person.
     @Test func anAppliedOutcomeIsSaidButNotOffered() async throws {
         let laptop = try await Laptop()
