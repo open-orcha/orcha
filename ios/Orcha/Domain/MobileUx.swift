@@ -362,8 +362,9 @@ enum MobileUx {
         }
     }
 
-    static func expiryChip(_ expiresAt: String?, now: Date = Date()) -> ExpiryChip? {
-        guard let then = parseInstant(expiresAt) else { return nil }
+    /// The end time counts only while a request waits for its answer.
+    static func expiryChip(_ expiresAt: String?, status: String, now: Date = Date()) -> ExpiryChip? {
+        guard status == "open", let then = parseInstant(expiresAt) else { return nil }
         let deltaMin = Int(then.timeIntervalSince(now) / 60)
         if deltaMin < 0 { return .expired }
         if deltaMin >= 120 { return nil }

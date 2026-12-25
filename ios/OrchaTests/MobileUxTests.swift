@@ -227,11 +227,16 @@ private let fixedNow = Date(timeIntervalSince1970: 1_751_400_000)
 
     @Test func expiryChipWarnsUnderTwoHoursAndExpiresPast() {
         // flow 07: warn pill with countdown when expires_at − now < 2h; past → expired + dim
-        #expect(MobileUx.expiryChip(nil, now: fixedNow) == nil)
-        #expect(MobileUx.expiryChip(iso(3 * 3600), now: fixedNow) == nil)             // 3h out: no chip
-        #expect(MobileUx.expiryChip(iso(90 * 60), now: fixedNow) == .warn("expires in 1h 30m"))
-        #expect(MobileUx.expiryChip(iso(12 * 60), now: fixedNow) == .warn("expires in 12m"))
-        #expect(MobileUx.expiryChip(iso(-60), now: fixedNow) == .expired)
+        func chip(_ end: String?, _ status: String = "open") -> ExpiryChip? { MobileUx.expiryChip(end, status: status, now: fixedNow) }
+        #expect(chip(nil) == nil)
+        #expect(chip(iso(3 * 3600)) == nil)             // 3h out: no chip
+        #expect(chip(iso(90 * 60)) == .warn("expires in 1h 30m"))
+        #expect(chip(iso(12 * 60)) == .warn("expires in 12m"))
+        #expect(chip(iso(-60)) == .expired)
+        // A request that is not open waits for no answer: its end time says nothing.
+        for status in ["answered", "accepted", "rejected", "closed"] {
+            #expect(chip(iso(-60), status) == nil && chip(iso(12 * 60), status) == nil)
+        }
     }
 
     @Test func dayKeyGroupsTurnsByCalendarDay() {

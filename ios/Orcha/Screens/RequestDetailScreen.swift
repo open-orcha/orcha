@@ -537,7 +537,7 @@ private struct RequestFlowHeader: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        let expiry = MobileUx.expiryChip(request.expiresAt)
+        let expiry = MobileUx.expiryChip(request.expiresAt, status: request.status)
         let big = typeSize.isAccessibilitySize
         // The status stays at the end of the line; at the largest text sizes it wraps with the tags.
         HStack(spacing: LSpace.s) {

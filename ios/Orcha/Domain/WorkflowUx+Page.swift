@@ -95,6 +95,19 @@ extension WorkflowUx {
         }
     }
 
+    /// The first blocker that says more than the state of the task, as on the web. A task that is over,
+    /// or whose own turn it is, waits for nothing.
+    static func blockerUnlessRepeated(_ t: WorkflowTaskDto) -> String? {
+        guard !["completed", "cancelled"].contains(t.status) else { return nil }
+        func bare(_ text: String) -> String {
+            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.hasSuffix(".") ? String(text.dropLast()) : text
+        }
+        let label = bare(t.displayState.label).lowercased()
+        return t.blockers.filter { !["task_not_waiting", "reservation_live"].contains($0.code) }
+            .map { bare($0.message) }.first { !$0.isEmpty && $0.lowercased() != label }
+    }
+
     /// The line under the title of a task: the server's state, the round, the first blocker, the
     /// lost-worker time and who withdrew it.
     static func statusLine(_ t: WorkflowTaskDto, timeZone: TimeZone = .current, nameOf: (String?) -> String?) -> String {
@@ -102,7 +115,7 @@ extension WorkflowUx {
         // "Watching an outside status" does not say that the watch needs a person.
         if asks(t), let why = t.watch?.needsOwner { parts.append(why) }
         if let round = t.round { parts.append("Round \(round)") }
-        if let blocker = t.blockers.first { parts.append(blocker.message) }
+        if let blocker = blockerUnlessRepeated(t) { parts.append(blocker) }
         if let at = t.displayState.releaseAvailableAt {
             parts.append("Release lost worker becomes available at \(clock(at, timeZone: timeZone))")
         }
