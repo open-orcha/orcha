@@ -315,6 +315,7 @@ struct RoutineResultLabel: View {
 struct RoutineDetailScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State var routine: RoutineDto
     let onChanged: () async -> Void
@@ -467,11 +468,13 @@ struct RoutineDetailScreen: View {
     }
 
     private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).ltype(.meta).foregroundStyle(p.muted).frame(width: 96, alignment: .leading)
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
+            Text(label).ltype(.meta).foregroundStyle(p.muted).frame(width: big ? nil : 96, alignment: .leading)
             Text(value).ltype(.meta).foregroundStyle(p.text)
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

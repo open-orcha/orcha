@@ -82,7 +82,7 @@ extension WorkflowUx {
     static func loopSentence(_ g: WorkflowRepeatGroupDto, reviewTitle: String?, ownerName: String?) -> String {
         [
             g.currentRound > 0 ? "Round \(g.currentRound) of \(g.maxRounds)" : "Up to \(g.maxRounds) rounds",
-            "exits when \(reviewTitle ?? "the review") reports \(g.exitOutcome)",
+            "exits when \(reviewTitle ?? "the review") reports \(sentence(g.exitOutcome))",
             "then asks \(ownerName ?? "the owner")",
         ].joined(separator: " · ")
     }
@@ -99,6 +99,8 @@ extension WorkflowUx {
     /// lost-worker time and who withdrew it.
     static func statusLine(_ t: WorkflowTaskDto, timeZone: TimeZone = .current, nameOf: (String?) -> String?) -> String {
         var parts = [t.displayState.label]
+        // "Watching an outside status" does not say that the watch needs a person.
+        if asks(t), let why = t.watch?.needsOwner { parts.append(why) }
         if let round = t.round { parts.append("Round \(round)") }
         if let blocker = t.blockers.first { parts.append(blocker.message) }
         if let at = t.displayState.releaseAvailableAt {

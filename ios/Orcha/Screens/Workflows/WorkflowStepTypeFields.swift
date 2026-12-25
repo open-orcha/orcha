@@ -9,23 +9,22 @@ struct WorkflowStepTypePicker: View {
     let choose: (_ kind: WorkflowStepKind, _ qaWork: String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            WorkflowFieldLabel("Step type")
-            WrapLayout {
-                ForEach(WorkflowStepKind.allCases, id: \.self) { kind in
-                    WorkflowPickChip(text: WorkflowUx.word(kind), on: type.kind == kind) { choose(kind, "check") }
+        VStack(alignment: .leading, spacing: LSpace.m) {
+            VStack(alignment: .leading, spacing: 6) {
+                chips("Step type") {
+                    ForEach(WorkflowStepKind.allCases, id: \.self) { kind in
+                        WorkflowPickChip(text: WorkflowUx.word(kind), on: type.kind == kind) { choose(kind, "check") }
+                    }
                 }
+                WorkflowFormLine(WorkflowUx.about(type.kind), .meta, p.muted)
             }
-            WorkflowFormLine(WorkflowUx.about(type.kind), .meta, p.muted)
             if type.kind == .qa {
-                WorkflowFieldLabel("QA work")
-                WrapLayout {
+                chips("QA work") {
                     ForEach(["map", "explore", "draft", "check", "triage"], id: \.self) { work in
                         WorkflowPickChip(text: WorkflowUx.sentence(work), on: type.qaWork == work) { choose(.qa, work) }
                     }
                 }
-                WorkflowFieldLabel("Platform")
-                WrapLayout {
+                chips("Platform") {
                     ForEach([nil, "ios", "android", "web"], id: \.self) { platform in
                         WorkflowPickChip(text: platform.map(QaUx.platformWord) ?? "Any", on: type.platform == platform) { type.platform = platform }
                     }
@@ -34,6 +33,13 @@ struct WorkflowStepTypePicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(name), type")
+    }
+
+    private func chips(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            WorkflowFieldLabel(label)
+            WrapLayout { content() }
+        }
     }
 }
 

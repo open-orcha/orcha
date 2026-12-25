@@ -35,11 +35,12 @@ import Testing
         // An outcome that is off again takes its route with it.
         d.toggle(outcome: "Pass", of: d.steps[1])
         #expect(d.body.tasks[1].routes?.map(\.outcome) == ["Changes requested"])
-        // An objective without a title is not sent (as on Android).
+        // An empty objective is not sent.
         d.addObjective()
         d.addObjective()
         d.objectives[1].title = " Fast "
-        #expect(d.body.objectives == [.init(title: "Fast", criteria: "")])
+        d.objectives[1].doneWhen = " 2 s "
+        #expect(d.body.objectives == [.init(title: "Fast", criteria: "2 s")])
     }
 
     @Test func aRepeatGroupNeedsAReviewStep() {
@@ -48,9 +49,9 @@ import Testing
         d.toggleMember("s1")
         d.toggleMember("s2")
         // Row 468: without its review step the group cannot be saved, so the page does not go on.
-        #expect(d.groupNeedsReview && !d.stepsReady)
+        #expect(d.missingInGroup == [.review: "Choose the review step."] && !d.stepsReady)
         d.choose(review: d.steps[1])
-        #expect(!d.groupNeedsReview && d.stepsReady)
+        #expect(d.missingInGroup.isEmpty && d.stepsReady)
         #expect(d.body.repeat_groups == [.init(name: "Review loop", member_tasks: ["s1", "s2"], review_task: "s2", exit_outcome: "Pass", max_rounds: 5,
                                                escalation_owner_id: nil, stall_rule: "findings_and_artifact")])
         d.rounds(-9)
@@ -62,8 +63,45 @@ import Testing
         // A removed step leaves the group; as the review step it leaves that place empty.
         d.remove(d.steps[1])
         #expect(d.group?.members == ["s1"] && d.group?.review == nil)
-        #expect(d.groupNeedsReview && !d.stepsReady)
+        #expect(d.missingInGroup[.review] != nil && !d.stepsReady)
         d.group = nil
+        #expect(d.stepsReady)
+    }
+
+    /// The server refuses such a group with a list of field errors that names nothing on the screen.
+    @Test func theGroupSaysWhatItStillNeeds() {
+        let d = draft()
+        #expect(d.missingInGroup.isEmpty)
+        d.group = .init()
+        #expect(d.missingInGroup == [.review: "Tick the steps in the group first."] && !d.stepsReady)
+        d.toggleMember("s2")
+        #expect(d.missingInGroup == [.members: "Tick at least 2 steps.", .review: "Choose the review step."])
+        d.choose(review: d.steps[1])
+        #expect(d.missingInGroup == [.members: "Tick at least 2 steps."] && !d.stepsReady)
+        d.toggleMember("s1")
+        #expect(d.stepsReady)
+        d.group?.name = " "
+        #expect(d.missingInGroup == [.name: "Name the repeat group."] && !d.stepsReady)
+    }
+
+    /// Row 470: "Go to" leads only to a step that waits for this one; the server refuses each other step.
+    @Test func goToListsOnlyTheStepsThatWaitForThisOne() {
+        let d = draft()
+        d.addStep()
+        d.steps[2].title = "Ship"
+        func goTo(_ i: Int) -> [String] { d.choices(for: d.steps[i]).map(\.text).filter { $0.hasPrefix("Go to") } }
+        d.route("Pass", of: d.steps[1], to: "next")
+        // Review waits for Build; Ship waits for nothing.
+        #expect(goTo(0) == ["Go to: Review"] && goTo(1).isEmpty && goTo(2).isEmpty)
+        d.toggle("s2", for: d.steps[2])
+        #expect(goTo(1) == ["Go to: Ship"])
+        d.route("Changes requested", of: d.steps[1], to: "step", step: "s3")
+        #expect(d.stepsReady && d.label(d.steps[1].routes[1], of: d.steps[1]) == "A step…: Ship")
+        // Without the wait the route is lost, and the person chooses again.
+        d.toggle("s2", for: d.steps[2])
+        #expect(d.label(d.steps[1].routes[1], of: d.steps[1]) == WorkflowCreateDraft.lostRoute && !d.stepsReady)
+        #expect(d.steps[1].routes[1].destination == "step")
+        d.toggle("s2", for: d.steps[2])
         #expect(d.stepsReady)
     }
 
@@ -72,7 +110,8 @@ import Testing
         let d = draft()
         d.addStep()
         d.steps[2].title = "Ship"
-        let plain = ["Next step", "Go to: Build", "Go to: Ship", "Ask the owner", "End of route"]
+        d.toggle("s2", for: d.steps[2])
+        let plain = ["Next step", "Go to: Ship", "Ask the owner", "End of route"]
         #expect(d.choices(for: d.steps[1]).map(\.text) == plain)
         d.group = .init()
         d.toggleMember("s1")
@@ -80,8 +119,8 @@ import Testing
         #expect(d.choices(for: d.steps[1]).map(\.text) == plain)
         d.choose(review: d.steps[1])
         #expect(d.choices(for: d.steps[1]).map(\.text)
-            == ["Next step", "Go to: Build", "Go to: Ship", "Send back to Build", "Ask the owner", "Exit the repeat group", "End of route"])
-        #expect(d.choices(for: d.steps[0]).map(\.text) == ["Next step", "Go to: Review", "Go to: Ship", "Ask the owner", "End of route"])
+            == ["Next step", "Go to: Ship", "Send back to Build", "Ask the owner", "Exit the repeat group", "End of route"])
+        #expect(d.choices(for: d.steps[0]).map(\.text) == ["Next step", "Go to: Review", "Ask the owner", "End of route"])
         d.route("Changes requested", of: d.steps[1], to: "return", step: "s1")
         #expect(d.label(d.steps[1].routes[1], of: d.steps[1]) == "Send back to Build" && d.stepsReady)
         #expect(d.body.tasks[1].routes == [.init(outcome: "Pass", destination: "exit_group", destination_task: nil),
@@ -116,15 +155,17 @@ import Testing
 
         let review = loop()
         review.choose(review: review.steps[2])
-        #expect(labels(review) == [lost, lost] && !review.groupNeedsReview && !review.stepsReady)
+        #expect(labels(review) == [lost, lost] && review.missingInGroup[.review] == nil && !review.stepsReady)
 
         let group = loop()
         group.group = nil
         #expect(labels(group) == [lost, lost] && !group.stepsReady)
 
         let gone = loop()
+        gone.toggle("s2", for: gone.steps[2])
         gone.route("Changes requested", of: gone.steps[1], to: "step", step: "s3")
         #expect(gone.stepsReady)
+        gone.toggle("s2", for: gone.steps[2])
         gone.remove(gone.steps[2])
         #expect(labels(gone) == ["Exit the repeat group", lost] && !gone.stepsReady)
     }
@@ -134,27 +175,28 @@ import Testing
         d.group = .init()
         d.toggleMember("s1")
         d.toggleMember("s2")
-        #expect(!d.groupNeedsExit)
         d.choose(review: d.steps[1])
-        #expect(d.group?.exit == "Pass" && !d.groupNeedsExit && d.stepsReady)
+        #expect(d.group?.exit == "Pass" && d.missingInGroup.isEmpty && !d.lostExit && d.stepsReady)
         d.toggle(outcome: "Pass", of: d.steps[1])
-        #expect(d.groupNeedsExit && !d.stepsReady)
+        #expect(d.missingInGroup == [.exit: "Choose the outcome that ends the group."] && d.lostExit && !d.stepsReady)
         d.group?.exit = "Changes requested"
-        #expect(!d.groupNeedsExit && d.stepsReady)
-        // A review step with no outcome has none to end on.
+        #expect(d.missingInGroup.isEmpty && !d.lostExit && d.stepsReady)
+        // A review step with no outcome has none to end on. Nothing is lost: the group did not have one.
         d.choose(review: d.steps[0])
-        #expect(d.groupNeedsExit && !d.stepsReady)
+        #expect(d.missingInGroup == [.exit: "Give the review step an outcome first."] && !d.lostExit && !d.stepsReady)
     }
 
-    @Test func anObjectiveWithoutATitleIsNotLost() {
+    @Test func anObjectiveNeedsATitleAndDoneWhen() {
         let d = draft()
         #expect(d.goalReady)
         d.addObjective()
         #expect(d.goalReady)
         d.objectives[0].doneWhen = "2 s"
-        #expect(d.needsTitle(d.objectives[0]) && !d.goalReady)
+        #expect(d.missing(d.objectives[0]) == "Give this objective a title." && !d.goalReady)
         d.objectives[0].title = "Fast"
         #expect(d.goalReady && d.body.objectives == [.init(title: "Fast", criteria: "2 s")])
+        d.objectives[0].doneWhen = " "
+        #expect(d.missing(d.objectives[0]) == "Say when this objective is done." && !d.goalReady)
     }
 
     /// The server counts code points: this emoji is seven.
@@ -173,6 +215,8 @@ import Testing
         #expect([d.goal, d.steps[0].doneWhen].allSatisfy { $0.unicodeScalars.count == 4000 } && d.group?.name.unicodeScalars.count == 80)
         d.add(outcome: long, to: d.steps[0])
         #expect(d.steps[0].outcomes.first?.unicodeScalars.count == 40)
+        d.steps[0].type.source = long
+        #expect(d.steps[0].type.source.unicodeScalars.count == 2000)
     }
 
     @Test func aStepSaysWhyItCannotWaitForAnother() {
@@ -195,8 +239,7 @@ import Testing
         #expect(d.steps[1].outcomes == ["Pass", "Changes requested"])
         for n in 1...9 { d.add(outcome: "Own \(n)", to: d.steps[1]) }
         #expect(d.steps[1].outcomes.count == 8 && d.steps[1].routes.count == 8)
-        d.route("Changes requested", of: d.steps[1], to: "step", step: "s1")
-        #expect(d.label(d.steps[1].routes[1], of: d.steps[1]) == "A step…: Build" && d.label(d.steps[1].routes[2], of: d.steps[1]) == "Next step")
+        #expect(d.label(d.steps[1].routes[1], of: d.steps[1]) == "Ask the owner" && d.label(d.steps[1].routes[2], of: d.steps[1]) == "Next step")
     }
 
     @Test func aPageGoesOnOnlyWhenItIsFilledIn() {

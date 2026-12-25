@@ -399,14 +399,16 @@ struct SettingsScreen: View {
     private func memberRow(_ member: MemberDto) -> some View {
         LRow(
             title: member.githubLogin.map { "@\($0)" } ?? member.alias,
-            subtitle: (member.githubLogin != nil && member.alias != member.githubLogin) ? member.alias : nil
+            subtitle: (member.githubLogin != nil && member.alias != member.githubLogin) ? member.alias : nil,
+            titleLines: typeSize.isAccessibilitySize ? nil : 2,
+            stacks: true
         ) {
             LAvatar(name: member.githubLogin ?? member.alias, size: 28)
         } trailing: {
-            HStack(spacing: 6) {
-                if member.agentId == model.humanId { LTag("you", tint: p.violet) }
-                if member.pending { LTag("pending", tint: p.warn) }
-                LTag(member.memberRole.replacingOccurrences(of: "_", with: " "), tint: member.memberRole == "owner" ? p.violet : nil)
+            WrapLayout {
+                if member.agentId == model.humanId { LTag("you", tint: p.violet, wraps: true) }
+                if member.pending { LTag("pending", tint: p.warn, wraps: true) }
+                LTag(member.memberRole.replacingOccurrences(of: "_", with: " "), tint: member.memberRole == "owner" ? p.violet : nil, wraps: true)
             }
         }
         .accessibilityElement(children: .combine)

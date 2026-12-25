@@ -41,6 +41,8 @@ class WorkflowActionModel: Identifiable {
     var back: WorkflowActionModel? { nil }
     /// It asks a second time before it sends the change.
     var danger: Bool { false }
+    /// The confirm button is red.
+    var confirmIsRed: Bool { danger }
     /// The button that sends the change, and the one that checks it.
     var confirmLabel: String { title }
     var checkLabel: String { "Check" }

@@ -148,6 +148,8 @@ struct WorkflowStepReportDto: Decodable, Equatable, Sendable {
 /// `GET /api/workflows/{wid}/proof?step=…`: what a person reads before Go.
 struct WorkflowProofDto: Decodable, Equatable, Sendable {
     var digest = ""
+    /// The counts of a dry run are not from a real QA run.
+    var dryRun = false
     var platforms: [Platform] = []
     var findings: [Finding] = []
     var unitOnly: [String] = []
@@ -182,26 +184,50 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
         }
     }
 
-    struct Platform: Decodable, Equatable, Sendable {
-        var word = ""
-        var headline = ""
-        var totals = Counts()
-        var checked = false
+    struct Build: Decodable, Equatable, Sendable {
+        var type: String?, version: String?, build: String?, commit: String?, env: String?
+    }
+
+    /// One QA step of a platform.
+    struct Step: Decodable, Equatable, Sendable {
+        var scope: String?
+        var status = ""
+        var outcome: String?
+        /// The build that QA tested, or the planned one while `buildTested` is false.
+        var build: Build?
+        var buildTested = false
         var failures: [Failure] = []
 
-        private struct Step: Decodable {
-            let failures: [Failure]?
-        }
-
-        private enum CodingKeys: String, CodingKey { case word, headline, totals, checked, steps }
+        private enum CodingKeys: String, CodingKey { case scope, status, outcome, build, build_tested, failures }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
+            scope = try c.decodeIfPresent(String.self, forKey: .scope)
+            status = try c.value(.status, or: "")
+            outcome = try c.decodeIfPresent(String.self, forKey: .outcome)
+            build = try c.decodeIfPresent(Build.self, forKey: .build)
+            buildTested = try c.value(.build_tested, or: false)
+            failures = try c.value(.failures, or: [])
+        }
+    }
+
+    struct Platform: Decodable, Equatable, Sendable {
+        var platform = ""
+        var word = ""
+        var totals = Counts()
+        var checked = false
+        var steps: [Step] = []
+        var failures: [Failure] { steps.flatMap(\.failures) }
+
+        private enum CodingKeys: String, CodingKey { case platform, word, totals, checked, steps }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            platform = try c.value(.platform, or: "")
             word = try c.value(.word, or: "")
-            headline = try c.value(.headline, or: "")
             totals = try c.value(.totals, or: Counts())
             checked = try c.value(.checked, or: false)
-            failures = try c.value(.steps, or: [Step]()).flatMap { $0.failures ?? [] }
+            steps = try c.value(.steps, or: [])
         }
     }
 
@@ -223,11 +249,12 @@ struct WorkflowProofDto: Decodable, Equatable, Sendable {
     private struct Findings: Decodable { let items: [Finding]? }
     private struct Titled: Decodable { let title: String? }
 
-    private enum CodingKeys: String, CodingKey { case digest, platforms, findings, unit_only, warnings }
+    private enum CodingKeys: String, CodingKey { case digest, dry_run, platforms, findings, unit_only, warnings }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         digest = try c.value(.digest, or: "")
+        dryRun = try c.value(.dry_run, or: false)
         platforms = try c.value(.platforms, or: [])
         findings = try c.decodeIfPresent(Findings.self, forKey: .findings)?.items ?? []
         unitOnly = try c.value(.unit_only, or: [Titled]()).compactMap(\.title)

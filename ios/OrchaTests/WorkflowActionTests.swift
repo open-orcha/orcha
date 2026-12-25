@@ -66,7 +66,7 @@ final class Laptop: @unchecked Sendable {
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
                          task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, chain: false, evidence: #"{"sets":[]}"#, version: 2,
-                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none, another: false, next: (status: "active", revision: 5), searchDown: false, title: "Ship",
+                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none, another: false, next: (status: "active", revision: 5), searchDown: false, proofDown: false, title: "Ship",
                          preview: #"{"preview_digest":"d1","blockers":[],"task_impacts":[]}"#)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
@@ -173,6 +173,12 @@ final class Laptop: @unchecked Sendable {
     var next: (status: String, revision: Int) {
         get { lock.withLock { state.next } }
         set { lock.withLock { state.next = newValue } }
+    }
+
+    /// The proof of a gate does not answer.
+    var proofDown: Bool {
+        get { lock.withLock { state.proofDown } }
+        set { lock.withLock { state.proofDown = newValue } }
     }
 
     /// The search of tasks does not answer.
@@ -318,7 +324,10 @@ final class Laptop: @unchecked Sendable {
             defer { asked = nil }
             return .init(json: workflow)
         }
-        if path.hasSuffix("/proof") { return .init(json: #"{"digest":"ab12","platforms":[],"warnings":[]}"#) }
+        if path.hasSuffix("/proof") {
+            if state.proofDown { return .init(status: 503, json: "{}") }
+            return .init(json: #"{"digest":"ab12","platforms":[],"warnings":[]}"#)
+        }
         if path.hasSuffix("/check-now") { return .init(json: #"{"reading":{"state":"live"},"outcome":null,"workflow":\#(workflow)}"#) }
         if path.hasSuffix("/round-context") { return .init(json: state.round) }
         if path.hasSuffix("/evidence") { return .init(json: state.evidence) }

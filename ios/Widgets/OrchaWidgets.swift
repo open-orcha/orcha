@@ -273,10 +273,12 @@ struct NeedsYouView: View {
                         .contentTransition(.numericText())
                         .widgetAccentable()
                         .opacity(signedOut ? 0.6 : 1)
-                    Text(signedOut ? "SIGNED OUT" : "NEED")
-                        .font(.system(size: signedOut ? 6 : 7, weight: .semibold))
-                        .tracking(signedOut ? 0.2 : 0.6)
-                        .opacity(0.7)
+                    // "Signed out" does not fit a circle at a size that a person can read.
+                    if signedOut {
+                        Image(systemName: "person.crop.circle.badge.exclamationmark").font(.system(size: 11, weight: .semibold))
+                    } else {
+                        Text("NEED").font(.system(size: 7, weight: .semibold)).tracking(0.6).opacity(0.7)
+                    }
                 }
             }
             .accessibilityElement(children: .ignore)

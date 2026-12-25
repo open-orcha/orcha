@@ -182,9 +182,10 @@ struct WorkflowAddTasksFields: View {
                 }
                 WorkflowTextField(label: "Instructions (optional)", text: draft.instructions)
                 if sheet.hasDependents(task) {
-                    WorkflowFormLine("Change dependents first", .meta, p.text2)
-                        .padding(.horizontal, LSpace.m).frame(minHeight: 44)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.border, style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    Button {} label: { WorkflowButtonLabel("Change dependents first", wide: false) }
+                        .buttonStyle(LButtonStyle(kind: .ghost, outlineWhenOff: true))
+                        .disabled(true)
+                        .accessibilityLabel("Remove new task \(number): change dependents first")
                 } else {
                     WorkflowLinkButton("Remove new task \(number)") { sheet.remove(task) }
                 }
