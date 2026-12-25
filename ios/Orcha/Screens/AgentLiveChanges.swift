@@ -124,6 +124,9 @@ private struct RunChangedFileRow: View {
                 HStack(spacing: LSpace.s) {
                     Image(systemName: AgentChangesUx.isImage(file.path) ? "photo" : "doc.text")
                         .font(.system(size: 12))
+                        // One width for both glyphs ("photo" is wider than "doc.text"), so the
+                        // file names line up as on Android.
+                        .frame(width: 16)
                         .foregroundStyle(p.muted)
                         .accessibilityHidden(true)
                     names(lines: 1)
