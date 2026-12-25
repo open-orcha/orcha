@@ -360,15 +360,16 @@ enum DeliverableUx {
         }
     }
 
-    /// Web `formatBytes`.
+    /// Web `formatBytes`. A no-break space (U+00A0) keeps the number and its unit on one
+    /// line at large text sizes ("82" / "KB" broke at 200%).
     static func formatBytes(_ n: Int?) -> String {
         guard let n, n >= 0 else { return "—" }
-        if n < 1024 { return "\(n) B" }
+        if n < 1024 { return "\(n)\u{00A0}B" }
         if n < 1024 * 1024 {
             let kb = Double(n) / 1024
-            return n < 10 * 1024 ? String(format: "%.1f KB", kb) : String(format: "%.0f KB", kb)
+            return (n < 10 * 1024 ? String(format: "%.1f", kb) : String(format: "%.0f", kb)) + "\u{00A0}KB"
         }
-        return String(format: "%.1f MB", Double(n) / (1024 * 1024))
+        return String(format: "%.1f", Double(n) / (1024 * 1024)) + "\u{00A0}MB"
     }
 
     /// Web `dirOf` — "reports/" for "reports/q3.md", "" at the top level.

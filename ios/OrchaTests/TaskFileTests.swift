@@ -85,7 +85,7 @@ import Testing
 
     @Test func aFailedPictureKeepsItsNameAndSize() {
         let a = CommentAttachments.Attachment(id: "u_shelf.png", name: "shelf.png", size: 2048, contentType: "image/png", kind: .image, url: "/api/x")
-        #expect(CommentAttachments.failedImageLabel(a) == "Image attachment shelf.png, 2.0 KB. Couldn't load this image.")
+        #expect(CommentAttachments.failedImageLabel(a) == "Image attachment shelf.png, 2.0\u{00A0}KB. Couldn't load this image.")
     }
 
     @Test func aRoutineTakesTheChangedWords() {

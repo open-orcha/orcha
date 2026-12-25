@@ -69,13 +69,29 @@ import Testing
     /// Row 441: the "Plan waiting for approval" card drops the heading marks of each line, and its
     /// bold text is bold, not stars.
     @Test func thePlanCardDropsHeadingMarksAndFormatsBold() {
-        let preview = ChatMarkdown.planPreview("## Plan\n  ### Step one\nBuy **six** pots\n#\nKeep # in the middle")
+        let preview = ChatMarkdown.preview("## Plan\n  ### Step one\nBuy **six** pots\n#\nKeep # in the middle")
         #expect(preview == "Plan\nStep one\nBuy **six** pots\n\nKeep # in the middle")
         let shown = ChatMarkdown.inline(preview)
         #expect(String(shown.characters) == "Plan\nStep one\nBuy six pots\n\nKeep # in the middle")
         let bold = shown.runs.first { String(shown.characters[$0.range]) == "six" }
         #expect(bold?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-        #expect(ChatMarkdown.planPreview("") == "")
+        #expect(ChatMarkdown.preview("") == "")
+    }
+
+    /// Rows 442 + 446: the plan and result previews show a table line as its cells joined by
+    /// " · " (Android `PreviewText.clean`), and the rule line goes.
+    @Test func thePreviewShowsTableCellsWithoutPipes() {
+        let body = "## The shop page is ready\n| Plant | Price | Stock |\n|---|:--:|--:|\n| Fern | $12 | 4 |\n|Thyme||2|\n\nAll done."
+        #expect(ChatMarkdown.preview(body) == "The shop page is ready\nPlant · Price · Stock\nFern · $12 · 4\nThyme · 2\n\nAll done.")
+        // A line with a pipe and no rule line under it is not a table.
+        #expect(ChatMarkdown.preview("a | b\nnext") == "a | b\nnext")
+        // A table ends at the first line without a pipe.
+        #expect(ChatMarkdown.preview("| A | B |\n| - | - |\n| 1 | 2 |\nafter") == "A · B\n1 · 2\nafter")
+    }
+
+    /// Row 448: only 1-6 "#" and a space make a heading mark, so "#42 is fixed" keeps "#42".
+    @Test func thePreviewKeepsAHashThatIsNotAHeading() {
+        #expect(ChatMarkdown.preview("#42 is fixed\n# Title\n###### Six\n####### Seven\n#tag") == "#42 is fixed\nTitle\nSix\n####### Seven\n#tag")
     }
 }
 

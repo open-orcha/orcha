@@ -100,8 +100,8 @@ struct CommentAttachmentsTests {
         let a = try #require(CommentAttachments.parse([
             TaskAttachmentDto(id: "u_r.pdf", name: "r.pdf", size: 1536, kind: "file", url: "/api/x/u_r.pdf"),
         ]).first)
-        #expect(CommentAttachments.sizeLabel(a) == "1.5 KB")
-        #expect(CommentAttachments.accessibilityLabel(a) == "File attachment r.pdf, 1.5 KB")
+        #expect(CommentAttachments.sizeLabel(a) == "1.5\u{00A0}KB")
+        #expect(CommentAttachments.accessibilityLabel(a) == "File attachment r.pdf, 1.5\u{00A0}KB")
     }
 
     @Test func previewTextIsCappedAndBomStripped() {

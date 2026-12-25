@@ -274,7 +274,7 @@ struct AgentDetailScreen: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("History").ltype(.bodyEmph).foregroundStyle(p.text)
-                        Text("Every settings change, with restore").ltype(.meta).foregroundStyle(p.muted)
+                        Text("Who changed which setting, and restore").ltype(.meta).foregroundStyle(p.muted)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")

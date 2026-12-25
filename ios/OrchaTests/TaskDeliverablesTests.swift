@@ -110,7 +110,7 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
 @Suite struct DeliverableUxTests {
 
     @Test(arguments: [
-        (nil as Int?, "—"), (512, "512 B"), (2048, "2.0 KB"), (20_480, "20 KB"), (3 * 1024 * 1024, "3.0 MB"),
+        (nil as Int?, "—"), (512, "512\u{00A0}B"), (2048, "2.0\u{00A0}KB"), (20_480, "20\u{00A0}KB"), (3 * 1024 * 1024, "3.0\u{00A0}MB"),
     ])
     func formatBytes(_ n: Int?, _ expected: String) {
         #expect(DeliverableUx.formatBytes(n) == expected)
