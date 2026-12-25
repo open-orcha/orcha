@@ -107,6 +107,8 @@ fun WorkspaceScreen(
     var verifySheetTask by remember { mutableStateOf<TaskDto?>(null) }
     var controlsSheetOpen by remember { mutableStateOf(false) }
     var metricsOpen by remember { mutableStateOf(false) }
+    // Tasks read past the snapshot cap ("Load more (N more)"): kept across polls and tabs, cleared by pull to refresh.
+    val taskPages = io.openorcha.mobile.ui.rememberTaskPages()
 
     val dotState = workspaceDotState(snapshot != null, state.loading, containerPaused)
     val running = !containerPaused && wakesEnabled
@@ -199,6 +201,8 @@ fun WorkspaceScreen(
                 ) { rememberQaScope() }
                 val refreshAll = {
                     onRefresh()
+                    // Pull to refresh drops the task pages read past the snapshot cap (back to the first 1000 rows).
+                    taskPages.reset()
                     // Pull to refresh on Home also re-loads the Quality card (it is not part of the main poll).
                     val qualityCid = state.selectedContainer?.id
                     if (state.selectedTab == WorkspaceTab.Home && quality != null && qualityCid != null) {
@@ -242,6 +246,7 @@ fun WorkspaceScreen(
                         onTaskChanged = onRefresh,
                         onPlanSheet = { approvalError = null; planSheetTask = it },
                         onVerifySheet = { approvalError = null; verifySheetTask = it },
+                        taskPages = taskPages,
                     )
                     WorkspaceTab.Requests -> RequestsTab(snapshot.requests, snapshot.agents, humanId, onOpenRequest)
                     WorkspaceTab.Agents -> AgentsTab(snapshot.agents, onOpenAgent, baseUrl = selected?.baseUrl, containerId = selected?.id)
