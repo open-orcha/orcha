@@ -40,19 +40,38 @@ class TaskPagesController(
 ) {
     private val _state = MutableStateFlow(TaskPagesState())
     val state: StateFlow<TaskPagesState> = _state
+
+    /** The last read (a "Load more" or a [reread]). Each read waits for the one before it. */
     private var job: Job? = null
+
+    /** [bind] and [reset] add one: a read that started before them changes nothing when it ends. */
+    private var generation = 0
 
     /** Another project drops the pages of the last one. */
     fun bind(containerId: String?) {
-        if (_state.value.containerId == containerId) return
-        job?.cancel()
-        _state.value = TaskPagesState(containerId = containerId)
+        if (_state.value.containerId != containerId) clear(containerId)
     }
 
     /** Pull to refresh: back to the snapshot rows only. */
-    fun reset() {
+    fun reset() = clear(_state.value.containerId)
+
+    private fun clear(containerId: String?) {
+        generation++
         job?.cancel()
-        _state.value = TaskPagesState(containerId = _state.value.containerId)
+        job = null
+        _state.value = TaskPagesState(containerId = containerId)
+    }
+
+    /** Runs [block] after the read before it. `live()` is false from the moment [bind] or [reset] ran. */
+    private fun startRead(block: suspend (live: () -> Boolean) -> Unit): Job {
+        val mine = generation
+        val before = job
+        val next = scope.launch {
+            before?.join()
+            if (generation == mine) block { generation == mine }
+        }
+        job = next
+        return next
     }
 
     /**
@@ -67,18 +86,68 @@ class TaskPagesController(
         bind(container.id)
         if (_state.value.loading) return
         _state.update { it.copy(loading = true, failed = false) }
-        job = scope.launch {
+        startRead { live ->
             var kept = _state.value.extra
             var page = read(container, TaskPaging.merge(snapshot, kept).size)
             if (page != null && kept.isNotEmpty() && !bringsNewTask(page.tasks, snapshot, kept)) {
                 kept = emptyList()
                 page = read(container, snapshot.size)
             }
+            if (!live()) return@startRead
             _state.update {
                 if (page == null) it.copy(loading = false, failed = true)
                 else it.copy(extra = TaskPaging.addPage(kept, page.tasks), loading = false)
             }
         }
+    }
+
+    /**
+     * Reads the kept pages again, after the person changed something (iPhone `TaskPages.reread`).
+     *
+     * The 30-second poll reads only the snapshot rows, so a kept row is the copy from the moment its page
+     * was read. This reads the same number of rows again, right after the snapshot rows, and replaces the
+     * kept pages. When a page fails, the read stops: the rows it already has are used, the others keep
+     * their old copy.
+     *
+     * Rows can move down (a new task in progress sorts in front), so the same number of rows can end before
+     * the last kept task. The read then goes on, page by page, until each kept task is found again, at most
+     * as many more pages as the kept range has. A kept task still not found keeps its old copy.
+     *
+     * [openTaskId] is looked for too, to the last page: finished tasks sort last, so a task that the person
+     * just accepted on its page can be near the end of the list. This costs one request per 100 rows past the
+     * snapshot, only after a write or a refresh, and only when the snapshot rows do not have the open task.
+     * With no page read before, that search adds no rows to the Tasks tab.
+     *
+     * Returns the rows the server sent now, never an old copy. After [bind] or [reset] it writes nothing and
+     * returns nothing, also when the read in flight failed. [container] must be the open project.
+     */
+    suspend fun reread(container: StoredContainer, snapshot: List<TaskDto>, openTaskId: String? = null): List<TaskDto> {
+        bind(container.id)
+        var answer = emptyList<TaskDto>()
+        startRead { live ->
+            val old = _state.value.extra
+            val known = snapshot.mapTo(HashSet()) { it.id }
+            val lost = (old.map { it.id } + listOfNotNull(openTaskId)).filterTo(HashSet()) { it !in known }
+            val keptRows = TaskPaging.merge(snapshot, old).size - snapshot.size
+            var pagesLeft = ((keptRows + TaskPaging.SERVER_PAGE - 1) / TaskPaging.SERVER_PAGE).coerceAtLeast(1)
+            var rows = emptyList<TaskDto>()
+            var offset = snapshot.size
+            var more = true
+            while (more) {
+                val inKeptRange = offset < snapshot.size + keptRows
+                if (!inKeptRange && (lost.isEmpty() || (pagesLeft-- <= 0 && openTaskId !in lost))) break
+                val page = read(container, offset)
+                if (!live()) return@startRead
+                if (page == null) break
+                rows = TaskPaging.addPage(rows, page.tasks)
+                page.tasks.forEach { lost -= it.id }
+                offset += page.tasks.size
+                more = page.tasks.isNotEmpty() && page.hasMore != false
+            }
+            answer = rows
+            if (old.isNotEmpty()) _state.update { it.copy(extra = rows + old.filter { t -> t.id in lost }) }
+        }.join()
+        return answer
     }
 
     private fun bringsNewTask(page: List<TaskDto>, snapshot: List<TaskDto>, kept: List<TaskDto>): Boolean {

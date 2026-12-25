@@ -93,7 +93,7 @@ override fun startPolling() {
     pollingJob = scope.launch {
         while (true) {
             delay(30_000)
-            refreshSelected()
+            pollSelected()
         }
     }
 }
