@@ -23,7 +23,7 @@ struct WorkflowReviewFields: View {
                                  on: sheet.decision == .reject) { sheet.choose(.reject) }
             }
             if let label = sheet.reasonLabel { WorkflowTextField(label: label, text: $sheet.reason) }
-            if let preview = sheet.preview { card(preview) }
+            if sheet.showsOutcomes, let preview = sheet.preview { card(preview) }
         }
         .task(id: sheet.reader.evidenceKey) { await sheet.reader.readEvidence() }
     }

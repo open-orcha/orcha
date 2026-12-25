@@ -114,6 +114,10 @@ final class WorkflowResultReviewModel: WorkflowActionModel {
         switch decision {
         case .accept:
             if saved == nil { return "Wait for evidence to finish saving before accepting." }
+            // Without an outcome the next step does not start: the workflow stops for its owner.
+            if canReport, task.reportedOutcome == nil {
+                return "Choose this step’s outcome before accepting. Its rule decides what happens next."
+            }
             return usesEvidence ? reason(against: "accept") : "Tick “Use current saved evidence” to accept."
         case .reject:
             return hasReason ? reason(against: "reject") : "Write what needs to change."
