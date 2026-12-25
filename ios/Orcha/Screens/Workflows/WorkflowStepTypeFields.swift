@@ -46,7 +46,7 @@ struct WorkflowWatchFields: View {
         WorkflowTextField(label: "Status command or web address", text: $type.source, lines: 1...6)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-        WorkflowFormLine("It answers with JSON like {\"state\": \"waiting\"}. A command runs on the computer that runs Orcha, from the project folder, and only a project owner can start it.", .meta, p.muted)
+        WorkflowFormLine("It answers with JSON like {\"state\": \"waiting\"}. A command runs on the computer that runs Embodent, from the project folder, and only a project owner can start it.", .meta, p.muted)
         WorkflowTextField(label: "States that finish the step", text: $type.doneStates, lines: 1...4)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
