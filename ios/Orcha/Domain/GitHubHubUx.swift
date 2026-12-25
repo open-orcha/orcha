@@ -108,8 +108,9 @@ enum GitHubIssuesPhase: Equatable {
     case idle
     case loading
     /// `available:false` (unbound / rate-limited / GitHub error) OR the endpoint
-    /// 404'd on an older server — the friendly "connect a repo" off state.
-    case unavailable(reason: String?, detail: String?)
+    /// 404'd on an older server — the friendly "connect a repo" off state. `repo` is the
+    /// connected repository, when the server names it.
+    case unavailable(reason: String?, detail: String?, repo: String? = nil)
     case loaded(repo: String?, issues: [GitHubIssueRow])
     /// The request itself failed (network / auth perimeter / non-2xx that isn't the
     /// hub's own 200-off contract).
@@ -126,7 +127,7 @@ enum GitHubPullsPhase: Equatable {
     /// Set only by a load-more fetch (page > 1) — the list keeps showing the
     /// already-loaded rows underneath while the next page is in flight.
     case loadingMore(repo: String?, pulls: [GitHubPullRow], page: Info)
-    case unavailable(reason: String?, detail: String?)
+    case unavailable(reason: String?, detail: String?, repo: String? = nil)
     case loaded(repo: String?, pulls: [GitHubPullRow], page: Info = Info())
     case failed(String)
 
@@ -164,13 +165,13 @@ enum GitHubHubUx {
     static func phase(from response: GitHubIssuesResponse) -> GitHubIssuesPhase {
         response.available
             ? .loaded(repo: response.repo, issues: response.issues)
-            : .unavailable(reason: response.reason, detail: response.detail)
+            : .unavailable(reason: response.reason, detail: response.detail, repo: response.repo)
     }
 
     static func phase(from response: GitHubPullsResponse) -> GitHubPullsPhase {
         response.available
             ? .loaded(repo: response.repo, pulls: response.pulls, page: pageInfo(from: response))
-            : .unavailable(reason: response.reason, detail: response.detail)
+            : .unavailable(reason: response.reason, detail: response.detail, repo: response.repo)
     }
 
     /// Bundle a response's pagination fields into `GitHubPullsPhase.Info`.
@@ -384,8 +385,9 @@ enum GitHubHubUx {
     }
 
     /// Title and text of the "GitHub is not available" state (Android `githubUnavailableCopy`):
-    /// no repository, no GitHub App and other failures each say what is wrong.
-    static func unavailableState(reason: String?, detail: String?) -> (title: String, message: String) {
+    /// no repository, no GitHub App and other failures each say what is wrong. The server gives the
+    /// reason "repo_not_connected" also when GitHub does not know the connected `repo`.
+    static func unavailableState(reason: String?, detail: String?, repo: String? = nil) -> (title: String, message: String) {
         if isAppMissing(reason: reason, detail: detail) {
             return ("GitHub isn't connected on this server",
                     "An admin can install the Embodent GitHub App from the portal under Settings › GitHub.")
@@ -393,7 +395,10 @@ enum GitHubHubUx {
         let message = unavailableCopy(reason: reason, detail: detail)
         switch reason {
         case "not_found": return ("Not on GitHub", message)
-        case "repo_not_connected": return ("No repository connected", message)
+        case "repo_not_connected":
+            guard let repo, !repo.isEmpty else { return ("No repository connected", message) }
+            return ("Can't reach \(repo)",
+                    "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. Check the name, then check Settings › GitHub access on the portal.")
         default: return ("GitHub isn't available", message)
         }
     }

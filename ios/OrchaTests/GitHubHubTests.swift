@@ -1097,6 +1097,26 @@ actor GatedHubFetcher: GitHubHubFetching {
         #expect(GitHubHubUx.unavailableState(reason: "rate_limited", detail: nil).message.contains("rate-limiting"))
     }
 
+    /// GitHub does not know the connected repository: the page names it (row 480).
+    @Test func aConnectedRepositoryThatGitHubDoesNotShowIsNamed() throws {
+        func state(_ reason: String, repo: String?) throws -> (title: String, message: String) {
+            let name = repo.map { #","repo":"\#($0)""# } ?? ""
+            let body = Data(#"{"available":false,"reason":"\#(reason)","detail":"404"\#(name)}"#.utf8)
+            guard case let .unavailable(reason, detail, issues) = GitHubHubUx.phase(from: try JSONDecoder().decode(GitHubIssuesResponse.self, from: body)),
+                  case let .unavailable(_, _, pulls) = GitHubHubUx.phase(from: try JSONDecoder().decode(GitHubPullsResponse.self, from: body)) else { throw CancellationError() }
+            #expect(issues == repo && pulls == repo)
+            return GitHubHubUx.unavailableState(reason: reason, detail: detail, repo: issues)
+        }
+        let lost = try state("repo_not_connected", repo: "acme/garden")
+        #expect(lost.title == "Can't reach acme/garden" && lost.message.hasPrefix("GitHub does not show this repository to Embodent."))
+        for repo in [nil, ""] {
+            let none = try state("repo_not_connected", repo: repo)
+            #expect(none.title == "No repository connected" && none.message.hasPrefix("No GitHub repository is connected"))
+        }
+        let down = try state("unreachable", repo: "acme/garden")
+        #expect(down.title == "GitHub isn't available" && down.message.hasPrefix("Couldn't reach GitHub"))
+    }
+
     @Test func emptyMineNamesWhatMineMeans() {
         #expect(GitHubHubUx.emptyState(kind: .pulls, filter: .mine).title == "No pull requests by you")
         #expect(GitHubHubUx.emptyState(kind: .issues, filter: .mine).title == "Nothing assigned to you")

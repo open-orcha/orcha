@@ -136,8 +136,8 @@ struct GitHubHubScreen: View {
         switch model.githubPullsPhase {
         case .idle, .loading:
             loadingList
-        case let .unavailable(reason, detail):
-            unavailableState(reason: reason, detail: detail)
+        case let .unavailable(reason, detail, repo):
+            unavailableState(reason: reason, detail: detail, repo: repo)
         case let .failed(message):
             failedState(message)
         // The server already applied Open|Mine + the filter row (author/involvement/
@@ -196,8 +196,8 @@ struct GitHubHubScreen: View {
         switch model.githubIssuesPhase {
         case .idle, .loading:
             loadingList
-        case let .unavailable(reason, detail):
-            unavailableState(reason: reason, detail: detail)
+        case let .unavailable(reason, detail, repo):
+            unavailableState(reason: reason, detail: detail, repo: repo)
         case let .failed(message):
             failedState(message)
         case let .loaded(_, issues):
@@ -253,8 +253,8 @@ struct GitHubHubScreen: View {
 
     // MARK: empty / error / unavailable states
 
-    private func unavailableState(reason: String?, detail: String?) -> some View {
-        let state = GitHubHubUx.unavailableState(reason: reason, detail: detail)
+    private func unavailableState(reason: String?, detail: String?, repo: String?) -> some View {
+        let state = GitHubHubUx.unavailableState(reason: reason, detail: detail, repo: repo)
         return ScrollView {
             StateLayout(title: state.title, sub: state.message) {
                 GitHubMark()
