@@ -147,25 +147,31 @@ private fun ObjectiveCrumb(node: GoalNodeDto, modifier: Modifier) {
     var open by rememberSaveable(full) { mutableStateOf(false) }
     var overflowing by remember(full) { mutableStateOf(false) }
     val expandable = hasText && (open || full != label || overflowing)
-    Text(
-        if (open) full else label,
-        style = ltype(LType.Meta), color = if (hasText) p.text2 else p.faint,
-        maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (!open) overflowing = it.hasVisualOverflow },
-        modifier = modifier
-            .then(
-                if (expandable) {
-                    Modifier
-                        .clickable(role = Role.Button, onClickLabel = if (open) "Shorten objective" else "Show full objective") { open = !open }
-                        .heightIn(min = 48.dp)
-                        .padding(vertical = 14.dp)
-                } else Modifier,
-            )
-            .semantics {
-                contentDescription = if (hasText) "Project objective: $full" else "No objective set"
-                if (expandable) stateDescription = if (open) "Expanded" else "Collapsed"
-            },
-    )
+    val color = if (hasText) p.text2 else p.faint
+    // iPhone objectiveLabel: a flag, 4 dp, then the text, both in the crumb colour; the flag is not read out.
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
+        Icon(OrchaIcons.Flag, null, tint = color, modifier = Modifier.size(12.dp))
+        Text(
+            if (open) full else label,
+            style = ltype(LType.Meta), color = color,
+            maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!open) overflowing = it.hasVisualOverflow },
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .then(
+                    if (expandable) {
+                        Modifier
+                            .clickable(role = Role.Button, onClickLabel = if (open) "Shorten objective" else "Show full objective") { open = !open }
+                            .heightIn(min = 48.dp)
+                            .padding(vertical = 14.dp)
+                    } else Modifier,
+                )
+                .semantics {
+                    contentDescription = if (hasText) "Project objective: $full" else "No objective set"
+                    if (expandable) stateDescription = if (open) "Expanded" else "Collapsed"
+                },
+        )
+    }
 }
 
 /* ---------- AI manager pre-review ---------- */
