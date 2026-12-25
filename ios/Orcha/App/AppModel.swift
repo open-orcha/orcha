@@ -185,6 +185,10 @@ final class AppModel {
     private var replyWatchTask: Task<Void, Never>?
     /// The agent whose conversation `conversation`/`turns`/`sendFlow` belong to.
     private var conversationAgentId: String?
+    /// Row 423: the last chat load failed. While no message is held the chat screen shows
+    /// this with "Try again" instead of "No conversation yet"; a chat that shows messages
+    /// keeps the usual error banner.
+    var conversationLoadError: String?
 
     // ui state
     var loading = false
@@ -1145,14 +1149,36 @@ final class AppModel {
             sendFlow.reset()
             conversation = nil
             turns = []
+            conversationLoadError = nil
         }
+        // The chat this load began with: a chat ended meanwhile is no chat started meanwhile.
+        let startedWith = conversation?.id
         do {
             let response = try await api.conversation(sel.baseUrl, agentId, limit: 80)
-            conversation = response.conversation
-            turns = response.turns
+            // Android (RunAndConversationActions.kt): an answer that comes after the person
+            // opened another agent's chat is dropped.
+            guard conversationAgentId == agentId else { return }
+            if response.conversation == nil, startedWith == nil, conversation != nil {
+                // Row 424: this load began before the first message started the chat. Its
+                // answer is older: it does not take that message away. (After "End
+                // conversation" the load begins with the chat, so the empty answer counts.)
+            } else if let held = conversation, held.id == response.conversation?.id {
+                // Two loads can cross: the older answer does not take a newer message away.
+                conversation = response.conversation
+                turns = MobileUx.appendTurns(response.turns, delta: turns).sorted { $0.seq < $1.seq }
+            } else {
+                conversation = response.conversation
+                turns = response.turns
+            }
+            conversationLoadError = nil
             sendFlow.observe(turns, humanId: humanId)
         } catch {
-            self.error = friendly(error)
+            guard conversationAgentId == agentId else { return }
+            let text = friendly(error)
+            conversationLoadError = text
+            // Row 423: with no message on screen the error is the chat's own state, not a
+            // banner under "No conversation yet".
+            if !turns.isEmpty { self.error = text }
         }
     }
 
@@ -1411,17 +1437,32 @@ final class AppModel {
             isFirstTurn: turns.isEmpty
         ) else { return false }
         error = nil
+        let begun = sendFlow
+        let open = conversationAgentId == agentId ? conversation : nil
+        // Row 425 (Android ChatSendActions.kt, PR #520): the person can open another chat, or
+        // this one again, before the server answers. The answer belongs to this send only.
+        func showsThisSend() -> Bool {
+            conversationAgentId == agentId && sendFlow.content == begun.content && sendFlow.baselineSeq == begun.baselineSeq
+        }
         do {
-            if conversation == nil {
-                conversation = try await api.startConversation(sel.baseUrl, agentId, actor: actor).conversation
+            var conv = open
+            if conv == nil {
+                conv = try await api.startConversation(sel.baseUrl, agentId, actor: actor).conversation
+                // Kept only for this agent's chat: another chat keeps its own conversation.
+                if conversationAgentId == agentId && conversation == nil { conversation = conv }
             }
-            guard let conv = conversation else { throw URLError(.badServerResponse) }
+            guard let conv else { throw URLError(.badServerResponse) }
             try await api.sendTurn(sel.baseUrl, conv.id, actor: actor, content: trimmed)
+            guard showsThisSend() else {
+                // The same chat, opened again: it was loaded without this message.
+                if conversationAgentId == agentId { await refreshConversationDelta(agentId, quiet: true) }
+                return true
+            }
             sendFlow.postSucceeded()
             startReplyWatch(agentId)
             return true
         } catch {
-            sendFlow.postFailed(friendly(error))
+            if showsThisSend() { sendFlow.postFailed(friendly(error)) }
             return false
         }
     }

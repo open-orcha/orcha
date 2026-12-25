@@ -540,11 +540,24 @@ struct RunDto: Decodable, Identifiable {
     var diff: String?
     /// What ran the agent ("claude", "codex", "gemini"); nil from an older server.
     var runtime: String?
+    /// The run's lane ("conversation" for a chat run). The runs list answer is untyped in
+    /// `/openapi.json`; the server writes it in `worker_run_read_routes.py` (Android reads it too).
+    var lane: String?
+    /// The chat this run answers, when the server knows it.
+    var conversationId: String?
 
     var id: String { runId }
 
+    /// Android `ChatRunDto.answers` (web `ofThisConv`): a run answers this chat by its id,
+    /// else by its lane or wake event.
+    func answers(_ convId: String?) -> Bool {
+        if let conversationId { return convId != nil && conversationId == convId }
+        return lane == "conversation" || wakeEvent == "conversation_turn"
+    }
+
     enum CodingKeys: String, CodingKey {
-        case status, diff, runtime
+        case status, diff, runtime, lane
+        case conversationId = "conversation_id"
         case runId = "run_id"
         case agentId = "agent_id"
         case agentAlias = "agent_alias"
