@@ -51,6 +51,7 @@ struct RunParityTests {
     @Test func aFileWithoutCountsSaysImageOrBinaryAsOnAndroid() {
         #expect(AgentChangesUx.binaryLabel("assets/leaf.png") == "Image")
         #expect(AgentChangesUx.binaryLabel("assets/Photo.JPEG") == "Image")
+        #expect(AgentChangesUx.binaryLabel("photos/garden.heif") == "Image")
         #expect(AgentChangesUx.binaryLabel("build/app.zip") == "Binary")
         #expect(AgentChangesUx.binaryLabel("Makefile") == "Binary")
     }
