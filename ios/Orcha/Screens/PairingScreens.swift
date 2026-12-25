@@ -2,10 +2,11 @@ import SwiftUI
 import VisionKit
 
 /// Scan → (type the address | sign in) → connected: the screens to add a server, for the projects list
-/// and for Settings (row 50).
+/// and for Settings (row 50). The caller owns both switches: "Enter address manually" also opens the form
+/// without the scanner.
 private struct PairingFlow: ViewModifier {
     @Binding var scanning: Bool
-    @State private var showManualEntry = false
+    @Binding var typing: Bool
     @State private var showTokenPrompt = false
 
     func body(content: Content) -> some View {
@@ -14,7 +15,7 @@ private struct PairingFlow: ViewModifier {
                 ScannerScreen(
                     onManualEntry: {
                         scanning = false
-                        showManualEntry = true
+                        typing = true
                     },
                     onTokenRequired: {
                         // Scan hit the auth perimeter: the address is captured, only
@@ -25,13 +26,15 @@ private struct PairingFlow: ViewModifier {
                     }
                 )
             }
-            .sheet(isPresented: $showManualEntry) { ManualConnectSheet() }
+            .sheet(isPresented: $typing) { ManualConnectSheet() }
             .sheet(isPresented: $showTokenPrompt) { AuthOptionsSheet() }
     }
 }
 
 extension View {
-    func pairingFlow(scanning: Binding<Bool>) -> some View { modifier(PairingFlow(scanning: scanning)) }
+    func pairingFlow(scanning: Binding<Bool>, typing: Binding<Bool>) -> some View {
+        modifier(PairingFlow(scanning: scanning, typing: typing))
+    }
 }
 
 /// Flow 03 — QR scanner (frame I1) with the camera-permission-denied state (I2).
