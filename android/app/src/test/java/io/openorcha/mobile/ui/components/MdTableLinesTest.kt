@@ -1,5 +1,7 @@
 package io.openorcha.mobile.ui.components
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -7,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -17,6 +20,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
+ * Row 461: a short word such as "Thyme" stays on one line in its cell, at normal and at 200% text.
  * Row 451: like iPhone, a Markdown table draws a line under the header and between rows (none after
  * the last row), and the header text is SemiBold.
  */
@@ -26,8 +30,11 @@ import org.robolectric.annotation.GraphicsMode
 class MdTableLinesTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun table(vararg rows: String) = rule.setContent {
-        OrchaTheme { MarkdownText((listOf("| Plant | Count |", "|---|---|") + rows).joinToString("\n")) }
+    private fun table(vararg rows: String, fontScale: Float = 1f) = rule.setContent {
+        val base = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+            OrchaTheme { MarkdownText((listOf("| Plant | Count |", "|---|---|") + rows).joinToString("\n")) }
+        }
     }
 
     private fun lines() = rule.onAllNodesWithTag(MdTableLayout.LINE_TAG, useUnmergedTree = true)
@@ -48,7 +55,7 @@ class MdTableLinesTest {
     fun eachLineSpansTheWholeTable() {
         table("| Fern | 3 |", "| Thyme | 12 |")
         val density = rule.density.density
-        // Plant (5 letters) = 55 dp, Count (5) = 55 dp at normal text size.
+        // Plant (5 letters) = 60 dp, Count (5) = 60 dp at normal text size.
         val expected = (MdTableLayout.columnWidthDp(5, 1f) * 2) * density
         lines().assertCountEquals(2)
         lines().fetchSemanticsNodes().forEach { node ->
@@ -65,10 +72,26 @@ class MdTableLinesTest {
         assertEquals(true, weightOf("Fern") != FontWeight.SemiBold)
     }
 
-    private fun weightOf(text: String): FontWeight? {
+    @Test
+    fun thymeStaysOnOneLineAtNormalText() {
+        table("| Thyme | 30 |")
+        assertEquals(1, layoutOf("Thyme").lineCount)
+        assertEquals(1, layoutOf("Plant").lineCount)
+    }
+
+    @Test
+    fun thymeStaysOnOneLineAtDoubleText() {
+        table("| Thyme | 30 |", fontScale = 2f)
+        assertEquals(1, layoutOf("Thyme").lineCount)
+        assertEquals(1, layoutOf("Plant").lineCount)
+    }
+
+    private fun weightOf(text: String): FontWeight? = layoutOf(text).layoutInput.style.fontWeight
+
+    private fun layoutOf(text: String): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-        return results.single().layoutInput.style.fontWeight
+        return results.single()
     }
 }
