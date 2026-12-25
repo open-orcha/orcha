@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -473,11 +474,19 @@ override fun refreshSelected() {
         _uiState.update { st -> if (isStillSelected(st)) st.copy(loading = true, error = null) else st }
         runCatching {
             fetchContainerSnapshot(selected.baseUrl, selected.id)
-        }.onSuccess { snapshot ->
+        }.onSuccess { fresh ->
+            if (!isStillSelected()) return@onSuccess
+            // A refresh that brings the same project keeps the old object, so no screen redraws
+            // every 30 s. Comparing a big project takes time, so it runs off the main thread.
+            val previous = _uiState.value.snapshot
+            val snapshot = if (previous == null) fresh
+                else withContext(backgroundDispatcher) { if (fresh == previous) previous else fresh }
             if (!isStillSelected()) return@onSuccess
             val current = _uiState.value.selectedContainer ?: return@onSuccess
             val upgraded = PairedPerson.withPerson(current, snapshot, _uiState.value.containers)
-            val updatedContainers = if (upgraded != current) persistContainer(upgraded) else null
+            val updatedContainers = if (upgraded != current) {
+                withContext(backgroundDispatcher) { persistContainer(upgraded) }
+            } else null
             _uiState.update { state ->
                 if (!isStillSelected(state)) return@update state
                 state.copy(
