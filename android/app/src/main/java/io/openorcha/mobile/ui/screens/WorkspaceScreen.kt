@@ -112,6 +112,8 @@ fun WorkspaceScreen(
     // Tasks read past the snapshot cap ("Load more (N more)"): kept across polls and tabs, cleared by pull to refresh.
     val ownPages = io.openorcha.mobile.ui.rememberTaskPages()
     val pages = taskPages ?: ownPages
+    // Every project open lands here (Home first), so a switch drops the last project's pages even before its Tasks tab shows.
+    androidx.compose.runtime.LaunchedEffect(pages, state.selectedContainer?.id) { pages.bind(state.selectedContainer?.id) }
 
     val dotState = workspaceDotState(snapshot != null, state.loading, containerPaused)
     val running = !containerPaused && wakesEnabled
