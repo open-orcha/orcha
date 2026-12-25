@@ -231,15 +231,13 @@ struct RequestRowCard: View {
     let humanId: String?
     var agents: [AgentDto] = []
 
-    private var requesterAlias: String? { MobileUx.aliasFor(request.requesterId, in: agents) }
-    private var targetAlias: String? { MobileUx.aliasFor(request.targetId, in: agents) }
+    private var requesterAlias: String? { MobileUx.requesterName(request, in: agents) }
+    private var targetAlias: String? { MobileUx.targetName(request, in: agents) }
     private var escalated: Bool {
         request.status == "open" && MobileUx.isToHuman(request, agents: agents)
     }
     private var fromIsYou: Bool { request.requesterId == humanId }
     private var toIsYou: Bool { request.targetId == humanId || request.targetId == nil }
-    private var fromLabel: String { fromIsYou ? "You" : (requesterAlias ?? "agent") }
-    private var toLabel: String { toIsYou ? "you" : (targetAlias ?? "agent") }
     private var title: String {
         // Human text only: a legacy combined code-thread payload loses its agent-only blocks.
         // A code question shows its stored title.
@@ -254,9 +252,10 @@ struct RequestRowCard: View {
     @ViewBuilder
     private var rowBody: some View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
+        let ends = MobileUx.requestEnds(request, agents: agents, humanId: humanId)
         HStack(alignment: .center, spacing: LSpace.m) {
             RequestAvatarPair(
-                from: requesterAlias ?? fromLabel, fromHuman: fromIsYou || MobileUx.isPerson(request.requesterId, in: agents),
+                from: requesterAlias ?? (fromIsYou ? "You" : "agent"), fromHuman: fromIsYou || MobileUx.isPerson(request.requesterId, in: agents),
                 to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: toIsYou || MobileUx.isPerson(request.targetId, in: agents)
             )
             VStack(alignment: .leading, spacing: 3) {
@@ -265,7 +264,7 @@ struct RequestRowCard: View {
                     .foregroundStyle(p.text)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text("\(fromLabel) → \(toLabel)")
+                    Text("\(ends.from) → \(ends.to)")
                         .ltype(.meta)
                         .foregroundStyle(p.muted)
                         .lineLimit(1)
@@ -292,7 +291,7 @@ struct RequestRowCard: View {
         .contentShape(Rectangle())
         .opacity(expiry == .expired ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title). \(fromLabel) to \(toLabel), \(request.type == "task" ? "task request" : "question")")
+        .accessibilityLabel("\(title). \(ends.from) to \(ends.to), \(request.type == "task" ? "task request" : "question")")
         .accessibilityValue([escalated ? "to a human" : MobileUx.statusCopy(request.status), MobileUx.agoLabel(request.createdAt)].compactMap { $0 }.joined(separator: ", "))
     }
 

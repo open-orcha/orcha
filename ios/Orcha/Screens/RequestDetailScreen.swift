@@ -61,7 +61,7 @@ struct RequestDetailScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             // The server sends the answering side a "closed" notice (row 216).
-            Text("\(MobileUx.aliasFor(request?.targetId, in: model.snapshot?.agents ?? []) ?? "The other party") gets a notice that it was closed.")
+            Text("\(request.flatMap { MobileUx.targetName($0, in: model.snapshot?.agents ?? []) } ?? "The other party") gets a notice that it was closed.")
         }
     }
 
@@ -74,7 +74,7 @@ struct RequestDetailScreen: View {
         let tasks = model.snapshot?.tasks ?? []
         let agents = model.snapshot?.agents ?? []
 
-        RequestFlowHeader(request: req, isRequester: isRequester, isTarget: isTarget, agents: agents)
+        RequestFlowHeader(request: req, isRequester: isRequester, isTarget: isTarget, humanId: model.humanId, agents: agents)
 
         // The question itself — the clean title + any further lines as body.
         let human = InboxRequestText.humanize(payload: req.payload, detail: extras?.detail)
@@ -130,7 +130,7 @@ struct RequestDetailScreen: View {
             // Redraws every 30 seconds for "answered · 1m ago" (see ClockTicking).
             ClockTicking {
                 AnswerCard(
-                    responder: isTarget && req.targetId != nil ? "You" : (MobileUx.aliasFor(req.targetId, in: agents) ?? "Agent"),
+                    responder: isTarget && req.targetId != nil ? "You" : (MobileUx.targetName(req, in: agents) ?? "Agent"),
                     responderIsHuman: isTarget || MobileUx.isPerson(req.targetId, in: agents),
                     answeredAgo: MobileUx.agoLabel(req.respondedAt),
                     text: response,
@@ -482,16 +482,16 @@ struct RequestDetailScreen: View {
         guard let req = request else { return "Wake whoever owes the next action." }
         let agents = model.snapshot?.agents ?? []
         if req.status == "answered" {
-            let who = MobileUx.aliasFor(req.requesterId, in: agents) ?? "the requester"
+            let who = MobileUx.requesterName(req, in: agents) ?? "the requester"
             return "Wakes \(who) — they must act on the answer or close it."
         }
-        let who = MobileUx.aliasFor(req.targetId, in: agents) ?? "the target"
+        let who = MobileUx.targetName(req, in: agents) ?? "the target"
         return "Wakes \(who) — they still owe an answer."
     }
 
     /// Forced-close reason helper names the owner it's routed to.
     private var closeReasonSubcopy: String {
-        let who = MobileUx.aliasFor(request?.requesterId, in: model.snapshot?.agents ?? []) ?? "the owner"
+        let who = request.flatMap { MobileUx.requesterName($0, in: model.snapshot?.agents ?? []) } ?? "the owner"
         return "Closing \(who)'s request needs a reason — it's sent to them so they know why."
     }
 }
@@ -522,10 +522,11 @@ private struct RequestFlowHeader: View {
     let request: RequestDto
     let isRequester: Bool
     let isTarget: Bool
+    let humanId: String?
     var agents: [AgentDto] = []
 
-    private var requesterAlias: String? { MobileUx.aliasFor(request.requesterId, in: agents) }
-    private var targetAlias: String? { MobileUx.aliasFor(request.targetId, in: agents) }
+    private var requesterAlias: String? { MobileUx.requesterName(request, in: agents) }
+    private var targetAlias: String? { MobileUx.targetName(request, in: agents) }
     private var escalated: Bool { request.status == "open" && MobileUx.isToHuman(request, agents: agents) }
 
     // Redraws every 30 seconds for the time words (see ClockTicking).
@@ -542,7 +543,7 @@ private struct RequestFlowHeader: View {
                 to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: isTarget || MobileUx.isPerson(request.targetId, in: agents),
                 size: 24
             )
-            Text("\(isRequester ? "You" : (requesterAlias ?? "agent")) → \(isTarget ? "you" : (targetAlias ?? "agent"))")
+            Text(MobileUx.requestDirection(request, agents: agents, humanId: humanId))
                 .ltype(.meta)
                 .foregroundStyle(p.text2)
                 .lineLimit(1)

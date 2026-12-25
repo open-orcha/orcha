@@ -86,11 +86,37 @@ enum MobileUx {
     enum RequestSortKey: String { case time, priority }
 
     /// Resolve an agent id → alias from the snapshot roster (web `aliasFor`, `app.js:237`).
-    /// The snapshot never ships `requester_alias`/`target_alias`, so every "?" avatar is
-    /// resolved here client-side instead.
+    /// A retired agent is not in the roster: for a request use `requesterName` / `targetName`,
+    /// which fall back to the name the server sends with the request.
     static func aliasFor(_ id: String?, in agents: [AgentDto]) -> String? {
         guard let id else { return nil }
         return agents.first { $0.id == id }?.alias
+    }
+
+    /// Who sent the request: the roster name, else the name the server sent with it.
+    static func requesterName(_ request: RequestDto, in agents: [AgentDto]) -> String? {
+        aliasFor(request.requesterId, in: agents) ?? request.requesterAlias
+    }
+
+    /// Who the request is for: the roster name, else the name the server sent with it.
+    static func targetName(_ request: RequestDto, in agents: [AgentDto]) -> String? {
+        aliasFor(request.targetId, in: agents) ?? request.targetAlias
+    }
+
+    /// "From → to", with the paired person as "You" / "you" (Android `RequestsView.directionLabel`).
+    /// The Requests tab, Search and the request page all show this one label.
+    static func requestDirection(_ request: RequestDto, agents: [AgentDto], humanId: String?) -> String {
+        let ends = requestEnds(request, agents: agents, humanId: humanId)
+        return "\(ends.from) → \(ends.to)"
+    }
+
+    /// The two names of `requestDirection`.
+    static func requestEnds(_ request: RequestDto, agents: [AgentDto], humanId: String?) -> (from: String, to: String) {
+        let fromYou = humanId != nil && request.requesterId == humanId
+        let toYou = request.targetId == nil || request.targetId == humanId
+        let from = fromYou ? "You" : (requesterName(request, in: agents) ?? "agent")
+        let to = toYou ? "you" : (targetName(request, in: agents) ?? "agent")
+        return (from, to)
     }
 
     /// The id belongs to a person of the project, not to an agent (Android `RequestsView.kindFor`).

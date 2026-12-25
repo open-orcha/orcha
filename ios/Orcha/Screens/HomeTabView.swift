@@ -431,7 +431,7 @@ private struct NeedsYouRequestRow: View {
     let request: RequestDto
     let agents: [AgentDto]
 
-    private var from: String { MobileUx.aliasFor(request.requesterId, in: agents) ?? request.requesterAlias ?? "agent" }
+    private var from: String { MobileUx.requesterName(request, in: agents) ?? "agent" }
 
     // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
