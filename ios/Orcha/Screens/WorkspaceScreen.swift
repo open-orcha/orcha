@@ -103,7 +103,7 @@ struct WorkspaceScreen: View {
             }
 
             Tab("Requests", systemImage: "tray", value: WorkspaceTab.requests) {
-                workspaceTab { RequestsTabView(groups: requestGroups) }
+                workspaceTab(path: $model.requestsPath) { RequestsTabView(groups: requestGroups) }
             }
             .badge(requestGroups.badgeCount)
 
@@ -129,7 +129,7 @@ struct WorkspaceScreen: View {
                 .tabItem { Label("Workflows", systemImage: WorkflowUx.symbol) }
                 .tag(WorkspaceTab.workflows)
 
-            workspaceTab { RequestsTabView(groups: requestGroups) }
+            workspaceTab(path: $model.requestsPath) { RequestsTabView(groups: requestGroups) }
                 .tabItem { Label("Requests", systemImage: "tray") }
                 .badge(requestGroups.badgeCount)
                 .tag(WorkspaceTab.requests)
@@ -149,8 +149,8 @@ struct WorkspaceScreen: View {
         path: Binding<[WorkspaceRoute]>? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        // Home and Workflows get a bound path, so a notification tap or a link can push the
-        // exact screen; other tabs keep local state.
+        // Home, Workflows and Requests get a bound path, so a notification tap, a link or a
+        // button can push the exact screen or show the list; other tabs keep local state.
         if let path {
             NavigationStack(path: path) { tabRoot(content) }
         } else {

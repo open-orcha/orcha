@@ -36,8 +36,8 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// For a sheet that can show a task page: it closes when something in it opens the Workflows tab,
-    /// which is under the sheet.
+    /// For a sheet that can show a task or an agent page: it closes when something in it opens
+    /// the Workflows tab or the Requests list, which are under the sheet.
     func closesForWorkflows() -> some View { modifier(ClosesForWorkflows()) }
 }
 
@@ -46,7 +46,9 @@ private struct ClosesForWorkflows: ViewModifier {
     @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
-        content.onChange(of: model.workflowVisits) { dismiss() }
+        content
+            .onChange(of: model.workflowVisits) { dismiss() }
+            .onChange(of: model.requestsVisits) { dismiss() }
     }
 }
 
@@ -63,6 +65,14 @@ extension AppModel {
         }
         place.visit = workflowVisits
         workflowsPath = [.workflow(place)]
+    }
+
+    /// Shows the Requests tab with its list, as Android does from an agent page's request
+    /// counts: the pages open on that tab close, and so does a sheet over the tabs.
+    func openRequestsList() {
+        requestsPath = []
+        selectedTab = .requests
+        requestsVisits += 1
     }
 
     /// Closes the page of a workflow that left the list, and what the person opened from it.

@@ -81,6 +81,11 @@ final class AppModel {
     var workflowsPath: [WorkspaceRoute] = []
     /// Goes up each time a link or a button opens the Workflows tab.
     var workflowVisits = 0
+    /// The pages on the Requests tab (a request, then what it links to), bound so a request
+    /// count on an agent page can show the list itself.
+    var requestsPath: [WorkspaceRoute] = []
+    /// Goes up each time a button opens the Requests list.
+    var requestsVisits = 0
     /// "Catch me up": the digest from the human's LAST look + how long ago,
     /// captured once per workspace session when the gap is meaningful. The
     /// Home card narrates the delta against the live snapshot, on-device.
@@ -409,6 +414,7 @@ final class AppModel {
             snapshot = snap
             selectedTab = .home
             workflowsPath = []
+            requestsPath = []
             connectDraft = nil
             resetIdentity()
             Task { await refreshIdentity() }
@@ -587,6 +593,7 @@ final class AppModel {
         selectedContainer = stored
         selectedTab = .home
         workflowsPath = []
+        requestsPath = []
         error = nil
         catchUp = nil
         resetIdentity()
