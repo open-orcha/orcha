@@ -48,7 +48,7 @@ struct WorkflowMenuFields: View {
             reason
         case .finish:
             WorkflowFinishFields(sheet: sheet)
-        case .reviewRound:
+        case .reviewRound, .addTasks, .importTasks, .move, .settings, .transferOwner:
             EmptyView()
         }
     }
@@ -96,8 +96,17 @@ struct WorkflowTaskFields: View {
                     .padding(.horizontal, LSpace.m)
             }
             if let wait = WorkflowUx.releaseWait(sheet.task) { WorkflowFormLine(wait, .meta, p.muted) }
-        case .hold, .stop, .reissueStop:
+        case .hold, .stop, .reissueStop, .withdraw, .withdrawEvidence:
             reason
+        case .dependencies:
+            WorkflowPrerequisitePicker(sheet: sheet)
+        case .submitOutsideResult:
+            WorkflowFormLine("Done when: \(sheet.task.definitionOfDone)", .meta, p.text2)
+            WorkflowTextField(label: "Result", text: $sheet.result, lines: 3...12)
+            WorkflowTextField(label: "Evidence", text: $sheet.evidence)
+            WorkflowTextField(label: "Produced by (optional)", text: $sheet.producedBy, lines: 1...4)
+        case .addEvidence:
+            WorkflowTextField(label: "Evidence", text: $sheet.evidence, lines: 3...12)
         }
     }
 

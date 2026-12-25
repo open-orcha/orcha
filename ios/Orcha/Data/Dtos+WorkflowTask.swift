@@ -181,15 +181,124 @@ struct WorkflowRoundContextDto: Decodable, Equatable, Sendable {
 /// `GET /api/containers/{cid}/workflow-task-search`: `selected` repeats the asked tasks, each one
 /// with the workflow it belongs to.
 struct WorkflowTaskSearchDto: Decodable, Equatable, Sendable {
-    struct Choice: Decodable, Equatable, Sendable {
+    struct Choice: Decodable, Equatable, Identifiable, Sendable {
         var id = ""
+        var title = ""
+        var status = ""
+        var isRoot = false
         var workflowId: String?
 
         enum CodingKeys: String, CodingKey {
-            case id
+            case id, title, status
+            case isRoot = "is_root"
             case workflowId = "workflow_id"
+        }
+
+        init(id: String, title: String, status: String = "", isRoot: Bool = false, workflowId: String? = nil) {
+            self.id = id
+            self.title = title
+            self.status = status
+            self.isRoot = isRoot
+            self.workflowId = workflowId
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.value(.id, or: "")
+            title = try c.value(.title, or: "")
+            status = try c.value(.status, or: "")
+            isRoot = try c.value(.isRoot, or: false)
+            workflowId = try c.decodeIfPresent(String.self, forKey: .workflowId)
         }
     }
 
+    /// The tasks that match the search, and the ones that the app asked for by id.
+    var results: [Choice] = []
     var selected: [Choice] = []
+
+    enum CodingKeys: String, CodingKey { case results, selected }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        results = try c.value(.results, or: [])
+        selected = try c.value(.selected, or: [])
+    }
+}
+
+/// `POST …/import-preview` and `POST …/workflows/preview`: what a save would do.
+struct WorkflowPreviewDto: Decodable, Equatable, Sendable {
+    /// The save names this digest, so it saves only what the person saw.
+    var previewDigest = ""
+    var selectedTaskIds: [String] = []
+    /// The rest of the connected group.
+    var requiredTaskIds: [String] = []
+    var blockers: [WorkflowBlockerDto] = []
+    var taskImpacts: [ImportTask] = []
+
+    /// What adding one existing task does.
+    struct ImportTask: Decodable, Equatable, Identifiable, Sendable {
+        var id = ""
+        var title = ""
+        var eligible = false
+        /// A finished task: a person must accept its saved result.
+        var requiresAcceptance = false
+        var resultDigest: String?
+        var resultText: String?
+        var resultByAgentId: String?
+        var completedAt: String?
+        var description: String?
+        var definitionOfDone = ""
+        var preparationState = "draft"
+        var startHold = false
+        var releasable = false
+        var humanHoldReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, title, eligible, description, releasable
+            case requiresAcceptance = "requires_acceptance"
+            case resultDigest = "result_digest"
+            case resultText = "result_text"
+            case resultByAgentId = "result_by_agent_id"
+            case completedAt = "completed_at"
+            case definitionOfDone = "definition_of_done"
+            case preparationState = "preparation_state"
+            case startHold = "start_hold"
+            case humanHoldReason = "human_hold_reason"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.value(.id, or: "")
+            title = try c.value(.title, or: "")
+            eligible = try c.value(.eligible, or: false)
+            requiresAcceptance = try c.value(.requiresAcceptance, or: false)
+            resultDigest = try c.decodeIfPresent(String.self, forKey: .resultDigest)
+            resultText = try c.decodeIfPresent(String.self, forKey: .resultText)
+            resultByAgentId = try c.decodeIfPresent(String.self, forKey: .resultByAgentId)
+            completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
+            description = try c.decodeIfPresent(String.self, forKey: .description)
+            definitionOfDone = try c.value(.definitionOfDone, or: "")
+            preparationState = try c.value(.preparationState, or: "draft")
+            startHold = try c.value(.startHold, or: false)
+            releasable = try c.value(.releasable, or: false)
+            humanHoldReason = try c.decodeIfPresent(String.self, forKey: .humanHoldReason)
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case blockers
+        case previewDigest = "preview_digest"
+        case selectedTaskIds = "selected_task_ids"
+        case requiredTaskIds = "required_task_ids"
+        case taskImpacts = "task_impacts"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        previewDigest = try c.value(.previewDigest, or: "")
+        selectedTaskIds = try c.value(.selectedTaskIds, or: [])
+        requiredTaskIds = try c.value(.requiredTaskIds, or: [])
+        blockers = try c.value(.blockers, or: [])
+        taskImpacts = try c.value(.taskImpacts, or: [])
+    }
 }

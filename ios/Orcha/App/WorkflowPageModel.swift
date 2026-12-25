@@ -30,6 +30,8 @@ final class WorkflowPageModel {
     var taskAction: WorkflowActionModel?
     /// The finished work that a tap on Verify asked for, until the page has the task.
     @ObservationIgnored private var reviewed: String?
+    /// A task of no workflow that "Workflow membership" asked to add, until the page has its workflow.
+    @ObservationIgnored private var adding: String?
     /// Its sheet is over the page when the workflow that is on the page has the task.
     var showsTask: Bool { detail?.tasks.contains { $0.id == openTask } == true }
 
@@ -52,9 +54,11 @@ final class WorkflowPageModel {
         detail = flows.known.first { $0.id == place.id }
         openTask = place.reviews ? nil : place.task
         reviewed = place.reviews ? place.task : nil
+        adding = place.adds
         part = place.part ?? .tasks
         flows.watch(self)
         openReview()
+        openImport()
     }
 
     /// The sheet over the page: the list of actions, then the action that the person takes from it.
@@ -66,12 +70,23 @@ final class WorkflowPageModel {
     var sheet: Sheet?
 
     var saves: WorkflowSaves { flows.saves }
+    /// The loaded workflows that take tasks.
+    var openWorkflows: [WorkflowDto] { flows.openWorkflows }
     var hasHuman: Bool { project?.humanAgentId != nil }
     /// Nothing can change while a save is open or the data is old.
     var frozen: Bool { stale || saves.busy }
 
     func choose(_ action: WorkflowUx.MenuAction) {
-        sheet = .action(action == .reviewRound ? WorkflowReviewRoundModel(page: self) : WorkflowMenuActionModel(action, page: self))
+        let model: WorkflowActionModel = switch action {
+        case .reviewRound: WorkflowReviewRoundModel(page: self)
+        case .settings: WorkflowSettingsModel(page: self)
+        case .transferOwner: WorkflowTransferModel(page: self)
+        case .move: WorkflowMoveModel(page: self)
+        case .addTasks: WorkflowAddTasksModel(page: self)
+        case .importTasks: WorkflowImportModel(page: self)
+        case .start, .pause, .resume, .hide, .restore, .cancel, .finish: WorkflowMenuActionModel(action, page: self)
+        }
+        sheet = .action(model)
     }
 
     /// Accepts an objective, or the goal when `objective` is nil. It opens from the Finish checklist.
@@ -100,6 +115,12 @@ final class WorkflowPageModel {
         guard let task = reviewed, detail?.tasks.contains(where: { $0.id == task }) == true else { return }
         reviewed = nil
         review(task)
+    }
+
+    private func openImport() {
+        guard let task = adding, detail != nil else { return }
+        adding = nil
+        sheet = .action(WorkflowImportModel(page: self, picked: [task]))
     }
 
     /// Closes this sheet. Another one that opened in the meantime stays.
@@ -194,6 +215,15 @@ final class WorkflowPageModel {
         try await answer { try await self.api.workflowRoundContext($0.baseUrl, task, actor: $0.humanAgentId) }.group
     }
 
+    func searchTasks(_ text: String, selected: [String]) async throws -> WorkflowTaskSearchDto {
+        try await answer { try await self.api.workflowTaskSearch($0.baseUrl, $0.id, text, selected: selected, actor: $0.humanAgentId) }
+    }
+
+    /// What adding these tasks would do.
+    func previewImport(_ tasks: [String]) async throws -> WorkflowPreviewDto {
+        try await answer { try await self.api.workflowImportPreview($0.baseUrl, self.id, tasks, actor: $0.humanAgentId) }
+    }
+
     /// Where an outcome of a task would lead.
     func previewOutcome(_ outcome: String, of task: WorkflowTaskDto) async throws -> WorkflowRoutingPreviewDto {
         try await answer {
@@ -258,6 +288,7 @@ final class WorkflowPageModel {
         if taskAction?.isOver(in: fresh) == true { taskAction = nil }
         openReview()
         reviewed = nil
+        openImport()
     }
 
     private func readActivity(from next: (at: String, id: String?)?) async {

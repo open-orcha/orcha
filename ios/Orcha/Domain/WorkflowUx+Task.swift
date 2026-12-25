@@ -105,6 +105,8 @@ struct WorkflowPlace: Hashable, Sendable {
     var task: String?
     /// The task opens in the review of its finished work, not in its sheet.
     var reviews = false
+    /// A task of no workflow: "Add existing tasks" opens with it.
+    var adds: String?
     /// Another number for each time a link or a button opens the place, so the page opens again.
     var visit = 0
 }

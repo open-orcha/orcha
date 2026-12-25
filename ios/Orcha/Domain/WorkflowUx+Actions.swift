@@ -3,11 +3,15 @@ import Foundation
 // What a person can do with a workflow, and the reason when an action is off (Android:
 // `WorkflowLogic.kt` and the descriptions of `WorkflowMenuSheet.kt`), word for word.
 extension WorkflowUx {
-    /// The actions of the workflow page that the iPhone has, in Android's order. The others
-    /// (tasks and settings) come with their own screens.
+    /// The actions of the workflow page, in Android's order.
     enum MenuAction: String, CaseIterable, Sendable {
         case start, pause, resume
+        case addTasks = "add_tasks"
+        case importTasks = "import"
+        case move
         case reviewRound = "review_round"
+        case settings
+        case transferOwner = "transfer_owner"
         case hide, restore, cancel, finish
 
         var label: String {
@@ -20,13 +24,18 @@ extension WorkflowUx {
             case .cancel: "Cancel workflow"
             case .reviewRound: "Record review outcome"
             case .finish: "Finish checklist"
+            case .addTasks: "Add new tasks"
+            case .importTasks: "Add existing tasks"
+            case .move: "Move or remove tasks"
+            case .settings: "Workflow settings"
+            case .transferOwner: "Transfer ownership"
             }
         }
 
         /// The row in the list of actions.
         var listLabel: String {
             switch self {
-            case .hide, .restore, .cancel, .reviewRound: label + "…"
+            case .hide, .restore, .cancel, .reviewRound, .addTasks, .importTasks, .move, .settings, .transferOwner: label + "…"
             case .start, .pause, .resume, .finish: label
             }
         }
@@ -44,6 +53,12 @@ extension WorkflowUx {
             case .cancel: "Cancelling stops new starts and asks running workers to stop. Accepted results are kept. This cannot be undone."
             case .reviewRound: "The review outcome records findings. Acceptance of the delivered report is a separate action. Corrections and follow-up reviews use fresh tasks."
             case .finish: "Finishing closes the workflow once every required task and the goal are accepted."
+            case .settings: "Changes apply to future starts. Running work is not changed."
+            case .transferOwner: "The new owner makes the owner decisions from now on. You keep read access."
+            case .move: "Moved tasks leave this workflow. Tasks moved nowhere become standalone tasks; their history stays."
+            case .importTasks: "Existing tasks join this workflow with their history. Completed results need acceptance before they count."
+            // The sheet says more: what a new task does depends on the workflow (`WorkflowAddTasksModel`).
+            case .addTasks: "New tasks start with autonomy OFF. They are saved as drafts, with start holds."
             }
         }
     }
@@ -56,13 +71,18 @@ extension WorkflowUx {
     /// The list of actions, in groups: all but the one that is the big button.
     static func listedActions(_ w: WorkflowDto, hasHuman: Bool) -> [[MenuAction]] {
         let main = mainAction(w, hasHuman: hasHuman)
-        return [[MenuAction.start, .pause, .resume], [.reviewRound], [w.hidden ? .restore : .hide, .cancel]].map { $0.filter { $0 != main } }.filter { !$0.isEmpty }
+        return [[MenuAction.start, .pause, .resume], [.addTasks, .importTasks, .move, .reviewRound], [.settings, .transferOwner], [w.hidden ? .restore : .hide, .cancel]].map { $0.filter { $0 != main } }.filter { !$0.isEmpty }
     }
 
     /// Why the action is off, or nil when this person can do it now.
     static func menuReason(_ w: WorkflowDto, _ action: MenuAction, hasHuman: Bool) -> String? {
         // Everybody can read the checklist: the check says what is missing.
         if action == .finish { return nil }
+        // The sheet has the settings and the objectives: one of the two rights opens it.
+        if action == .settings {
+            let reasons = ["patch", "transfer_owner"].map { actionReason(w, $0, hasHuman: hasHuman) }
+            return reasons.contains(nil) ? nil : reasons[0]
+        }
         if action == .hide || action == .restore, !w.availableActions.contains(where: { $0.action == action.rawValue }) {
             return "Hiding workflows is not available on this server."
         }

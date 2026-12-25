@@ -59,6 +59,8 @@ final class WorkflowsModel {
 
     /// Home has the workflows of every status: the chip is only for the list.
     var known: [WorkflowDto] { loaded + rest(of: others) }
+    /// The loaded workflows that can take a task (Android: active and paused, not hidden).
+    var openWorkflows: [WorkflowDto] { known.filter { !$0.hidden && ["active", "paused"].contains($0.status) } }
 
     private func rest(of rows: [WorkflowDto]) -> [WorkflowDto] {
         let listed = Set(loaded.map(\.id))

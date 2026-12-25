@@ -31,6 +31,18 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     private var ticked: Set<String>
     private(set) var impact: WorkflowImpactDto?
     private var checkedHolds: Set<String>?
+    /// Edit prerequisites: the ticked tasks, and what they were at the last check.
+    private(set) var prerequisites: [String]
+    private var checkedPrerequisites: [String]?
+    /// Submit outside result and Replace missing evidence. The two texts of a result go out as one.
+    var result = "" { didSet { if result.unicodeScalars.count > 1900 { result = String(result.unicodeScalars.prefix(1900)) } } }
+    var evidence = "" {
+        didSet {
+            let most = action == .addEvidence ? 4000 : 1900
+            if evidence.unicodeScalars.count > most { evidence = String(evidence.unicodeScalars.prefix(most)) }
+        }
+    }
+    var producedBy = "" { didSet { if producedBy.unicodeScalars.count > 200 { producedBy = String(producedBy.unicodeScalars.prefix(200)) } } }
     /// Release lost worker: the person knows that the worker can still run.
     var riskAccepted = false
     /// The task that the last check was for: the change names its work revision.
@@ -40,6 +52,7 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
         self.action = action
         opened = task
         ticked = Set(WorkflowUx.releasableHolds(task))
+        prerequisites = task.dependsOn
         super.init(page: page)
     }
 
@@ -49,9 +62,9 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
 
     override var reasonLabel: String? {
         switch action {
-        case .prepare: nil
+        case .prepare, .dependencies, .submitOutsideResult, .addEvidence: nil
         case .release: "Reason (optional)"
-        case .retry, .hold, .stop, .reissueStop, .releaseLostWorker: "Reason"
+        case .retry, .hold, .stop, .reissueStop, .releaseLostWorker, .withdraw, .withdrawEvidence: "Reason"
         }
     }
 
@@ -64,7 +77,13 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     private var complete: Bool {
         switch action {
         case .prepare: !doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && assignee != nil
-        case .retry, .hold, .stop, .reissueStop: hasReason
+        case .retry, .hold, .stop, .reissueStop, .withdraw: hasReason
+        case .withdrawEvidence: hasReason && task.outsideResultId != nil
+        // Another tick after the check needs a new check.
+        case .dependencies: prerequisites == checkedPrerequisites && prerequisites != task.dependsOn
+        case .submitOutsideResult:
+            !WorkflowUx.isBlank(result) && !WorkflowUx.isBlank(evidence) && result.unicodeScalars.count + evidence.unicodeScalars.count <= 3950
+        case .addEvidence: !WorkflowUx.isBlank(evidence) && task.evidenceState == "missing"
         case .releaseLostWorker: hasReason && riskAccepted && task.displayState.releaseAvailable
         case .release:
             // Another tick after the check needs a new check, and so does a refused release.
@@ -77,10 +96,21 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
     var releasable: [String] { WorkflowUx.releasableHolds(task) }
     func toggle(_ hold: String) { ticked.formSymmetricDifference([hold]) }
 
+    func isPrerequisite(_ other: WorkflowTaskDto) -> Bool { prerequisites.contains(other.id) }
+    func prerequisiteReason(_ other: WorkflowTaskDto) -> String? {
+        isPrerequisite(other) ? nil : WorkflowUx.prerequisiteReason(task, other, all: page.detail?.tasks ?? [], chosen: prerequisites)
+    }
+    func togglePrerequisite(_ other: WorkflowTaskDto) {
+        checkedPrerequisites = nil
+        if let at = prerequisites.firstIndex(of: other.id) { prerequisites.remove(at: at) } else { prerequisites.append(other.id) }
+    }
+
     override func ask() async throws -> (problem: String?, revision: Int) {
         guard action == .release else {
+            let asked = prerequisites
             let fresh = try await page.readForCheck()
             checkedTask = task
+            if serverReason == nil { checkedPrerequisites = asked }
             return (serverReason, fresh.revision)
         }
         let asked = holds
@@ -107,6 +137,16 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
                          doneWhen: text == checkedTask.definitionOfDone ? nil : text, assignee: other)
         case .retry:
             return .task(id, action, work: work, revision: revision, key: key, reason: reason, assignee: other)
+        case .dependencies:
+            return .prerequisites(id, prerequisites, work: work, revision: revision, key: key)
+        case .submitOutsideResult:
+            return .outsideResult(id, result: result, evidence: evidence, producedBy: producedBy, work: work, revision: revision, key: key)
+        case .withdrawEvidence:
+            return checkedTask.outsideResultId.map { .withdrawOutsideResult(id, $0, work: work, revision: revision, key: key, reason: reason) }
+        case .addEvidence:
+            return .evidence(page.id, task: id, evidence, work: work, revision: revision, key: key)
+        case .withdraw:
+            return .withdraw(id, work: work, revision: revision, key: key, reason: reason)
         case .hold, .stop, .reissueStop, .releaseLostWorker:
             return .task(id, action, work: work, revision: revision, key: key, reason: reason)
         }

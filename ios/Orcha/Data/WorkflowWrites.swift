@@ -8,6 +8,7 @@ struct WorkflowWrite: Equatable, Sendable {
     /// The route's `x-workflow-operation` in `/openapi.json`.
     let operation: String
     let key: String
+    var method = "POST"
     let body: Data
 
     /// One key for each open action sheet.
@@ -97,6 +98,9 @@ struct WorkflowWrite: Equatable, Sendable {
         let title: String
         let definition_of_done: String
         let assignee_id: String?
+        var description: String?
+        var priority: Int?
+        var depends_on: [String]?
     }
 
     /// Records what a review found. With `pair` it also adds a correction and the review of it.
@@ -192,8 +196,9 @@ struct WorkflowWrite: Equatable, Sendable {
         }
     }
 
-    private init(path: String, operation: String, key: String, _ body: Body) {
+    init(path: String, operation: String, key: String, method: String = "POST", _ body: some Encodable) {
         self.path = path
+        self.method = method
         self.operation = operation
         self.key = key
         let encoder = JSONEncoder()
@@ -202,7 +207,7 @@ struct WorkflowWrite: Equatable, Sendable {
         self.body = (try? encoder.encode(body)) ?? Data()
     }
 
-    private static func clean(_ text: String) -> String? {
+    static func clean(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
