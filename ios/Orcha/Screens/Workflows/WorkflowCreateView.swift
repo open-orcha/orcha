@@ -220,7 +220,7 @@ private struct WorkflowCreateStepCard: View {
                 WorkflowTextField(label: "Done when", text: $step.doneWhen)
                 if step.kind == .watch { WorkflowWatchFields(type: $step.type) }
                 if !step.kind.hasNoAgent {
-                    WorkflowAgentPicker(label: "Assignee", task: "Step \(number)", agents: agents, keep: step.kind == .qa ? "Your QA agent" : "Keep the current assignment", chosen: $step.assignee)
+                    WorkflowAgentPicker(label: "Assignee", task: "Step \(number)", agents: agents, keep: step.kind == .qa ? "Your QA agent" : "Unassigned", chosen: $step.assignee)
                     WorkflowFormLine("The agent asks you to approve its plan and its finished work before anything counts.", .meta, p.muted)
                 }
                 dependsOn

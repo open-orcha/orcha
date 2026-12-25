@@ -161,7 +161,7 @@ struct WorkflowAddTasksFields: View {
                 WorkflowTextField(label: "Done when", text: draft.doneWhen)
                 if kind == .watch { WorkflowWatchFields(type: draft.type) }
                 if !kind.hasNoAgent {
-                    WorkflowAgentPicker(label: "Assignee", task: "New task \(number)", agents: agents, keep: kind == .qa ? "Your QA agent" : "Keep the current assignment", chosen: draft.assignee)
+                    WorkflowAgentPicker(label: "Assignee", task: "New task \(number)", agents: agents, keep: kind == .qa ? "Your QA agent" : "Unassigned", chosen: draft.assignee)
                 }
                 if !choices.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
