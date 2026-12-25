@@ -61,6 +61,17 @@ private struct WorkflowListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 1)
+        .toolbar {
+            if flows.support == .supported {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // An old list holds back changes, a new workflow too (as on Android).
+                    Button("New workflow", systemImage: "plus") {
+                        if flows.stale { flows.saves.say(.init("Refresh the workflow list before creating a workflow.")) } else { model.workflowsPath.append(.newWorkflow) }
+                    }
+                    .tint(flows.stale ? p.muted : nil)
+                }
+            }
+        }
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await flows.refresh() }
         .onChange(of: flows.stale) { _, stale in

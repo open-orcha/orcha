@@ -63,6 +63,7 @@ final class WorkflowSaves {
     static let noReply = "We did not get a reply. Check saved result, or retry the same request."
     static let nothingSaved = "Orcha has no saved result for this change yet. Retry the same request, or refresh."
     static let stillSaving = Message("Still saving — keep this sheet open.")
+    static let stillSavingScreen = Message("Still saving — keep this screen open.")
 
     /// `saved` gets the workflow after each change.
     init(api: OrchaApiClient, saved: @escaping @MainActor (WorkflowDto) -> Void) {
@@ -79,9 +80,9 @@ final class WorkflowSaves {
         notice = nil
     }
 
-    /// Sends one change. `done` runs when the server saved it at once, `refused` when it did not save it.
+    /// Sends one change. `done` runs when the server saved it at once (`made` also gets the workflow), `refused` when it did not save it.
     func send(_ write: WorkflowWrite, label: String, notice: Message?, refused: @escaping @MainActor (WorkflowApiError) -> Void = { _ in },
-              done: @escaping @MainActor () -> Void = {}) {
+              made: @escaping @MainActor (WorkflowDto) -> Void = { _ in }, done: @escaping @MainActor () -> Void = {}) {
         guard !busy, let project else { return }
         guard let actor = project.humanAgentId else {
             operation = .refused(Self.noHuman)
@@ -98,7 +99,7 @@ final class WorkflowSaves {
                 if let result = await receipt(write) { return .saved(result, notice) }
                 return .open(.unclear(label, message: Self.noReply, write: write))
             }
-        } refused: { refused($0) } done: { done() }
+        } refused: { refused($0) } done: { made($0); done() }
     }
 
     /// "Check saved result".
@@ -154,7 +155,7 @@ final class WorkflowSaves {
 
     /// In its own task: a sheet or a page that goes away does not stop a save.
     private func run(_ work: @escaping @MainActor () async -> Outcome, refused: @escaping @MainActor (WorkflowApiError) -> Void = { _ in },
-                     done: @escaping @MainActor () -> Void = {}) {
+                     done: @escaping @MainActor (WorkflowDto) -> Void = { _ in }) {
         let mine = session
         Task {
             let outcome = await work()
@@ -171,7 +172,7 @@ final class WorkflowSaves {
                 operation = nil
                 saved(workflow)
                 if let message { say(message) }
-                done()
+                done(workflow)
             }
         }
     }

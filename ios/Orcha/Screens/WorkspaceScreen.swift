@@ -15,6 +15,8 @@ enum WorkspaceRoute: Hashable {
     /// One workflow.
     case workflow(WorkflowPlace)
     case hiddenWorkflows
+    /// "New workflow": the draft is in the app's memory.
+    case newWorkflow
     /// Quality and its detail screens (push on the Home tab's stack).
     case qa(QaRoute)
 }
@@ -39,6 +41,8 @@ struct WorkspaceRouteView: View {
             case let .qa(route): QaRouteView(route: route)
             case let .workflow(place): WorkflowPageView(page: model.workflowPage(place)).id(place)
             case .hiddenWorkflows: WorkflowsHiddenView()
+            case .newWorkflow:
+                if let draft = model.workflows.openDraft(in: model.selectedContainer) { WorkflowCreateView(draft: draft) }
             }
         }
     }
