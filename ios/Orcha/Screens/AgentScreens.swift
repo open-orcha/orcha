@@ -147,45 +147,59 @@ struct AgentDetailScreen: View {
 
     // MARK: header
 
+    // Android AgentDetailContent "agent-head" + "agent-meta": the status capsule is for AI
+    // agents only, and the model / last-active card is drawn only when it has something.
     private func header(_ agent: AgentDto) -> some View {
         let status = dead ? "retired" : (agent.status ?? agent.kind)
         return LCard(padding: LSpace.l) {
             HStack(spacing: LSpace.m) {
-                if agent.kind == "human" {
-                    AgentAvatar(alias: agent.alias, human: true, githubLogin: agent.githubLogin, size: 44)
-                } else {
-                    LAvatar(name: agent.alias, isAI: true, size: 44, status: status)
+                Group {
+                    if agent.kind == "human" {
+                        AgentAvatar(alias: agent.alias, human: true, githubLogin: agent.githubLogin, size: 44)
+                    } else {
+                        LAvatar(name: agent.alias, isAI: true, size: 44, status: status)
+                    }
                 }
+                // A person's avatar only repeats the name that follows. An AI agent's avatar
+                // also says "AI agent" and the status (the capsule is hidden from VoiceOver).
+                .accessibilityHidden(agent.kind == "human")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(agent.alias).ltype(.title).foregroundStyle(p.text)
+                        .accessibilityAddTraits(.isHeader)
                     // GH #378: the role is free text and this is the only place it's shown in full.
                     ExpandableText(collapsedLines: 2) {
-                        Text(humanSubtitle(agent)).ltype(.meta).foregroundStyle(p.muted)
+                        Text(Self.subtitle(agent)).ltype(.meta).foregroundStyle(p.muted)
                     }
                 }
                 Spacer(minLength: LSpace.xs)
-                AgentStatusCapsule(status: status)
+                if Self.showsStatus(agent) { AgentStatusCapsule(status: status) }
             }
-            HStack(spacing: LSpace.s) {
-                if let m = agent.model { LTag(m, markModel: m) }
-                Spacer()
-                if let ago = MobileUx.agoLabel(agent.lastActive) {
-                    Text("Active \(ago)").ltype(.micro).foregroundStyle(p.faint)
+            if Self.showsMeta(agent) {
+                HStack(spacing: LSpace.s) {
+                    if let m = agent.model { LTag(m, markModel: m) }
+                    Spacer()
+                    if let ago = MobileUx.agoLabel(agent.lastActive) {
+                        Text("Active \(ago)").ltype(.micro).foregroundStyle(p.faint)
+                    }
                 }
+                .padding(.top, LSpace.s)
             }
-            .padding(.top, LSpace.s)
         }
         .opacity(dead ? 0.55 : 1)
         .accessibilityElement(children: .combine)
     }
 
-    /// Collab v1 — a human member reads as their GitHub identity + role.
-    private func humanSubtitle(_ agent: AgentDto) -> String {
-        guard agent.kind == "human" else { return agent.role ?? "agent" }
-        var parts: [String] = []
-        if let login = agent.githubLogin { parts.append("@\(login)") }
-        parts.append(agent.memberRole.map { $0.capitalized } ?? "Human authority")
-        return parts.joined(separator: " · ")
+    /// Android: the role, else "Human authority" for a person and "agent" for an AI agent.
+    static func subtitle(_ agent: AgentDto) -> String {
+        agent.role ?? (agent.kind == "human" ? "Human authority" : "agent")
+    }
+
+    /// Android shows the status capsule for AI agents only.
+    static func showsStatus(_ agent: AgentDto) -> Bool { agent.kind == "ai" }
+
+    /// Android draws the model / last-active card only when one of them exists.
+    static func showsMeta(_ agent: AgentDto) -> Bool {
+        agent.model != nil || agent.lastActive != nil
     }
 
     // MARK: Now (flow 09 §4)

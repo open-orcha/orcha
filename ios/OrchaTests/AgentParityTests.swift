@@ -51,4 +51,19 @@ import Testing
         #expect(AgentConfigHistoryUx.restoreLine(field: "auto_wake_interval_secs", current: .null, target: .number(3600))
             == "Auto-wake: Off → \(AgentConfigHistoryUx.value("auto_wake_interval_secs", .number(3600)))")
     }
+
+    // Person page header (team lead decision on request 9a285a0a): copy Android AgentDetailContent.
+    @Test func aPersonHeaderMatchesAndroid() {
+        let maya = AgentDto(id: "h", alias: "Maya", kind: "human", status: "idle", githubLogin: "maya", memberRole: "member")
+        #expect(AgentDetailScreen.subtitle(maya) == "Human authority")
+        var lead = maya; lead.role = "Design lead"
+        #expect(AgentDetailScreen.subtitle(lead) == "Design lead")
+        #expect(AgentDetailScreen.subtitle(AgentDto(id: "a", alias: "Rosa", kind: "ai")) == "agent")
+        #expect(!AgentDetailScreen.showsStatus(maya))
+        #expect(AgentDetailScreen.showsStatus(AgentDto(id: "a", alias: "Rosa", kind: "ai", status: "idle")))
+        #expect(!AgentDetailScreen.showsMeta(maya))
+        var seen = maya; seen.lastActive = "2026-12-25T09:00:00Z"
+        #expect(AgentDetailScreen.showsMeta(seen))
+        #expect(AgentDetailScreen.showsMeta(AgentDto(id: "a", alias: "Rosa", kind: "ai", model: "claude-opus-5-5")))
+    }
 }
