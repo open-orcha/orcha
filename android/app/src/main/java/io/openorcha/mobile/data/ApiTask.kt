@@ -49,3 +49,18 @@ suspend fun OrchaApiClient.previewSchedule(baseUrl: String, containerId: String,
 
 suspend fun OrchaApiClient.createRoutine(baseUrl: String, containerId: String, body: RoutineCreateBody): RoutineDto =
     transport.post("${baseUrl.endpoint()}/api/containers/$containerId/routines", body)
+
+/** One page of `GET /api/containers/{cid}/tasks` (same row shape and order as the snapshot rows). */
+@kotlinx.serialization.Serializable
+data class ContainerTaskPage(
+    val tasks: List<TaskDto> = emptyList(),
+    /** Every task in the project, root included (same number as the snapshot's `task_total`). */
+    val total: Int? = null,
+    @kotlinx.serialization.SerialName("has_more") val hasMore: Boolean? = null,
+)
+
+/** Tasks past the snapshot's 1000-row cap: the server keeps the snapshot's order; `limit` is at most 100. */
+suspend fun OrchaApiClient.listContainerTasks(baseUrl: String, containerId: String, limit: Int, offset: Int): ContainerTaskPage =
+    withTimeout(15_000) {
+        client.get("${baseUrl.endpoint()}/api/containers/$containerId/tasks?limit=$limit&offset=$offset").body()
+    }

@@ -87,6 +87,8 @@ internal fun WorkflowsTab(
     /** Task-row trailing swipes (parity row 142): open the workspace plan and verify sheets. */
     onPlanSheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)? = null,
     onVerifySheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)? = null,
+    /** Task pages past the snapshot cap (Tasks segment); pull to refresh clears them. */
+    taskPages: io.openorcha.mobile.ui.TaskPagesController? = null,
 ) {
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val notice = controller?.state?.collectAsState()?.value?.let { it.notice to it.noticeRestoreId }
@@ -98,7 +100,7 @@ internal fun WorkflowsTab(
         controller.clearNotice()
     }
     Box(Modifier.fillMaxSize()) {
-        WorkflowsTabContent(controller, snapshot, container, onOpenTask, onCreateTask, onTaskChanged, onChooseActingHuman, onPlanSheet, onVerifySheet)
+        WorkflowsTabContent(controller, snapshot, container, onOpenTask, onCreateTask, onTaskChanged, onChooseActingHuman, onPlanSheet, onVerifySheet, taskPages)
         androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -115,9 +117,10 @@ private fun WorkflowsTabContent(
     onChooseActingHuman: () -> Unit,
     onPlanSheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)?,
     onVerifySheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)?,
+    taskPages: io.openorcha.mobile.ui.TaskPagesController?,
 ) {
     if (controller == null) {
-        TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged, onPlanSheet = onPlanSheet, onVerifySheet = onVerifySheet)
+        TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged, onPlanSheet = onPlanSheet, onVerifySheet = onVerifySheet, taskTotal = snapshot.taskTotal, statusCounts = snapshot.taskStatusCounts, taskPages = taskPages)
         return
     }
     LaunchedEffect(container?.id, container?.humanAgentId) { controller.bind(container) }
@@ -148,7 +151,7 @@ private fun WorkflowsTabContent(
                     text = { Text("Tasks") })
             }
             when (s.segment) {
-                WorkflowsSegment.Tasks -> TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged, onPlanSheet = onPlanSheet, onVerifySheet = onVerifySheet)
+                WorkflowsSegment.Tasks -> TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged, onPlanSheet = onPlanSheet, onVerifySheet = onVerifySheet, taskTotal = snapshot.taskTotal, statusCounts = snapshot.taskStatusCounts, taskPages = taskPages)
                 WorkflowsSegment.Workflows -> WorkflowsList(controller, snapshot.agents, onChooseActingHuman)
             }
         }

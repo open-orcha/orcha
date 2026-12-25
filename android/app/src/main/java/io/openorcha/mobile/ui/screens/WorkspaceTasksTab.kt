@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -49,6 +50,9 @@ import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.domain.TaskInsightsUx
+import io.openorcha.mobile.domain.TaskPaging
+import io.openorcha.mobile.ui.TaskPagesController
+import io.openorcha.mobile.ui.rememberTaskPages
 import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
@@ -96,6 +100,24 @@ internal enum class TaskScope(val label: String) {
 /** Short, mono-friendly id like the web list ("a1b2c3"). */
 internal val TaskDto.shortId: String get() = id.removePrefix("task-").take(6)
 
+/**
+ * Pill counts. With [serverCounts] (the snapshot's `task_status_counts`, every task past the
+ * 1000-row cap, root excluded) the pills show the true totals; a loaded root task row adds
+ * one, so "All" and the list agree. Without them (an older server, a lens or a search) the
+ * pills count [rows], as before.
+ */
+internal fun taskScopeCounts(rows: List<TaskDto>, serverCounts: Map<String, Int>?): Map<TaskScope, Int> {
+    val counts = mutableMapOf<TaskScope, Int>()
+    if (serverCounts == null) {
+        rows.forEach { counts.merge(TaskScope.of(it.status), 1, Int::plus) }
+    } else {
+        serverCounts.forEach { (status, n) -> counts.merge(TaskScope.of(status), n, Int::plus) }
+        rows.forEach { if (it.isRoot) counts.merge(TaskScope.of(it.status), 1, Int::plus) }
+    }
+    counts[TaskScope.All] = counts.values.sum()
+    return counts
+}
+
 internal fun isPlanWaiting(task: TaskDto): Boolean = task.needsPlanDecision
 
 /** An alias is AI unless the roster says it's a human. */
@@ -117,8 +139,20 @@ internal fun TasksTab(
     onPlanSheet: ((TaskDto) -> Unit)? = null,
     /** Trailing swipe "Verify" (iOS parity row 142): opens the workspace verify sheet. */
     onVerifySheet: ((TaskDto) -> Unit)? = null,
+    /** The snapshot's `task_total` (root included): rows past it load with "Load more (N more)". */
+    taskTotal: Int? = null,
+    /** The snapshot's `task_status_counts`; null on an older server. */
+    statusCounts: Map<String, Int>? = null,
+    /** Pages past the snapshot cap; the workspace owns it so pull to refresh can clear it. */
+    taskPages: TaskPagesController? = null,
 ) {
     val p = Orcha.palette
+    val pages = taskPages ?: rememberTaskPages()
+    LaunchedEffect(pages, container?.id) { pages.bind(container?.id) }
+    val pageState by pages.state.collectAsState()
+    val extra = if (pageState.containerId == container?.id) pageState.extra else emptyList()
+    val allTasks = remember(tasks, extra) { TaskPaging.merge(tasks, extra) }
+    val remaining = TaskPaging.remaining(taskTotal, allTasks.size)
     val insights = rememberTaskInsights()
     val ins by insights.state.collectAsState()
     var reassigning by remember { mutableStateOf<TaskDto?>(null) }
@@ -146,18 +180,19 @@ internal fun TasksTab(
     }
 
     // Filtering, counting and sorting run only when their inputs change, not on every recomposition.
-    val derived = remember(tasks, filter, query, scope, shown) {
+    val derived = remember(allTasks, statusCounts, filter, query, scope, shown) {
         val lensScoped = when (filter) {
-            "All" -> tasks
-            "Needs me" -> MobileUx.needsMe(tasks)
-            else -> tasks.filter { it.assignees.contains(filter) || it.ownerAlias == filter }
+            "All" -> allTasks
+            "Needs me" -> MobileUx.needsMe(allTasks)
+            else -> allTasks.filter { it.assignees.contains(filter) || it.ownerAlias == filter }
         }
         val lensed = if (query.isBlank()) lensScoped else lensScoped.filter {
             it.title.contains(query, ignoreCase = true) ||
                 (it.description ?: "").contains(query, ignoreCase = true) ||
                 it.id.contains(query, ignoreCase = true)
         }
-        val counts = lensed.groupingBy { TaskScope.of(it.status) }.eachCount()
+        // True totals only for the whole project: a lens or a search counts the loaded rows.
+        val counts = taskScopeCounts(lensed, statusCounts.takeIf { filter == "All" && query.isBlank() })
         val filtered = if (scope == TaskScope.All) lensed else lensed.filter { TaskScope.of(it.status) == scope }
         // issue 4: cap the flat status/priority-ordered list, then group that slice (web mechanism)
         val ordered = filtered.sortedWith(
@@ -168,7 +203,7 @@ internal fun TasksTab(
         val visible = ordered.take(shown)
         val groups = visible.groupBy { it.shownStatus }.toList().sortedBy { MobileUx.taskGroupRank(it.first) }
         val options = TaskScope.entries.map { s ->
-            s to "${s.label} ${if (s == TaskScope.All) lensed.size else counts[s] ?: 0}"
+            s to "${s.label} ${counts[s] ?: 0}"
         }
         TasksDerived(lensed.size, filtered.isEmpty(), visible.size, ordered.size, groups, options)
     }
@@ -194,7 +229,7 @@ internal fun TasksTab(
                         )
                     }
                     DropdownMenu(expanded = lensOpen, onDismissRequest = { lensOpen = false }, containerColor = p.raised) {
-                        val lensOptions = listOf("All" to "Everyone", "Needs me" to "Needs me · ${MobileUx.needsMe(tasks).size}") +
+                        val lensOptions = listOf("All" to "Everyone", "Needs me" to "Needs me · ${MobileUx.needsMe(allTasks).size}") +
                             aiAgents.map { it.alias to it.alias }
                         lensOptions.forEach { (value, label) ->
                             DropdownMenuItem(
@@ -278,7 +313,19 @@ internal fun TasksTab(
                 )
             }
         }
-        if (filteredEmpty) {
+        // Past the snapshot cap: after the loaded rows all show, read the next page from the server.
+        val pagedContainer = container
+        val serverMore = orderedCount == visibleCount && remaining > 0 && pagedContainer != null
+        if (serverMore && pagedContainer != null) {
+            item(key = "tasks-server-more") {
+                ServerLoadMoreRow(remaining, pageState.loading, pageState.failed) {
+                    // Show the whole new page at once, not 30 of it.
+                    shown = maxOf(shown, orderedCount + TaskPaging.SERVER_PAGE)
+                    pages.loadMore(pagedContainer, allTasks.size)
+                }
+            }
+        }
+        if (filteredEmpty && !serverMore) {
             item(key = "empty") {
                 LEmptyState(
                     icon = OrchaIcons.Checklist,
@@ -295,6 +342,32 @@ internal fun TasksTab(
     if (target != null && container != null) {
         ReassignSheet(target, agents, ins.busy, ins.actionError, onDismiss = { reassigning = null }) { agent ->
             insights.reassign(container, target.id, agent.id, agent.alias) { reassigning = null; onTaskChanged() }
+        }
+    }
+}
+
+/** "Load more (N more)" past the snapshot cap: a spinner while it loads, the retry words after a failure. */
+@Composable
+private fun ServerLoadMoreRow(remaining: Int, loading: Boolean, failed: Boolean, onLoad: () -> Unit) {
+    val p = Orcha.palette
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !loading, onClick = onLoad)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 14.dp)
+            .semantics(mergeDescendants = true) { if (loading) contentDescription = TaskPaging.LOADING_LABEL },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(Modifier.size(20.dp), color = p.accent, strokeWidth = 2.dp)
+        } else {
+            Text(
+                if (failed) TaskPaging.RETRY_LABEL else TaskPaging.loadMoreLabel(remaining),
+                style = ltype(LType.BodyEmph),
+                color = if (failed) p.danger else p.accent,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }

@@ -35,6 +35,10 @@ data class ContainerSnapshot(
      *  additive fields, null on a pre-fix server. Read via [taskOpenTotal]. */
     @SerialName("task_open_total") private val taskOpenTotalRaw: Int? = null,
     @SerialName("request_open_total") private val requestOpenTotalRaw: Int? = null,
+    /** status -> count over every task in the project, root excluded, not capped by
+     *  `task_limit` (a missing status means 0). Additive: null on an older server, where
+     *  the Tasks tab counts the loaded rows instead. */
+    @SerialName("task_status_counts") val taskStatusCounts: Map<String, Int>? = null,
 ) {
     /** Non-terminal (open) task count — prefers the server's true count over the
      *  capped/priority-ordered `tasks` array; falls back to counting the loaded rows
