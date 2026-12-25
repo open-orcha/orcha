@@ -379,7 +379,7 @@ struct ManualConnectSheet: View {
                     Text("A cloud portal works from anywhere and none of this applies. Self-hosting on your own machine instead? Then the phone talks straight to that computer:")
                     step(1, "On the same Wi-Fi, enter the computer's address with the portal port, e.g. 192.168.1.24:8001. No access token needed unless you put one in front of it.")
                     step(2, "To check in from outside that Wi-Fi, install Tailscale (free for personal use) on this iPhone and on the computer, signed into the same account — an encrypted tunnel between your own devices.")
-                    step(3, "Add the computer's Tailscale address under Settings → Containers → “Add remote…”, e.g. my-mac.tailnet.ts.net:8001. The app then uses whichever address answers, switching automatically as you come and go.")
+                    step(3, "Add the computer's Tailscale address under Settings › Devices and pairing › Remote address, e.g. my-mac.tailnet.ts.net:8001. The app uses whichever address answers.")
                     Text("The only requirement while you're out: the computer must be awake.")
                 }
                 .ltype(.meta)

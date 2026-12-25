@@ -400,7 +400,7 @@ struct UnreachableState: View {
                 OrchaCard {
                     Text("1  Are you online? The portal needs an internet connection.")
                     Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
-                    Text("3  Access token rotated? Update it in Settings → Containers.")
+                    Text("3  Access token rotated? Update it in Settings → Devices and pairing.")
                 }
                 .font(p.uiFont(13))
                 .foregroundStyle(p.text2)

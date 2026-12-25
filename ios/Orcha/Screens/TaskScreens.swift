@@ -418,7 +418,8 @@ private struct VerificationCard: View {
                         // GH #378: Show less after reading past the Result's top scrolls back to it.
                         ExpandableComment(expanded: resultExpanded, onToggle: { resultExpanded.toggle() },
                                           onCollapsedOffscreen: { revealComment?(CommentExpansion.resultAnchor) }) {
-                            ChatInlineText(text: result, tasks: tasks, onTapTask: onTapTask,
+                            // Row 442: the preview drops heading marks and table pipes, like the plan card.
+                            ChatInlineText(text: ChatMarkdown.preview(result), tasks: tasks, onTapTask: onTapTask,
                                            portalBase: portalBase, onTapPortal: onTapPortal)
                                 .ltype(.body)
                                 .foregroundStyle(p.text2)
@@ -473,7 +474,7 @@ private struct PlanWaitingCard: View {
                     }
                 }
                 ExpandableText(collapsedLines: 4) {
-                    ChatInlineText(text: ChatMarkdown.planPreview(task.planMessage?.body ?? ""))
+                    ChatInlineText(text: ChatMarkdown.preview(task.planMessage?.body ?? ""))
                         .ltype(.body)
                         .foregroundStyle(p.text2)
                 }

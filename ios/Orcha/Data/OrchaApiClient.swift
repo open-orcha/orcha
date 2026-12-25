@@ -494,7 +494,7 @@ private extension CharacterSet {
 /// caller needs a — correct — access token, not a different address.
 struct OrchaAuthRequiredError: LocalizedError, Equatable {
     var errorDescription: String? {
-        "This Embodent requires a team access token. Add or update it under Settings → Containers."
+        "This Embodent requires a team access token. Add or update it under Settings → Devices and pairing."
     }
 }
 

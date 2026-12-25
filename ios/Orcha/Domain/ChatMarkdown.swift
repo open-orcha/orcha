@@ -159,14 +159,43 @@ enum ChatMarkdown {
 
     // MARK: inline formatting
 
-    /// The plan preview of the task page's "Plan waiting for approval" card (Android parity,
-    /// `TaskScreens.kt` plan card): each line loses its leading heading marks, so "## Plan" reads
-    /// "Plan"; the result then goes through inline formatting like any other preview.
-    static func planPreview(_ body: String) -> String {
-        body.components(separatedBy: "\n").map { line in
-            let start = line.drop { $0.isWhitespace }
-            return String(start.drop { $0 == "#" }.drop { $0.isWhitespace })
-        }.joined(separator: "\n")
+    /// The collapsed text of the task page's plan and result cards (Android `PreviewText.clean`,
+    /// rows 441, 442, 446, 448). The text is shown inline, so block marks would show as raw
+    /// characters: a heading mark (1-6 "#" and a space) is dropped, so "## Plan" reads "Plan" but
+    /// "#42 is fixed" keeps "#42"; a table shows its cells joined by " · " and its rule line
+    /// ("|---|---|") is dropped. A table is found with the same rule as the full review sheet.
+    /// Inline formatting then runs like any other preview.
+    static func preview(_ body: String) -> String {
+        let lines = body.components(separatedBy: "\n")
+        var out: [String] = []
+        var i = 0
+        while i < lines.count {
+            let line = lines[i]
+            if line.contains("|"), i + 1 < lines.count, lines[i + 1].wholeMatch(of: tableRuleRe) != nil {
+                out.append(previewCells(line))
+                var j = i + 2
+                while j < lines.count, lines[j].contains("|"), !lines[j].trimmingCharacters(in: .whitespaces).isEmpty {
+                    out.append(previewCells(lines[j]))
+                    j += 1
+                }
+                i = j
+            } else {
+                out.append(dropHeadingMark(line))
+                i += 1
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    private static let headingMarkRe = /^\s*#{1,6}(?:\s+|$)/
+
+    private static func dropHeadingMark(_ line: String) -> String {
+        guard let m = line.prefixMatch(of: headingMarkRe) else { return String(line.drop { $0.isWhitespace }) }
+        return String(line[m.range.upperBound...])
+    }
+
+    private static func previewCells(_ line: String) -> String {
+        cells(dropHeadingMark(line)).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Inline markdown (bold / italic / `code` / links) via Foundation's parser;
