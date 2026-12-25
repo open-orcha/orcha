@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -48,8 +49,14 @@ class DeliverableUploadTest {
                                 else -> ByteArray(0)
                             }.decodeToString()
                             val name = Regex("filename=\"([^\"]+)\"").find(body)?.groupValues?.get(1)
-                            if (method == "POST" && name != null) uploads += name
+                            if (method == "POST" && name != null) {
+                                uploads += name
+                                if (slowUploads) Thread.sleep(400)
+                            }
+                            val path = headers.substringAfter(" ").substringBefore(" ")
                             val (status, json) = when {
+                                method == "GET" && "/tasks/t2/" in path -> "200 OK" to listJson("t2", "only-on-t2.md")
+                                method == "GET" && listsT1 -> "200 OK" to listJson("t1", "only-on-t1.md")
                                 method == "GET" -> "200 OK" to """{"task_id":"t1","deliverables":[],"limits":{"allowed_extensions":["md"]}}"""
                                 name == "b.md" -> "400 Bad Request" to """{"detail":"file is empty"}"""
                                 name == "c.md" -> "200 OK" to """{"created":false,"deduplicated":true}"""
@@ -84,6 +91,60 @@ class DeliverableUploadTest {
     }
 
     private fun file(name: String) = PendingUpload(name, "text/markdown") { "# $name".toByteArray() }
+
+    @Volatile private var slowUploads = false
+    @Volatile private var listsT1 = false
+
+    private fun listJson(task: String, name: String) =
+        """{"task_id":"$task","deliverables":[{"id":"d-$name","task_id":"$task","name":"$name"}],"limits":{"allowed_extensions":["md"]}}"""
+
+    private fun project(url: String) = StoredContainer(id = "p", displayName = "P", baseUrl = url, humanAgentId = "me")
+
+    @Test
+    fun aBatchThatEndsAfterTheSecondTaskOpensLeavesTheSecondTaskAlone() {
+        slowUploads = true
+        listsT1 = true
+        onServer { url ->
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val c = TaskDeliverablesController(scope, OrchaApiClient())
+            c.load(project(url), "t1")
+            withTimeout(10_000) { c.state.first { it.available && !it.loading } }
+            c.upload(project(url), "t1", listOf(file("a.md"), file("d.md"), file("e.md")))
+            withTimeout(10_000) { while (uploads.isEmpty()) delay(10) }
+
+            c.load(project(url), "t2") // a goal crumb or task link opens task 2 on the same task page
+            withTimeout(10_000) { c.state.first { it.taskId == "t2" && !it.loading && it.available } }
+            withTimeout(10_000) { while (uploads.size < 3) delay(10) }
+            delay(1_500) // the batch's end and any reload it would start
+
+            val s = c.state.value
+            assertEquals("t2", s.taskId)
+            assertEquals(listOf("only-on-t2.md"), s.items.map { it.name })
+            assertNull(s.notice) // task 1's toast does not show on task 2
+            assertEquals(listOf("a.md", "d.md", "e.md"), uploads.toList()) // every file still went to task 1
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun leavingThePageDoesNotStopTheFilesNotYetSent() {
+        slowUploads = true
+        onServer { url ->
+            val page = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val app = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val c = TaskDeliverablesController(page, OrchaApiClient(), uploads = app)
+            c.load(project(url), "t1")
+            withTimeout(10_000) { c.state.first { it.available && !it.loading } }
+            c.upload(project(url), "t1", listOf(file("a.md"), file("d.md"), file("e.md")))
+            withTimeout(10_000) { while (uploads.isEmpty()) delay(10) }
+
+            page.cancel() // back to the list, or the phone turns
+
+            withTimeout(10_000) { while (uploads.size < 3) delay(10) }
+            assertEquals(listOf("a.md", "d.md", "e.md"), uploads.toList())
+            app.cancel()
+        }
+    }
 
     @Test
     fun severalFilesGoOneByOneAndTheLastErrorShows() = onServer { url ->

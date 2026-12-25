@@ -95,6 +95,22 @@ object DeliverablesUx {
     fun photoFileName(stampSeconds: Long, index: Int, count: Int): String =
         "photo-$stampSeconds" + (if (count > 1) "-${index + 1}" else "") + ".jpg"
 
+    /**
+     * How to turn a photo upright from its EXIF orientation (1-8): mirror it left to right first
+     * (when the first value is true), then turn it clockwise by the second value in degrees.
+     * The mirrored ones (2, 4, 5, 7) are rare on phone cameras but come from some apps.
+     */
+    fun exifUpright(orientation: Int): Pair<Boolean, Int> = when (orientation) {
+        2 -> true to 0 // FLIP_HORIZONTAL
+        3 -> false to 180 // ROTATE_180
+        4 -> true to 180 // FLIP_VERTICAL
+        5 -> true to 270 // TRANSPOSE
+        6 -> false to 90 // ROTATE_90
+        7 -> true to 90 // TRANSVERSE
+        8 -> false to 270 // ROTATE_270
+        else -> false to 0
+    }
+
     /** The server only accepts allow-listed extensions; check before sending the bytes. */
     fun extensionAllowed(fileName: String, allowed: List<String>): Boolean {
         if (allowed.isEmpty()) return true

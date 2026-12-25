@@ -61,6 +61,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -164,12 +170,14 @@ internal fun rememberDeliverablePickers(onPicked: (List<PendingUpload>) -> Unit)
     val photos = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(DeliverablesUx.MAX_PHOTOS),
     ) { uris: List<Uri> ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        // Phones with no photo picker fall back to a document pick with no limit: keep the iPhone's 10.
+        val picked = uris.take(DeliverablesUx.MAX_PHOTOS)
+        if (picked.isEmpty()) return@rememberLauncherForActivityResult
         val resolver = context.contentResolver
         val stamp = System.currentTimeMillis() / 1000
         onPicked(
-            uris.mapIndexed { i, uri ->
-                PendingUpload(DeliverablesUx.photoFileName(stamp, i, uris.size), "image/jpeg") { photoAsJpeg(resolver, uri) }
+            picked.mapIndexed { i, uri ->
+                PendingUpload(DeliverablesUx.photoFileName(stamp, i, picked.size), "image/jpeg") { photoAsJpeg(resolver, uri) }
             },
         )
     }
@@ -185,16 +193,13 @@ internal fun rememberDeliverablePickers(onPicked: (List<PendingUpload>) -> Unit)
 private fun photoAsJpeg(resolver: ContentResolver, uri: Uri): ByteArray? = runCatching {
     val raw = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
     val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
-    val degrees = runCatching {
-        when (ExifInterface(ByteArrayInputStream(raw)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270
-            else -> 0
-        }
-    }.getOrDefault(0)
-    val upright = if (degrees == 0) decoded else {
-        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+    val orientation = runCatching {
+        ExifInterface(ByteArrayInputStream(raw)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val (mirror, degrees) = DeliverablesUx.exifUpright(orientation)
+    val upright = if (degrees == 0 && !mirror) decoded else {
+        val m = Matrix().apply { if (mirror) postScale(-1f, 1f); postRotate(degrees.toFloat()) }
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
             .also { if (it !== decoded) decoded.recycle() }
     }
     ByteArrayOutputStream().use { out ->
@@ -579,7 +584,7 @@ internal fun CsvTable(text: String, path: String) {
 /* ---------- PDF: every page in one scroll, pinch to zoom (iPhone PDFKit `singlePageContinuous`) ---------- */
 
 /** The page sizes the reader lays out before any page is drawn (width / height of each page). */
-private class PdfDoc(val file: File, val aspects: List<Float>)
+internal class PdfDoc(val file: File, val aspects: List<Float>)
 
 @Composable
 internal fun PdfPreview(
@@ -620,11 +625,16 @@ internal fun PdfPreview(
 }
 
 @Composable
-private fun PdfPages(doc: PdfDoc, description: String, height: Dp) {
+internal fun PdfPages(doc: PdfDoc, description: String, height: Dp, hScroll: ScrollState = rememberScrollState()) {
     val count = doc.aspects.size
     val list = rememberLazyListState()
-    val hScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    // The exact horizontal target of the last zoom step, and the scroll that waits for the wider layout.
+    val pendingX = remember(doc) { arrayOf<Float?>(null) }
+    val hJob = remember(doc) { arrayOf<Job?>(null) }
+    // The same for the vertical offset inside the first page on screen (index, exact offset).
+    val pendingY = remember(doc) { arrayOf<Pair<Int, Float>?>(null) }
+    val vJob = remember(doc) { arrayOf<Job?>(null) }
     var zoom by remember(doc) { mutableFloatStateOf(1f) }
     // PdfRenderer allows one open page per renderer: draw the pages one after another.
     val renderLock = remember(doc) { Mutex() }
@@ -636,10 +646,24 @@ private fun PdfPages(doc: PdfDoc, description: String, height: Dp) {
         zoom = next
         val first = list.firstVisibleItemIndex
         val offset = list.firstVisibleItemScrollOffset
-        val x = hScroll.value
-        scope.launch {
-            list.scrollToItem(first, PdfZoom.keepPoint(offset.toFloat(), at.y, f).toInt().coerceAtLeast(0))
-            hScroll.scrollTo(PdfZoom.keepPoint(x.toFloat(), at.x, f).toInt().coerceAtLeast(0))
+        // Build on the exact last target while it is still where the scroll is (or still on its way):
+        // a pinch is many small steps, and whole pixels each step drift the page by many pixels.
+        val base = pendingX[0]?.takeIf { hJob[0]?.isActive == true || it.roundToInt() == hScroll.value } ?: hScroll.value.toFloat()
+        val tx = PdfZoom.keepPoint(base, at.x, f).coerceAtLeast(0f)
+        pendingX[0] = tx
+        val baseY = pendingY[0]
+            ?.takeIf { vJob[0]?.isActive == true || (it.first == first && it.second.roundToInt() == offset) }
+            ?: (first to offset.toFloat())
+        val ty = baseY.first to PdfZoom.keepPoint(baseY.second, at.y, f).coerceAtLeast(0f)
+        pendingY[0] = ty
+        vJob[0]?.cancel()
+        vJob[0] = scope.launch { list.scrollToItem(ty.first, ty.second.roundToInt()) }
+        hJob[0]?.cancel()
+        hJob[0] = scope.launch {
+            // A ScrollState stops at its old end until the wider pages are laid out: wait for the room first.
+            val target = tx.roundToInt()
+            withTimeoutOrNull(500) { snapshotFlow { hScroll.maxValue }.first { it >= target } }
+            hScroll.scrollTo(target)
         }
     }
     BoxWithConstraints(

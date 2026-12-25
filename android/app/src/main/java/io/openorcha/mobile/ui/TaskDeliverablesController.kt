@@ -17,6 +17,8 @@ import io.openorcha.mobile.data.listDeliverables
 import io.openorcha.mobile.data.uploadDeliverable
 import io.openorcha.mobile.domain.DeliverablesUx
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +49,8 @@ data class TaskDeliverablesState(
 class TaskDeliverablesController(
     private val scope: CoroutineScope,
     private val api: OrchaApiClient = TaskInsightsController.sharedApi,
+    /** Where a pick of files goes up. The app passes [uploadScope] so leaving the page or turning the phone does not stop it (iPhone: an unstructured `Task` on `AppModel`). */
+    private val uploads: CoroutineScope = scope,
 ) {
     private val _state = MutableStateFlow(TaskDeliverablesState())
     val state: StateFlow<TaskDeliverablesState> = _state
@@ -85,8 +89,11 @@ class TaskDeliverablesController(
             return
         }
         val limits = _state.value.limits
-        scope.launch {
-            _state.update { it.copy(uploading = true, uploadError = null) }
+        uploads.launch {
+            // The same page can open another task while this batch runs (a goal crumb or a task
+            // link keeps the task page): only touch the state while it still shows this task.
+            fun mine(s: TaskDeliverablesState) = s.taskId == null || s.taskId == taskId
+            _state.update { if (mine(it)) it.copy(uploading = true, uploadError = null) else it }
             var added = 0
             var unchanged = 0
             var error: String? = null
@@ -113,9 +120,10 @@ class TaskDeliverablesController(
             }
             val any = added + unchanged > 0
             _state.update {
-                it.copy(uploading = false, uploadError = error, notice = if (any) DeliverablesUx.uploadNotice(added, unchanged) else it.notice)
+                if (!mine(it)) it
+                else it.copy(uploading = false, uploadError = error, notice = if (any) DeliverablesUx.uploadNotice(added, unchanged) else it.notice)
             }
-            if (any) load(container, taskId)
+            if (any && mine(_state.value)) load(container, taskId)
         }
     }
 
@@ -136,10 +144,15 @@ class TaskDeliverablesController(
 
     private class TooLarge(val max: Long) : Exception()
     private class Unreadable : Exception()
+
+    companion object {
+        /** Lives as long as the app, so a pick of files is not cut short by the page that started it. */
+        val uploadScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    }
 }
 
 @Composable
 fun rememberTaskDeliverables(): TaskDeliverablesController {
     val scope = rememberCoroutineScope()
-    return remember { TaskDeliverablesController(scope) }
+    return remember { TaskDeliverablesController(scope, uploads = TaskDeliverablesController.uploadScope) }
 }
