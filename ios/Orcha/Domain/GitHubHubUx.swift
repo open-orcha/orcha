@@ -393,7 +393,7 @@ enum GitHubHubUx {
     static func unavailableState(reason: String?, detail: String?, repo: String? = nil) -> (title: String, message: String) {
         if isAppMissing(reason: reason, detail: detail) {
             return ("GitHub isn't connected on this server",
-                    "An admin can install the Embodent GitHub App from the portal under Settings › GitHub.")
+                    "An admin can install the Embodent GitHub App from the portal under Settings › Integrations.")
         }
         let message = unavailableCopy(reason: reason, detail: detail)
         switch reason {
@@ -401,7 +401,7 @@ enum GitHubHubUx {
         case "repo_not_connected":
             guard let repo, !repo.isEmpty else { return ("No repository connected", message) }
             return ("Can't reach \(repo)",
-                    "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. Check the name, then check Settings › GitHub access on the portal.")
+                    "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. Check the name, then check Settings › Integrations on the portal.")
         default: return ("GitHub isn't available", message)
         }
     }

@@ -291,12 +291,15 @@ struct RoutineResultLabel: View {
     let outcome: String?
     let taskId: String?
     let taskStatus: String?
+    /// Half the height of a capital letter: the dot sits in the middle of the first line.
+    @ScaledMetric(relativeTo: .caption2) private var capMiddle = 4.0
 
     var body: some View {
         let result = RoutineUx.lastResult(outcome: outcome, taskId: taskId, taskStatus: taskStatus)
-        HStack(spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             if outcome != nil {
                 Circle().fill(color(result.tone)).frame(width: 6, height: 6).accessibilityHidden(true)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
             }
             Text(outcome == nil ? result.text : "Last run: " + result.text)
         }

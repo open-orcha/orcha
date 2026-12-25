@@ -539,29 +539,15 @@ private struct RequestFlowHeader: View {
     private var rowBody: some View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
         let big = typeSize.isAccessibilitySize
-        let line = big ? AnyLayout(WrapLayout(spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
-        line {
-            RequestAvatarPair(
-                from: requesterAlias ?? (isRequester ? "You" : "A"), fromHuman: isRequester || MobileUx.isPerson(request.requesterId, in: agents),
-                to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: isTarget || MobileUx.isPerson(request.targetId, in: agents),
-                size: 24
-            )
-            Text(MobileUx.requestDirection(request, agents: agents, humanId: humanId))
-                .ltype(.meta)
-                .foregroundStyle(p.text2)
-                .lineLimit(big ? nil : 1)
-            LTag(request.type == "task" ? "Task" : "Question")
-            switch expiry {
-            case let .warn(label): LTag(label, tint: p.warn)
-            case .expired: LTag("Expired", tint: p.danger)
-            case nil: EmptyView()
+        // The status stays at the end of the line; at the largest text sizes it wraps with the tags.
+        HStack(spacing: LSpace.s) {
+            WrapLayout(spacing: LSpace.s) {
+                facts(expiry, big)
+                if big { state }
             }
-            if !big { Spacer(minLength: 0) }
-            HStack(spacing: 5) {
-                LStatusGlyph(status: RequestRowCard.glyphStatus(request.status, escalated: escalated), size: 12)
-                Text(escalated ? "To a human" : MobileUx.statusCopy(request.status).capitalized)
-                    .ltype(.micro)
-                    .foregroundStyle(p.text2)
+            if !big {
+                Spacer(minLength: 0)
+                state.fixedSize()
             }
         }
         .accessibilityElement(children: .combine)
@@ -569,6 +555,34 @@ private struct RequestFlowHeader: View {
             Text("Opened \(opened)")
                 .ltype(.micro)
                 .foregroundStyle(p.faint)
+        }
+    }
+
+    @ViewBuilder
+    private func facts(_ expiry: ExpiryChip?, _ big: Bool) -> some View {
+        RequestAvatarPair(
+            from: requesterAlias ?? (isRequester ? "You" : "A"), fromHuman: isRequester || MobileUx.isPerson(request.requesterId, in: agents),
+            to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: isTarget || MobileUx.isPerson(request.targetId, in: agents),
+            size: 24
+        )
+        Text(MobileUx.requestDirection(request, agents: agents, humanId: humanId))
+            .ltype(.meta)
+            .foregroundStyle(p.text2)
+            .lineLimit(big ? nil : 1)
+        LTag(request.type == "task" ? "Task" : "Question")
+        switch expiry {
+        case let .warn(label): LTag(label, tint: p.warn)
+        case .expired: LTag("Expired", tint: p.danger)
+        case nil: EmptyView()
+        }
+    }
+
+    private var state: some View {
+        HStack(spacing: 5) {
+            LStatusGlyph(status: RequestRowCard.glyphStatus(request.status, escalated: escalated), size: 12)
+            Text(escalated ? "To a human" : MobileUx.statusCopy(request.status).capitalized)
+                .ltype(.micro)
+                .foregroundStyle(p.text2)
         }
     }
 }

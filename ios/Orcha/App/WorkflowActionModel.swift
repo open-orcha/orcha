@@ -128,6 +128,12 @@ class WorkflowActionModel: Identifiable {
         }
     }
 
+    /// The person closes the sheet; it can still ask about a typed text.
+    func willLeave() {}
+
+    /// False after a swipe down too.
+    var isOpen: Bool { page.isOpen(self) }
+
     func close() { page.close(self) }
 }
 

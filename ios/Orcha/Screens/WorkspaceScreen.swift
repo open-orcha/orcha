@@ -258,6 +258,7 @@ struct WorkspaceScreen: View {
 private struct ProjectSwitcherMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let dotColor: Color
     let dotState: String
 
@@ -281,15 +282,18 @@ private struct ProjectSwitcherMenu: View {
             HStack(spacing: 6) {
                 // The status dot rides on the icon's corner so the switcher stays compact
                 // next to a crowded toolbar (Tasks adds filter + new).
-                ProjectIconView(icon: model.projectIcon(for: model.selectedContainer?.id), size: 20, tile: false)
-                    .overlay(alignment: .bottomTrailing) {
-                        Circle()
-                            .fill(dotColor)
-                            .frame(width: 7, height: 7)
-                            .overlay(Circle().strokeBorder(p.bg, lineWidth: 1.5))
-                            .offset(x: 2, y: 2)
-                    }
-                    .accessibilityHidden(true)
+                // The largest text sizes have no room for it: it went under the back button.
+                if typeSize < .xxxLarge {
+                    ProjectIconView(icon: model.projectIcon(for: model.selectedContainer?.id), size: 20, tile: false)
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle()
+                                .fill(dotColor)
+                                .frame(width: 7, height: 7)
+                                .overlay(Circle().strokeBorder(p.bg, lineWidth: 1.5))
+                                .offset(x: 2, y: 2)
+                        }
+                        .accessibilityHidden(true)
+                }
                 Text(name)
                     .ltype(.headline)
                     .foregroundStyle(p.text)

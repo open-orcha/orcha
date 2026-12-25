@@ -66,7 +66,7 @@ struct ConnectRepoSheet: View {
     private var offState: some View {
         StateLayout(
             title: "GitHub isn't connected on this server",
-            sub: "An admin can install the Embodent GitHub App from the portal under Settings › GitHub."
+            sub: "An admin can install the Embodent GitHub App from the portal under Settings › Integrations."
         ) {
             GitHubMark()
                 .frame(width: 34, height: 34)

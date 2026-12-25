@@ -157,7 +157,13 @@ struct QaThumbnailStrip: View {
     let frameIds: [String]
     let base: String
     var emptyText = "No screenshot"
+    /// What VoiceOver says after "Screenshot 1 of 6"; empty when the pictures have no captions.
+    var captions: [String] = []
     let onOpen: (Int) -> Void
+
+    static func label(_ i: Int, of count: Int, caption: String?) -> String {
+        "Screenshot \(i + 1) of \(count)" + (caption.flatMap { $0.isEmpty ? nil : ". \($0)" } ?? "")
+    }
 
     var body: some View {
         if frameIds.isEmpty {
@@ -170,7 +176,7 @@ struct QaThumbnailStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: LSpace.s) {
                     ForEach(Array(frameIds.enumerated()), id: \.element) { i, fid in
-                        QaThumbnailTile(fid: fid, base: base, label: "Screenshot \(i + 1) of \(frameIds.count)") { onOpen(i) }
+                        QaThumbnailTile(fid: fid, base: base, label: Self.label(i, of: frameIds.count, caption: i < captions.count ? captions[i] : nil)) { onOpen(i) }
                     }
                 }
             }

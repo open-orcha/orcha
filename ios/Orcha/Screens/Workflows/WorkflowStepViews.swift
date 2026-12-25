@@ -96,11 +96,13 @@ struct WorkflowStepAnswerFields: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     @Bindable var sheet: WorkflowStepAnswerModel
+    let scroll: ScrollViewProxy
     @State private var viewer: QaViewerItem?
-    private static let changed = "The proof changed after you opened it. Look at it again, then say Go."
+    static let changed = "The proof changed after you opened it. Read it again, then choose."
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.m) {
+            if sheet.proofChanged { Banner(kind: .warn, text: Self.changed).id(Self.changed) }
             if sheet.proofKey != nil { proof }
             if let watch = sheet.task.watch { WorkflowFormLine(WorkflowUx.readings(watch), .body, p.text) }
             WorkflowFormCard {
@@ -124,10 +126,14 @@ struct WorkflowStepAnswerFields: View {
                 .accessibilityLabel("Send back to")
             }
             if let label = sheet.reasonLabel { WorkflowTextField(label: label, text: $sheet.reason) }
-            if sheet.proofChanged { Banner(kind: .warn, text: Self.changed) }
         }
         .task(id: sheet.proofKey) { await sheet.readProof() }
-        .onChange(of: sheet.proofChanged) { _, changed in if changed { AccessibilityNotification.Announcement(Self.changed).post() } }
+        .onChange(of: sheet.stops) { _, stops in
+            guard stops > 0 else { return }
+            // The button is one or more screens under the proof.
+            withAnimation { scroll.scrollTo(Self.changed, anchor: .top) }
+            AccessibilityNotification.Announcement(Self.changed).post()
+        }
         .fullScreenCover(item: $viewer) { item in
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
                 QaScreenshotViewer(frames: item.frames, start: item.start, base: sheet.page.project?.baseUrl ?? "")
@@ -138,7 +144,8 @@ struct WorkflowStepAnswerFields: View {
     /// The screenshots of the QA run, as the Quality screens show them.
     @ViewBuilder private func pictures(_ frames: [WorkflowProofDto.Frame]) -> some View {
         if !frames.isEmpty, let base = sheet.page.project?.baseUrl {
-            QaThumbnailStrip(frameIds: frames.map(\.id), base: base) { i in
+            WorkflowFormLine("Screenshots", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+            QaThumbnailStrip(frameIds: frames.map(\.id), base: base, captions: frames.map(\.caption)) { i in
                 viewer = QaViewerItem(frames: frames.map { QaViewerFrame(id: $0.id, caption: $0.caption.isEmpty ? nil : $0.caption) }, start: i)
             }
             .accessibilityElement(children: .contain)

@@ -45,8 +45,12 @@ struct UsageTileGrid<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: LSpace.s), count: typeSize.isAccessibilitySize ? 1 : 2),
-                  spacing: LSpace.s) { content }
+        if typeSize.isAccessibilitySize {
+            // A lazy grid takes the height of its tiles too small here: the next card touched the last tile.
+            VStack(spacing: LSpace.s) { content }
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: LSpace.s), count: 2), spacing: LSpace.s) { content }
+        }
     }
 }
 
