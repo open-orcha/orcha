@@ -310,6 +310,9 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     }
     return outcome.fold(
         onSuccess = { (listed, primary, snapshot) ->
+            // A newer connect is on its way: this pairing is saved, but the newer one's end sets the
+            // screen, and this project is not marked as opened, so a restart does not open it either.
+            val newest = _uiState.value.connectAttempt == attempt
             // A token-less connect (scan/manual re-pair of an already-authed host)
             // means "no NEW credential", never "clear": set(null) DELETES the host's
             // registry entry, which silently de-authed the app on every re-scan —
@@ -326,7 +329,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             // One pairing stores EVERY project the portal lists (iOS `for dto in listed`
             // parity — "Every project on a paired Embodent appears here automatically"),
             // preserving local edits (rename, remote, resolved human) on re-pair.
-            // Primary is opened now, so it sorts to the top of the containers list.
+            // Primary is opened now (if this is the newest connect), so it sorts to the top of the list.
             val existingById = _uiState.value.containers.associateBy { it.id }
             val serverToken = _uiState.value.containers.filter { baseUrl in it.addresses }.firstNotNullOfOrNull { it.accessToken }
             var containers = _uiState.value.containers
@@ -339,7 +342,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                     baseUrl = baseUrl,
                     humanAgentId = prev?.humanAgentId,
                     humanAlias = prev?.humanAlias,
-                    lastOpenedAt = if (isPrimary) System.currentTimeMillis() else prev?.lastOpenedAt ?: 0,
+                    lastOpenedAt = if (isPrimary && newest) System.currentTimeMillis() else prev?.lastOpenedAt ?: 0,
                     remoteBaseUrl = remoteUrl ?: prev?.remoteBaseUrl,
                     // A new project of a server that has a sign-in gets that sign-in, also on a re-pair without one.
                     accessToken = trimmedToken ?: prev?.accessToken ?: serverToken,
@@ -364,6 +367,11 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                 )
             }
             containers = persistContainer(primaryStored)
+            if (!newest) {
+                // `true` keeps "Signed in" for a GitHub sign-in whose token is saved (DeviceAuthActions).
+                _uiState.update { it.copy(containers = containers) }
+                return true
+            }
             _uiState.update {
                 it.copy(
                     containers = containers,
