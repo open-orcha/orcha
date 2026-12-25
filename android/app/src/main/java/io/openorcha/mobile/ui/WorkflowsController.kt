@@ -113,6 +113,8 @@ class WorkflowsController(
     private var container: StoredContainer? = null
     private var listJob: Job? = null
     private var detailJob: Job? = null
+    /** The membership read in flight per task: a newer forced read replaces the older one. */
+    private val membershipJobs = mutableMapOf<String, Job>()
 
     /** Binds to the open container (idempotent). Capability is read once per container session. */
     fun bind(selected: StoredContainer?) {
@@ -289,9 +291,9 @@ class WorkflowsController(
     }
 
     /** W16 section refresh: re-reads the member's workflow and updates both the list entry and the membership. */
-    fun refreshMembershipWorkflow(workflowId: String, taskId: String) {
-        val repo = repository ?: return
-        scope.launch {
+    fun refreshMembershipWorkflow(workflowId: String, taskId: String): Job? {
+        val repo = repository ?: return null
+        return scope.launch {
             val d = try { repo.detail(workflowId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(memberships = it.memberships + (taskId to TaskMembership.Failed(e.message ?: "Couldn't refresh the workflow."))) }
                 return@launch
@@ -304,20 +306,26 @@ class WorkflowsController(
     /**
      * Resolves [taskId]'s workflow from the server (workflow-task-search echoes the selected
      * task's workflow_id, then the workflow detail is read). Until it answers the task counts
-     * as unknown, never as a non-member (design W16).
+     * as unknown, never as a non-member (design W16). A forced read again keeps a known
+     * answer (member or not) until the new one comes, as on iPhone (`WorkflowsModel` clears
+     * only a failed answer); only no answer or a failed one shows Checking.
+     * Returns the read's job (null when nothing was started), so a pull can wait for it.
      */
-    fun resolveMembership(taskId: String, force: Boolean = false) {
-        if (_state.value.support == WorkflowSupport.Unsupported) return
-        if (_state.value.loaded.any { w -> w.tasks.any { it.id == taskId } }) return
+    fun resolveMembership(taskId: String, force: Boolean = false): Job? {
+        if (_state.value.support == WorkflowSupport.Unsupported) return null
+        if (_state.value.loaded.any { w -> w.tasks.any { it.id == taskId } }) return null
         val known = _state.value.memberships[taskId]
-        if (!force && known != null && known !is TaskMembership.Failed) return
+        if (!force && known != null && known !is TaskMembership.Failed) return null
         val repo = repository
         if (repo == null) {
             _state.update { it.copy(memberships = it.memberships + (taskId to TaskMembership.Failed("Workflows aren't connected yet. Try again."))) }
-            return
+            return null
         }
-        _state.update { it.copy(memberships = it.memberships + (taskId to TaskMembership.Checking)) }
-        scope.launch {
+        if (known == null || known is TaskMembership.Failed) {
+            _state.update { it.copy(memberships = it.memberships + (taskId to TaskMembership.Checking)) }
+        }
+        membershipJobs.remove(taskId)?.cancel()
+        val job = scope.launch {
             val result = try {
                 val wid = repo.searchTasks("", listOf(taskId)).selected.firstOrNull { it.id == taskId }?.workflowId
                 if (wid == null) TaskMembership.None else TaskMembership.Member(repo.detail(wid))
@@ -328,6 +336,9 @@ class WorkflowsController(
             }
             _state.update { it.copy(memberships = it.memberships + (taskId to result)) }
         }
+        membershipJobs[taskId] = job
+        job.invokeOnCompletion { if (membershipJobs[taskId] === job) membershipJobs.remove(taskId) }
+        return job
     }
 
     fun closeWorkflow() {

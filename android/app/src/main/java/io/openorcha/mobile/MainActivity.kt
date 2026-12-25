@@ -275,9 +275,11 @@ class MainActivity : ComponentActivity() {
                         },
                         onRefreshMembership = {
                             state.selectedTask?.id?.let { tid ->
-                                viewModel.workflows.resolveMembership(tid, force = true)
-                                viewModel.workflows.membershipOf(tid)?.let { w -> viewModel.workflows.refreshMembershipWorkflow(w.id, tid) }
-                            }
+                                listOfNotNull(
+                                    viewModel.workflows.resolveMembership(tid, force = true),
+                                    viewModel.workflows.membershipOf(tid)?.let { w -> viewModel.workflows.refreshMembershipWorkflow(w.id, tid) },
+                                )
+                            } ?: emptyList()
                         },
                         workflowStale = viewModel.workflows.state.collectAsState().value.listStale,
                         workflowMembershipSheet = state.selectedTask?.id?.let { tid ->

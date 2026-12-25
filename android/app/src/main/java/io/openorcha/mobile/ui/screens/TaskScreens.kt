@@ -162,8 +162,9 @@ fun TaskDetailScreen(
     onOpenQuality: (QualityHomeOpen) -> Unit = {},
     /** W16: whether this task is a workflow member; null when Workflows are not available (legacy task page). */
     membership: io.openorcha.mobile.ui.TaskMembership? = null,
-    /** W16: re-reads membership (and the member's workflow). */
-    onRefreshMembership: () -> Unit = {},
+    /** W16: re-reads membership (and the member's workflow); hands back the reads it started,
+     *  so the pull spinner waits for them too. */
+    onRefreshMembership: () -> List<kotlinx.coroutines.Job> = { emptyList() },
     /** W16: "(last loaded)" — the workflow list or detail failed to refresh after it was shown. */
     workflowStale: Boolean = false,
     /** W16 "Workflow membership…" sheet for non-members (given its dismiss); null hides the menu item. */
@@ -263,7 +264,7 @@ fun TaskDetailScreen(
             // The Recurring line, the evidence and the goal chain (iPhone pull re-reads the routine).
             jobs += insights.load(container, task.id)
         }
-        onRefreshMembership()
+        jobs += onRefreshMembership()
         jobs
     }
     // The pull spinner shows only for a pull, as on iPhone. Opens, the 30-second poll and sends
@@ -400,7 +401,7 @@ fun TaskDetailScreen(
             item(key = "header") { TaskDetailHeader(task, state.snapshot?.container?.name ?: state.selectedContainer?.displayName, agents) }
             if (membership is io.openorcha.mobile.ui.TaskMembership.Checking || membership is io.openorcha.mobile.ui.TaskMembership.Failed) {
                 item(key = "workflow-membership") {
-                    Column(Modifier.padding(horizontal = 16.dp)) { WorkflowMembershipLine(membership, onRefreshMembership) }
+                    Column(Modifier.padding(horizontal = 16.dp)) { WorkflowMembershipLine(membership) { onRefreshMembership() } }
                 }
             }
             workflow?.let { w ->
@@ -413,7 +414,7 @@ fun TaskDetailScreen(
                                     w.title, style = ltype(LType.BodyEmph), color = p.accent,
                                     modifier = Modifier.weight(1f).clickable { onOpenTaskControls?.invoke() },
                                 )
-                                IconButton(onClick = onRefreshMembership) { Icon(OrchaIcons.Refresh, "Refresh workflow", tint = p.text2) }
+                                IconButton(onClick = { onRefreshMembership() }) { Icon(OrchaIcons.Refresh, "Refresh workflow", tint = p.text2) }
                             }
                             if (workflowStale) Banner(BannerKind.Warn, "Showing the last loaded workflow. Refresh before making changes.")
                             wt?.let { t ->
