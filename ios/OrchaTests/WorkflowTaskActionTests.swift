@@ -163,6 +163,22 @@ extension WorkflowSaveTests {
         }
     }
 
+    /// Another person adds one while this person ticks up to the limit: one tick must go first.
+    @Test func fourPrerequisitesCannotBeSaved() async throws {
+        func other(_ id: String) throws -> WorkflowTaskDto { try JSONDecoder().decode(WorkflowTaskDto.self, from: Data(#"{"id":"\#(id)","title":"\#(id)"}"#.utf8)) }
+        let laptop = try await Laptop()
+        let (_, _, sheet) = try await sheet(laptop, .dependencies, #","depends_on":["x1"]"#)
+        sheet.togglePrerequisite(try other("x3"))
+        sheet.togglePrerequisite(try other("x4"))
+        laptop.task = laptop.task.replacingOccurrences(of: #"["x1"]"#, with: #"["x1","x2"]"#)
+        await sheet.check()
+        #expect(sheet.prerequisites == ["x1", "x2", "x3", "x4"] && !sheet.canConfirm)
+        #expect(sheet.hint == "At most 3 prerequisites. Untick one first.")
+        sheet.togglePrerequisite(try other("x4"))
+        await sheet.check()
+        #expect(sheet.prerequisites == ["x1", "x2", "x3"] && sheet.canConfirm && sheet.hint == nil)
+    }
+
     /// What this person ticks and unticks goes on the prerequisites that the check read.
     @Test func thePrerequisitesKeepTheOneThatAnotherPersonAdded() async throws {
         func other(_ id: String) throws -> WorkflowTaskDto { try JSONDecoder().decode(WorkflowTaskDto.self, from: Data(#"{"id":"\#(id)","title":"\#(id)"}"#.utf8)) }

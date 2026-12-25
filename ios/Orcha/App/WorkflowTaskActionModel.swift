@@ -76,7 +76,12 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
         page.detail.flatMap { WorkflowUx.taskReason($0, task, action, hasHuman: page.hasHuman) }
     }
 
-    override var fieldsHint: String? { complete ? nil : Self.fillIn }
+    override var fieldsHint: String? {
+        if tooMany { return "At most \(WorkflowUx.mostPrerequisites) prerequisites. Untick one first." }
+        return complete ? nil : Self.fillIn
+    }
+    /// Another person can add a prerequisite while this person ticks up to the limit.
+    private var tooMany: Bool { action == .dependencies && prerequisites.count > WorkflowUx.mostPrerequisites }
 
     override var isDirty: Bool {
         super.isDirty || typed != nil || chosen != nil || !added.isEmpty || !unticked.isEmpty
