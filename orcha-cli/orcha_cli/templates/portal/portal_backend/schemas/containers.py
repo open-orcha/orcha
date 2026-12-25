@@ -366,7 +366,8 @@ class ContainerSnapshotResponse(BaseModel):
     agents: list[Dict[str, Any]]
     tasks: list[Dict[str, Any]] = Field(
         description="Up to task_limit (max 1000) task rows, root included, ordered "
-        "needs_verification, in_progress, then the rest; then priority, created_at. "
+        "needs_verification, in_progress, other open tasks, then finished ones "
+        "(completed, cancelled); then priority, created_at, id. "
         "Page past the cap with GET /api/containers/{cid}/tasks?offset=N."
     )
     requests: list[Dict[str, Any]]

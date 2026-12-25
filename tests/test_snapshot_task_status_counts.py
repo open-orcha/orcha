@@ -11,9 +11,9 @@ import pytest
 
 from portal_backend import database
 
-# Statuses across all three order buckets (needs_verification, in_progress, the rest).
+# Statuses across all four order buckets (needs_verification, in_progress, open, finished).
 FILLER_STATUSES = ("ready", "completed", "needs_verification", "in_progress", "cancelled")
-LAST_PRIORITY = 1_000_000  # bucket 2 + the largest priority: always the final row
+LAST_PRIORITY = 1_000_000  # finished + the largest priority: always the final row
 
 
 def _insert_tasks(cid, n):
@@ -32,11 +32,11 @@ def _insert_tasks(cid, n):
             )
         cur.execute(
             "INSERT INTO tasks (container_id, title, definition_of_done, status, priority) "
-            "VALUES (%s, 'the last task', 'dod', 'ready', %s) RETURNING id",
+            "VALUES (%s, 'the last task', 'dod', 'completed', %s) RETURNING id",
             (cid, LAST_PRIORITY),
         )
         last_id = str(cur.fetchone()["id"])
-    counts["ready"] += 1
+    counts["completed"] += 1
     return counts, last_id
 
 

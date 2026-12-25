@@ -15,7 +15,7 @@ from portal_backend.request_ownership import (
 )
 from portal_backend import task_waits
 from portal_backend.schemas.containers import ContainerSnapshotResponse
-from portal_backend.task_list_query import _task_list_sql
+from portal_backend.task_list_query import TASK_DEFAULT_ORDER_SQL, _task_list_sql
 
 
 # The portal's "a host runtime serves this project" window (frontend
@@ -49,7 +49,8 @@ def get_container(
     message THREAD (~277KB re-sent every poll) — tasks carry a compact `message_summary`
     {count,last} + `plan_message` (the approval card renders the plan thread-free), and the
     full thread is lazy-fetched on expand via GET /api/tasks/{tid}/messages. Tasks/requests
-    are priority-ordered and capped at task_limit/request_limit (the portal passes the count
+    are priority-ordered (open tasks before finished ones, so the cap drops finished tasks
+    first) and capped at task_limit/request_limit (the portal passes the count
     it has loaded so the poll refreshes that window; `task_total`/`request_total` gate
     'load more'). `task_open_total`/`request_open_total` (additive) are the non-terminal /
     'open'-status counts — the ONE authoritative source for both the sidebar nav badges and
@@ -332,12 +333,9 @@ def get_container(
             (cid,),
         )
         task_status_counts = {row["status"]: row["n"] for row in cur.fetchall()}
-        task_order = (
-            "ORDER BY CASE t.status WHEN 'needs_verification' THEN 0 "
-            "WHEN 'in_progress' THEN 1 ELSE 2 END, t.priority, t.created_at"
-        )
         cur.execute(
-            _task_list_sql("t.container_id = %s", task_order), (cid, task_limit, 0)
+            _task_list_sql("t.container_id = %s", TASK_DEFAULT_ORDER_SQL),
+            (cid, task_limit, 0),
         )
         tasks = task_waits.add(cur.fetchall())
 
