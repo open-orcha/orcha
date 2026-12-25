@@ -25,6 +25,13 @@ class WorkflowActionModel: Identifiable {
         return scalars.count > limit ? String(scalars.prefix(limit)) : nil
     }
 
+    /// What the person typed over the text of the server, or nil when it is the same text. A character
+    /// that does not fit in a full text is no change.
+    nonisolated static func change(_ text: String, from now: String, _ limit: Int = 4000) -> String? {
+        let short = cut(text, limit) ?? text
+        return short == now ? nil : short
+    }
+
     init(page: WorkflowPageModel) { self.page = page }
 
     // MARK: what each action says

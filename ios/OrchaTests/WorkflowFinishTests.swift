@@ -401,7 +401,14 @@ extension WorkflowSaveTests {
         await round.check()
         let incomplete = "Give both new tasks a title, completion criteria and assignee."
         #expect(round.hint == incomplete && round.checkedNote?.hasPrefix("Two fresh tasks will be requested as one change") == true)
+        // A swipe asks before it throws the text of one of the two tasks away.
+        #expect(!round.isDirty)
+        round.next.doneWhen = "A verdict"
+        #expect(round.isDirty)
+        round.next.doneWhen = " "
+        #expect(!round.isDirty)
         round.correction.title = " Fix the check "
+        #expect(round.isDirty)
         round.correction.doneWhen = "A test proves it"
         round.correction.assignee = "a1"
         #expect(round.hint == incomplete)

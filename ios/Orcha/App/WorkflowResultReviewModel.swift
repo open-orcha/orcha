@@ -110,6 +110,12 @@ final class WorkflowResultReviewModel: WorkflowActionModel {
         }
     }
 
+    /// The findings of the report are no text of the person.
+    override var isDirty: Bool {
+        func written(_ texts: [String]) -> [String] { texts.filter { !WorkflowUx.isBlank($0) } }
+        return super.isDirty || written(findings.map(\.text)) != written(reportedFindings)
+    }
+
     override var fieldsHint: String? {
         switch decision {
         case .accept:
