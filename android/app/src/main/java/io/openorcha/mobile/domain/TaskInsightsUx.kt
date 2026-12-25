@@ -183,13 +183,13 @@ object TaskInsightsUx {
 
     val DAY_NAMES = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
-    /** The picked time on the "At" row, in the phone's 24-hour or 12-hour style: "09:00" or "9:00 AM". */
     /** Text size from which the 24-hour time dial opens in typing mode (its two rings of numbers collide). */
     const val TYPED_TIME_FONT_SCALE = 1.5f
 
     /** The time dialog opens in typing mode for the 24-hour clock at large text; the 12-hour dial still fits. */
     fun timeStartsTyping(is24Hour: Boolean, fontScale: Float): Boolean = is24Hour && fontScale >= TYPED_TIME_FONT_SCALE
 
+    /** The picked time on the "At" row, in the phone's 24-hour or 12-hour style: "09:00" or "9:00 AM". */
     fun timeLabel(hour: Int, minute: Int, is24Hour: Boolean): String {
         val h = hour.coerceIn(0, 23)
         val m = minute.coerceIn(0, 59).toString().padStart(2, '0')
