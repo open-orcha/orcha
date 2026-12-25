@@ -8,6 +8,23 @@ import Testing
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
+    /// Seen on the real server: the first step is for a person, so nothing "can start", but Start opens it.
+    @Test func aStepWithoutAWorkerCanBeStarted() throws {
+        func task(_ blockers: String, refusal: String = "null") throws -> WorkflowImpactTaskDto {
+            try JSONDecoder().decode(WorkflowImpactTaskDto.self, from: Data(#"""
+            {"task_id":"t","title":"Sign","selected":true,"resulting_status":"blocked","can_start":false,"refusal":\#(refusal),"blockers":[\#(blockers)]}
+            """#.utf8))
+        }
+        let own = #"{"code":"no_worker_step","message":"A person does this step."}"#
+        let open = try task(own)
+        #expect(WorkflowUx.canTick(open) && WorkflowUx.startNote(open) == nil && WorkflowUx.resultingStatus(open) == "ready")
+        let held = try task(own + #",{"code":"start_hold","message":"Not released."}"#)
+        #expect(WorkflowUx.canTick(held) && WorkflowUx.resultingStatus(held) == "blocked")
+        let waiting = try task(#"{"code":"prerequisites","message":"Waiting for Build."},"# + own)
+        #expect(!WorkflowUx.canTick(waiting) && WorkflowUx.startNote(waiting) == "Waiting for Build." && WorkflowUx.resultingStatus(waiting) == "blocked")
+        #expect(!WorkflowUx.canTick(try task(own, refusal: #"{"code":"held","message":"On hold."}"#)))
+    }
+
     @Test func theMainButtonIsStartThenResumeAndEndedWorkOffersHide() throws {
         func workflow(_ on: [String], hidden: Bool = false) throws -> WorkflowDto {
             let actions = ["start", "pause", "resume", "cancel", hidden ? "restore" : "hide"]

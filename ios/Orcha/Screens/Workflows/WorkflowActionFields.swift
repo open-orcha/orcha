@@ -247,7 +247,7 @@ struct WorkflowImpactCard: View {
         return VStack(alignment: .leading, spacing: 2) {
             layout {
                 WorkflowFormLine(task.title, .body, p.text).frame(maxWidth: .infinity, alignment: .leading)
-                LTag(WorkflowUx.words(task.resultingStatus), tint: tint(task.resultingStatus), wraps: true)
+                LTag(WorkflowUx.words(WorkflowUx.resultingStatus(task)), tint: tint(WorkflowUx.resultingStatus(task)), wraps: true)
             }
             if let refusal = task.refusal { WorkflowFormLine(refusal.message, .meta, p.danger) }
             ForEach(Array(task.blockers.enumerated()), id: \.offset) { _, blocker in

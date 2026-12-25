@@ -128,9 +128,15 @@ extension WorkflowUx {
     }
 
     /// The task can be ticked for the start. A task that was not in the last check still has the hold
-    /// that the start takes away, so that hold alone does not count: the next check decides.
+    /// that the start takes away, so that hold alone does not count: the next check decides. A step of a
+    /// person, a gate or a watch never has a worker to start, but the start opens it.
     static func canTick(_ t: WorkflowImpactTaskDto) -> Bool {
-        t.canStart || (t.refusal == nil && !t.blockers.isEmpty && t.blockers.allSatisfy { $0.code == startHold })
+        t.canStart || (t.refusal == nil && !t.blockers.isEmpty && t.blockers.allSatisfy { [startHold, noWorker].contains($0.code) })
+    }
+
+    /// What the server says that a task becomes. It calls an open step of a person "blocked", because no worker takes it.
+    static func resultingStatus(_ t: WorkflowImpactTaskDto) -> String {
+        t.resultingStatus == "blocked" && canTick(t) && !t.blockers.contains { $0.code == startHold } ? "ready" : t.resultingStatus
     }
 
     /// Why a task cannot be released now, for its tick row.
@@ -138,7 +144,7 @@ extension WorkflowUx {
         canTick(t) ? nil : t.refusal?.message ?? t.blockers.first { $0.code != startHold }?.message ?? "Cannot start right now."
     }
 
-    private static let startHold = "start_hold"
+    private static let startHold = "start_hold", noWorker = "no_worker_step"
 
     static func hiddenLine(_ w: WorkflowDto, name: String?) -> String {
         "Hidden by \(w.hiddenByAlias ?? name ?? "someone") · \(age(w.hiddenAt))"

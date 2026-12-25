@@ -198,7 +198,7 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
         case .start:
             let answer = try await page.readImpact("start-check", tasks: picked?.sorted() ?? [])
             impact = answer.impact
-            let canStart = answer.impact.tasks.contains { $0.selected && $0.canStart }
+            let canStart = answer.impact.tasks.contains { $0.selected && WorkflowUx.canTick($0) }
             return (canStart ? nil : "No selected task can start right now.", answer.revision)
         case .cancel:
             let answer = try await page.readImpact("cancellation-check")
