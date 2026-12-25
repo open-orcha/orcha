@@ -14,11 +14,11 @@ import Testing
     @Test func theServersOrderStaysAndEachActionThatIsOffHasItsReason() throws {
         let (w, t) = try workflow("""
         {"action":"prepare","enabled":true},{"action":"hold","enabled":false,"reason":"reservation_live"},
-        {"action":"dependencies","enabled":true},{"action":"stop","enabled":true},{"action":"stop","enabled":false}
+        {"action":"dependencies","enabled":true},{"action":"not_known","enabled":true},{"action":"stop","enabled":true},{"action":"stop","enabled":false}
         """)
         #expect(WorkflowUx.taskActions(w, t, hasHuman: true) == [
             .init(action: .prepare, reason: nil), .init(action: .hold, reason: "The current worker or review turn must end first."),
-            .init(action: .stop, reason: nil)])
+            .init(action: .dependencies, reason: nil), .init(action: .stop, reason: nil)])
         #expect(Set(WorkflowUx.taskActions(w, t, hasHuman: false).map(\.reason)) == ["Choose a current human member of this project to make this change."])
         let (hidden, task) = try workflow(#"{"action":"retry","enabled":true}"#, more: #","hidden":true"#)
         #expect(WorkflowUx.taskActions(hidden, task, hasHuman: true).map(\.reason) == ["Restore this hidden workflow before making changes."])
@@ -26,9 +26,10 @@ import Testing
 
     @Test func theWordsAreTheOnesOfAndroid() throws {
         #expect(WorkflowUx.TaskAction.allCases.map(\.label) == ["Prepare task", "Retry task", "Release holds", "Put on hold",
-            "Stop this task", "Send stop again", "Release lost worker"])
-        #expect(WorkflowUx.TaskAction.allCases.filter(\.danger) == [.stop, .releaseLostWorker])
-        #expect(WorkflowUx.TaskAction.allCases.filter(\.underMore) == [.hold, .reissueStop])
+            "Stop this task", "Send stop again", "Release lost worker", "Withdraw from scope", "Edit prerequisites",
+            "Submit outside result", "Withdraw outside result", "Replace missing evidence"])
+        #expect(WorkflowUx.TaskAction.allCases.filter(\.danger) == [.stop, .releaseLostWorker, .withdraw, .withdrawEvidence])
+        #expect(WorkflowUx.TaskAction.allCases.filter(\.underMore) == [.hold, .reissueStop, .dependencies, .submitOutsideResult, .addEvidence])
         let (_, withdrawn) = try workflow(task: #","awaiting_owner_decision":"evidence_withdrawn""#)
         #expect(WorkflowUx.label(.retry, of: withdrawn) == "Let worker start" && WorkflowUx.label(.stop, of: withdrawn) == "Stop this task")
         let (_, stopped) = try workflow(task: #","awaiting_owner_decision":"stopped""#)

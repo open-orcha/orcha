@@ -41,9 +41,9 @@ import Testing
     @Test func theMainButtonIsNotInTheListToo() throws {
         let running = try workflow(active), stopped = try workflow(paused)
         #expect(WorkflowUx.mainAction(running, hasHuman: true) == .finish)
-        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.start, .pause, .resume], [.reviewRound], [.hide, .cancel]])
+        #expect(WorkflowUx.listedActions(running, hasHuman: true) == [[.start, .pause, .resume], [.addTasks, .importTasks, .move, .reviewRound], [.settings, .transferOwner], [.hide, .cancel]])
         #expect(WorkflowUx.mainAction(stopped, hasHuman: true) == .resume)
-        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.start, .pause], [.reviewRound], [.hide, .cancel]])
+        #expect(WorkflowUx.listedActions(stopped, hasHuman: true) == [[.start, .pause], [.addTasks, .importTasks, .move, .reviewRound], [.settings, .transferOwner], [.hide, .cancel]])
         #expect(WorkflowUx.mainAction(stopped, hasHuman: false) == .finish)
     }
 
