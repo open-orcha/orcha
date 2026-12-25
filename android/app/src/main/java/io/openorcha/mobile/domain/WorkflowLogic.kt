@@ -431,6 +431,14 @@ object WorkflowLogic {
         }
     }
 
+    /** The first blocker that says more than the state label, as on the web (row 485). */
+    fun rowBlocker(t: WorkflowTaskDto): String? {
+        if (t.status == "completed" || t.status == "cancelled") return null
+        fun bare(s: String) = s.trim().removeSuffix(".")
+        return t.blockers.filter { it.code != "task_not_waiting" && it.code != "reservation_live" }.map { bare(it.message) }
+            .firstOrNull { it.isNotEmpty() && !it.equals(bare(t.displayState.label), ignoreCase = true) }
+    }
+
     fun dependsLine(t: WorkflowTaskDto, all: List<WorkflowTaskDto>): String {
         val title = { id: String -> all.firstOrNull { it.id == id }?.title ?: "an earlier task" }
         val needs = t.dependsOn.map(title)

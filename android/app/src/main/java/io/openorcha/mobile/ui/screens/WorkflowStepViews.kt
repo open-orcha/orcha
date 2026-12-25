@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -146,9 +148,10 @@ private fun WatchReadings(watch: WorkflowWatchDto, waiting: Boolean) {
     }
 }
 
-private const val PROOF_CHANGED = "The proof changed after you opened it. Look at it again, then say Go."
+private const val PROOF_CHANGED = "The proof changed after you opened it. Read it again, then choose."
 
 /** A person answers a step that waits for them. The gate shows the proof of the newest work first. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: WorkflowDetailDto, taskId: String, onClose: () -> Unit) {
     val p = Orcha.palette
@@ -201,6 +204,8 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         proofError = error
         if (error != null || choice != "go") return false
         goStopped = again?.digest != seen
+        // The old answer was for the old proof: a second tap must not send it (row 481).
+        if (goStopped) choice = null
         return !goStopped
     }
     val back = WorkflowStepUx.backTo(t, d)
@@ -230,6 +235,11 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
             }
         },
     ) {
+        if (goStopped) {
+            val view = remember { BringIntoViewRequester() }
+            Box(Modifier.bringIntoViewRequester(view).semantics { liveRegion = LiveRegionMode.Assertive }) { Banner(BannerKind.Warn, PROOF_CHANGED) }
+            LaunchedEffect(Unit) { view.bringIntoView() }
+        }
         if (gate) {
             val shown = proof
             val error = proofError
@@ -254,7 +264,6 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
                 label = { Text(if (WorkflowStepUx.needsReason(t, choice)) "Why? (required)" else "A note (optional)") },
             )
         }
-        if (goStopped && choice == "go") Box(Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) { Banner(BannerKind.Warn, PROOF_CHANGED) }
     }
 }
 

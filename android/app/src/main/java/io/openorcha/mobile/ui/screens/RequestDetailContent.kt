@@ -39,9 +39,6 @@ import io.openorcha.mobile.ui.icons.OrchaIcons
    type tag, the question as the title, actions on one row (Respond primary, Close ghost;
    answered-to-you: Resolve first + "Turn into a task"), then the Activity timeline. */
 
-/** A finished request cannot expire any more. */
-private val FINISHED_REQUEST = setOf("closed", "rejected", "converted_to_task")
-
 @OptIn(ExperimentalLayoutApi::class)
 /** Builds request identity, title/payload, answer, actions (one row), and the Activity timeline. */
 internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent(
@@ -72,7 +69,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.RequestDetailContent
     val detail = req.detail ?: extras?.detail
     val human = RequestHumanText.humanize(req.payload, detail)
     val threadLink = RequestHumanText.threadLink(req.payload, detail)
-    val expiry = MobileUx.expiryChip(req.expiresAt).takeIf { req.status !in FINISHED_REQUEST }
+    val expiry = MobileUx.expiryChip(req)
     val lines = human.body.trim().lines()
     val firstLine = lines.firstOrNull { it.isNotBlank() }?.trim() ?: human.body
     val title = human.title ?: firstLine

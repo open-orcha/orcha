@@ -120,7 +120,7 @@ fun InboxConnectRepoSheet(
                 RepoPhase.Unavailable -> LEmptyState(
                     icon = OrchaIcons.GitHub,
                     title = "GitHub isn't connected on this server",
-                    message = "An admin can install the Embodent GitHub App from the portal under Settings › GitHub.",
+                    message = "An admin can install the Embodent GitHub App from the portal under Settings › Integrations.",
                 )
                 is RepoPhase.Failed -> LEmptyState(
                     icon = OrchaIcons.GitHub,

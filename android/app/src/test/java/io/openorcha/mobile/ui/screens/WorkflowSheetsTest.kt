@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Rule
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -337,7 +338,7 @@ class WorkflowSheetsTest {
         newer(::gate)
         rule.onAllNodesWithText("Go")[1].performScrollTo().assertIsEnabled().press()
     }
-    private val changed = "The proof changed after you opened it. Look at it again, then say Go."
+    private val changed = "The proof changed after you opened it. Read it again, then choose."
 
     @Test fun goIsSentWhenTheWorkflowChangedButTheProofIsTheSame() {
         goAfter { gate -> answers["/api/workflows/w"] = { gate(8, "") } }
@@ -353,11 +354,31 @@ class WorkflowSheetsTest {
         settle { shows(changed) && shows("d2") }
         rule.onNodeWithText("d1").assertDoesNotExist()
         assertEquals(0, sent.size)
-        // The person looked at the new proof: this Go is for it.
-        settle { rule.onAllNodesWithText("Go")[1].fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled).not() }
+        // No answer is chosen any more, so a second tap sends nothing.
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithText("Choose an answer.").assertExists()
+        // The text stands directly above the new proof.
+        assertTrue(rule.onNodeWithText(changed).fetchSemanticsNode().boundsInRoot.top < rule.onNodeWithText("Proof").fetchSemanticsNode().boundsInRoot.top)
+        // The person looked at the new proof and chooses again: this Go is for it.
+        rule.onNodeWithText("Go").press()
+        settle { rule.onAllNodesWithText("Go").fetchSemanticsNodes().size == 2 }
         rule.onAllNodesWithText("Go")[1].performScrollTo().assertIsEnabled().press()
         settle { sent.isNotEmpty() }
         assertEquals("""{"choice":"go","proof_digest":"d2"}""", sent.single().second)
+    }
+
+    @Test fun closeWhileGoReadsTheProofStopsTheGo() {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        goAfter { gate -> answers["/api/workflows/w"] = { slow.await(); gate(8, "") } }
+        settle { shows("Reading the proof again…") }
+        rule.onNodeWithText("Close").performScrollTo().assertIsEnabled().press()
+        slow.countDown()
+        settle { shows("Discard your changes?") }
+        repeat(10) { settle { true } }
+        assertEquals(0, sent.size)
+        rule.onNodeWithText("Discard").press()
+        settle { closed.isNotEmpty() }
+        assertEquals(0, sent.size)
     }
 
     @Test fun goIsNotSentWhenTheProofCannotBeReadAgain() {

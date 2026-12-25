@@ -114,7 +114,7 @@ internal fun GitHubUnavailableState(reason: String?, detail: String?, repo: Stri
 }
 
 internal const val GITHUB_APP_MISSING_TITLE = "GitHub isn't connected on this server"
-internal const val GITHUB_APP_MISSING_MESSAGE = "An admin can install the Embodent GitHub App from the portal under Settings › GitHub."
+internal const val GITHUB_APP_MISSING_MESSAGE = "An admin can install the Embodent GitHub App from the portal under Settings › Integrations."
 
 /** True when the server can't talk to GitHub at all (no GitHub App installed / no
  *  credential) — as opposed to a repo not being bound, rate limits, etc. */
@@ -131,7 +131,7 @@ internal fun githubUnavailableCopy(reason: String?, detail: String?, repo: Strin
     isGitHubAppMissing(reason, detail) -> GITHUB_APP_MISSING_TITLE to GITHUB_APP_MISSING_MESSAGE
     reason == "not_found" -> "Not on GitHub" to GitHubHubUx.unavailableCopy(reason, detail)
     reason == "repo_not_connected" && !repo.isNullOrBlank() -> "Can't reach $repo" to
-        "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. Check the name, then check Settings › GitHub access on the portal."
+        "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. Check the name, then check Settings › Integrations on the portal."
     reason == "repo_not_connected" -> "No repository connected" to
         "No GitHub repository is connected to this project yet. Connect one from the Home tab to see its issues and pull requests here."
     else -> "GitHub isn't available" to GitHubHubUx.unavailableCopy(reason, detail).replace("this Embodent", "this server")

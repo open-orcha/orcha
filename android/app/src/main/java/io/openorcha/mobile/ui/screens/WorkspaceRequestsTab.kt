@@ -206,7 +206,7 @@ private fun RequestPanel(list: List<RequestDto>, agents: List<AgentDto>, humanId
 @Composable
 fun RequestRow(req: RequestDto, agents: List<AgentDto>, humanId: String?, onOpenRequest: (String) -> Unit) {
     val p = Orcha.palette
-    val expiry = MobileUx.expiryChip(req.expiresAt)
+    val expiry = MobileUx.expiryChip(req)
     // server rows never carry aliases — resolve from snapshot.agents (web data.js:118-119)
     val fromAlias = RequestsView.aliasFor(agents, req.requesterId) ?: req.requesterAlias
     val toAlias = RequestsView.aliasFor(agents, req.targetId) ?: req.targetAlias

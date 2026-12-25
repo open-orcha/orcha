@@ -135,6 +135,10 @@ object MobileUx {
         }
     }
 
+    /** The end time counts only while a request waits for its answer (row 484). */
+    fun expiryChip(req: RequestDto, nowMs: Long = System.currentTimeMillis()): ExpiryChip? =
+        if (req.status == "open") expiryChip(req.expiresAt, nowMs) else null
+
     /** Flow 10 day dividers: stable calendar-day key + short label (UTC-keyed). */
     fun dayKey(iso: String?): String? {
         if (iso.isNullOrBlank()) return null
