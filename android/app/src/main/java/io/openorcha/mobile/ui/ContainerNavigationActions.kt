@@ -107,7 +107,8 @@ private fun discoverProjects() {
             // The person can disconnect this server, or connect it again, while the answer is out.
             val paired = _uiState.value.containers
             val server = paired.filter { address in it.addresses }
-            val sibling = server.firstOrNull() ?: return@launch
+            // The project at the address that answered: its sibling on the other address may not answer.
+            val sibling = server.firstOrNull { it.baseUrl == address } ?: server.firstOrNull() ?: return@launch
             val added = listed.filter { dto -> paired.none { it.id == dto.id } }.map { dto ->
                 StoredContainer(
                     id = dto.id,
@@ -272,7 +273,16 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     val remoteUrl = pairingRemoteUrl(rawBaseUrl)
     val pairedContainerId = pairingContainerId(rawBaseUrl)
     val pairedHumanId = pairingHumanAgentId(rawBaseUrl)
-    _uiState.update { it.copy(connecting = true, error = null, connectNeedsToken = false) }
+    // The checklist stays while "Try again" runs for the SAME code or address; any other connect
+    // closes it, so a late answer can never show the old address over a new pairing.
+    _uiState.update {
+        it.copy(
+            connecting = true,
+            error = null,
+            connectNeedsToken = false,
+            connectFailure = it.connectFailure?.takeIf { failure -> failure.draft == rawBaseUrl },
+        )
+    }
     val outcome = runCatching {
         val listed = if (trimmedToken != null) {
             api.listContainersWithBearer(baseUrl, trimmedToken).containers
@@ -314,6 +324,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             // preserving local edits (rename, remote, resolved human) on re-pair.
             // Primary is opened now, so it sorts to the top of the containers list.
             val existingById = _uiState.value.containers.associateBy { it.id }
+            val serverToken = _uiState.value.containers.filter { baseUrl in it.addresses }.firstNotNullOfOrNull { it.accessToken }
             var containers = _uiState.value.containers
             fun project(dto: ContainerDto): StoredContainer {
                 val prev = existingById[dto.id]
@@ -326,7 +337,8 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                     humanAlias = prev?.humanAlias,
                     lastOpenedAt = if (isPrimary) System.currentTimeMillis() else prev?.lastOpenedAt ?: 0,
                     remoteBaseUrl = remoteUrl ?: prev?.remoteBaseUrl,
-                    accessToken = trimmedToken ?: prev?.accessToken,
+                    // A new project of a server that has a sign-in gets that sign-in, also on a re-pair without one.
+                    accessToken = trimmedToken ?: prev?.accessToken ?: serverToken,
                     personSource = prev?.personSource,
                 )
             }

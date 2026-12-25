@@ -178,7 +178,61 @@ class ProjectConnectionTest {
         assertEquals("http://ts:8001" to lan, vm.state.containers.last().let { it.baseUrl to it.remoteBaseUrl })
     }
 
+    @Test fun aNewProjectGetsTheAddressThatAnswered() = runBlocking<Unit> {
+        list("house", "garden", "new1")
+        // Garden was used last, on the address that does not answer now; House moved to the one that answers.
+        val garden = StoredContainer("garden", "Garden", noOne, "ke-garden", "Kedar", lastOpenedAt = 30, remoteBaseUrl = lan)
+        val vm = ConnectionActions(this, listOf(garden, house(base = lan, remote = noOne)))
+        vm.probeContainers()
+        until("the new project") { "new1" in vm.ids }
+        vm.settled()
+        assertEquals(lan to noOne, vm.state.containers.first { it.id == "new1" }.let { it.baseUrl to it.remoteBaseUrl })
+        assertEquals("polling", vm.state.containerHealth["new1"]?.state, "the card of the new project answers")
+    }
+
+    @Test fun aRepairWithoutTheTokenKeepsTheServerSignInAfterARestart() = runBlocking<Unit> {
+        for (old in listOf(listOf("house"), listOf("house", "garden"))) {
+            BearerTokens.clear()
+            BearerTokens.set(lan, "pass")
+            list(*(old + "new1").toTypedArray())
+            val saved = listOf(house(token = "pass"), StoredContainer("garden", "Garden", lan, lastOpenedAt = 10, accessToken = "pass")).filter { it.id in old }
+            val vm = ConnectionActions(this, saved)
+            // House's code is scanned again, without a token; New was made after the first pairing.
+            assertTrue(vm.connectWithToken("""{"kind":"orcha-pair","baseUrl":"$lan","containerId":"house"}""", null))
+            assertEquals((old + "new1").map { it to "pass" }.toSet(), vm.store.load().map { it.id to it.accessToken }.toSet(), "$old")
+            // The next app start.
+            BearerTokens.seed(vm.store.load())
+            assertEquals("pass", BearerTokens.token(lan), "$old")
+        }
+    }
+
     // row 17: the checklist after a failed connect
+
+    @Test fun aLateFailureOfTheOldCodeDoesNotShowOverTheNextCode() = runBlocking<Unit> {
+        val slow = SmallServer()
+        try {
+            val holdOld = CountDownLatch(1).also { slow.hold = it }
+            val vm = ConnectionActions(this)
+            vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"${slow.base}"}""")
+            until("the first code is on its way") { slow.calls.isNotEmpty() }
+            vm.showScanner()
+            holdOld.countDown() // 403: no Embodent there
+            until("the first code failed") { !vm.state.connecting }
+
+            list("house")
+            val hold = CountDownLatch(1).also { server.hold = it }
+            vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"$lan","containerId":"house"}""")
+            until("the second code is on its way") { server.calls.isNotEmpty() }
+            assertTrue(vm.state.connecting)
+            assertNull(vm.state.connectFailure, "the checklist of the first address over the second code")
+            hold.countDown()
+            until("connected") { vm.state.selectedContainer != null }
+            assertNull(vm.state.connectFailure)
+        } finally {
+            slow.close()
+        }
+    }
+
 
     @Test fun noAnswerShowsTheChecklistWithTheTypedAddress() = runBlocking<Unit> {
         val vm = ConnectionActions(this)

@@ -43,6 +43,22 @@ class BearerTokensTest {
     }
 
     @Test
+    fun aProjectWithoutATokenDoesNotRemoveTheTokenOfItsServer() {
+        val lan = "http://192.168.1.2:8000"
+        // A project added later without a token is saved last: the last one must not win.
+        BearerTokens.seed(
+            listOf(
+                StoredContainer(id = "c1", displayName = "One", baseUrl = lan, remoteBaseUrl = "https://one.example:8443", accessToken = "tok-1"),
+                StoredContainer(id = "c2", displayName = "Two", baseUrl = lan, remoteBaseUrl = "https://one.example:8443"),
+                StoredContainer(id = "c3", displayName = "Three", baseUrl = "http://10.0.0.9:8000", accessToken = " "),
+            ),
+        )
+        assertEquals("tok-1", BearerTokens.token("$lan/api/me"))
+        assertEquals("tok-1", BearerTokens.token("https://one.example:8443/api/me"))
+        assertNull(BearerTokens.token("http://10.0.0.9:8000/api/me"))
+    }
+
+    @Test
     fun clearingAndSeedingRebuildTheRegistry() {
         BearerTokens.set("https://a.example:8443", "old")
         BearerTokens.set("https://a.example:8443", null)
