@@ -181,6 +181,8 @@ export interface StepSpec {
 
 export interface FlowTask {
   id: string; title: string; description?: string | null; definition_of_done: string; status: string; work_revision: number;
+  /** Whether the agent approves its own plan and finished work. */
+  autonomy?: "off" | "on"; autonomy_revision?: number;
   preparation_state: string | null; start_hold: boolean; human_hold_by: string | null; assignee_ids: string[]; depends_on: string[];
   can_start: boolean; blockers: { code: string; message: string }[]; display_state: { label: string; warning?: string | null };
   outcomes: { name: string; kind?: string }[]; routes: { outcome: string; destination: string; destination_task?: string | null }[];

@@ -78,7 +78,7 @@ export function WorkflowTaskInspector({ detail, task, cid, scope, verified, stal
         <WorkflowTaskActions inline detail={detail} task={task} scope={scope} verified={verified} stale={stale} agents={agents} onSaved={onSaved} request={request}
           leading={task.status === "needs_verification" ? <Button size="sm" variant="secondary" disabled={stale || unresolved} title={stale ? "Refresh before making changes." : undefined} onClick={() => setDecisionOpen(true)}>Review result…</Button> : undefined} />
       </Section>
-      <TaskAuthority task={{ id: task.id, status: task.status, autonomy: task.autonomy, autonomy_revision: task.autonomy_revision, workflow_id: detail.id, is_root: false }} workflow={{ detail, stale, onChanged }} />
+      <TaskAuthority task={{ id: task.id, status: task.status, autonomy: task.autonomy, autonomy_revision: task.autonomy_revision, workflow_id: detail.id, is_root: false }} workflow={{ capability: detail.capability, stale, onChanged }} />
       <Section title="Dependencies" actions={<Button size="sm" variant="ghost" disabled={stale || unresolved || !!taskReason(detail, task, "dependencies", verified)} title={taskReason(detail, task, "dependencies", verified) ?? undefined} onClick={() => onRequest("dependencies")}>Edit</Button>}>
         <dl className="wf-kv">
           <dt>Depends on</dt><dd>{prerequisites.length === 0 ? <span className="wf-muted">None</span> : <span className="wf-chipline">{prerequisites.map((t) => <Chip key={t.id}><WorkflowTaskLink cid={cid} taskId={t.id}>{t.title}</WorkflowTaskLink></Chip>)}</span>}</dd>

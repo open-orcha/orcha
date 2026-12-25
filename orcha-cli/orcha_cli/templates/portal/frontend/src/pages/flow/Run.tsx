@@ -16,6 +16,7 @@ import {
 } from "./flowApi";
 import { notifierState } from "../../lib/notifier";
 import { flowHref } from "./Board";
+import { TaskAuthority } from "../tasks/TaskAuthority";
 import { Circuit, Figure, KindChip, KindGlyph, Orb, StateChip, type CircuitStage, type OrbTone } from "./kit";
 import { useAnnounce, useMoments, useNow } from "./motion";
 
@@ -427,12 +428,18 @@ function Rounds({ t }: { t: FlowTask }) {
 
 /* ---- a step row, opening in place ----------------------------------------------------- */
 
-function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open, onOpen }: {
+function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open, onOpen, stale, onChanged }: {
   d: FlowDetail; t: FlowTask; landed: boolean; take: number; proofStep: ProofStep | undefined; actor: string | null;
   onSaved: (d: FlowDetail, words?: string) => void; onFrame: (id: string) => void; open: boolean; onOpen: () => void;
+  /** The last read of the workflow failed: what is on screen may be old. */
+  stale: boolean;
+  /** The step's autonomy was saved (on the task, not through a workflow route): read the workflow again. */
+  onChanged: () => void;
 }) {
   const st = stateOf(t);
   const kind = kindOf(t);
+  // Only an agent's step has a plan and finished work to approve. A person answers the others.
+  const hasAutonomy = kind === "agent" || kind === "qa";
   const { snap } = useSnapshot();
   const who = agentOf(snap, t);
   const [busy, setBusy] = useState("");
@@ -456,6 +463,8 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
       </span>
       <span className="fl-scard-side">
         {loop && (loop.current_round ?? 0) > 1 ? <span className="fl-chip" data-tone="warn">Round {loop.current_round} of {loop.max_rounds}</span> : null}
+        {hasAutonomy && !["done", "failed", "skipped"].includes(st) ? <span className="fl-chip" data-tone={t.autonomy === "on" ? "info" : "muted"}
+          title={t.autonomy === "on" ? "The agent approves its own plan and finished work" : "A person approves the plan and the finished work"}>Autonomy {t.autonomy === "on" ? "ON" : "OFF"}</span> : null}
         <KindChip kind={kind} outward={t.step?.irreversible ? t.step?.outward : null} />
         <StateChip state={st} word={st === "asking" && !mayAnswer(d, t, actor) ? `Waiting for ${answerer(snap, d, t)}` : undefined} />
         <button type="button" className="fl-btn" data-variant="ghost" style={{ minHeight: 28, padding: "0 6px" }} aria-expanded={open} aria-label={`${open ? "Close" : "Open"} ${t.title}`} onClick={onOpen}>
@@ -506,6 +515,8 @@ function StepRow({ d, t, landed, take, proofStep, actor, onSaved, onFrame, open,
             </div>
             {error ? <p className="fl-problem" role="alert">{error}</p> : null}
           </div>
+          {hasAutonomy ? <TaskAuthority task={{ id: t.id, status: t.status, autonomy: t.autonomy, autonomy_revision: t.autonomy_revision, workflow_id: d.id, is_root: false }}
+            workflow={{ capability: d.capability, stale, onChanged }} /> : null}
         </div>
       ) : null}
     </li>
@@ -767,7 +778,7 @@ export function Run() {
               <ol className="fl-rail">
                 {s.tasks.map((t) => (
                   <StepRow key={t.id} d={d} t={t} landed={moment.landed.has(t.id)} take={moment.take} proofStep={proofOf(t)} actor={actor}
-                    onSaved={saved} onFrame={setLightbox} open={open === t.id} onOpen={() => setOpen((o) => (o === t.id ? null : t.id))} />
+                    onSaved={saved} onFrame={setLightbox} open={open === t.id} onOpen={() => setOpen((o) => (o === t.id ? null : t.id))} stale={!!readError} onChanged={() => load(true)} />
                 ))}
               </ol>
             </Fragment>
