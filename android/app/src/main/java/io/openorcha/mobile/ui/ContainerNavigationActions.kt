@@ -274,9 +274,13 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     val pairedContainerId = pairingContainerId(rawBaseUrl)
     val pairedHumanId = pairingHumanAgentId(rawBaseUrl)
     // The checklist stays while "Try again" runs for the SAME code or address; any other connect
-    // closes it, so a late answer can never show the old address over a new pairing.
+    // closes it. A connect that ends after a newer one started does not change the screen (below),
+    // so a late answer can never show the old address over a new pairing, in either order.
+    var attempt = 0
     _uiState.update {
+        attempt = it.connectAttempt + 1
         it.copy(
+            connectAttempt = attempt,
             connecting = true,
             error = null,
             connectNeedsToken = false,
@@ -378,6 +382,8 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             true
         },
         onFailure = { err ->
+            // A newer connect is on its way: its own end sets the screen.
+            if (_uiState.value.connectAttempt != attempt) return false
             if (isAuthRequired(err)) {
                 // Item-1 UX: scan/enter -> token prompt only when the perimeter asks.
                 _uiState.update {

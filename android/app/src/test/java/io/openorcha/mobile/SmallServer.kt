@@ -17,6 +17,9 @@ class SmallServer : AutoCloseable {
 
     /** While this is set, the server reads a call and keeps its answer back. */
     @Volatile var hold: CountDownLatch? = null
+
+    /** The answer to a path that is not in [answers]. */
+    @Volatile var refusal = "403 Forbidden"
     private val socket = ServerSocket(0, 50, InetAddress.getByName("::1"))
 
     /** The app refuses "localhost" and "127.0.0.1" (on a phone they are the phone), so this is the long form. */
@@ -39,7 +42,7 @@ class SmallServer : AutoCloseable {
         hold?.await(20, TimeUnit.SECONDS)
         val body = answers.entries.firstOrNull { path.endsWith(it.key) }?.value
         val bytes = (body ?: "{}").toByteArray()
-        val head = "HTTP/1.1 ${if (body == null) "403 Forbidden" else "200 OK"}\r\nContent-Type: application/json\r\n" +
+        val head = "HTTP/1.1 ${if (body == null) refusal else "200 OK"}\r\nContent-Type: application/json\r\n" +
             "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
         call.getOutputStream().apply { write(head.toByteArray()); write(bytes); flush() }
     }

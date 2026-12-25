@@ -163,6 +163,8 @@ data class OrchaUiState(
     val connectDraft: String? = null,
     /** The last connect got no answer: the connect screen shows its checklist. Stays while "Try again" runs. */
     val connectFailure: ConnectFailure? = null,
+    /** Counts connects: only the newest one may change the connect screen when it ends. */
+    val connectAttempt: Int = 0,
     /** The GitHub sign-in options sheet's state machine. */
     val deviceAuth: DeviceAuthFlow = DeviceAuthFlow(),
     // GitHub hub (Android parity of iOS AppModel+GitHubHub.swift)
