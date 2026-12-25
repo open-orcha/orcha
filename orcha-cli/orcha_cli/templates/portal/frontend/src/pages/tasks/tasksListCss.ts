@@ -42,7 +42,7 @@ export const tasksListCss = String.raw`
   .tl-filtercount { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: var(--v2-fs-meta, 12px); color: var(--v2-text-3); flex: none; }
 
   /* ---- grouped list ---- */
-  .tl-list { padding: 4px var(--v2-space-2) var(--v2-space-4); }
+  .tl-list { padding: 4px var(--v2-space-2) var(--v2-space-4); container: tllist / inline-size; }
   .tl-group + .tl-group { margin-top: 2px; }
   .tl-grp.v2-group { position: sticky; top: 0; z-index: 1; }
   .tl-rows { display: flex; flex-direction: column; }
@@ -78,6 +78,14 @@ export const tasksListCss = String.raw`
   }
   .tl-noone { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 1px dashed var(--v2-border-strong); flex: none; }
   .tl-noone.is-sm { width: 16px; height: 16px; }
+  /* a narrow list, for example beside the side panel: the title and a chip such as
+     "Paused by <name>" matter more than the id and the time */
+  @container tllist (max-width: 480px) { .tl-row .tl-id, .tl-row .tl-time { display: none; } }
+  /* very narrow: the pause chip keeps its dot and tooltip; the text stays for screen readers */
+  @container tllist (max-width: 240px) {
+    .tl-row .tl-pausechip { position: relative; }
+    .tl-row .tl-pausechip .v2-chip-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
   .tl-page .wk-more { margin: var(--v2-space-3) auto; width: auto; }
 
   /* ---- board ---- */

@@ -1,6 +1,7 @@
 /**
  * One task row as GET /api/containers/{cid} sends it (portal_backend/task_list_query.py): every
  * column of that query, each with a value, so a test sees any field that mapSnapshot drops.
+ * tests/test_portal_task_row_fields.py compares these names with the real answer.
  */
 export function serverTaskRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {

@@ -3282,8 +3282,7 @@ function TaskDetail({
               )}
             </AssignControl>
             {budgetStop ? <BudgetPausedChip status={budgetStop} /> : null}
-            <TaskPausedChip t={t} />
-            <TaskPauseControl t={t} />
+            <span className="td-pause"><TaskPausedChip t={t} /><TaskPauseControl t={t} /></span>
             {last ? (
               <>
                 <span className="td-meta-sep" aria-hidden="true" />
@@ -3320,9 +3319,8 @@ function TaskDetail({
               )}
             </span>
             {budgetStop ? <BudgetPausedChip status={budgetStop} /> : null}
-            <TaskPausedChip t={t} />
             {/* on a phone the rail's own button sits inside the closed Properties section */}
-            {phone ? <TaskPauseControl t={t} /> : null}
+            <span className="td-pause"><TaskPausedChip t={t} />{phone ? <TaskPauseControl t={t} /> : null}</span>
           </div>
         ) : null}
         <WorkflowTaskInspector taskId={t.id} />

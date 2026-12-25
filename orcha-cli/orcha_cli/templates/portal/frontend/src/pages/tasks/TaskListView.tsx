@@ -150,7 +150,9 @@ function pausedChip(t: Task): ReactNode[] {
   ];
 }
 
-/** ≤ 2 metadata chips, most decision-relevant first. */
+/** ≤ 2 metadata chips, most decision-relevant first. A pause goes before all of them, also when only
+ *  one chip fits: no agent works on the task until a person resumes it. A paused task that waits for
+ *  an answer still shows in the "Blocked" group. */
 function taskChips(snap: Snapshot | null, t: Task, opts: { reviewOn: boolean; level: string }): ReactNode[] {
   const out: ReactNode[] = [];
   // "Plan waiting" only when the plan is really gated on a human: the plan
