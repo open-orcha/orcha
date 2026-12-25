@@ -6,6 +6,7 @@ package io.openorcha.mobile.ui.screens
  * All read-only.
  */
 
+import androidx.compose.ui.platform.LocalDensity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateContentSize
@@ -94,9 +95,13 @@ private fun RiskFlagRow(flag: EvidenceRiskFlag) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = TaskInsightsUx.riskFlagSpoken(flag) },
         ) {
-            Icon(OrchaIcons.WarningAmber, null, tint = toneColor(tone), modifier = Modifier.padding(top = 2.dp).size(16.dp))
+            // Centre the glyph on the label's first line at every text size (iPhone aligns it to the label).
+            val labelStyle = ltype(LType.BodyEmph)
+            val glyphTop = if (!labelStyle.lineHeight.isSp) 2.dp
+                else with(LocalDensity.current) { ((labelStyle.lineHeight.toDp() - 16.dp) / 2).coerceAtLeast(0.dp) }
+            Icon(OrchaIcons.WarningAmber, null, tint = toneColor(tone), modifier = Modifier.padding(top = glyphTop).size(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(flag.label, style = ltype(LType.BodyEmph), color = p.text)
+                Text(flag.label, style = labelStyle, color = p.text)
                 if (flag.detail.isNotBlank()) Text(flag.detail, style = ltype(LType.Meta), color = p.text2)
             }
         }

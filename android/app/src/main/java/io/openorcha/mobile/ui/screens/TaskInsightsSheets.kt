@@ -22,9 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.Surface
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -305,18 +310,10 @@ internal fun MakeRecurringSheet(
             }
         }
         if (pickingTime) {
-            val picker = rememberTimePickerState(initialHour = atHour, initialMinute = atMinute, is24Hour = is24Hour)
-            AlertDialog(
-                onDismissRequest = { pickingTime = false },
-                title = { Text("At", style = ltype(LType.Headline)) },
-                text = { TimePicker(state = picker) },
-                confirmButton = {
-                    TextButton(onClick = { atHour = picker.hour; atMinute = picker.minute; pickingTime = false }) {
-                        Text("Done", color = p.accent, fontWeight = FontWeight.SemiBold)
-                    }
-                },
-                dismissButton = { TextButton(onClick = { pickingTime = false }) { Text("Cancel", color = p.text2) } },
-                containerColor = p.raised,
+            RoutineTimeDialog(
+                hour = atHour, minute = atMinute, is24Hour = is24Hour,
+                onDone = { h, m -> atHour = h; atMinute = m; pickingTime = false },
+                onDismiss = { pickingTime = false },
             )
         }
         if (preset == Preset.Weekly) {
@@ -384,3 +381,75 @@ internal fun MakeRecurringSheet(
     }
 }
 
+
+/**
+ * The "At" time dialog of Make recurring (row 172). Material time-picker dialog layout:
+ * "Select time" label, the clock (or typed boxes), and a bottom row with the keyboard /
+ * clock switch on the left and Cancel / Done on the right. Colours follow the Orcha
+ * palette so the dial and the unselected boxes stand out from the dialog surface.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RoutineTimeDialog(
+    hour: Int,
+    minute: Int,
+    is24Hour: Boolean,
+    onDone: (hour: Int, minute: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        RoutineTimePanel(hour, minute, is24Hour, onDone, onDismiss)
+    }
+}
+
+/** The dialog's surface, apart from the window so it can be drawn and tested on its own. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RoutineTimePanel(
+    hour: Int,
+    minute: Int,
+    is24Hour: Boolean,
+    onDone: (hour: Int, minute: Int) -> Unit,
+    onDismiss: () -> Unit,
+    startTyping: Boolean = false,
+) {
+    val p = Orcha.palette
+    val state = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = is24Hour)
+    var typing by rememberSaveable { mutableStateOf(startTyping) }
+    val colors = TimePickerDefaults.colors(
+        clockDialColor = p.surface2,
+        timeSelectorUnselectedContainerColor = p.surface2,
+        periodSelectorSelectedContainerColor = p.accentSoft,
+        periodSelectorSelectedContentColor = p.accent,
+        periodSelectorBorderColor = p.border2,
+    )
+    Surface(shape = RoundedCornerShape(28.dp), color = p.raised, tonalElevation = 6.dp) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
+        ) {
+            Text(
+                "Select time", style = ltype(LType.Meta), color = p.text2,
+                modifier = Modifier.padding(bottom = 20.dp).semantics { heading() },
+            )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (typing) TimeInput(state = state, colors = colors) else TimePicker(state = state, colors = colors)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { typing = !typing }) {
+                    Icon(
+                        if (typing) OrchaIcons.Schedule else OrchaIcons.Keyboard,
+                        contentDescription = if (typing) "Switch to clock" else "Switch to typing the time",
+                        tint = p.text2,
+                    )
+                }
+                Box(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Cancel", color = p.text2) }
+                TextButton(onClick = { onDone(state.hour, state.minute) }) {
+                    Text("Done", color = p.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
