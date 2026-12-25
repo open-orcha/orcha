@@ -1217,15 +1217,36 @@ struct RunDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(run.runId.prefix(6))
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    .foregroundStyle(p.text)
+                VStack(spacing: 1) {
+                    Text(run.runId.prefix(6))
+                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .foregroundStyle(p.text)
+                    if let subtitle = Self.subtitle(run) {
+                        Text(subtitle)
+                            .ltype(.micro)
+                            .foregroundStyle(p.faint)
+                            .lineLimit(1)
+                            // The run number above keeps one size (15 pt). The line under it
+                            // grows with the text size only up to 13 pt, so it stays smaller.
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
         }
         // Issue 3: a running run streams live over SSE; a finished run keeps the one-shot fetch.
         // The collector is cancelled when the screen goes away.
         .task { model.startRunLog(run) }
         .onDisappear { model.closeRunLog(opened) }
+    }
+
+    /// The line under the run number, as on Android: the task's title, else the wake
+    /// reason in plain words ("Task assigned"); nothing when neither is known.
+    static func subtitle(_ run: RunDto) -> String? {
+        let text = run.taskTitle ?? run.wakeEvent.map(ActivityCopy.humanize)
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
     }
 
     private var header: some View {

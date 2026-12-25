@@ -49,7 +49,10 @@ struct AgentLiveChangesSection: View {
                         ForEach(payload.files) { file in
                             if file.id != payload.files.first?.id { LDivider(inset: LSpace.m) }
                             NavigationLink {
-                                RunChangeDiffScreen(agentId: agentId, runId: runId, file: file)
+                                RunChangeDiffScreen(
+                                    agentId: agentId, runId: runId, file: file,
+                                    version: payload.version, live: live && payload.running
+                                )
                             } label: {
                                 RunChangedFileRow(file: file)
                             }
@@ -102,25 +105,31 @@ struct AgentLiveChangesSection: View {
 /// One changed file: type glyph, name over its folder, status word, +/− counts.
 private struct RunChangedFileRow: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let file: RunChangedFile
 
     var body: some View {
-        HStack(spacing: LSpace.s) {
-            Image(systemName: AgentChangesUx.isImage(file.path) ? "photo" : "doc.text")
-                .font(.system(size: 12))
-                .foregroundStyle(p.muted)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(AgentChangesUx.fileName(file.path))
-                    .ltype(.mono).foregroundStyle(p.text).lineLimit(1).truncationMode(.middle)
-                Text(AgentChangesUx.statusLabel(file.status) + " · " + file.path)
-                    .ltype(.micro).foregroundStyle(p.faint).lineLimit(1).truncationMode(.head)
-            }
-            Spacer(minLength: LSpace.s)
-            if let a = file.additions, let d = file.deletions {
-                DiffCounts(adds: a, dels: d, compact: true)
+        Group {
+            if typeSize.isAccessibilitySize {
+                // At accessibility text sizes the counts go under the name, and the name and
+                // its line may wrap, so neither is cut to a few letters (iPhone only; Android
+                // keeps one row of one line each).
+                VStack(alignment: .leading, spacing: LSpace.xs) {
+                    names(lines: 3)
+                    counts
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, LSpace.s)
             } else {
-                Text("binary").ltype(.micro).foregroundStyle(p.faint)
+                HStack(spacing: LSpace.s) {
+                    Image(systemName: AgentChangesUx.isImage(file.path) ? "photo" : "doc.text")
+                        .font(.system(size: 12))
+                        .foregroundStyle(p.muted)
+                        .accessibilityHidden(true)
+                    names(lines: 1)
+                    Spacer(minLength: LSpace.s)
+                    counts
+                }
             }
         }
         .padding(.horizontal, LSpace.m)
@@ -129,19 +138,55 @@ private struct RunChangedFileRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the diff")
     }
+
+    private func names(lines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(AgentChangesUx.fileName(file.path))
+                .ltype(.mono).foregroundStyle(p.text).lineLimit(lines).truncationMode(.middle)
+            Text(AgentChangesUx.fileLine(file))
+                .ltype(.micro).foregroundStyle(p.faint).lineLimit(lines)
+        }
+    }
+
+    @ViewBuilder private var counts: some View {
+        if let a = file.additions, let d = file.deletions {
+            DiffCounts(adds: a, dels: d, compact: true)
+        } else {
+            Text("binary").ltype(.micro).foregroundStyle(p.faint)
+        }
+    }
 }
 
 /// One changed file's diff (`…/changes/diff?path=`) in the shared `DiffViewer`. Image
 /// files render as before/after previews from `…/changes/raw` instead of "binary".
+/// While the run is live the page follows it, as on Android: each time the agent changes
+/// the files again (a new changes version), the diff and the images load again.
 struct RunChangeDiffScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     let agentId: String
     let runId: String
     let file: RunChangedFile
+    /// The changes version the file list showed when this file was opened.
+    let version: String?
+    /// The run is still running: keep checking for new changes.
+    let live: Bool
 
     @State private var diff: RunDiffDto?
     @State private var error: String?
+    /// The changes version of the diff and images on screen; a new one reloads the images.
+    @State private var shownVersion: String?
+
+    private static let pollInterval: Duration = .seconds(3)
+
+    init(agentId: String, runId: String, file: RunChangedFile, version: String? = nil, live: Bool = false) {
+        self.agentId = agentId
+        self.runId = runId
+        self.file = file
+        self.version = version
+        self.live = live
+        _shownVersion = State(initialValue: version)
+    }
 
     private var isImage: Bool { AgentChangesUx.isImage(file.path) }
 
@@ -175,28 +220,49 @@ struct RunChangeDiffScreen: View {
         .navigationTitle(AgentChangesUx.fileName(file.path))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { if !isImage { await load() } }
+        .task(id: file.path) { await follow() }
     }
 
     @ViewBuilder
     private var imagePreviews: some View {
         let status = AgentChangesUx.statusLabel(file.status)
         if status != "Added" {
-            RunChangeImage(agentId: agentId, runId: runId, path: file.path, side: "old", caption: "Before")
+            RunChangeImage(agentId: agentId, runId: runId, path: file.path, side: "old", caption: "Before", version: shownVersion)
         }
         if status != "Deleted" {
-            RunChangeImage(agentId: agentId, runId: runId, path: file.path, side: "new", caption: status == "Added" ? "Added" : "After")
+            RunChangeImage(
+                agentId: agentId, runId: runId, path: file.path, side: "new",
+                caption: status == "Added" ? "Added" : "After", version: shownVersion
+            )
         }
     }
 
-    private func load() async {
-        guard let base = model.selectedContainer?.baseUrl else { return }
+    /// First read, then (live run only) follow the run until it ends or the page closes.
+    private func follow() async {
+        if !isImage { await load() }
+        guard live else { return }
+        await RunChangesFollower.follow(from: version, interval: Self.pollInterval) { since in
+            guard let base = model.selectedContainer?.baseUrl else { throw URLError(.badURL) }
+            return try await model.api.runChanges(base, agentId, runId, since: since)
+        } reload: { next in
+            // The diff on screen stays until the new one is read (no "loading" flash).
+            if !isImage, !(await load()) { return false }
+            shownVersion = next
+            return true
+        }
+    }
+
+    @discardableResult
+    private func load() async -> Bool {
+        guard let base = model.selectedContainer?.baseUrl else { return false }
         do {
             diff = try await model.api.runChangeDiff(base, agentId, runId, path: file.path)
             error = nil
-        } catch is CancellationError {
+            return true
         } catch {
-            self.error = model.friendly(error)
+            // Leaving the page cancels the read: that is not an error to show.
+            if !Task.isCancelled { self.error = model.friendly(error) }
+            return false
         }
     }
 }
@@ -210,6 +276,8 @@ private struct RunChangeImage: View {
     let path: String
     let side: String
     let caption: String
+    /// The changes version to show; a new one reads the image again.
+    var version: String?
 
     @State private var image: UIImage?
     @State private var missing = false
@@ -232,12 +300,22 @@ private struct RunChangeImage: View {
                 }
             }
         }
-        .task {
+        .task(id: version) {
+            // The image on screen stays until the new one is read.
             guard let base = model.selectedContainer?.baseUrl else { return }
-            if let data = try? await model.api.runChangeRaw(base, agentId, runId, path: path, side: side),
-               let img = UIImage(data: data) {
-                image = img
-            } else {
+            do {
+                let data = try await model.api.runChangeRaw(base, agentId, runId, path: path, side: side)
+                if let img = UIImage(data: data) {
+                    image = img
+                    missing = false
+                } else {
+                    image = nil
+                    missing = true
+                }
+            } catch {
+                // A newer version (or leaving the page) cancelled this read: keep what is shown.
+                guard !Task.isCancelled else { return }
+                image = nil
                 missing = true
             }
         }

@@ -165,7 +165,14 @@ struct RunChangedFile: Decodable, Identifiable, Equatable {
     var status: String = "M"
     var additions: Int?
     var deletions: Int?
+    /// A renamed file's old path (`orig_path`); nil for every other change.
+    var origPath: String?
     var id: String { path }
+
+    enum CodingKeys: String, CodingKey {
+        case path, status, additions, deletions
+        case origPath = "orig_path"
+    }
 }
 
 struct RunChangesSummary: Decodable, Equatable {
