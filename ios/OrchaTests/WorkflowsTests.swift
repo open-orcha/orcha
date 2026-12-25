@@ -111,7 +111,7 @@ import Testing
         #expect(error(403, #"{"detail":{"code":"not_a_member","message":"You are not a member."}}"#).message == "You are not a member.")
         #expect(error(409, #"{"detail":"Plain words."}"#).message == "Plain words.")
         #expect(error(422, #"{"detail":[{"loc":["title"]}]}"#).message == "Check the highlighted fields and review again. Nothing was saved.")
-        #expect(error(500, "oops").message == "Orcha could not complete this request.")
+        #expect(error(500, "oops").message == "Embodent could not complete this request.")
         // Only a write with no clear answer is uncertain.
         #expect(error(500, "", write: true).uncertain && error(408, "", write: true).uncertain)
         #expect(!error(500, "").uncertain && !error(409, "", write: true).uncertain)
@@ -222,9 +222,9 @@ import Testing
         #expect(flows.support == .forbidden("Not a member.") && flows.part == .workflows)
         status.value = 500
         await flows.refresh()
-        #expect(flows.support == .unreachable("Orcha could not complete this request."))
+        #expect(flows.support == .unreachable("Embodent could not complete this request."))
         await flows.bind(project("http://127.0.0.1:1", id: "p3"))
-        #expect(flows.support == .unreachable("Could not reach Orcha. Check your connection and try again."))
+        #expect(flows.support == .unreachable("Could not reach Embodent. Check your connection and try again."))
         status.value = 404
         await flows.bind(project(server.base))
         #expect(flows.support == .unsupported)
@@ -252,7 +252,7 @@ import Testing
         let server = try await StubServer { request in Self.answer(request) { _ in .init(status: 500) } }
         let flows = model()
         await flows.bind(project(server.base))
-        #expect(flows.support == .unreachable("Orcha could not complete this request.") && !flows.loading)
+        #expect(flows.support == .unreachable("Embodent could not complete this request.") && !flows.loading)
     }
 
     @Test func theChosenPartIsKeptForEachProject() async throws {

@@ -11,13 +11,13 @@ struct WorkflowApiError: LocalizedError, Equatable {
 
     var errorDescription: String? { message }
 
-    static let connection = "Could not reach Orcha. Check your connection and try again."
+    static let connection = "Could not reach Embodent. Check your connection and try again."
     static let signIn = "Sign in again to reach this project."
-    static let unreadable = "Orcha returned an unreadable response. Check the saved result before trying again."
+    static let unreadable = "Embodent returned an unreadable response. Check the saved result before trying again."
 
     /// Reads the server's `detail` (a string, `{code, message}` or a validation list) into one message.
     static func from(status: Int, body: Data, mutation: Bool) -> WorkflowApiError {
-        var message = "Orcha could not complete this request."
+        var message = "Embodent could not complete this request."
         var code = ""
         switch (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["detail"] {
         case let text as String: message = text

@@ -434,5 +434,5 @@ enum QaUx {
     }
 
     static let homeOfflineBanner = "Can't reach this Embodent. Showing what was last loaded."
-    static let loadErrorHelp = "Check that Orcha is running on your laptop."
+    static let loadErrorHelp = "Check that Embodent is running on your laptop."
 }

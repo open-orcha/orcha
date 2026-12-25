@@ -45,8 +45,8 @@ private struct WorkflowListView: View {
             case .unsupported:
                 LEmptyState(
                     icon: WorkflowUx.symbol,
-                    title: "This Orcha runs an older version without workflows",
-                    message: "Update Orcha on the laptop to use workflows here. Your tasks are unchanged.",
+                    title: "This Embodent runs an older version without workflows",
+                    message: "Update Embodent on the laptop to use workflows here. Your tasks are unchanged.",
                     actionTitle: "Open tasks"
                 ) { flows.choose(.tasks) }
                     .workflowRow()

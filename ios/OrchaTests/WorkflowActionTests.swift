@@ -33,7 +33,7 @@ import Testing
         old.capability.workflowHumanWrite = false
         old.capability.reason = "local_workflow_writes_unavailable"
         #expect(WorkflowUx.menuReason(old, .pause, hasHuman: true)
-            == "Workflow changes are unavailable on this older server. Update Orcha and try again.")
+            == "Workflow changes are unavailable on this older server. Update Embodent and try again.")
         old.capability.reason = "workflow_owner_required"
         #expect(WorkflowUx.menuReason(old, .pause, hasHuman: true) == nil)
     }
@@ -436,7 +436,7 @@ final class Laptop: @unchecked Sendable {
         // The laptop does not answer.
         await page.open(in: project("http://127.0.0.1:1"))
         await sheet.check()
-        #expect(sheet.checkError == "Could not reach Orcha. Check your connection and try again." && !page.stale && !sheet.checking)
+        #expect(sheet.checkError == "Could not reach Embodent. Check your connection and try again." && !page.stale && !sheet.checking)
     }
 
     @Test func aCheckThatPassesMakesOldDataNew() async throws {

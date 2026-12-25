@@ -108,7 +108,7 @@ struct WorkflowDecisionCase: Equatable, Sendable {
             return "“\(group.name)” is paused: round \(group.currentRound) brought back the same findings on unchanged work, "
                 + "so another round would likely repeat them."
         case "missing_outcome":
-            return "\(task.title) was accepted without an outcome, so Orcha did not guess what comes next."
+            return "\(task.title) was accepted without an outcome, so Embodent did not guess what comes next."
         default:
             return "\(task.title) reported\(reported.map { " “\($0)”" } ?? " an outcome"), and its rule asks you what happens next."
         }
@@ -179,7 +179,7 @@ struct WorkflowDecisionCase: Equatable, Sendable {
         return []
     }
 
-    var cardsTitle: String? { wait == "stalled" && group != nil ? "Why Orcha paused: rounds \(used - 1) and \(used) side by side" : nil }
+    var cardsTitle: String? { wait == "stalled" && group != nil ? "Why Embodent paused: rounds \(used - 1) and \(used) side by side" : nil }
 
     /// Why the step waits, with the note of its reviewer.
     var stepLine: String? {

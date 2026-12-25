@@ -267,7 +267,7 @@ import Testing
         let server = try await StubServer { _ in .init(json: WorkflowPageRulesTests.json) }
         let page = page()
         await page.open(in: project("http://127.0.0.1:1"))
-        #expect(page.error == "Could not reach Orcha. Check your connection and try again.")
+        #expect(page.error == "Could not reach Embodent. Check your connection and try again.")
         await page.open(in: project(server.base))
         #expect(page.detail?.id == "w1" && page.error == nil)
     }
@@ -355,7 +355,7 @@ import Testing
 
         broken.isOn = true
         await page.loadEarlierActivity()
-        #expect(page.activity.count == 2 && page.activityError == "Orcha could not complete this request." && !page.activityLoading)
+        #expect(page.activity.count == 2 && page.activityError == "Embodent could not complete this request." && !page.activityLoading)
         broken.isOn = false
         await page.loadEarlierActivity()
         #expect(page.activity.map(\.id) == ["a", "b", "c"] && page.activityNext == nil && page.activityError == nil)

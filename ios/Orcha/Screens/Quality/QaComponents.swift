@@ -317,8 +317,8 @@ struct QaLandingState: View {
                 switch Self.notFoundLanding(qualityMissing: qualityMissing, checksQuality: checksQuality,
                                             readinessMissing: readinessMissing) {
                 case .updateOrcha:
-                    QaEmptyState(title: "Update Orcha on your laptop",
-                                 message: "This Embodent runs an Orcha without Quality for phones. Update it, then try again.")
+                    QaEmptyState(title: "Update Embodent on your laptop",
+                                 message: "This Embodent has no Quality for phones yet. Update it, then try again.")
                 case .checking:
                     opening.task { await checkReadiness() }
                 case .removed:
