@@ -53,12 +53,18 @@ class TaskPageParityTest {
 
     private fun snapshot(vararg tasks: TaskDto) = ContainerSnapshot(ContainerDto(id = "c", name = "Shop"), tasks = tasks.toList())
 
-    private fun page(task: TaskDto, loading: () -> Boolean = { false }, onRefresh: () -> Unit = {}) = rule.setContent {
+    private fun page(
+        task: TaskDto,
+        loading: () -> Boolean = { false },
+        onRefresh: () -> Unit = {},
+        onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
+    ) = rule.setContent {
         OrchaTheme {
             TaskDetailScreen(
                 state = OrchaUiState(selectedTask = task, selectedContainer = project, snapshot = snapshot(task, linked), loading = loading()),
                 onBack = {}, onRefresh = onRefresh, onOpenThread = {}, onOpenTask = { opened += it }, onPrepareClose = {}, onCancelTask = {},
                 onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {},
+                onLoadPage = onLoadPage,
             )
         }
     }
@@ -185,5 +191,23 @@ class TaskPageParityTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         assertEquals(0, spinners())
+    }
+
+    @Test fun aPullShowsTheSpinnerUntilTheLastLoadEnds() {
+        // The project load is slow, the thread load is fast; the spinner waits for both (iPhone).
+        val project = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val thread = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var pulls = 0
+        page(open, onLoadPage = { pulls++; listOf(project, thread) })
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 600) }
+        rule.waitForIdle()
+        assertEquals(1, pulls)
+        assertEquals(1, spinners())
+        thread.complete(Unit)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the project load still runs", 1, spinners())
+        project.complete(Unit)
+        rule.waitUntil(5_000) { spinners() == 0 }
     }
 }

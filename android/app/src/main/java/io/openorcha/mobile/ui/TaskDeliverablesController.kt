@@ -49,11 +49,11 @@ class TaskDeliverablesController(
     val state: StateFlow<TaskDeliverablesState> = _state
     private var loadJob: Job? = null
 
-    fun load(container: StoredContainer, taskId: String) {
+    fun load(container: StoredContainer, taskId: String): Job {
         loadJob?.cancel()
         if (_state.value.taskId != taskId) _state.value = TaskDeliverablesState(taskId = taskId)
         _state.update { it.copy(loading = true) }
-        loadJob = scope.launch {
+        return scope.launch {
             runCatching { api.listDeliverables(container.baseUrl, taskId) }
                 .onSuccess { list ->
                     _state.update { it.copy(available = true, loading = false, error = null, items = list.deliverables, limits = list.limits) }
@@ -65,7 +65,7 @@ class TaskDeliverablesController(
                         else it.copy(available = true, loading = false, error = if (it.items.isEmpty()) "Deliverables unavailable — ${TaskInsightsController.errorText(e).trimEnd('.')}." else null)
                     }
                 }
-        }
+        }.also { loadJob = it }
     }
 
     fun clearNotice() = _state.update { it.copy(notice = null) }

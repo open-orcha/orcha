@@ -50,10 +50,13 @@ override fun openTask(taskId: String) {
     refreshSelectedTask()
 }
 
-override fun refreshSelectedTask() {
-    val selected = _uiState.value.selectedContainer ?: return
-    val task = _uiState.value.selectedTask ?: return
-    scope.launch {
+override fun refreshSelectedTask() { loadSelectedTask() }
+
+/** [refreshSelectedTask] that hands back its load, so a pull can wait for it (iPhone `.refreshable`). */
+fun loadSelectedTask(): Job? {
+    val selected = _uiState.value.selectedContainer ?: return null
+    val task = _uiState.value.selectedTask ?: return null
+    return scope.launch {
         _uiState.update { it.copy(loading = true, error = null) }
         runCatching {
             // newest thread page only (issue 4) — older pages load on demand

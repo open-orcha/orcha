@@ -464,12 +464,15 @@ fun confirmPerson(person: AgentDto) {
     refreshSelected() // their requests are on the screen from now on, so they are seen
 }
 
-override fun refreshSelected() {
-    val selected = _uiState.value.selectedContainer ?: return
+override fun refreshSelected() { loadSelected() }
+
+/** [refreshSelected] that hands back its load, so a pull can wait for it (iPhone `.refreshable`). */
+fun loadSelected(): Job? {
+    val selected = _uiState.value.selectedContainer ?: return null
     fun isStillSelected(st: OrchaUiState = _uiState.value): Boolean =
         st.selectedContainer?.id == selected.id && st.route != AppRoute.Containers
 
-    scope.launch {
+    return scope.launch {
         _uiState.update { st -> if (isStillSelected(st)) st.copy(loading = true, error = null) else st }
         runCatching {
             fetchContainerSnapshot(selected.baseUrl, selected.id)

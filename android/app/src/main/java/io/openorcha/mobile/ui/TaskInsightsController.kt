@@ -55,7 +55,7 @@ class TaskInsightsController(private val scope: CoroutineScope, private val api:
     val state: StateFlow<TaskInsightsState> = _state
     private var loadJob: Job? = null
 
-    fun load(container: StoredContainer, taskId: String) {
+    fun load(container: StoredContainer, taskId: String): Job {
         loadJob?.cancel()
         val fresh = _state.value.taskId != taskId
         _state.update {
@@ -63,7 +63,7 @@ class TaskInsightsController(private val scope: CoroutineScope, private val api:
             else it.copy(evidenceLoading = true, evidenceError = null)
         }
         val base = container.baseUrl
-        loadJob = scope.launch {
+        return scope.launch {
             val evidence = async { runCatching { api.getTaskEvidence(base, taskId) } }
             val chain = async { runCatching { api.getGoalChain(base, taskId) } }
             val routines = async { runCatching { api.listRoutinesFromTask(base, container.id, taskId).routines } }
@@ -82,7 +82,7 @@ class TaskInsightsController(private val scope: CoroutineScope, private val api:
                     routines = routines.await().getOrNull() ?: it.routines,
                 )
             }
-        }
+        }.also { loadJob = it }
     }
 
     fun clearNotice() = _state.update { it.copy(notice = null) }
