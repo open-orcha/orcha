@@ -152,7 +152,7 @@ private struct RunChangedFileRow: View {
         if let a = file.additions, let d = file.deletions {
             DiffCounts(adds: a, dels: d, compact: true)
         } else {
-            Text("binary").ltype(.micro).foregroundStyle(p.faint)
+            Text(AgentChangesUx.binaryLabel(file.path)).ltype(.micro).foregroundStyle(p.faint)
         }
     }
 }
