@@ -312,6 +312,9 @@ import Testing
         #expect(sheet.locked && !sheet.canConfirm && sheet.hint == "Reading the proof again…")
         try await wait { !sheet.locked }
         #expect(laptop.calls("POST").isEmpty && sheet.proofChanged && sheet.proof?.digest == "cd34" && sheet.canConfirm)
+        sheet.choice = "no_go"
+        #expect(!sheet.proofChanged)
+        sheet.choice = "go"
         // The person saw the new proof. Another step changed the workflow, but the proof is the same.
         laptop.title = "Release 2"
         sheet.confirm()

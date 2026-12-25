@@ -26,7 +26,8 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     /// Another step can add a finding: Go waits until the proof is read again.
     private var proofIsNew: Bool { read.map { $0.of == proofKey } ?? false }
     /// The last Go did not go: the proof was not the one that the person saw.
-    private(set) var proofChanged = false
+    var proofChanged: Bool { goStopped && choice == "go" }
+    private var goStopped = false
     /// Go reads the proof one more time.
     private var readsAgain = false
 
@@ -100,7 +101,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         guard isGate, choice == "go" else { return super.confirm(leave: leave) }
         guard canConfirm, let seen = proof?.digest else { return }
         readsAgain = true
-        proofChanged = false
+        goStopped = false
         Task {
             defer { readsAgain = false }
             do {
@@ -115,7 +116,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
             readsAgain = false
             // Another person answered the gate: its sheet is closed.
             guard proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
-            if proofIsNew, proof?.digest == seen { send(leave) } else { proofChanged = true }
+            if proofIsNew, proof?.digest == seen { send(leave) } else { goStopped = true }
         }
     }
     private func send(_ leave: @escaping @MainActor () -> Void) { super.confirm(leave: leave) }
