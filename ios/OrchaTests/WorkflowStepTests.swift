@@ -298,6 +298,54 @@ import Testing
         #expect(sheet.proof == nil && sheet.proofError != nil && !sheet.canConfirm)
     }
 
+    /// The page does not follow the work by itself: Go reads the proof again before it goes.
+    @Test func goStopsWhenTheProofChangedAfterItWasRead() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        sheet.choice = "go"
+        await sheet.readProof()
+        // A QA run ended while the sheet was open.
+        laptop.proof = "cd34"
+        sheet.confirm()
+        #expect(sheet.locked && !sheet.canConfirm && sheet.hint == "Reading the proof again…")
+        try await wait { !sheet.locked }
+        #expect(laptop.calls("POST").isEmpty && sheet.proofChanged && sheet.proof?.digest == "cd34" && sheet.canConfirm)
+        // The person saw the new proof. Another step changed the workflow, but the proof is the same.
+        laptop.title = "Release 2"
+        sheet.confirm()
+        #expect(!sheet.proofChanged)
+        try await wait { page.sheet == nil }
+        #expect(laptop.calls("POST").map(\.body) == [#"{"choice":"go","proof_digest":"cd34"}"#])
+    }
+
+    @Test func goDoesNotGoWhenTheProofCannotBeReadAgain() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (_, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.proofDown = true
+        sheet.confirm()
+        try await wait { !sheet.locked }
+        #expect(laptop.calls("POST").isEmpty && sheet.proof == nil && sheet.proofError != nil && !sheet.proofChanged && !sheet.canConfirm)
+    }
+
+    @Test func goDoesNotGoWhenAnotherPersonAnsweredTheGate() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.task = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
+        sheet.confirm()
+        try await wait { !sheet.locked }
+        #expect(laptop.calls("POST").isEmpty && page.sheet == nil && !sheet.proofChanged)
+    }
+
     @Test func aDryRunSaysSoAtItsGate() async throws {
         let laptop = try await Laptop()
         laptop.task = gate

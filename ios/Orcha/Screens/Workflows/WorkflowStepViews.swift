@@ -97,6 +97,7 @@ struct WorkflowStepAnswerFields: View {
     @Environment(\.palette) private var p
     @Bindable var sheet: WorkflowStepAnswerModel
     @State private var viewer: QaViewerItem?
+    private static let changed = "The proof changed after you opened it. Look at it again, then say Go."
 
     var body: some View {
         VStack(alignment: .leading, spacing: LSpace.m) {
@@ -123,8 +124,10 @@ struct WorkflowStepAnswerFields: View {
                 .accessibilityLabel("Send back to")
             }
             if let label = sheet.reasonLabel { WorkflowTextField(label: label, text: $sheet.reason) }
+            if sheet.proofChanged { Banner(kind: .warn, text: Self.changed) }
         }
         .task(id: sheet.proofKey) { await sheet.readProof() }
+        .onChange(of: sheet.proofChanged) { _, changed in if changed { AccessibilityNotification.Announcement(Self.changed).post() } }
         .fullScreenCover(item: $viewer) { item in
             OrchaThemed(mode: model.themeMode, skin: model.skinMode) {
                 QaScreenshotViewer(frames: item.frames, start: item.start, base: sheet.page.project?.baseUrl ?? "")

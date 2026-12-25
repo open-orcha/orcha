@@ -25,6 +25,10 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     var proof: WorkflowProofDto? { read.flatMap { $0.of.round == proofKey?.round ? $0.proof : nil } }
     /// Another step can add a finding: Go waits until the proof is read again.
     private var proofIsNew: Bool { read.map { $0.of == proofKey } ?? false }
+    /// The last Go did not go: the proof was not the one that the person saw.
+    private(set) var proofChanged = false
+    /// Go reads the proof one more time.
+    private var readsAgain = false
 
     init(_ task: WorkflowTaskDto, page: WorkflowPageModel) {
         opened = task
@@ -88,6 +92,34 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         }
     }
 
+    override var locked: Bool { super.locked || readsAgain }
+
+    /// The page does not follow the work by itself, and a Go can release to a store. So Go reads the
+    /// workflow and the proof again first, and it goes only when the proof is the one that the person saw.
+    override func confirm(leave: @escaping @MainActor () -> Void = {}) {
+        guard isGate, choice == "go" else { return super.confirm(leave: leave) }
+        guard canConfirm, let seen = proof?.digest else { return }
+        readsAgain = true
+        proofChanged = false
+        Task {
+            defer { readsAgain = false }
+            do {
+                _ = try await page.readForCheck()
+                await readProof()
+            } catch is CancellationError {
+                return
+            } catch {
+                read = nil
+                proofError = WorkflowPageModel.message(error)
+            }
+            readsAgain = false
+            // Another person answered the gate: its sheet is closed.
+            guard proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
+            if proofIsNew, proof?.digest == seen { send(leave) } else { proofChanged = true }
+        }
+    }
+    private func send(_ leave: @escaping @MainActor () -> Void) { super.confirm(leave: leave) }
+
     /// The counts in the proof are not real.
     private var isDryRun: Bool { isGate && (page.detail?.dryRun == true || proof?.dryRun == true) }
 
@@ -135,6 +167,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     }
     override var fieldsHint: String? {
         guard let choice, choices.contains(where: { $0.id == choice }) else { return "Choose an answer." }
+        if readsAgain { return "Reading the proof again…" }
         if needsReason, !hasReason { return "Say why, so the team knows what to change." }
         if isGate, choice == "go", !proofIsNew { return proofError == nil ? "Assembling the proof…" : "Read the proof before you say Go." }
         return nil
