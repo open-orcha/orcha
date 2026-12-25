@@ -36,6 +36,9 @@ missing.
   "not a bug" is remembered.
 
 ### Changed
+- Tasks and workflows: a link to a task opens it also when the project has more than 1000 tasks, and the project owner
+  can turn a workflow step's autonomy ON or OFF on the workflow page (other people see the switch locked, with the
+  reason). `GET /api/containers/{cid}/tasks` takes an optional `task` filter.
 - Claude Opus 5.6 (`claude-opus-5-6`) and Sonnet 5.6 (`claude-sonnet-5-6`) replace Opus 5.5 and
   Sonnet 5.5 in the model picker, with all five effort levels (low to max). Opus 5.6 is the default
   for agents that never picked a model, and the built-in LLM helper (onboarding, curation, vision)
