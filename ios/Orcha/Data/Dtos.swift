@@ -166,6 +166,9 @@ struct TaskDto: Decodable, Identifiable {
     var workflowId: String?
     var helperParentTaskId: String?
     var helperLevel: Int?
+    /// The AI manager's pre-review and who the finished work was routed to; they stay after the decision.
+    var managerReview: ManagerReviewDto?
+    var reviewRouting: ReviewRoutingDto?
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, status, priority, result, assignees, reviewer, autonomy
@@ -176,6 +179,8 @@ struct TaskDto: Decodable, Identifiable {
         case workflowId = "workflow_id"
         case helperParentTaskId = "helper_parent_task_id"
         case helperLevel = "helper_level"
+        case managerReview = "manager_review"
+        case reviewRouting = "review_routing"
         case definitionOfDone = "definition_of_done"
         case isRoot = "is_root"
         case createdByAgentId = "created_by_agent_id"
@@ -239,6 +244,8 @@ struct TaskDto: Decodable, Identifiable {
         workflowId = (try? c.decodeIfPresent(String.self, forKey: .workflowId)) ?? nil
         helperParentTaskId = (try? c.decodeIfPresent(String.self, forKey: .helperParentTaskId)) ?? nil
         helperLevel = (try? c.decodeIfPresent(Int.self, forKey: .helperLevel)) ?? nil
+        managerReview = (try? c.decodeIfPresent(ManagerReviewDto.self, forKey: .managerReview)) ?? nil
+        reviewRouting = (try? c.decodeIfPresent(ReviewRoutingDto.self, forKey: .reviewRouting)) ?? nil
     }
 
     init(
@@ -531,11 +538,13 @@ struct RunDto: Decodable, Identifiable {
     var endedAt: String?
     /// Unified git diff of the run's net change (the portal's "Runs & diffs").
     var diff: String?
+    /// What ran the agent ("claude", "codex", "gemini"); nil from an older server.
+    var runtime: String?
 
     var id: String { runId }
 
     enum CodingKeys: String, CodingKey {
-        case status, diff
+        case status, diff, runtime
         case runId = "run_id"
         case agentId = "agent_id"
         case agentAlias = "agent_alias"

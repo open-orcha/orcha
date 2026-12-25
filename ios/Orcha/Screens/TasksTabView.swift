@@ -167,7 +167,10 @@ struct TasksTabView: View {
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: filter) { shown = Self.TASKS_PAGE }
         .onChange(of: query) { shown = Self.TASKS_PAGE }
-        .onChange(of: scope) { shown = Self.TASKS_PAGE }
+        .onChange(of: scope) {
+            shown = Self.TASKS_PAGE
+            collapsed = scope.collapsed(collapsed)
+        }
         .refreshable { await model.refresh() }
     }
 
@@ -230,6 +233,11 @@ enum TaskScope: Hashable, CaseIterable {
         case "completed", "cancelled", "failed": .done
         default: .active
         }
+    }
+
+    /// Done opens its groups; two folded headers would look like an empty list.
+    func collapsed(_ now: Set<String>) -> Set<String> {
+        self == .done ? now.subtracting(["completed", "cancelled"]) : now
     }
 }
 
@@ -339,11 +347,12 @@ struct TaskListRow: View {
         .frame(minHeight: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityLabel(Self.spoken(task))
     }
 
-    private var accessibilityText: String {
-        var parts = [task.title, MobileUx.statusCopy(task.displayStatus)]
+    static func spoken(_ task: TaskDto) -> String {
+        let assignee = task.assignees.first ?? task.ownerAlias
+        var parts = [task.title, MobileUx.statusCopy(task.displayStatus), "priority \(priorityLabel(task.priority))"]
         if isPlanWaiting(task) { parts.append("plan waiting") }
         parts.append(assignee.map { "assigned to \($0)" } ?? "unassigned")
         if let ago = MobileUx.agoLabel(task.startedAt ?? task.createdAt) { parts.append("updated \(ago)") }

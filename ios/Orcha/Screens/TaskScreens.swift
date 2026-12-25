@@ -27,6 +27,7 @@ struct TaskDetailScreen: View {
     @State private var reassignSheetTask: TaskDto?
     @State private var recurringSheetTask: TaskDto?
     @State private var acceptTick = 0
+    @State private var page = TaskPageModel()
     @State private var linkedTaskId: String?
     /// GH #378: open Activity comments by id. Kept here, above the Activity / Runs switch, so a trip
     /// to Runs and back keeps them open for as long as this task page lives.
@@ -119,7 +120,7 @@ struct TaskDetailScreen: View {
         .sheet(item: $planSheetTask) { PlanApprovalSheet(task: $0) }
         .sheet(item: $reviewerPickerTask) { ReviewerPickerSheet(task: $0) }
         .sheet(item: $reassignSheetTask) { ReassignTaskSheet(task: $0) }
-        .sheet(item: $recurringSheetTask) { MakeRecurringSheet(task: $0) }
+        .sheet(item: $recurringSheetTask, onDismiss: { Task { await readRoutine() } }) { MakeRecurringSheet(task: $0) }
         .sensoryFeedback(.success, trigger: acceptTick)
         .navigationDestination(item: $linkedTaskId) { TaskDetailScreen(taskId: $0) }
         .portalLinkNavigation($portalRoute)
@@ -127,11 +128,29 @@ struct TaskDetailScreen: View {
         .task(id: [model.selectedContainer?.baseUrl, model.humanId]) {
             await model.workflows.check(taskId, in: model.selectedContainer)
         }
+        .task(id: [model.selectedContainer?.baseUrl, model.humanId]) {
+            page.open(as: [model.selectedContainer?.baseUrl, model.humanId])
+            await readRoutine()
+        }
+        // An open history follows the decision that the person makes on this page.
+        .onChange(of: [task?.status, task?.planDecision]) { if page.approvals != nil { readApprovals() } }
         .refreshable {
             await model.refresh()
             await model.loadTaskDetail(taskId)
             await model.workflows.check(taskId, in: model.selectedContainer)
+            await readRoutine()
+            if page.approvals != nil { readApprovals() }
         }
+    }
+
+    private func readRoutine() async {
+        guard let sel = model.selectedContainer else { return }
+        await page.readRoutine(model.api, base: sel.baseUrl, cid: sel.id, taskId: taskId)
+    }
+
+    private func readApprovals() {
+        guard let sel = model.selectedContainer else { return }
+        Task { await page.readApprovals(model.api, base: sel.baseUrl, taskId: taskId) }
     }
 
     private func openPortal(_ link: PortalLink) {
@@ -166,6 +185,10 @@ struct TaskDetailScreen: View {
             )
             .transition(.opacity.combined(with: .move(edge: .top)))
         }
+        // The manager's words stay on the page after the decision; before it they are in the card above.
+        if task.status != "needs_verification", ManagerReviewUx.line(task.managerReview) != nil {
+            LCard(padding: LSpace.l) { ManagerReviewRow(task: task) }
+        }
         if task.waitsForPlanApproval {
             PlanWaitingCard(task: task) { planSheetTask = task }
         }
@@ -186,9 +209,10 @@ struct TaskDetailScreen: View {
             task: task,
             agents: agents,
             canAssignReviewer: model.access.canManage(Grant.assignReviewers),
+            routine: TaskRoutineLinkUx.line(page.routine),
             onPickReviewer: { reviewerPickerTask = task }
         )
-        TaskAutonomySection(task: task)
+        TaskAutonomySection(task: task, page: page, readApprovals: readApprovals)
         if !task.dependsOn.isEmpty {
             DependenciesSection(dependsOn: task.dependsOn, tasks: model.snapshot?.tasks ?? [])
         }
@@ -364,7 +388,7 @@ private struct VerificationCard: View {
         LCard(padding: LSpace.l) {
             VStack(alignment: .leading, spacing: LSpace.m) {
                 HStack(spacing: LSpace.s) {
-                    LStatusGlyph(status: "needs_verification", size: 14)
+                    LStatusGlyph(status: task.isInQa ? "in_qa" : "needs_verification", size: 14)
                     Text(task.isInQa ? "In QA" : "Awaiting your verification")
                         .ltype(.headline)
                         .foregroundStyle(p.text)
@@ -372,9 +396,12 @@ private struct VerificationCard: View {
                     if let reviewTag, !task.isInQa { LTag("Review: \(reviewTag)", tint: p.accent) }
                 }
                 if task.isInQa {
-                    Text("QA is testing the finished work. You don't need to do anything now.")
-                        .ltype(.body)
-                        .foregroundStyle(p.text2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(QaHoldUx.line(task.qaHold)).ltype(.body).foregroundStyle(p.text2)
+                        if let rounds = QaHoldUx.failedRounds(task.qaHold) {
+                            Text(rounds).ltype(.meta).foregroundStyle(p.muted)
+                        }
+                    }
                 } else if let stopped = task.qaStoppedText {
                     Banner(kind: .warn, text: stopped)
                 }
@@ -499,6 +526,8 @@ private struct TaskPropertiesSection: View {
     let task: TaskDto
     let agents: [AgentDto]
     let canAssignReviewer: Bool
+    /// "Recurring · Every day at 09:00" when a routine was made from this task.
+    let routine: String?
     let onPickReviewer: () -> Void
 
     var body: some View {
@@ -525,6 +554,18 @@ private struct TaskPropertiesSection: View {
                     }
                     LDivider()
                     reviewerRow
+                    if let routine {
+                        LDivider()
+                        PropertyRow(label: "Routine") {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .foregroundStyle(p.faint)
+                                .accessibilityHidden(true)
+                            Text(routine)
+                                .foregroundStyle(p.text2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.vertical, 6)
+                        }
+                    }
                     if let created = MobileUx.agoLabel(task.createdAt) {
                         LDivider()
                         PropertyRow(label: "Created") {
@@ -600,7 +641,7 @@ private struct DependenciesSection: View {
                         if index > 0 { LDivider() }
                         NavigationLink(value: WorkspaceRoute.task(depId)) {
                             HStack(spacing: 10) {
-                                LStatusGlyph(status: dep?.status ?? "pending", size: 14)
+                                LStatusGlyph(status: dep?.displayStatus ?? "pending", size: 14)
                                 Text(dep?.title ?? depId)
                                     .ltype(.body)
                                     .foregroundStyle(p.text)
@@ -810,6 +851,7 @@ struct RunRowCard: View {
                     Text(run.runId.prefix(6))
                         .ltype(.mono)
                         .foregroundStyle(p.text)
+                    ModelProviderMark(model: run.runtime, size: 12)
                     Text(MobileUx.statusCopy(run.status))
                         .ltype(.meta)
                         .foregroundStyle(run.status == "running" ? p.warn : p.text2)

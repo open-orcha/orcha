@@ -199,11 +199,13 @@ struct RiskFlagDto: Decodable, Equatable, Identifiable {
     var detail: String?
     /// warn | danger
     var severity: String?
+    /// The first files of the flag; `count` is how many there are in all.
     var files: [String] = []
+    var count: Int = 0
 
     var id: String { kind }
 
-    enum CodingKeys: String, CodingKey { case kind, label, detail, severity, files }
+    enum CodingKeys: String, CodingKey { case kind, label, detail, severity, files, count }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -212,6 +214,7 @@ struct RiskFlagDto: Decodable, Equatable, Identifiable {
         detail = try? c.decodeIfPresent(String.self, forKey: .detail)
         severity = try? c.decodeIfPresent(String.self, forKey: .severity)
         files = (try? c.decodeIfPresent([String].self, forKey: .files)) ?? []
+        count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? files.count
     }
 }
 
@@ -346,32 +349,13 @@ struct ManagerReviewDto: Decodable, Equatable {
     var managerAlias: String?
     var reasons: String?
     var decidedAt: String?
+    var requestedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case status, reasons
         case managerAlias = "manager_alias"
         case decidedAt = "decided_at"
-    }
-}
-
-/// Slim per-task read of the fields the shared `TaskDto` doesn't carry — decoded from
-/// the same snapshot task rows (`manager_review` rides `_task_list_sql`).
-struct TaskReviewExtrasDto: Decodable {
-    let id: String
-    var managerReview: ManagerReviewDto?
-    var reviewRouting: ReviewRoutingDto?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case managerReview = "manager_review"
-        case reviewRouting = "review_routing"
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        managerReview = try? c.decodeIfPresent(ManagerReviewDto.self, forKey: .managerReview)
-        reviewRouting = try? c.decodeIfPresent(ReviewRoutingDto.self, forKey: .reviewRouting)
+        case requestedAt = "requested_at"
     }
 }
 
@@ -389,6 +373,42 @@ struct ReviewRoutingDto: Decodable, Equatable {
         case assigneeAlias = "assignee_alias"
         case reviewerAlias = "reviewer_alias"
         case setByAlias = "set_by_alias"
+    }
+}
+
+// MARK: - approval history
+
+/// `GET /api/tasks/{tid}/approvals`, oldest first.
+struct TaskApprovalHistoryDto: Decodable {
+    var approvals: [TaskApprovalDto] = []
+}
+
+/// Who approved the plan or the finished work, and which version of it.
+struct TaskApprovalDto: Decodable, Equatable, Identifiable {
+    let id: String
+    /// plan | completion
+    var phase: String
+    var workRevision: Int
+    var requirementsSha256: String
+    var submissionSha256: String
+    /// human | ai
+    var actorKind: String
+    var actorAlias: String
+    /// off | on
+    var autonomyAtApproval: String
+    var permissionSource: String
+    var approvedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, phase
+        case workRevision = "work_revision"
+        case requirementsSha256 = "requirements_sha256"
+        case submissionSha256 = "submission_sha256"
+        case actorKind = "actor_kind"
+        case actorAlias = "actor_alias"
+        case autonomyAtApproval = "autonomy_at_approval"
+        case permissionSource = "permission_source"
+        case approvedAt = "approved_at"
     }
 }
 

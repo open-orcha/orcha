@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Task page: one task's own Autonomy and "Send to QA when finished". Autonomy is the owner's
-/// choice; Send to QA is any member's who can write. Finished tasks keep their values.
+/// Task page, "Task authority": one task's own Autonomy and "Send to QA when finished", and who
+/// approved its plan and its finished work. Autonomy is the owner's choice; Send to QA is any
+/// member's who can write. Finished tasks keep their values.
 struct TaskAutonomySection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     let task: TaskDto
+    let page: TaskPageModel
+    let readApprovals: () -> Void
 
     /// The asked value while its change is on the way; nil shows the saved one.
     @State private var autonomyAsked: Bool?
@@ -17,14 +20,15 @@ struct TaskAutonomySection: View {
     private var busy: Bool { autonomyAsked != nil || qaAsked != nil }
     private var finished: Bool { TaskAutonomyUx.isFinished(task) }
     private var canWrite: Bool { model.humanId != nil && model.access.canWrite }
-    private var isOwner: Bool { canWrite && (!model.access.trusted || model.access.isOwner) }
+    private var ownerRole: Bool { !model.access.trusted || model.access.isOwner }
+    private var isOwner: Bool { canWrite && ownerRole }
 
     var body: some View {
         let showsAutonomy = TaskAutonomyUx.showsAutonomy(task)
         let showsQa = TaskAutonomyUx.showsSendToQa(task, qa: qa)
-        if showsAutonomy || showsQa {
-            LSection("Autonomy and QA") {
-                VStack(alignment: .leading, spacing: LSpace.s) {
+        LSection("Task authority") {
+            VStack(alignment: .leading, spacing: LSpace.s) {
+                if showsAutonomy || showsQa {
                     LCard(padding: 0) {
                         VStack(spacing: 0) {
                             if showsAutonomy { autonomyRow }
@@ -33,7 +37,11 @@ struct TaskAutonomySection: View {
                         }
                     }
                     if let failure { Banner(kind: .danger, text: failure) }
+                    if let why = TaskAutonomyUx.why(task, showsAutonomy: showsAutonomy, isOwner: ownerRole) {
+                        Text(why).ltype(.meta).foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                TaskApprovalHistory(page: page, read: readApprovals)
             }
         }
     }
@@ -43,7 +51,6 @@ struct TaskAutonomySection: View {
         return LSwitchRow(
             title: "Autonomy",
             detail: on ? "This task runs by itself" : "You approve the plan and the finished work",
-            note: !finished && canWrite && !isOwner ? "Only an owner can change this." : nil,
             isOn: on,
             disabled: finished || !isOwner || busy
         ) { next in

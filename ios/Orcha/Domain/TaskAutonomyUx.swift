@@ -4,6 +4,8 @@ import Foundation
 enum TaskAutonomyUx {
     static let pairNote = "Autonomy needs Send to QA."
     static let taskPairNote = "Autonomy needs Send to QA. Turn off Autonomy first."
+    static let ownerOnly = "Only the project owner can change Autonomy."
+    static let finishedNote = "This task is finished, so these settings no longer change."
     static let missingHuman = "Pairing is missing the human identity. Reconnect this Embodent first."
     static let roundsRange = 1...10
 
@@ -32,6 +34,12 @@ enum TaskAutonomyUx {
     /// Hidden for the root task, a workflow's task, and a server without the choice.
     static func showsSendToQa(_ task: TaskDto, qa: QaTaskDto?) -> Bool {
         !task.isRoot && task.workflowId == nil && qa?.hasOnDone == true
+    }
+
+    /// Why the switches are off, in one line under them; nil when they can change.
+    static func why(_ task: TaskDto, showsAutonomy: Bool, isOwner: Bool) -> String? {
+        if isFinished(task) { return finishedNote }
+        return showsAutonomy && !isOwner ? ownerOnly : nil
     }
 
     /// Autonomy brings Send to QA with it (from the project, a person's switch or the task it helps),

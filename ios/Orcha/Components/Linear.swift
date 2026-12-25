@@ -804,7 +804,9 @@ struct LStatusGlyph: View {
         case "in_progress", "inprogress", "working", "active", "live", "running", "started": (.progress, .progress)
         case "awaiting_request", "paused", "rate_limited", "waiting": (.paused, .warn)
         case "awaiting_human": (.attention, .warn)
-        case "needs_verification", "review", "in_review", "needs_review", "verifying", "in_qa": (.review, .review)
+        case "needs_verification", "review", "in_review", "needs_review", "verifying": (.review, .review)
+        // QA has the work, not the person: the same shape in the accent colour, as on Android.
+        case "in_qa": (.review, .accent)
         case "completed", "answered", "verified", "done", "merged", "passed", "resolved": (.done, .done)
         case "blocked": (.blocked, .danger)
         case "failed", "error": (.failed, .danger)

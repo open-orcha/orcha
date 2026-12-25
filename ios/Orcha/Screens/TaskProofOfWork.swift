@@ -284,22 +284,7 @@ private struct ChangesBlock: View {
         }
         if !pack.flags.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(pack.flags) { flag in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(flag.severity == "danger" ? p.danger : p.warn)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(flag.label).ltype(.bodyEmph).foregroundStyle(p.text)
-                            if let detail = flag.detail, !detail.isEmpty {
-                                Text(detail).ltype(.meta).foregroundStyle(p.text2)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Risk flag, \(flag.label): \(flag.detail ?? "")")
-                }
+                ForEach(pack.flags) { flag in RiskFlagRow(flag: flag) }
             }
         }
         ForEach(externalLinks, id: \.href) { link in
@@ -312,6 +297,43 @@ private struct ChangesBlock: View {
                     .frame(minHeight: 44, alignment: .leading)
             }
             .buttonStyle(.plain)
+        }
+    }
+}
+
+/// One risk flag: what it is, why it matters, and the files it is about.
+private struct RiskFlagRow: View {
+    @Environment(\.palette) private var p
+    @ScaledMetric(relativeTo: .caption) private var glyphWidth: CGFloat = 16
+    let flag: RiskFlagDto
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(flag.severity == "danger" ? p.danger : p.warn)
+                    .frame(width: glyphWidth)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(flag.label).ltype(.bodyEmph).foregroundStyle(p.text)
+                    if let detail = flag.detail, !detail.isEmpty {
+                        Text(detail).ltype(.meta).foregroundStyle(p.text2)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Risk flag, \(flag.label): \(flag.detail ?? "")")
+            if let files = RiskFlagUx.files(flag) {
+                // Its own element: a long list opens with Show more.
+                ExpandableText(collapsedLines: 3) {
+                    Text(files)
+                        .ltype(.meta)
+                        .foregroundStyle(p.muted)
+                        .accessibilityLabel("Files: \(files)")
+                }
+                .padding(.leading, glyphWidth + 6)
+            }
         }
     }
 }

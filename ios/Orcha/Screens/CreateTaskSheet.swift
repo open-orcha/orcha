@@ -175,10 +175,12 @@ struct CreateTaskSheet: View {
                             Image(systemName: "person.crop.circle.dashed")
                         }
                         Text(assignee ?? "Assignee")
+                        ModelProviderMark(model: assigneeModel, size: 12)
                     }
                     .chipLook(p, selected: assignee != nil)
                 }
-                .accessibilityLabel("Assignee, \(assignee ?? "unassigned")")
+                .accessibilityLabel(["Assignee", assignee ?? "unassigned", ModelProvider.for(assigneeModel)?.label]
+                    .compactMap { $0 }.joined(separator: ", "))
 
                 LChip(
                     dependsOn.isEmpty ? "Depends on" : "Depends on \(dependsOn.count)",
@@ -196,6 +198,8 @@ struct CreateTaskSheet: View {
             .ltype(.meta)
         }
     }
+
+    private var assigneeModel: String? { agents.first { $0.alias == assignee }?.model }
 
     private var bandLabel: String {
         switch band {
