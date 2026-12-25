@@ -704,6 +704,10 @@
           }
         ],
         "task_open_total": "int",
+        "task_status_counts": {
+          "needs_verification": "int",
+          "pending": "int"
+        },
         "task_total": "int",
         "tasks": [
           {
@@ -1759,6 +1763,10 @@
           }
         ],
         "task_open_total": "int",
+        "task_status_counts": {
+          "needs_verification": "int",
+          "pending": "int"
+        },
         "task_total": "int",
         "tasks": [
           {
