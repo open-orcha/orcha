@@ -225,8 +225,15 @@ object WorkflowStepUx {
         else -> t.title
     }
 
+    /** Why a Go was not sent: [now] is not the proof [seen] any more. The code also covers steps that the sheet does not show. */
+    fun goStopped(seen: WorkflowProofDto, now: WorkflowProofDto): String? = when {
+        seen.digest == now.digest -> null
+        seen.copy(digest = "") == now.copy(digest = "") -> "Another step of this workflow moved on. The proof here is the same. Choose again."
+        else -> "The proof changed after you opened it. Read it again, then choose."
+    }
+
     fun answerAbout(t: WorkflowTaskDto, dryRun: Boolean = false): String = when (t.kind) {
-        WorkflowStepKind.Gate -> (if (dryRun) "Dry run: the QA counts are canned. " else "") + "Nothing reaches a store or production before you say Go here."
+        WorkflowStepKind.Gate -> (if (dryRun) "Dry run: the QA counts are canned; coverage is this project's real Quality data. " else "") + "Nothing reaches a store or production before you say Go here."
         WorkflowStepKind.Watch -> t.watch?.needsOwner.orEmpty()
         else -> t.definitionOfDone
     }

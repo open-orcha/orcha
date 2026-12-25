@@ -13,6 +13,7 @@ import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
+import io.openorcha.mobile.data.OrchaAuthRequiredException
 import io.openorcha.mobile.data.PersonSource
 import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.StoredContainer
@@ -183,6 +184,18 @@ class NeedsYouAlertsTest {
         store.saveAlertsEnabled(false)
         check()
         assertEquals(emptyList(), asked)
+    }
+
+    /** A project that asks for a new sign-in keeps its numbers, and its widget says so. A project that sleeps does not. */
+    @Test fun aSignInAnswerMarksTheWidgetSignedOut() {
+        check()
+        val out = NeedsYouAlerts(app, store) { _, box ->
+            throw if (box.id == "a") OrchaAuthRequiredException("http://a") else IOException("asleep")
+        }
+        runBlocking { out.check() }
+        val saved = WidgetStore(app).load()
+        assertEquals(mapOf("a" to true, "b" to false), saved.mapValues { it.value.signedOut })
+        assertEquals(1, saved.getValue("a").requests)
     }
 
     @Test fun whatTheOpenAppShowsIsClearedAndDoesNotAlert() {

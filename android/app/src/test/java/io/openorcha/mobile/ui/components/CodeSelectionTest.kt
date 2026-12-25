@@ -1,6 +1,7 @@
 package io.openorcha.mobile.ui.components
 
 import android.widget.Magnifier
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
+import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Rule
 import org.junit.Test
@@ -80,8 +82,29 @@ class CodeSelectionTest {
     @Test
     fun codeCanChangeWhileAPersonDragsTheSelection() {
         var reply by mutableStateOf("```\nfirst line of code\nsecond line of code\nthird line of code\n```")
-        rule.setContent { CompositionLocalProvider(LocalTextToolbar provides menu) { OrchaTheme { MarkdownText(reply) } } }
-        rule.onNodeWithText("first line", substring = true).performTouchInput { longClick(Offset(12f, height * 0.8f)) }
+        textChangesUnderASelection("first line", { MarkdownText(reply) }) { reply = "```\nok\n```" }
+    }
+
+    /** A request gets its shorter title when the rest of its data arrives. */
+    @Test
+    fun aRequestTextCanChangeWhileAPersonDragsTheSelection() {
+        var title by mutableStateOf("first line of the question\nsecond line of the question\nthird line of the question")
+        textChangesUnderASelection("first line", { LinkifiedText(title, emptyList(), {}, selectable = true) }) { title = "ok" }
+    }
+
+    /** The text stays the same, but the label of its link follows the loaded tasks. */
+    @Test
+    fun aLinkLabelCanChangeWhileAPersonDragsTheSelection() {
+        val id = "1636b559-afe6-483a-a1f7-41f8e7201cd1"
+        var tasks by mutableStateOf(listOf(TaskDto(id = id, title = "Paint the long wall of the shop in blue, then the door")))
+        textChangesUnderASelection("Paint the long wall", { LinkifiedText("Look at the task here: /tasks?task=$id", tasks, {}, selectable = true) }, says = "Look at", at = 0.5f) {
+            tasks = listOf(TaskDto(id = id, title = "ok"))
+        }
+    }
+
+    private fun textChangesUnderASelection(first: String, content: @Composable () -> Unit, says: String = "ok", at: Float = 0.8f, change: () -> Unit) {
+        rule.setContent { CompositionLocalProvider(LocalTextToolbar provides menu) { OrchaTheme { content() } } }
+        rule.onNodeWithText(first, substring = true).performTouchInput { longClick(Offset(12f, height * at)) }
         rule.waitForIdle()
         val handles = rule.onAllNodes(SemanticsMatcher("selection handle") { n -> n.config.any { it.key.name == "SelectionHandleInfo" } })
         handles.assertCountEquals(2)
@@ -91,13 +114,13 @@ class CodeSelectionTest {
         }
         // The finger stays on the handle and moves in each frame while the text changes.
         rule.mainClock.autoAdvance = false
-        reply = "```\nok\n```"
+        change()
         repeat(5) {
             if (handles.fetchSemanticsNodes().size == 2) handles[1].performTouchInput { moveBy(Offset(-10f, 0f)) }
             rule.mainClock.advanceTimeByFrame()
         }
         rule.mainClock.autoAdvance = true
-        rule.onNodeWithText("ok").assertIsDisplayed()
+        rule.onNodeWithText(says, substring = true).assertIsDisplayed()
         handles.assertCountEquals(0)
     }
 }

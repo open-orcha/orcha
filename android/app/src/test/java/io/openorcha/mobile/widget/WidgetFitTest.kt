@@ -144,4 +144,11 @@ class WidgetFitTest {
         assertEquals(WidgetState("b", "Beta", waiting, 4), WidgetRules.shown(listOf(me, b, c), records))
         assertNull(WidgetRules.shown(listOf(me), records).record)
     }
+
+    @Test
+    fun otherWorkspacesAreTheEightOpenedLast() {
+        val projects = (1..10).map { me.copy(id = "$it", displayName = "P$it") }
+        val records = projects.associate { it.id to WidgetRecord(requests = 1) }
+        assertEquals(7, WidgetRules.shown(projects, records).others)
+    }
 }

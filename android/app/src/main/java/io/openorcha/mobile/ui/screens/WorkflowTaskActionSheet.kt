@@ -100,6 +100,8 @@ internal fun WorkflowTaskActionSheet(
     var checkedDeps by remember { mutableStateOf<List<String>?>(null) }
 
     val serverReason = WorkflowLogic.taskActionReason(d, task, action.key, controller.hasHuman)
+    // Another person can add one while this person ticks.
+    val tooManyDeps = action == TaskAction.Dependencies && deps.size > WorkflowLogic.MAX_PREREQUISITES
     val danger = action.group == WorkflowLogic.DANGER
     val label = WorkflowLogic.taskActionLabel(task, action)
 
@@ -136,7 +138,7 @@ internal fun WorkflowTaskActionSheet(
         TaskAction.Release -> holds.isNotEmpty() && checkedHolds == holds &&
             impact?.tasks?.none { it.selected && (it.resultingStatus == "refused" || it.refusal != null) } == true
         TaskAction.WithdrawEvidence -> task.outsideResultId != null && reason.isNotBlank()
-        TaskAction.Dependencies -> checkedDeps == deps && deps != task.dependsOn
+        TaskAction.Dependencies -> checkedDeps == deps && deps != task.dependsOn && !tooManyDeps
         TaskAction.SubmitOutsideResult -> resultText.isNotBlank() && evidenceText.isNotBlank() &&
             resultText.trim().length + evidenceText.trim().length <= 3950
         TaskAction.AddEvidence -> evidenceText.isNotBlank() && task.evidenceState == "missing"
@@ -154,7 +156,7 @@ internal fun WorkflowTaskActionSheet(
         check = check,
         checkedNote = "Checked against revision ${d.revision}.",
         confirmEnabled = serverReason == null && inputsValid,
-        disabledHint = serverReason ?: "Fill in the fields above, then check again.",
+        disabledHint = serverReason ?: "At most ${WorkflowLogic.MAX_PREREQUISITES} prerequisites. Untick one first.".takeIf { tooManyDeps } ?: "Fill in the fields above, then check again.",
         dirty = typedCriteria != null || assigneeChanged || riskAccepted || kept.isNotEmpty() || depsEdit != PrerequisiteEdit() ||
             listOf(reason, resultText, evidenceText, producedBy).any { it.isNotBlank() },
         write = { key ->

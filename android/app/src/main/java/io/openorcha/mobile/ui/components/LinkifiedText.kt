@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,6 +31,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -133,6 +135,8 @@ fun LinkifiedText(
     color: Color = Color.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    /** Hold a word to select and copy it. */
+    selectable: Boolean = false,
 ) {
     val effectiveStyle = if (color != Color.Unspecified) style.copy(color = color) else style
     val handler = LocalPortalLinkHandler.current
@@ -143,7 +147,7 @@ fun LinkifiedText(
         }
     }
     if (taskMatches.isEmpty() && portal.isEmpty()) {
-        Text(body, modifier = modifier, style = effectiveStyle, maxLines = maxLines, overflow = overflow)
+        Selectable(body, selectable) { Text(body, modifier = modifier, style = effectiveStyle, maxLines = maxLines, overflow = overflow) }
         return
     }
     val p = Orcha.palette
@@ -170,7 +174,16 @@ fun LinkifiedText(
         }
         if (cursor < body.length) append(body.substring(cursor))
     }
-    Text(annotated, modifier = modifier, style = effectiveStyle, maxLines = maxLines, overflow = overflow)
+    Selectable(annotated.text, selectable) { Text(annotated, modifier = modifier, style = effectiveStyle, maxLines = maxLines, overflow = overflow) }
+}
+
+/**
+ * New [shown] text starts without a selection, because Compose stops the app when a selection is longer than the
+ * text it belongs to (PR #519). A link label changes the shown text too, so the caller cannot know it.
+ */
+@Composable
+private fun Selectable(shown: String, on: Boolean, text: @Composable () -> Unit) {
+    if (on) key(shown) { SelectionContainer(content = text) } else text()
 }
 
 /* =============================================================================

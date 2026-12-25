@@ -176,7 +176,7 @@ internal fun WorkflowCreateScreen(
             title = { Text("Discard this draft?") },
             text = { Text("The steps, routes and repeat group you set here are removed. Nothing was saved to the server.") },
             confirmButton = {
-                TextButton(onClick = { confirmDiscard = false; controller.discardDraft(); onClose() }) { Text("Discard") }
+                TextButton(onClick = { confirmDiscard = false; controller.discardDraft(); onClose() }) { Text("Discard", color = Orcha.palette.danger) }
             },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep draft") } },
         )
