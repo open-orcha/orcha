@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Settings › Notifications › Notification preferences (web Settings › Notifications):
-/// pause/snooze, mute this project, the category × channel rules for this project, and
-/// quiet hours. This phone edits In-app and Mobile push; Desktop and Slack are shown
-/// read-only. The budget in-app switch is locked on (server critical lock).
+/// pause/snooze, mute this project, the category × channel rules for this project or for all
+/// projects, the ready-made presets, and quiet hours. It shows the channels that the server
+/// can deliver on. The budget in-app switch is locked on (server critical lock).
 struct NotificationPrefsScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
@@ -14,6 +14,7 @@ struct NotificationPrefsScreen: View {
     @State private var notice: String?
     @State private var saving = false
     @State private var showCustomPause = false
+    @State private var editScope = NotificationPrefsUx.EditScope.project
 
     var body: some View {
         ScrollView {
@@ -119,24 +120,44 @@ struct NotificationPrefsScreen: View {
     // MARK: rules
 
     private func rulesSection(_ prefs: NotificationPrefsDto) -> some View {
-        LSection(
+        let rules = NotificationPrefsUx.rules(prefs, for: editScope)
+        let preset = NotificationPrefsUx.matchingPreset(prefs, rules: rules)
+        return LSection(
             "Notification rules",
-            trailing: prefs.project.stored ? AnyView(
+            trailing: editScope == .project && !prefs.project.rules.isEmpty ? AnyView(
                 LButton("Use defaults", kind: .ghost, size: .small) { Task { await resetProject() } }
             ) : nil
         ) {
             VStack(alignment: .leading, spacing: LSpace.s) {
-                Text(prefs.project.stored ? "This project has its own rules." : "This project follows your defaults.")
-                    .ltype(.micro)
+                LSegmented([(.project, "This project"), (.allProjects, "All projects")], selection: $editScope)
+                    .accessibilityLabel("Rules for")
+                Text(editScope == .project
+                     ? "Changes here apply to this project only; everything else follows your defaults."
+                     : "Your defaults — every project without its own setting follows these.")
+                    .ltype(.meta)
                     .foregroundStyle(p.muted)
                     .padding(.horizontal, 4)
+                if let presets = prefs.catalog.presets, !presets.isEmpty {
+                    WrapLayout(spacing: LSpace.s) {
+                        ForEach(presets) { item in
+                            LChip(item.label, selected: preset == item.key) { Task { await use(item) } }
+                                .accessibilityHint(item.description ?? "")
+                        }
+                    }
+                }
                 ForEach(prefs.catalog.categories) { category in
                     CategoryRuleCard(
                         category: category,
                         prefs: prefs,
+                        rule: rules[category.key],
+                        changedHere: editScope == .project && prefs.project.rules[category.key] != nil,
                         onScope: { scope in Task { await setRule(category.key, scope: scope) } },
-                        onChannel: { channel, on in Task { await setRule(category.key, channel: channel, on: on) } }
+                        onChannel: { channel, on in Task { await setRule(category.key, channel: channel, on: on) } },
+                        onUseDefault: { Task { await useDefault(category.key) } }
                     )
+                }
+                if let note = NotificationPrefsUx.hiddenChannelsNote(prefs) {
+                    Text(note).ltype(.micro).foregroundStyle(p.muted).padding(.horizontal, 4)
                 }
             }
         }
@@ -191,10 +212,39 @@ struct NotificationPrefsScreen: View {
     }
 
     private func setRule(_ category: String, scope: String? = nil, channel: String? = nil, on: Bool? = nil) async {
-        guard let current = prefs?.project.rules else { return }
-        let rules = NotificationPrefsUx.projectRules(current, category: category, scope: scope, channel: channel, on: on)
+        guard let prefs else { return }
+        if editScope == .allProjects {
+            await putDefaults(NotificationPrefsUx.defaultRules(prefs, category: category, scope: scope, channel: channel, on: on))
+        } else {
+            await putProject(NotificationPrefsUx.projectRules(prefs.project.rules, category: category, scope: scope, channel: channel, on: on))
+        }
+    }
+
+    /// Row 63: a preset sets every category at once.
+    private func use(_ preset: NotifPreset) async {
+        if editScope == .allProjects {
+            await putDefaults(preset.rules)
+        } else {
+            await putProject(preset.rules.mapValues { NotifPartialRule(scope: $0.scope, channels: $0.channels) })
+        }
+    }
+
+    /// Row 64: one category follows the person's defaults again.
+    private func useDefault(_ category: String) async {
+        guard var rules = prefs?.project.rules else { return }
+        rules[category] = nil
+        await putProject(rules)
+    }
+
+    private func putProject(_ rules: [String: NotifPartialRule]) async {
         await write(nil) { base, cid in
             try await model.api.putProjectNotificationPrefs(base, cid, actor: model.humanId, rules: rules, muted: nil)
+        }
+    }
+
+    private func putDefaults(_ rules: [String: NotifRule]) async {
+        await write(nil) { base, cid in
+            try await model.api.putDefaultNotificationPrefs(base, cid, actor: model.humanId, rules: rules, pause: nil, quietHours: nil)
         }
     }
 
@@ -210,15 +260,21 @@ private struct CategoryRuleCard: View {
     @Environment(\.palette) private var p
     let category: NotifCategory
     let prefs: NotificationPrefsDto
+    let rule: NotifRule?
+    /// This project has its own rule for this category.
+    let changedHere: Bool
     let onScope: (String) -> Void
     let onChannel: (String, Bool) -> Void
-
-    private var rule: NotifRule? { prefs.effective.rules[category.key] }
+    let onUseDefault: () -> Void
 
     var body: some View {
         LCard {
             VStack(alignment: .leading, spacing: LSpace.s) {
-                Text(category.label).ltype(.bodyEmph).foregroundStyle(p.text)
+                WrapLayout(spacing: LSpace.s) {
+                    Text(category.label).ltype(.bodyEmph).foregroundStyle(p.text)
+                    if changedHere { LTag("This project", tint: p.accent) }
+                }
+                .accessibilityElement(children: .combine)
                 if let d = category.description {
                     Text(d).ltype(.meta).foregroundStyle(p.muted)
                 }
@@ -234,8 +290,12 @@ private struct CategoryRuleCard: View {
                 .accessibilityLabel("Notify me about \(category.label)")
 
                 let off = rule?.scope == "off"
-                ForEach(prefs.catalog.channels) { channel in
+                ForEach(NotificationPrefsUx.channels(prefs)) { channel in
                     channelRow(channel, off: off)
+                }
+                if changedHere {
+                    LButton("Use your default", kind: .ghost, size: .small, action: onUseDefault)
+                        .accessibilityLabel("Use your default for \(category.label)")
                 }
             }
         }
@@ -245,9 +305,6 @@ private struct CategoryRuleCard: View {
     private func channelRow(_ channel: NotifChannel, off: Bool) -> some View {
         let on = rule?.channels[channel.key] ?? false
         let lock = NotificationPrefsUx.lockReason(prefs.catalog, category: category.key, channel: channel.key)
-        let availability = prefs.channels[channel.key]
-        let unavailable = availability?.available == false
-        let editableHere = NotificationPrefsUx.deviceChannels.contains(channel.key)
 
         if let lock {
             HStack {
@@ -260,13 +317,11 @@ private struct CategoryRuleCard: View {
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
             .accessibilityHint(lock)
-        } else if editableHere {
+        } else {
             Toggle(isOn: Binding(get: { on }, set: { onChannel(channel.key, $0) })) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(channel.label).ltype(.meta).foregroundStyle(p.text2)
-                    if unavailable, let reason = availability?.reason {
-                        Text(reason).ltype(.micro).foregroundStyle(p.faint)
-                    } else if off {
+                    if off {
                         Text("Turn this category on first").ltype(.micro).foregroundStyle(p.faint)
                     }
                 }
@@ -274,19 +329,6 @@ private struct CategoryRuleCard: View {
             .tint(p.accent)
             .disabled(off)
             .frame(minHeight: 44)
-        } else {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(channel.label).ltype(.meta).foregroundStyle(p.text2)
-                    Text(unavailable ? (availability?.reason ?? "Not available") : "Change this on the web")
-                        .ltype(.micro)
-                        .foregroundStyle(p.faint)
-                }
-                Spacer()
-                Text(on && !off ? "On" : "Off").ltype(.micro).foregroundStyle(p.muted)
-            }
-            .frame(minHeight: 44)
-            .accessibilityElement(children: .combine)
         }
     }
 }

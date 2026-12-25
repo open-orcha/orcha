@@ -93,6 +93,11 @@ enum MobileUx {
         return agents.first { $0.id == id }?.alias
     }
 
+    /// The id belongs to a person of the project, not to an agent (Android `RequestsView.kindFor`).
+    static func isPerson(_ id: String?, in agents: [AgentDto]) -> Bool {
+        id != nil && agents.contains { $0.id == id && $0.kind == "human" }
+    }
+
     // MARK: collab v1 — GitHub identity display
 
     /// GitHub serves any user's avatar at this well-known URL — no API call needed

@@ -139,11 +139,22 @@ struct NotifLock: Decodable, Equatable {
     var reason: String?
 }
 
+/// A ready-made set of rules ("Only what needs me").
+struct NotifPreset: Decodable, Equatable, Identifiable {
+    let key: String
+    let label: String
+    var description: String?
+    var rules: [String: NotifRule]
+    var id: String { key }
+}
+
 struct NotifCatalog: Decodable, Equatable {
     var categories: [NotifCategory] = []
     var channels: [NotifChannel] = []
     var scopes: [NotifScope] = []
     var locks: [NotifLock] = []
+    /// Optional: an older server sends none.
+    var presets: [NotifPreset]?
 }
 
 struct NotifChannelAvailability: Decodable, Equatable {

@@ -442,9 +442,11 @@ struct RequestDto: Decodable, Identifiable, Equatable {
     var closedAt: String?
     var expiresAt: String?
     var taskLink: TaskLinkDto?
+    /// Code questions carry a clean `display_title` here (row 199).
+    var detail: InboxRequestDetailDto?
 
     enum CodingKeys: String, CodingKey {
-        case id, type, status, priority, payload, response
+        case id, type, status, priority, payload, response, detail
         case rejectionReason = "rejection_reason"
         case requesterId = "requester_id"
         case requesterAlias = "requester_alias"
@@ -479,6 +481,7 @@ struct RequestDto: Decodable, Identifiable, Equatable {
         closedAt = try c.decodeIfPresent(String.self, forKey: .closedAt)
         expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
         taskLink = try c.decodeIfPresent(TaskLinkDto.self, forKey: .taskLink)
+        detail = try? c.decodeIfPresent(InboxRequestDetailDto.self, forKey: .detail)
     }
 
     init(

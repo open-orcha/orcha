@@ -12,6 +12,8 @@ struct SearchTabView: View {
     /// Recent queries, newest first (per-device, small).
     @AppStorage("search.recents") private var recentsRaw = ""
 
+    @FocusState private var searching: Bool
+
     private var trimmed: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -26,6 +28,7 @@ struct SearchTabView: View {
                 LSearchField("Search tasks, agents, requests", text: $query)
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Search")
+                    .focused($searching)
                     .onSubmit(rememberQuery)
                 if trimmed.isEmpty {
                     idle
@@ -38,6 +41,8 @@ struct SearchTabView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(p.bg)
+        // Row 107: type at once. Back from a result keeps the words, so the keyboard stays away then.
+        .onAppear { if trimmed.isEmpty { searching = true } }
     }
 
     @ViewBuilder

@@ -35,14 +35,15 @@ extension OrchaApiClient {
         return try await inboxSend(base, "/api/containers/\(cid)/notification-prefs", method: "PUT", body: body)
     }
 
-    /// The person's defaults: pause/snooze and quiet hours. `.some(nil)` sends JSON null
-    /// (turn off); `nil` leaves the field out.
+    /// The person's defaults, for all projects: the rules (the whole map, every category), pause/snooze and
+    /// quiet hours. `.some(nil)` sends JSON null (turn off); `nil` leaves the field out.
     func putDefaultNotificationPrefs(
         _ base: String, _ cid: String, actor: String?,
-        pause: NotifPause??, quietHours: NotifQuietHours??
+        rules: [String: NotifRule]? = nil, pause: NotifPause??, quietHours: NotifQuietHours??
     ) async throws -> NotificationPrefsDto {
         var body: [String: Any] = [:]
         if let actor { body["actor_agent_id"] = actor }
+        if let rules { body["rules"] = try Self.jsonObject(rules) }
         if let pause {
             body["pause"] = try pause.map { try Self.jsonObject($0) } ?? NSNull()
         }

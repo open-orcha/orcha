@@ -15,6 +15,8 @@ final class ResolveUndoQueue {
 
     /// Request ids inside their undo window.
     private(set) var pending: Set<String> = []
+    /// Requests that could not be resolved, with the words for that request; a new try clears them.
+    private(set) var failures: [String: String] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var sends: [String: @MainActor () async -> Void] = [:]
     @ObservationIgnored private let delay: Duration
@@ -28,6 +30,7 @@ final class ResolveUndoQueue {
     /// Schedule `send` for request `id`; it runs after the window unless undone.
     func schedule(_ id: String, send: @escaping @MainActor () async -> Void) {
         tasks[id]?.cancel()
+        failures[id] = nil
         pending.insert(id)
         sends[id] = send
         tasks[id] = Task { [weak self, delay] in
@@ -38,6 +41,11 @@ final class ResolveUndoQueue {
             self.sends[id] = nil
             await send()
         }
+    }
+
+    /// The close did not go through: the request says so and is still open.
+    func fail(_ id: String, reason: String?) {
+        failures[id] = ["Couldn't resolve this request. It's still open.", reason].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Cancel a scheduled resolve. True when there was one to cancel.

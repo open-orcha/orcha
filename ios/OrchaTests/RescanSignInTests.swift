@@ -89,6 +89,36 @@ import Testing
         #expect(await model.connect(base, accessToken: "tok2"))
         #expect(model.containers.first { $0.id == cid }?.accessToken == "tok2")
     }
+
+    /// Row 33: the app starts in the project that was open last, never in one that only came along with its server.
+    @Test func theAppStartsInTheProjectThatWasOpenLast() async throws {
+        let server = try await protectedServer { ["first", "second", "third"] }
+        let name = "start-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(store: ContainerStore(defaults: defaults))
+        #expect(await model.connect(Self.address(server), accessToken: "tok"))
+        let opened = try #require(model.selectedContainer?.id)
+        model.closeWorkspace()
+
+        let again = AppModel(store: ContainerStore(defaults: defaults))
+        #expect(again.selectedContainer == nil)
+        again.openLastProject()
+        #expect(again.selectedContainer?.id == opened)
+
+        // A project that a link opened first stays.
+        again.closeWorkspace()
+        let other = try #require(again.containers.first { $0.id != opened }?.id)
+        again.openContainer(other)
+        again.openLastProject()
+        #expect(again.selectedContainer?.id == other)
+        again.closeWorkspace()
+        #expect(AppModel(store: ContainerStore(defaults: defaults)).containers.first?.id == other)
+
+        let empty = AppModel(store: ContainerStore(defaults: try #require(UserDefaults(suiteName: name + "-empty"))))
+        empty.openLastProject()
+        #expect(empty.selectedContainer == nil)
+    }
 }
 
 /// The project list the stub server answers with; tests change it between scans.

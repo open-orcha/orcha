@@ -147,7 +147,11 @@ struct RequestsTabView: View {
         let visible = Array(list.prefix(shown))
         sortControl(total: list.count)
         if visible.isEmpty {
-            LEmptyState(icon: "line.3.horizontal.decrease", title: "Nothing here", message: "No requests match this filter.")
+            if model.wsRequests.isEmpty {
+                LEmptyState(icon: "tray", title: "No requests yet", message: "No requests in this project yet.")
+            } else {
+                LEmptyState(icon: "line.3.horizontal.decrease", title: "Nothing here", message: "No requests match this filter.")
+            }
         } else {
             rows(visible)
         }
@@ -238,8 +242,8 @@ struct RequestRowCard: View {
     private var toLabel: String { toIsYou ? "you" : (targetAlias ?? "agent") }
     private var title: String {
         // Human text only: a legacy combined code-thread payload loses its agent-only blocks.
-        let human = InboxRequestText.humanize(payload: request.payload, detail: nil).question
-        return human.split(whereSeparator: \.isNewline).first.map(String.init) ?? human
+        // A code question shows its stored title.
+        InboxRequestText.listTitle(payload: request.payload, detail: request.detail)
     }
 
     // Redraws every 30 seconds for the time words (see ClockTicking).
@@ -252,8 +256,8 @@ struct RequestRowCard: View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
         HStack(alignment: .center, spacing: LSpace.m) {
             RequestAvatarPair(
-                from: requesterAlias ?? fromLabel, fromHuman: fromIsYou,
-                to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: toIsYou
+                from: requesterAlias ?? fromLabel, fromHuman: fromIsYou || MobileUx.isPerson(request.requesterId, in: agents),
+                to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: toIsYou || MobileUx.isPerson(request.targetId, in: agents)
             )
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)

@@ -495,7 +495,9 @@ final class AppModel {
                 humanAlias: human?.alias ?? payload.humanAgentAlias,
                 pairingToken: isPrimary ? payload.token : nil,
                 accessToken: token ?? serverToken,
-                remoteBaseUrl: payload.remoteBaseUrl
+                remoteBaseUrl: payload.remoteBaseUrl,
+                // Below the projects in use, and never the one that the app starts in (row 33).
+                lastOpenedAt: isPrimary ? .now : .distantPast
             ))
         }
     }
@@ -615,6 +617,13 @@ final class AppModel {
         }
     }
 
+    /// Row 33 (Android `OrchaViewModel.init`): the app starts in the project that was open last. A link, a widget
+    /// or an alert that opened a project first keeps it.
+    func openLastProject() {
+        guard selectedContainer == nil, !connecting, let last = containers.first else { return }
+        openContainer(last.id)
+    }
+
     func openContainer(_ id: String) {
         guard var stored = containers.first(where: { $0.id == id }) else { return }
         stored.lastOpenedAt = .now
@@ -713,7 +722,8 @@ final class AppModel {
                         humanAlias: template.humanAlias,
                         pairingToken: nil,
                         accessToken: template.accessToken,
-                        remoteBaseUrl: template.remoteBaseUrl
+                        remoteBaseUrl: template.remoteBaseUrl,
+                        lastOpenedAt: .distantPast
                     )
                     containers = store.upsert(sibling)
                     probeHealth(sibling)

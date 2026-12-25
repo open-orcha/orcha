@@ -7,7 +7,6 @@ struct ContainersHomeScreen: View {
     @Environment(\.palette) private var p
     @State private var showScanner = false
     @State private var showManualEntry = false
-    @State private var showTokenPrompt = false
     @State private var showSettings = false
     @State private var renaming: StoredContainer?
     @State private var newName = ""
@@ -37,27 +36,7 @@ struct ContainersHomeScreen: View {
         }
         .task { model.probeContainers() }
         .refreshable { model.probeContainers() }
-        .fullScreenCover(isPresented: $showScanner) {
-            ScannerScreen(
-                onManualEntry: {
-                    showScanner = false
-                    showManualEntry = true
-                },
-                onTokenRequired: {
-                    // Scan hit the auth perimeter: the address is captured, only
-                    // a credential is missing — offer GitHub sign-in (primary)
-                    // with pasted-token entry as the advanced fallback.
-                    showScanner = false
-                    showTokenPrompt = true
-                }
-            )
-        }
-        .sheet(isPresented: $showManualEntry) {
-            ManualConnectSheet()
-        }
-        .sheet(isPresented: $showTokenPrompt) {
-            AuthOptionsSheet()
-        }
+        .pairingFlow(scanning: $showScanner)
         .sheet(isPresented: $showSettings) {
             SettingsScreen()
         }

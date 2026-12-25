@@ -56,11 +56,12 @@ struct RequestDetailScreen: View {
         .overlay(alignment: .bottom) { resolveUndoToast }
         .task(id: "\(requestId)|\(request?.status ?? "")") { await loadExtras() }
         .sheet(item: $sheet) { which in sheetView(which) }
-        .confirmationDialog("Close this request?", isPresented: $showCloseConfirm, titleVisibility: .visible) {
-            Button("Close request", role: .destructive, action: closeNow)
+        .confirmationDialog(request?.status == "answered" ? "Resolve this request?" : "Close this request?", isPresented: $showCloseConfirm, titleVisibility: .visible) {
+            Button(request?.status == "answered" ? "Resolve" : "Close request", role: .destructive, action: closeNow)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The owner sees it closed on the next sync.")
+            // The server sends the answering side a "closed" notice (row 216).
+            Text("\(MobileUx.aliasFor(request?.targetId, in: model.snapshot?.agents ?? []) ?? "The other party") gets a notice that it was closed.")
         }
     }
 
@@ -130,7 +131,7 @@ struct RequestDetailScreen: View {
             ClockTicking {
                 AnswerCard(
                     responder: isTarget && req.targetId != nil ? "You" : (MobileUx.aliasFor(req.targetId, in: agents) ?? "Agent"),
-                    responderIsHuman: isTarget,
+                    responderIsHuman: isTarget || MobileUx.isPerson(req.targetId, in: agents),
                     answeredAgo: MobileUx.agoLabel(req.respondedAt),
                     text: response,
                     tasks: tasks,
@@ -155,6 +156,10 @@ struct RequestDetailScreen: View {
             }
         }
 
+        if req.status == "answered", let failure = undo.failures[req.id] {
+            Banner(kind: .danger, text: failure)
+        }
+
         if !undo.isResolving(req.id) {
             actionBar(req, isRequester: isRequester, isTarget: isTarget)
         }
@@ -170,7 +175,8 @@ struct RequestDetailScreen: View {
         let s = req.status
         return VStack(alignment: .leading, spacing: 0) {
             TimelineDotRow(label: "Created", at: req.createdAt, reached: true)
-            if ["accepted", "answered", "closed", "converted_to_task"].contains(s) {
+            // Only a task request is accepted; a question is answered (row 207).
+            if req.type == "task", ["accepted", "answered", "closed", "converted_to_task"].contains(s) {
                 TimelineDotRow(label: "Accepted", at: nil, reached: s != "open")
             }
             if req.respondedAt != nil || ["answered", "closed", "converted_to_task"].contains(s) {
@@ -216,14 +222,13 @@ struct RequestDetailScreen: View {
     private func actionBar(_ req: RequestDto, isRequester: Bool, isTarget: Bool) -> some View {
         let busy = model.actionInFlight
         let neither = !isRequester && !isTarget
-        // Operator-tier visibility (§4). `targetIsYou` is a LITERAL human match (not a null
-        // target) — hiding a nudge that would only wake yourself.
-        let targetIsYou = req.targetId == model.humanId
+        // Operator-tier visibility (§4): no nudge that would only wake yourself. A request with no
+        // named receiver waits for a person, so a nudge wakes nobody (row 218).
         // The requester's answered-close is the answer card's "Resolve".
         let resolvedOnCard = req.status == "answered" && isRequester && req.response != nil
         let showClose = ["open", "answered", "accepted"].contains(req.status) && !resolvedOnCard
         let showNudge = ["open", "answered"].contains(req.status)
-            && !(req.status == "open" && targetIsYou)
+            && !(req.status == "open" && isTarget)
             && !(req.status == "answered" && isRequester)
         let closeNeedsReason = req.requesterId != model.humanId
 
@@ -349,8 +354,13 @@ struct RequestDetailScreen: View {
     /// One tap, no dialog: the close is deferred for the undo window (web resolveUndo.ts).
     private func resolve(_ id: String) {
         let model = model
+        let undo = undo
         undo.schedule(id) {
-            _ = await model.closeRequest(id, reason: nil)
+            if await !model.closeRequest(id, reason: nil) {
+                // The failure belongs to this request, not to the screen that is open now (row 214).
+                undo.fail(id, reason: model.error)
+                model.error = nil
+            }
         }
     }
 
@@ -528,8 +538,8 @@ private struct RequestFlowHeader: View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
         HStack(spacing: LSpace.s) {
             RequestAvatarPair(
-                from: requesterAlias ?? (isRequester ? "You" : "A"), fromHuman: isRequester,
-                to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: isTarget,
+                from: requesterAlias ?? (isRequester ? "You" : "A"), fromHuman: isRequester || MobileUx.isPerson(request.requesterId, in: agents),
+                to: request.targetId == nil ? "Human" : (targetAlias ?? "A"), toHuman: isTarget || MobileUx.isPerson(request.targetId, in: agents),
                 size: 24
             )
             Text("\(isRequester ? "You" : (requesterAlias ?? "agent")) → \(isTarget ? "you" : (targetAlias ?? "agent"))")
