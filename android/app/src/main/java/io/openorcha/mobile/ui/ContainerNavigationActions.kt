@@ -466,8 +466,15 @@ fun confirmPerson(person: AgentDto) {
 
 override fun refreshSelected() { loadSelected() }
 
-/** [refreshSelected] that hands back its load, so a pull can wait for it (iPhone `.refreshable`). */
-fun loadSelected(): Job? {
+override fun pollSelected() { loadSelected(rereadPages = false) }
+
+/**
+ * [refreshSelected] that hands back its load, so a pull can wait for it (iPhone `.refreshable`).
+ *
+ * [rereadPages] also reads the "Load more" pages again, so a task past the snapshot's 1000 rows shows what
+ * the person just changed. The 30-second poll passes false: it reads the snapshot only.
+ */
+fun loadSelected(rereadPages: Boolean = true): Job? {
     val selected = _uiState.value.selectedContainer ?: return null
     fun isStillSelected(st: OrchaUiState = _uiState.value): Boolean =
         st.selectedContainer?.id == selected.id && st.route != AppRoute.Containers
@@ -494,10 +501,24 @@ fun loadSelected(): Job? {
                 )
             }
             refreshAccess()
+            if (rereadPages) rereadTaskPages(snapshot)
         }.onFailure { err ->
             if (!isStillSelected()) return@onFailure
             attemptRemoteFailover(selected, err)
         }
+    }
+}
+
+/** Reads the tasks past [snapshot] again, for the Tasks tab rows and for the open task page. */
+private suspend fun rereadTaskPages(snapshot: ContainerSnapshot) {
+    val pages = taskPages ?: return
+    val open = _uiState.value.selectedContainer ?: return
+    val rows = pages.reread(open, snapshot.tasks, _uiState.value.selectedTask?.id)
+    _uiState.update { st ->
+        val task = st.selectedTask
+        // The snapshot row is the newer one for a task that is in it.
+        if (task == null || st.selectedContainer?.id != open.id || st.snapshot?.tasks.orEmpty().any { it.id == task.id }) st
+        else st.copy(selectedTask = rows.firstOrNull { it.id == task.id } ?: task)
     }
 }
 

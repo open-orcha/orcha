@@ -62,6 +62,9 @@ internal interface OrchaViewModelAccess {
     fun showWorkspace()
     fun refreshSelected()
 
+    /** The 30-second poll: [refreshSelected] without the "Load more" pages. */
+    fun pollSelected() = refreshSelected()
+
     /** After each project load: asks who is acting (role and permissions), for [LocalAccess]. */
     fun refreshAccess() = Unit
 
