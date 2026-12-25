@@ -40,6 +40,11 @@ private class ConnectionActions(override val scope: CoroutineScope, saved: List<
     override fun cancelRunStream() = Unit
     override fun refreshSelected() = Unit
     val state get() = _uiState.value
+
+    /** The codes and addresses whose connect has ended, oldest first. */
+    val ended = java.util.concurrent.CopyOnWriteArrayList<String>()
+    override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?) =
+        super<ContainerNavigationActions>.connectWithToken(rawBaseUrl, accessToken).also { ended += rawBaseUrl }
     val ids get() = state.containers.map { it.id }
 
     // unused OrchaViewModelAccess surface
@@ -228,6 +233,67 @@ class ProjectConnectionTest {
             hold.countDown()
             until("connected") { vm.state.selectedContainer != null }
             assertNull(vm.state.connectFailure)
+        } finally {
+            slow.close()
+        }
+    }
+
+
+    @Test fun aLateFailureOfTheOldCodeWhileTheNextCodeIsOutDoesNotShow() = runBlocking<Unit> {
+        // 403 = no Embodent there (the checklist); 401 = it needs a sign-in (the token panel).
+        for (refusal in listOf("403 Forbidden", "401 Unauthorized")) {
+            val slow = SmallServer().apply { this.refusal = refusal }
+            server.calls.clear()
+            try {
+                val holdOld = CountDownLatch(1).also { slow.hold = it }
+                val vm = ConnectionActions(this)
+                vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"${slow.base}"}""")
+                until("the first code is on its way") { slow.calls.isNotEmpty() }
+
+                list("house")
+                val hold = CountDownLatch(1).also { server.hold = it }
+                vm.showScanner()
+                vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"$lan","containerId":"house"}""")
+                until("the second code is on its way") { server.calls.isNotEmpty() }
+                assertTrue(vm.ended.isEmpty(), "two connects are out")
+                holdOld.countDown()
+                until("the first code ended") { vm.ended.isNotEmpty() }
+                assertEquals(listOf("""{"kind":"orcha-pair","baseUrl":"${slow.base}"}"""), vm.ended.toList())
+                assertTrue(vm.state.connecting, refusal)
+                assertNull(vm.state.connectFailure, "$refusal: the checklist of the first address over the second code")
+                assertEquals(false, vm.state.connectNeedsToken, refusal)
+                assertNull(vm.state.connectDraft, refusal)
+                assertNull(vm.state.error, refusal)
+                hold.countDown()
+                until("connected") { vm.state.selectedContainer != null }
+                assertEquals(AppRoute.Workspace, vm.state.route, refusal)
+                assertEquals("house", vm.state.selectedContainer?.id)
+                assertEquals(false, vm.state.connecting)
+                assertNull(vm.state.connectFailure)
+                assertEquals(false, vm.state.connectNeedsToken)
+            } finally {
+                server.hold = null
+                slow.close()
+            }
+        }
+    }
+
+    @Test fun whenTheNextCodeFailsFirstALateOldFailureKeepsItsChecklist() = runBlocking<Unit> {
+        val slow = SmallServer()
+        try {
+            val holdOld = CountDownLatch(1).also { slow.hold = it }
+            val vm = ConnectionActions(this)
+            vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"${slow.base}"}""")
+            until("the first code is on its way") { slow.calls.isNotEmpty() }
+            vm.showScanner()
+            vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"$noOne"}""")
+            until("the second code failed") { vm.state.connectFailure != null }
+            assertEquals(noOne, vm.state.connectFailure?.address)
+            assertEquals(1, vm.ended.size, "the first connect is out")
+            holdOld.countDown()
+            until("the first code ended") { vm.ended.size == 2 }
+            assertEquals(noOne, vm.state.connectFailure?.address, "the first address over the second code")
+            assertEquals(false, vm.state.connecting)
         } finally {
             slow.close()
         }
