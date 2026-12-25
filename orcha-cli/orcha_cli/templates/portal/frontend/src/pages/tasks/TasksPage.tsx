@@ -245,13 +245,13 @@ function TasksPageContent() {
   const awaitingNew = !!(justCreated && urlTask === justCreated.id && !selValid && bump - justCreated.bump < JUST_CREATED_BUMPS);
   // A link can name a task the snapshot does not hold (it stops at 1000 rows): read that task by id.
   // A task that leaves the list while it is open (finished in a large project) keeps its last row
-  // until the read answers, so the page never blinks.
+  // until a read answers, so the page never blinks and a failed read does not close it.
   const outsideId = snap && urlTask && sel === urlTask && !selValid && !closed && !awaitingNew ? urlTask : null;
   const outside = useOutsideTask(outsideId);
   const lastInListRef = useRef<Task | null>(null);
   if (inList) lastInListRef.current = inList;
   const outsideTask = !outsideId ? null
-    : outside.task ?? (outside.state === "loading" && lastInListRef.current?.id === outsideId ? lastInListRef.current : null);
+    : outside.task ?? (outside.state !== "missing" && lastInListRef.current?.id === outsideId ? lastInListRef.current : null);
   const selTask = inList ?? outsideTask ?? defaultTask;
   const missing = !!(snap && urlTask && sel === urlTask && !selValid && !outsideTask);
   // In the split list, a selected task the current search/filters hide closes
