@@ -36,13 +36,21 @@ object BearerTokens {
     /**
      * Rebuild from every stored container -- call once at startup (iOS `rebuild` parity). A project
      * without a token adds nothing: it must not remove the token that its server's other projects have.
+     *
+     * The new map is built first and then swapped in without a `clear()`: a project load now reads
+     * this map from a background thread (the off-main snapshot decode), so an origin that stays must
+     * never be missing its token, not even for the moment between a clear and a refill.
      */
     fun seed(containers: List<StoredContainer>) {
-        tokens.clear()
+        val next = LinkedHashMap<String, String>()
         containers.filter { !it.accessToken.isNullOrBlank() }.forEach { c ->
-            set(c.baseUrl, c.accessToken)
-            c.remoteBaseUrl?.let { set(it, c.accessToken) }
+            val token = c.accessToken!!.trim()
+            listOfNotNull(c.baseUrl, c.remoteBaseUrl).forEach { url ->
+                originOf(url)?.let { next[it] = token }
+            }
         }
+        tokens.keys.retainAll(next.keys)
+        tokens.putAll(next)
     }
 
     /** Drop every registration (tests). */
