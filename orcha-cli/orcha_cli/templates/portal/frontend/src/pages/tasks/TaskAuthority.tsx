@@ -5,7 +5,7 @@ import { getTaskDefaults, type TaskDefaults } from "../../lib/taskDefaults";
 import { useActingAuthority, useSnapshot } from "../../state/SnapshotProvider";
 import type { Task } from "../../types";
 import { workflowRequest, WorkflowApiError } from "../workflows/workflowApi";
-import type { TaskApprovalHistory, TaskAutonomyResult, WorkflowDetail } from "../workflows/workflowContract.generated";
+import type { TaskApprovalHistory, TaskAutonomyResult } from "../workflows/workflowContract.generated";
 import { useTaskWorkflow } from "../workflows/WorkflowTaskContext";
 
 /** The existing task plan route permits a verified human member; it is not
@@ -24,8 +24,8 @@ export function useWorkflowPlanApproval(taskId: string): boolean {
 
 /** What the switch reads from a task; a workflow step carries the same fields. */
 export type AuthorityTask = Pick<Task, "id" | "status" | "autonomy" | "autonomy_revision" | "autonomy_source" | "workflow_id" | "is_root" | "qa_hold">;
-/** The workflow page's own copy of the step's workflow: it has no Tasks-page membership index. */
-export type AuthorityWorkflow = { detail: WorkflowDetail; stale: boolean; onChanged: () => void };
+/** A workflow page passes what it knows of the step's workflow: it has no Tasks-page membership index. */
+export type AuthorityWorkflow = { capability?: { reason?: string | null }; stale: boolean; onChanged: () => void };
 
 export function TaskAuthority({ task, workflow }: { task: AuthorityTask; workflow?: AuthorityWorkflow }) {
   const { cid, identity, identityTrusted, identityPending } = useSnapshot();
@@ -35,7 +35,7 @@ export function TaskAuthority({ task, workflow }: { task: AuthorityTask; workflo
 function TaskAuthorityState({ task, workflow }: { task: AuthorityTask; workflow?: AuthorityWorkflow }) {
   const { cid, snap, refresh, identityPending } = useSnapshot();
   const { index, member: indexed, stale } = useTaskWorkflow(task.id);
-  const member: { detail: WorkflowDetail } | undefined = workflow ?? indexed;
+  const member = workflow ?? indexed?.detail;
   const authority = useActingAuthority();
   const [support, setSupport] = useState<{ autonomy: boolean; approvals: boolean } | null>(null);
   const [discoveryError, setDiscoveryError] = useState("");
@@ -82,8 +82,8 @@ function TaskAuthorityState({ task, workflow }: { task: AuthorityTask; workflow?
     || (workflow?.stale ? "Refresh before making changes." : null)
     || (index && index.state !== "unsupported" && stale ? "Check workflow membership before changing task authority." : null)
     || (member && (identityPending || !authority.human) ? "Choose a current human member of this project to change a workflow task." : null)
-    || (member?.detail.capability.reason === "local_workflow_writes_unavailable" ? "Workflow task changes require an updated Orcha server." : null)
-    || (member?.detail.capability.reason === "integration_required" ? "Workflow task changes are unavailable on this server." : null)
+    || (member?.capability?.reason === "local_workflow_writes_unavailable" ? "Workflow task changes require an updated Orcha server." : null)
+    || (member?.capability?.reason === "integration_required" ? "Workflow task changes are unavailable on this server." : null)
     || (task.is_root ? "The project goal always needs a person’s approval." : null)
     || (["completed", "cancelled"].includes(task.status) ? "Finished tasks keep their recorded autonomy history." : null)
     || discoveryError || (support === null ? "Checking task authority support…" : !support.autonomy ? "Task autonomy changes are unavailable on this server." : null);
