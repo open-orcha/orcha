@@ -30,6 +30,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,6 +42,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -225,9 +227,16 @@ internal fun TaskDeliverablesSection(
             } else if (canAttach) {
                 Box {
                     IconButton(onClick = { attachMenu = true }) { Icon(OrchaIcons.Add, "Attach deliverable", tint = p.text2) }
-                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                        DropdownMenuItem(text = { Text("Choose file…") }, onClick = { attachMenu = false; pickers.chooseFiles() })
-                        DropdownMenuItem(text = { Text("Photo library…") }, onClick = { attachMenu = false; pickers.choosePhotos() })
+                    // Same look as the task page's own menu on this screen (TaskScreens top bar).
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }, containerColor = p.raised) {
+                        DropdownMenuItem(
+                            text = { Text("Choose file…", style = ltype(LType.Body), color = p.text) },
+                            onClick = { attachMenu = false; pickers.chooseFiles() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Photo library…", style = ltype(LType.Body), color = p.text) },
+                            onClick = { attachMenu = false; pickers.choosePhotos() },
+                        )
                     }
                 }
             }
@@ -569,10 +578,6 @@ internal fun CsvTable(text: String, path: String) {
 
 /* ---------- PDF: every page in one scroll, pinch to zoom (iPhone PDFKit `singlePageContinuous`) ---------- */
 
-/** Page bitmap width at 1x zoom, and once the reader zooms in (text stays sharp; one page stays under 20 MB). */
-private const val PDF_RENDER_WIDTH = 1200
-private const val PDF_RENDER_WIDTH_ZOOMED = 1800
-
 /** The page sizes the reader lays out before any page is drawn (width / height of each page). */
 private class PdfDoc(val file: File, val aspects: List<Float>)
 
@@ -623,6 +628,20 @@ private fun PdfPages(doc: PdfDoc, description: String, height: Dp) {
     var zoom by remember(doc) { mutableFloatStateOf(1f) }
     // PdfRenderer allows one open page per renderer: draw the pages one after another.
     val renderLock = remember(doc) { Mutex() }
+    // Zoom to [next] and keep the content point under [at] (fingers or tap) in place.
+    fun zoomTo(next: Float, at: Offset) {
+        val old = zoom
+        if (next == old) return
+        val f = next / old
+        zoom = next
+        val first = list.firstVisibleItemIndex
+        val offset = list.firstVisibleItemScrollOffset
+        val x = hScroll.value
+        scope.launch {
+            list.scrollToItem(first, PdfZoom.keepPoint(offset.toFloat(), at.y, f).toInt().coerceAtLeast(0))
+            hScroll.scrollTo(PdfZoom.keepPoint(x.toFloat(), at.x, f).toInt().coerceAtLeast(0))
+        }
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -635,30 +654,20 @@ private fun PdfPages(doc: PdfDoc, description: String, height: Dp) {
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.count { it.pressed } >= 2) {
-                            val factor = event.calculateZoom()
-                            val old = zoom
-                            val next = (old * factor).coerceIn(PdfZoom.MIN, PdfZoom.MAX)
-                            if (next != old) {
-                                val c = event.calculateCentroid(useCurrent = true)
-                                val f = next / old
-                                zoom = next
-                                val first = list.firstVisibleItemIndex
-                                val offset = list.firstVisibleItemScrollOffset
-                                val x = hScroll.value
-                                scope.launch {
-                                    list.scrollToItem(first, PdfZoom.keepPoint(offset.toFloat(), c.y, f).toInt().coerceAtLeast(0))
-                                    hScroll.scrollTo(PdfZoom.keepPoint(x.toFloat(), c.x, f).toInt().coerceAtLeast(0))
-                                }
-                            }
+                            val next = (zoom * event.calculateZoom()).coerceIn(PdfZoom.MIN, PdfZoom.MAX)
+                            zoomTo(next, event.calculateCentroid(useCurrent = true))
                             event.changes.forEach { it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
                 }
             }
+            // Double tap zooms in at the tap, and fits the width again (iPhone PDFKit).
+            .pointerInput(doc) { detectTapGestures(onDoubleTap = { at -> zoomTo(PdfZoom.afterDoubleTap(zoom), at) }) }
             .semantics { contentDescription = "PDF preview of $description, $count page${if (count == 1) "" else "s"}" },
     ) {
         val pageWidth = maxWidth * zoom
-        val sharp = zoom > 1.5f
+        val zoomedIn = zoom > PdfZoom.MIN
+        val renderWidth = PdfZoom.renderWidth(constraints.maxWidth, zoomedIn)
         Box(Modifier.fillMaxSize().horizontalScroll(hScroll, enabled = zoom > 1f)) {
             LazyColumn(
                 Modifier.width(pageWidth).fillMaxHeight(),
@@ -666,11 +675,12 @@ private fun PdfPages(doc: PdfDoc, description: String, height: Dp) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(count, key = { it }) { i ->
-                    var bmp by remember(doc, i, sharp) { mutableStateOf<Bitmap?>(null) }
-                    LaunchedEffect(doc, i, sharp) {
+                    // Keep the old bitmap on screen while the sharper (or smaller) one is drawn.
+                    var bmp by remember(doc, i) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(doc, i, renderWidth) {
                         bmp = renderLock.withLock {
                             withContext(Dispatchers.IO) {
-                                runCatching { renderPdfPage(doc.file, i, if (sharp) PDF_RENDER_WIDTH_ZOOMED else PDF_RENDER_WIDTH) }.getOrNull()
+                                runCatching { renderPdfPage(doc.file, i, renderWidth) }.getOrNull()
                             }
                         }
                     }
