@@ -42,7 +42,7 @@ beforeEach(() => {
     }
     if (init?.method === "POST" && /^\/api\/tasks\/past-cap\/(pause|verify)$/.test(url)) {
       writes.push({ url, body: JSON.parse(String(init.body)) });
-      if (url.endsWith("/pause")) outside = [{ ...outside[0], title: "Changed by the pause", paused_at: "2026-12-25T00:00:00Z", paused_by_alias: "kedar", paused_via_workflow: 0 }];
+      if (url.endsWith("/pause")) outside = [row("past-cap", "Changed by the pause", "ready", { paused_at: "2026-12-25T00:00:00Z", paused_by_alias: "kedar", paused_via_workflow: 0 })];
       return jsonRes({ paused: true, stopped_runs: [] });
     }
     if (url.startsWith("/api/containers/c1/tasks?")) {
