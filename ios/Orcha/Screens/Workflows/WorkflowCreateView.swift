@@ -236,18 +236,20 @@ private struct WorkflowCreateStepCard: View {
 
     @ViewBuilder private var dependsOn: some View {
         let others = draft.steps.filter { $0.id != step.id }
-        VStack(alignment: .leading, spacing: 6) {
-            WorkflowFormLine("Depends on", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
-            ForEach(others) { other in
-                let reason = draft.reason(step, other.id)
-                if other.id != others.first?.id { LDivider() }
-                WorkflowTickRow(title: other.name, note: reason, on: step.dependsOn.contains(other.id), enabled: reason == nil) {
-                    draft.toggle(other.id, for: step)
+        if !others.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                WorkflowFormLine("Depends on", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+                ForEach(others) { other in
+                    let reason = draft.reason(step, other.id)
+                    if other.id != others.first?.id { LDivider() }
+                    WorkflowTickRow(title: other.name, note: reason, on: step.dependsOn.contains(other.id), enabled: reason == nil) {
+                        draft.toggle(other.id, for: step)
+                    }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Step \(number), depends on")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Step \(number), depends on")
     }
 
     @ViewBuilder private var outcomes: some View {
@@ -261,7 +263,7 @@ private struct WorkflowCreateStepCard: View {
                 }
             }
         } else {
-            WorkflowFormLine(step.outcomes.joined(separator: " · "), .body, p.text2)
+            WorkflowFormLine(step.outcomes.map(WorkflowUx.sentence).joined(separator: " · "), .body, p.text2)
         }
         if step.kind == .agent, step.outcomes.count < WorkflowCreateDraft.mostOutcomes {
             HStack(alignment: .bottom, spacing: LSpace.s) {
@@ -304,14 +306,14 @@ private struct WorkflowRouteRow: View {
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: LSpace.s))
                 layout {
-                    WorkflowFormLine(route.outcome, .bodyEmph, p.text).frame(maxWidth: .infinity, alignment: .leading)
+                    WorkflowFormLine(WorkflowUx.sentence(route.outcome), .bodyEmph, p.text).frame(maxWidth: .infinity, alignment: .leading)
                     WorkflowFormLine("→ " + draft.label(route), .body, p.text2).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(route.outcome): \(draft.label(route))")
+            .accessibilityLabel("\(WorkflowUx.sentence(route.outcome)): \(draft.label(route))")
             .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
             if open {
                 ForEach(WorkflowCreateDraft.destinations, id: \.0) { key, text in
