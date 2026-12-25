@@ -39,7 +39,7 @@ extension WorkflowUx {
     }
 
     /// `from` waits for `target`, also through other tasks.
-    private static func reaches(_ target: String, from: String, _ waits: (String) -> [String]) -> Bool {
+    static func reaches(_ target: String, from: String, _ waits: (String) -> [String]) -> Bool {
         var seen: Set<String> = [], open = [from]
         while let id = open.popLast() {
             if id == target { return true }

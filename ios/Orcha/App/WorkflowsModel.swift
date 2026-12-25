@@ -207,6 +207,37 @@ final class WorkflowsModel {
         }
     }
 
+    // MARK: a new workflow
+
+    @ObservationIgnored private var draft: WorkflowCreateDraft?
+
+    /// The draft of "New workflow" of this project and person: the one that was kept, or a new one.
+    func openDraft(in selected: StoredContainer?) -> WorkflowCreateDraft? {
+        guard let selected else { return nil }
+        if let draft, draft.project == selected.id, draft.person == selected.humanAgentId { return draft }
+        let new = WorkflowCreateDraft(project: selected.id, person: selected.humanAgentId)
+        draft = new
+        return new
+    }
+
+    func discard(_ old: WorkflowCreateDraft) { if draft === old { draft = nil } }
+
+    func review(_ draft: WorkflowCreateDraft) async {
+        guard let sel = container, sel.id == draft.project else { return }
+        await load { [api] in
+            await draft.review { try await api.workflowDraftPreview(sel.baseUrl, sel.id, $0, actor: sel.humanAgentId) }
+        }
+    }
+
+    /// Saves the draft that the server reviewed. `opened` gets the new workflow.
+    func save(_ draft: WorkflowCreateDraft, opened: @escaping @MainActor (WorkflowDto) -> Void) {
+        guard draft.reviewed else { return }
+        saves.send(draft.write, label: "Save workflow", notice: .init("Workflow saved"), made: { [weak self] in
+            self?.discard(draft)
+            opened($0)
+        })
+    }
+
     // MARK: hidden workflows
 
     /// Each time the screen opens. When it cannot be read, the rows of before stay.

@@ -132,6 +132,11 @@ extension OrchaApiClient {
             + query(["operation": write.operation]), actor: actor)
     }
 
+    /// A question with a body. The server saves nothing for it.
+    func workflowAsk<T: Decodable>(_ base: String, _ path: String, _ body: some Encodable, actor: String?) async throws -> T {
+        try await workflowCall(base, path, actor: actor, json: JSONEncoder().encode(body))
+    }
+
     func workflowGet<T: Decodable>(_ base: String, _ path: String, actor: String?) async throws -> T {
         try await workflowCall(base, path, actor: actor, json: nil)
     }

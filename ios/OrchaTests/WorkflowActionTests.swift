@@ -66,7 +66,7 @@ final class Laptop: @unchecked Sendable {
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
                          task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2,
-                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#)
+                         groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
     private(set) var server: StubServer!
 
@@ -143,6 +143,12 @@ final class Laptop: @unchecked Sendable {
     var completion: String {
         get { lock.withLock { state.completion } }
         set { lock.withLock { state.completion = newValue } }
+    }
+
+    /// Why the review of a new workflow refuses the draft.
+    var draftFault: String? {
+        get { lock.withLock { state.draftFault } }
+        set { lock.withLock { state.draftFault = newValue } }
     }
 
     /// The check of a release says that t1 cannot be released.
@@ -242,7 +248,11 @@ final class Laptop: @unchecked Sendable {
         if path.contains("/workflow-operations/") {
             return .init(json: state.receipt.map { #"{"status":"saved","result":\#($0)}"# } ?? #"{"status":"not_found"}"#)
         }
-        if path.hasSuffix("/workflows") {
+        if path.hasSuffix("/workflows/preview") {
+            if let fault = state.draftFault { return .init(status: 422, json: #"{"detail":{"code":"route_invalid","message":"\#(fault)"}}"#) }
+            return .init(json: #"{"preview_digest":"d1","blockers":[],"task_impacts":[]}"#)
+        }
+        if path.hasSuffix("/workflows"), request.method == "GET" {
             let row = state.hidden == request.path.contains("visibility=hidden") && (state.listed || request.path.contains("cursor="))
                 && (!request.path.contains("status=") || request.path.contains("status=\(state.status)"))
             let more = state.listed || request.path.contains("cursor=") ? "null" : #""next""#
