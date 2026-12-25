@@ -247,6 +247,58 @@ enum UsageUx {
         }
     }
 
+    /// Label and order of the figures the server sends (`agent_spend_routes.py`); a figure that
+    /// is not listed comes last, by name.
+    private static let evidenceLabels: [(key: String, label: String)] = [
+        ("agent_alias", "Agent"), ("agent", "Agent"), ("model", "Model"),
+        ("cache_read_input_tokens", "Cache reads"), ("cache_creation_input_tokens", "Cache writes"),
+        ("read_to_creation_ratio", "Reads per write"), ("tiny_runs", "Tiny runs"), ("total_runs", "Runs"),
+        ("tiny_fraction", "Tiny share"), ("input_tokens", "Input tokens"), ("output_tokens", "Output tokens"),
+        ("total_tokens", "Total tokens"), ("cache_hit_ratio", "Cache hit"), ("median_output_tokens", "Median output"),
+        ("task_cost_usd", "Task cost"), ("window_cost_usd", "Window total"), ("fraction", "Share of spend"),
+        ("runs", "Runs"), ("total_cost_usd", "Total cost"),
+    ]
+    private static let evidenceHidden: Set<String> = ["task", "task_id", "task_title", "agent_id"]
+
+    /// Evidence → readable "Label value" figures (Android `UsageFormat.evidenceChips`); ids are dropped.
+    static func evidenceChips(_ insight: InsightDto) -> [String] {
+        func rank(_ key: String) -> Int { evidenceLabels.firstIndex { $0.key == key } ?? evidenceLabels.count }
+        return insight.evidence
+            .filter { !evidenceHidden.contains($0.key) }
+            .sorted { (rank($0.key), $0.key) < (rank($1.key), $1.key) }
+            .compactMap { key, value in
+                let words = evidenceValue(key, value)
+                return words.isEmpty ? nil : "\(evidenceLabel(key)) \(words)"
+            }
+    }
+
+    private static func evidenceLabel(_ key: String) -> String {
+        if let known = evidenceLabels.first(where: { $0.key == key }) { return known.label }
+        var words = key.replacingOccurrences(of: "_", with: " ")
+        for end in [" usd", " ratio", " fraction"] where words.hasSuffix(end) { words = String(words.dropLast(end.count)) }
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    private static func evidenceValue(_ key: String, _ value: InsightDto.EvidenceValue) -> String {
+        /// At most one decimal, without ".0".
+        func short(_ n: Double) -> String {
+            let s = String(format: "%.1f", n)
+            return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
+        }
+        switch value {
+        case let .text(s): return s
+        case let .flag(b): return b ? "yes" : "no"
+        case let .number(n):
+            if key == "read_to_creation_ratio" { return short(n) + "×" }
+            if ["ratio", "fraction", "_share"].contains(where: { key.hasSuffix($0) }), (0...1).contains(n) { return short(n * 100) + "%" }
+            if key.hasSuffix("usd") || key == "cost" { return usd(n) }
+            if key.contains("tokens"), let whole = Int(exactly: n.rounded()) { return tokens(whole) }
+            if key.hasSuffix("seconds") { return duration(n) }
+            if let whole = Int(exactly: n) { return whole.formatted(.number.locale(Locale(identifier: "en_US"))) }
+            return String(format: "%.2f", n)
+        }
+    }
+
     // MARK: budgets
 
     /// Agents with a budget (state ≠ none), for the Monthly budgets list.

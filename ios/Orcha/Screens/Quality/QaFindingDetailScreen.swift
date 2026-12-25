@@ -39,7 +39,7 @@ struct QaFindingDetailScreen: View {
                     // The run loaded but has no such finding.
                     QaLandingState(error: .notFound, checksQuality: false) { Task { await load() } }
                 } else {
-                    QaLandingState(error: run.error, errorTitle: "Couldn't load this finding") { Task { await load() } }
+                    QaLandingState(error: run.error, itemName: "This finding", errorTitle: "Couldn't load this finding") { Task { await load() } }
                 }
             }
             .padding(.horizontal, LSpace.l)

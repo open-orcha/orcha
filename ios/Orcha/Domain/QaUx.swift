@@ -416,6 +416,18 @@ enum QaUx {
         "Can't reach this Embodent. Showing the last loaded \(what). Changes are off until it's back."
     }
 
+    /// An item with nothing to show while the laptop is away: "This run opens when your laptop is back."
+    static func offlineItemMessage(_ itemName: String?) -> String {
+        "\(itemName ?? "This item") opens when your laptop is back."
+    }
+
+    /// The agent's question on a run, cut at 200 characters so it never fills the screen.
+    static func waitingQuestion(_ payload: String) -> String {
+        let text = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count > 200 else { return text }
+        return text.prefix(200).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+
     /// A list with nothing to show while the laptop is away: "Runs show when your laptop is back."
     static func offlineListHelp(_ what: String) -> String {
         "\(what.prefix(1).uppercased())\(what.dropFirst()) show when your laptop is back."

@@ -13,6 +13,8 @@ final class PlanUsageModel {
     private(set) var providers: [PlanUsageUx.Provider] = []
     /// False until the first refresh finishes (drives the skeleton).
     private(set) var loaded = false
+    /// True when the last read reached no server at all; the sheet then says so and offers Retry.
+    private(set) var unreachable = false
     /// Whether / which providers the project-Home card shows. Hidden by default.
     private(set) var display: PlanUsageUx.Display = .default
     /// The user's latest edit, kept until a portal echoes it (or reports something newer)
@@ -37,6 +39,7 @@ final class PlanUsageModel {
         let distinct = Array(Set(bases)).sorted()
         guard !distinct.isEmpty else {
             providers = []
+            unreachable = false
             applyRemoteDisplay(.default)
             loaded = true
             return
@@ -61,6 +64,7 @@ final class PlanUsageModel {
         }
         let (results, displays) = await (usageResults, displayResults)
         let answered = results.compactMap { $0 }
+        unreachable = answered.isEmpty
         if !answered.isEmpty || !loaded {
             providers = PlanUsageUx.merge(answered.flatMap(\.snapshots))
         }

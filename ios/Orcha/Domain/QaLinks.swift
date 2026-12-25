@@ -30,6 +30,8 @@ enum QaLink: Hashable, Sendable {
     case finding(sid: String, index: Int)
     case scenario(scid: String)
     case request(rid: String)
+    /// The link names an item with an id no item can have: "This item is no longer available".
+    case unavailable
 
     /// The web's `view` names → the phone's sections. sessions, none, unknown and triage
     /// open Runs (agreed with Android).
@@ -41,6 +43,9 @@ enum QaLink: Hashable, Sendable {
         }
     }
 
+    /// Every Quality item has a UUID.
+    private static func isItemId(_ s: String) -> Bool { UUID(uuidString: s) != nil }
+
     /// Parse the query of a `/qa?…` link (or of `orcha://qa/<cid>?…`).
     static func parse(_ q: [String: String]) -> QaLink {
         func value(_ key: String) -> String? {
@@ -48,14 +53,16 @@ enum QaLink: Hashable, Sendable {
             return v
         }
         let view = value("view")
-        if view == nil || view == "sessions", let sid = value("session") {
+        // `triage` is the web's old name for a run (its `qaViewOf`).
+        if view == nil || view == "sessions" || view == "triage", let sid = value("session") {
+            guard isItemId(sid) else { return .unavailable }
             if value("sub") == "run", let n = value("finding").flatMap(Int.init), n >= 1 {
                 return .finding(sid: sid, index: n)
             }
             return .run(sid: sid, part: value("part"), sub: value("sub"))
         }
-        if view == "scenarios", let scid = value("scenario") { return .scenario(scid: scid) }
-        if view == "requests", let rid = value("request") { return .request(rid: rid) }
+        if view == "scenarios", let scid = value("scenario") { return isItemId(scid) ? .scenario(scid: scid) : .unavailable }
+        if view == "requests", let rid = value("request") { return isItemId(rid) ? .request(rid: rid) : .unavailable }
         let platform = value("platform").map { $0.lowercased() }
         return .quality(section(forView: view), platform: ["ios", "android", "web"].contains(platform ?? "") ? platform : nil)
     }
@@ -75,7 +82,7 @@ enum QaLink: Hashable, Sendable {
     /// What the link opens, in words, for the link chip in message text.
     var label: String {
         switch self {
-        case .quality: "Open Quality"
+        case .quality, .unavailable: "Open Quality"
         case .run: "Open QA run"
         case .finding: "Open finding"
         case .scenario: "Open scenario"
@@ -149,6 +156,8 @@ extension QaLink {
             [.quality(QaEntry(section: .drafts)), .scenario(scid: scid)]
         case let .request(rid):
             [.quality(QaEntry(section: .requests)), .request(rid: rid)]
+        case .unavailable:
+            [.quality(nil), .unavailable]
         }
     }
 

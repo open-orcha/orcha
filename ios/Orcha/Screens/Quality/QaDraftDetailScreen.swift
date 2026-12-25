@@ -32,7 +32,7 @@ struct QaDraftDetailScreen: View {
                 if let sc = res.shownValue {
                     content(sc)
                 } else {
-                    QaLandingState(error: res.error, errorTitle: "Couldn't load this scenario") { Task { await load() } }
+                    QaLandingState(error: res.error, itemName: "This scenario", errorTitle: "Couldn't load this scenario") { Task { await load() } }
                 }
             }
             .padding(.horizontal, LSpace.l)
@@ -100,8 +100,10 @@ struct QaDraftDetailScreen: View {
         let frames = evidenceFrames(sc)
         if let summary = QaUx.evidenceSummary(sc) {
             LSection("Evidence · \(summary)") {
-                QaThumbnailStrip(frameIds: frames, base: base) { i in
-                    viewer = QaViewerItem(frames: frames.map { QaViewerFrame(id: $0, caption: caption($0, sc)) }, start: i)
+                if !frames.isEmpty {
+                    QaThumbnailStrip(frameIds: frames, base: base) { i in
+                        viewer = QaViewerItem(frames: frames.map { QaViewerFrame(id: $0, caption: caption($0, sc)) }, start: i)
+                    }
                 }
             }
         }

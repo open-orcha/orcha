@@ -49,7 +49,7 @@ struct QaRunDetailScreen: View {
                         findingsSection(session).id("findings")
                         cameFrom(session)
                     } else {
-                        QaLandingState(error: lastError, errorTitle: "Couldn't load this run") { Task { await load() } }
+                        QaLandingState(error: lastError, itemName: "This run", errorTitle: "Couldn't load this run") { Task { await load() } }
                     }
                 }
                 .padding(.horizontal, LSpace.l)
@@ -145,10 +145,10 @@ struct QaRunDetailScreen: View {
         if let open {
             let shape = RoundedRectangle(cornerRadius: p.radiusCard, style: .continuous)
             VStack(alignment: .leading, spacing: 6) {
-                (Text("\(s.agentAlias ?? "The agent") is waiting for an answer: ").bold() + Text(open.payload))
+                (Text("\(s.agentAlias ?? "The agent") is waiting for an answer: ").bold() + Text(QaUx.waitingQuestion(open.payload)))
                     .font(p.uiFont(13))
                     .foregroundStyle(p.text)
-                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
                 NavigationLink(value: WorkspaceRoute.request(open.id)) {
                     Text("Open the request")
                         .font(p.uiFont(13, .semibold))
