@@ -7,7 +7,7 @@ import kotlin.test.Test
 /** Rows 445 + 461: 8 dp a letter, and table columns grow with the system text size, so a short word stays on one line. */
 class MdTableLayoutTest {
     @Test
-    fun normalTextKeepsTheOldWidths() {
+    fun normalTextUsesEightDpALetter() {
         assertEquals(60f, MdTableLayout.columnWidthDp(5, 1f), absoluteTolerance = 0.01f) // "Plant"
         assertEquals(36f, MdTableLayout.columnWidthDp(1, 1f), absoluteTolerance = 0.01f) // the minimum
         assertEquals(220f, MdTableLayout.columnWidthDp(100, 1f), absoluteTolerance = 0.01f) // the cap

@@ -144,8 +144,8 @@ struct ChatInlineText: View {
 /// cell, and a table that is wider than the screen scrolls to the side.
 private struct ChatMarkdownTable: View {
     @Environment(\.palette) private var p
-    // Android counts 7 dp a letter for its 12 sp text; the 13 pt text here is wider, so 7 made
-    // "Thyme" wrap in its own column. 8 keeps a short word on one line.
+    // 7 a letter made "Thyme" wrap in its own column for the 13 pt text here. 8 keeps a short word
+    // on one line. Android counts the same 8 dp a letter for its 13 sp text.
     @ScaledMetric(relativeTo: .footnote) private var letter: CGFloat = 8
     let table: ChatMarkdown.Table
     let styled: (String) -> AttributedString

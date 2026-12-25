@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import io.openorcha.mobile.ui.theme.OrchaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,12 +44,18 @@ class MdTableLinesTest {
     fun aLineUnderTheHeaderAndBetweenRowsButNotAfterTheLast() {
         table("| Fern | 3 |", "| Thyme | 12 |", "| Basil | 1 |")
         lines().assertCountEquals(3)
+        // Each line sits between the row above it and the row below it: Plant < 1 < Fern < 2 < Thyme < 3 < Basil.
+        val ys = lineTops()
+        assertBetween(ys[0], "Plant", "Fern")
+        assertBetween(ys[1], "Fern", "Thyme")
+        assertBetween(ys[2], "Thyme", "Basil")
     }
 
     @Test
     fun aOneRowTableHasOnlyTheLineUnderTheHeader() {
         table("| Fern | 3 |")
         lines().assertCountEquals(1)
+        assertBetween(lineTops()[0], "Plant", "Fern")
     }
 
     @Test
@@ -84,6 +91,16 @@ class MdTableLinesTest {
         table("| Thyme | 30 |", fontScale = 2f)
         assertEquals(1, layoutOf("Thyme").lineCount)
         assertEquals(1, layoutOf("Plant").lineCount)
+    }
+
+    private fun lineTops(): List<Float> = lines().fetchSemanticsNodes().map { it.boundsInRoot.top }.sorted()
+
+    private fun topOf(text: String): Float =
+        rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+
+    private fun assertBetween(y: Float, above: String, below: String) {
+        assertTrue("line at $y is not below \"$above\" (${topOf(above)})", y > topOf(above))
+        assertTrue("line at $y is not above \"$below\" (${topOf(below)})", y < topOf(below))
     }
 
     private fun weightOf(text: String): FontWeight? = layoutOf(text).layoutInput.style.fontWeight
