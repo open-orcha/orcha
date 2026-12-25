@@ -56,13 +56,16 @@ struct AgentDetailScreen: View {
         ScrollView {
             VStack(spacing: 10) {
                 if dead {
-                    Banner(
-                        kind: .danger,
-                        text: "Retired\(MobileUx.agoLabel(agent.terminatedAt).map { " \($0)" } ?? "") — this agent no longer wakes."
-                    )
+                    ClockTicking {
+                        Banner(
+                            kind: .danger,
+                            text: "Retired\(MobileUx.agoLabel(agent.terminatedAt).map { " \($0)" } ?? "") — this agent no longer wakes."
+                        )
+                    }
                 }
                 attentionBanners(agent)
-                header(agent)
+                // Time words redraw every 30 seconds (see ClockTicking).
+                ClockTicking { header(agent) }
                 AgentReportsToRow(agentId: agent.id, alias: agent.alias, retired: dead)
                 if agent.kind == "ai" && !dead {
                     NavigationLink(value: WorkspaceRoute.converse(agent.id)) {
@@ -79,7 +82,7 @@ struct AgentDetailScreen: View {
                     historyLink(agent)
                 }
                 persona(agent)
-                memory()
+                ClockTicking { memory() }
                 requestsSummary()
                 recentRuns(agent)
                 if let error = model.error {

@@ -187,13 +187,15 @@ struct HomeTabView: View {
         switch item {
         case let .qaTimeLimit(r):
             NavigationLink(value: WorkspaceRoute.qa(.request(rid: r.id))) {
-                QaListRow(
-                    title: "Approve time limit",
-                    lines: [[NeedsYou.timeLimitLine(r), MobileUx.agoLabel(r.createdAt)?.replacingOccurrences(of: " ago", with: "")]
-                        .compactMap { $0 }.joined(separator: " · ")],
-                    leadTags: [("QA", .violet)],
-                    accessibilityText: "Approve time limit, QA, \(NeedsYou.timeLimitLine(r))"
-                )
+                ClockTicking {
+                    QaListRow(
+                        title: "Approve time limit",
+                        lines: [[NeedsYou.timeLimitLine(r), MobileUx.agoLabel(r.createdAt)?.replacingOccurrences(of: " ago", with: "")]
+                            .compactMap { $0 }.joined(separator: " · ")],
+                        leadTags: [("QA", .violet)],
+                        accessibilityText: "Approve time limit, QA, \(NeedsYou.timeLimitLine(r))"
+                    )
+                }
             }
             .buttonStyle(.lRow)
         case let .qaDrafts(count, platforms):
@@ -383,7 +385,13 @@ private struct NeedsYouRow: View {
     let tint: Color
     var reviewTag: String? = nil
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         LRow(title: task.title, subtitle: reviewTag.map { "Review: \($0)" }, stacks: true) {
             LStatusGlyph(status: task.displayStatus)
         } trailing: {
@@ -407,7 +415,13 @@ private struct NeedsYouRequestRow: View {
     @Environment(\.palette) private var p
     let request: RequestDto
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         LRow(title: request.payload, subtitle: "\(request.requesterAlias ?? "agent") → you", stacks: true) {
             LAvatar(name: request.requesterAlias ?? "?", isAI: true, size: 20)
         } trailing: {
@@ -536,7 +550,13 @@ private struct UpdateRow: View {
 
     private var cut: Bool { completeBody == nil && CommentExpansion.summaryMayBeCut(message.body) }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             ExpandableComment(expanded: expanded, onToggle: toggle, collapsedLines: 2,
                               knownCut: cut, loading: loading,

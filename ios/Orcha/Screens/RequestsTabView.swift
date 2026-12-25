@@ -242,7 +242,13 @@ struct RequestRowCard: View {
         return human.split(whereSeparator: \.isNewline).first.map(String.init) ?? human
     }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         let expiry = MobileUx.expiryChip(request.expiresAt)
         HStack(alignment: .center, spacing: LSpace.m) {
             RequestAvatarPair(

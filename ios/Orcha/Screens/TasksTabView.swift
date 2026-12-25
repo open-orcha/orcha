@@ -304,7 +304,13 @@ struct TaskListRow: View {
 
     private var assignee: String? { task.assignees.first ?? task.ownerAlias }
 
+    // Redraws every 30 seconds for the time words (see ClockTicking).
     var body: some View {
+        ClockTicking { rowBody }
+    }
+
+    @ViewBuilder
+    private var rowBody: some View {
         HStack(alignment: .center, spacing: 10) {
             LPriorityGlyph(priority: task.priority, size: 14)
             LStatusGlyph(status: task.displayStatus, size: 15)
