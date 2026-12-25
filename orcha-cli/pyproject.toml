@@ -68,6 +68,10 @@ include = [
 artifacts = [
   "orcha_cli/templates/portal/static/dist/**",
 ]
+# A source install's own screens build (`orcha update`) never ships in a package.
+exclude = [
+  "orcha_cli/templates/portal/static/dist-local*/**",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["orcha_cli"]
