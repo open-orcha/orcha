@@ -427,9 +427,14 @@ final class AppModel {
             let humans = snap.agents.filter { $0.kind == "human" }
             let pairedHuman = payload.humanAgentId.flatMap { id in humans.first { $0.id == id } }
             let human = pairedHuman ?? (humans.count == 1 ? humans.first : nil)
+            // Row 439: no token means "no new token", never "clear". A project without one
+            // (a re-scan, or a new project of this server) keeps or gets the server's sign-in.
+            let serverToken = containers.first {
+                ($0.baseUrl == base || $0.remoteBaseUrl == base) && !($0.accessToken ?? "").isEmpty
+            }?.accessToken
             for dto in listed {
                 storeProject(
-                    dto, base: base, token: token, payload: payload,
+                    dto, base: base, token: token, serverToken: serverToken, payload: payload,
                     human: dto.id == primary.id ? human : nil,
                     isPrimary: dto.id == primary.id
                 )
@@ -465,12 +470,12 @@ final class AppModel {
     /// resolved human) when it's already paired. Non-primary projects start without a
     /// human identity — `refresh()` resolves it on first open, by alias when possible.
     private func storeProject(
-        _ dto: ContainerDto, base: String, token: String?,
+        _ dto: ContainerDto, base: String, token: String?, serverToken: String?,
         payload: OrchaServerAddress.Payload, human: AgentDto?, isPrimary: Bool
     ) {
         if var existing = containers.first(where: { $0.id == dto.id }) {
             existing.baseUrl = base
-            existing.accessToken = token
+            existing.accessToken = token ?? existing.accessToken ?? serverToken
             existing.remoteBaseUrl = payload.remoteBaseUrl ?? existing.remoteBaseUrl
             if isPrimary {
                 existing.pairingToken = payload.token
@@ -489,7 +494,7 @@ final class AppModel {
                 // whole box) even where the per-project agent id can't.
                 humanAlias: human?.alias ?? payload.humanAgentAlias,
                 pairingToken: isPrimary ? payload.token : nil,
-                accessToken: token,
+                accessToken: token ?? serverToken,
                 remoteBaseUrl: payload.remoteBaseUrl
             ))
         }
