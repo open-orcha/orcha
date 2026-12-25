@@ -50,6 +50,17 @@ import Testing
         #expect(ChatRunStream.pickLiveRun([run("old", "exited")], conversationId: "c1") == nil)
     }
 
+    // Review round 1: after a drop the run on screen stays, also next to a newer run of the
+    // agent and also when it ended in the meantime; a running run of this chat still goes first.
+    @Test func theRunOnScreenStaysAfterADrop() {
+        let runs = [run("task", lane: "task"), run("chat", "exited", conv: "c1")]
+        #expect(ChatRunStream.pickRun(runs, conversationId: "c1", held: "chat")?.runId == "chat")
+        #expect(ChatRunStream.pickRun(runs, conversationId: "c1", held: nil)?.runId == "task")
+        let task = [run("task", "exited", lane: "task"), run("chat", conv: "c1")]
+        #expect(ChatRunStream.pickRun(task, conversationId: "c1", held: "task")?.runId == "chat")
+        #expect(ChatRunStream.pickRun([run("task", lane: "task")], conversationId: "c1", held: "gone")?.runId == "task")
+    }
+
     @Test func theHeadlineSaysHowLongAndHowItEnded() {
         #expect(ChatRunStream.headline(endStatus: nil, secs: 12) == "Working · 12s")
         #expect(ChatRunStream.headline(endStatus: nil, secs: 184) == "Working · 3m 4s")
@@ -138,14 +149,28 @@ import Testing
 }
 
 /// A laptop with agent a1: a chat c1 that waits for its reply, a task run and the chat's run.
+/// The runs list honours `limit`, newest first (the server's `ORDER BY started_at DESC`).
 final class LiveReplyLaptop: @unchecked Sendable {
+    static let taskRun = #"{"run_id":"task1","status":"running","lane":"task","started_at":"2026-12-25T10:00:00Z"}"#
+    static let chatRun = #"{"run_id":"r1","status":"running","lane":"conversation","conversation_id":"c1","started_at":"2026-12-25T10:00:00Z"}"#
+    static let chatRunEnded = #"{"run_id":"r1","status":"exited","lane":"conversation","conversation_id":"c1","started_at":"2026-12-25T10:00:00Z"}"#
+
     private let lock = NSLock()
-    private var streams: [String] // one answer per call of the chat run's stream
+    private var runs: [String]
+    private var streams: [String: [String]] // per run: one answer per call of its stream
+    private let runsAfterFirstChatStream: [String]?
+    private var chatStreams = 0
     private var replied = false
     private(set) var server: StubServer!
 
-    init(streams: [String]) async throws {
+    convenience init(streams: [String]) async throws {
+        try await self.init(runs: [Self.taskRun, Self.chatRun], streams: ["r1": streams])
+    }
+
+    init(runs: [String], streams: [String: [String]], runsAfterFirstChatStream: [String]? = nil) async throws {
+        self.runs = runs
         self.streams = streams
+        self.runsAfterFirstChatStream = runsAfterFirstChatStream
         server = try await StubServer { [weak self] in self?.answer($0) ?? .init(status: 503) }
     }
 
@@ -159,14 +184,29 @@ final class LiveReplyLaptop: @unchecked Sendable {
     func paths(_ prefix: String) -> [String] { server.requests.map(\.path).filter { $0.hasPrefix(prefix) } }
 
     private func answer(_ request: StubServer.Request) -> StubServer.Response {
-        let path = String(request.path.split(separator: "?").first ?? "")
+        let parts = request.path.split(separator: "?", maxSplits: 1)
+        let path = String(parts.first ?? "")
+        let query = parts.count > 1 ? String(parts[1]) : ""
+        if path.hasPrefix("/api/agents/a1/runs/"), path.hasSuffix("/stream") {
+            let id = String(path.split(separator: "/")[4])
+            return .init(json: lock.withLock { () -> String in
+                if id == "r1" {
+                    chatStreams += 1
+                    if chatStreams == 1, let runsAfterFirstChatStream { runs = runsAfterFirstChatStream }
+                }
+                guard var list = streams[id], !list.isEmpty else { return "" }
+                let next = list.count > 1 ? list.removeFirst() : list[0]
+                streams[id] = list
+                return next
+            })
+        }
         switch path {
         case "/api/agents/a1/conversation":
             return .init(json: #"{"conversation":{"id":"c1","status":"active"},"turns":[{"id":"t1","seq":1,"role":"human","author_agent_id":"h1","content":"Which bed needs water?"}]}"#)
         case "/api/agents/a1/runs":
-            return .init(json: #"{"runs":[{"run_id":"task1","status":"running","lane":"task","started_at":"2026-12-25T10:00:00Z"},{"run_id":"r1","status":"running","lane":"conversation","conversation_id":"c1","started_at":"2026-12-25T10:00:00Z"}]}"#)
-        case "/api/agents/a1/runs/r1/stream":
-            return .init(json: lock.withLock { streams.count > 1 ? streams.removeFirst() : streams[0] })
+            let limit = query.split(separator: "&").compactMap { $0.hasPrefix("limit=") ? Int($0.dropFirst(6)) : nil }.first ?? 20
+            let list = lock.withLock { Array(runs.prefix(limit)) }
+            return .init(json: #"{"runs":[\#(list.joined(separator: ","))]}"#)
         case "/api/conversations/c1/turns":
             let first = lock.withLock { () -> Bool in defer { replied = true }; return !replied }
             return .init(json: first
@@ -232,6 +272,59 @@ final class LiveReplyLaptop: @unchecked Sendable {
         defer { follow.cancel() }
 
         try await wait("the run ended") { stream.endStatus != nil }
+        #expect(stream.text == "Bed 4 today.")
+        #expect(laptop.paths("/api/agents/a1/runs/r1/stream") == ["/api/agents/a1/runs/r1/stream", "/api/agents/a1/runs/r1/stream?after_seq=2"])
+    }
+
+    // Review round 1, probe 1: a task run of the same agent started after the chat's run, so it
+    // is the newest run. After a drop the chat's run stays and goes on; the task run never shows.
+    @Test func aDropKeepsTheChatsRunNextToANewerTaskRun() async throws {
+        let L = LiveReplyLaptop.self
+        let laptop = try await LiveReplyLaptop(
+            runs: [L.taskRun, L.chatRun],
+            streams: [
+                "r1": [
+                    L.sse([L.line(1, ChatLiveReplyRuleTests.chunk("Bed ")), L.line(2, ChatLiveReplyRuleTests.chunk("4 "))]),
+                    L.sse([L.line(3, ChatLiveReplyRuleTests.chunk("today.")), L.done(4, "exited")]),
+                ],
+                "task1": [L.sse([L.line(1, ChatLiveReplyRuleTests.tool("Bash"))])],
+            ]
+        )
+        let model = model(laptop.server.base)
+        await model.loadConversation("a1")
+        let stream = ChatRunStream()
+        let follow = Task { await stream.follow(model: model, agentId: "a1", replyDue: { true }, conversationId: { model.conversation?.id }) }
+        defer { follow.cancel() }
+
+        try await wait("the run ended") { stream.endStatus != nil }
+        #expect(stream.runId == "r1" && stream.answersChat)
+        #expect(stream.text == "Bed 4 today.")
+        #expect(stream.endStatus == "exited")
+        #expect(laptop.paths("/api/agents/a1/runs/task1").isEmpty)
+        #expect(laptop.paths("/api/agents/a1/runs/r1/stream") == ["/api/agents/a1/runs/r1/stream", "/api/agents/a1/runs/r1/stream?after_seq=2"])
+    }
+
+    // Review round 1, probe 2: the stream drops and the run ends before it is opened again
+    // (the phone was in a pocket). The run on screen is opened again: its rest, its end, and
+    // the reply turn is read at once.
+    @Test func aRunThatEndsWhileItsStreamIsDownStillEnds() async throws {
+        let L = LiveReplyLaptop.self
+        let laptop = try await LiveReplyLaptop(
+            runs: [L.chatRun],
+            streams: ["r1": [
+                L.sse([L.line(1, ChatLiveReplyRuleTests.chunk("Bed ")), L.line(2, ChatLiveReplyRuleTests.chunk("4 "))]),
+                L.sse([L.line(3, ChatLiveReplyRuleTests.chunk("today.")), L.done(4, "exited")]),
+            ]],
+            runsAfterFirstChatStream: [L.chatRunEnded]
+        )
+        let model = model(laptop.server.base)
+        await model.loadConversation("a1")
+        let stream = ChatRunStream()
+        let follow = Task { await stream.follow(model: model, agentId: "a1", replyDue: { true }, conversationId: { model.conversation?.id }) }
+        defer { follow.cancel() }
+
+        try await wait("the reply turn is read") { model.turns.last?.seq == 2 }
+        #expect(stream.endStatus == "exited")
         #expect(stream.text == "Bed 4 today.")
         #expect(laptop.paths("/api/agents/a1/runs/r1/stream") == ["/api/agents/a1/runs/r1/stream", "/api/agents/a1/runs/r1/stream?after_seq=2"])
     }

@@ -98,6 +98,14 @@ final class ChatRunStream {
         return running.first { $0.answers(conversationId) } ?? running.first
     }
 
+    /// The run to follow after a look: a running run of this chat first; else the run still on
+    /// screen (`held`), also when it ended since its stream dropped; else any running run.
+    static func pickRun(_ runs: [RunDto], conversationId: String?, held: String?) -> RunDto? {
+        if let mine = runs.first(where: { $0.status == "running" && $0.answers(conversationId) }) { return mine }
+        if let held, let same = runs.first(where: { $0.runId == held }) { return same }
+        return pickLiveRun(runs, conversationId: conversationId)
+    }
+
     /// "Working · 12s" while live; "Failed after …", "Stopped after …", else "Worked for …".
     static func headline(endStatus: String?, secs: Int) -> String {
         guard let endStatus else { return "Working · \(elapsedLabel(secs))" }
@@ -127,11 +135,14 @@ final class ChatRunStream {
     // MARK: loop (Android rememberChatLiveReply)
 
     /// Runs until cancelled (owned by a `.task(id:)` that flips with "a reply is in flight or
-    /// the agent works" and with the chat id). A run already on screen stays: found again, it
-    /// goes on after its last line. Only while a reply is due does it ask for the agent's runs (after the
-    /// first look, for the newest one only: a finished run carries its whole output). Else the
-    /// snapshot's `active_run` is enough. A run that answers this chat takes the place of
-    /// another one, and after its end it stays until the reply is in the chat.
+    /// the agent works" and with the chat id). Only while a reply is due does it ask for the
+    /// agent's runs: the first look, and each look while a run is on screen, asks for
+    /// `firstLook` runs; else for the newest one only (a finished run carries its whole output).
+    /// Else the snapshot's `active_run` is enough. A run that answers this chat takes the place
+    /// of another one, and after its end it stays until the reply is in the chat.
+    /// After a drop the run on screen stays, also when a newer run of the agent started or the
+    /// run ended in the meantime: found again by its id, it goes on after its last line (the
+    /// stream of an ended run sends the rest and its end).
     func follow(
         model: AppModel,
         agentId: String,
@@ -141,9 +152,10 @@ final class ChatRunStream {
         guard let base = model.selectedContainer?.baseUrl else { return }
         var looks = 0
         var endedRun: String? // the snapshot is up to 30 s old and can still name it
-        func find(_ limit: Int) async -> RunDto? {
+        func find(_ limit: Int, keepHeld: Bool = false) async -> RunDto? {
             guard let runs = try? await model.api.agentRuns(base, agentId, limit: limit).runs else { return nil }
-            return Self.pickLiveRun(runs, conversationId: conversationId())
+            let held = keepHeld && live ? runId : nil
+            return Self.pickRun(runs, conversationId: conversationId(), held: held)
         }
         func otherRun() -> RunDto? {
             guard let active = model.snapshot?.agents.first(where: { $0.id == agentId })?.activeRun,
@@ -155,7 +167,7 @@ final class ChatRunStream {
             if !asked { looks = 0 }
             let found: RunDto?
             if asked {
-                found = await find(looks == 0 ? Self.firstLook : 1)
+                found = await find(looks == 0 || live ? Self.firstLook : 1, keepHeld: true)
                 looks += 1
             } else {
                 found = otherRun()
