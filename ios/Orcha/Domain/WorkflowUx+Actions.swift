@@ -127,24 +127,46 @@ extension WorkflowUx {
         }
     }
 
-    /// The task can be ticked for the start. A task that was not in the last check still has the hold
-    /// that the start takes away, so that hold alone does not count: the next check decides. A step of a
-    /// person, a gate or a watch never has a worker to start, but the start opens it.
-    static func canTick(_ t: WorkflowImpactTaskDto) -> Bool {
-        t.canStart || (t.refusal == nil && !t.blockers.isEmpty && t.blockers.allSatisfy { [startHold, noWorker].contains($0.code) })
+    // MARK: the ticks of Review start (the rule of the web: `startEligible` of WorkflowActions.tsx)
+
+    static let nothingTicked = "Tick at least one task to start."
+    static let nothingToRelease = "No task can be released. Prepare a task first."
+
+    /// Start can release the task: also a task that waits for a prerequisite, and a step that no worker
+    /// takes (a person, a gate, a watch). The server's `can_start` says only that a worker takes it now.
+    static func canTick(_ t: WorkflowTaskDto) -> Bool {
+        t.preparationState == "prepared" && t.startHold && t.withdrawnAt == nil && !["completed", "cancelled"].contains(t.status)
     }
 
-    /// What the server says that a task becomes. It calls an open step of a person "blocked", because no worker takes it.
-    static func resultingStatus(_ t: WorkflowImpactTaskDto) -> String {
-        t.resultingStatus == "blocked" && canTick(t) && !t.blockers.contains { $0.code == startHold } ? "ready" : t.resultingStatus
+    static func canTick(_ row: WorkflowImpactTaskDto, in w: WorkflowDto?) -> Bool {
+        row.refusal == nil && w?.tasks.first { $0.id == row.id }.map { canTick($0) } == true
     }
 
-    /// Why a task cannot be released now, for its tick row.
-    static func startNote(_ t: WorkflowImpactTaskDto) -> String? {
-        canTick(t) ? nil : t.refusal?.message ?? t.blockers.first { $0.code != startHold }?.message ?? "Cannot start right now."
+    /// Ticked at first: each task that Start can release, but not a task that a person holds. The person can still tick that one.
+    static func firstTicks(_ w: WorkflowDto) -> Set<String> {
+        Set(w.tasks.filter { canTick($0) && $0.humanHoldBy == nil }.map(\.id))
     }
 
-    private static let startHold = "start_hold", noWorker = "no_worker_step"
+    /// What a task becomes. The server calls an open step of a person "blocked", because no worker takes
+    /// it. Here it is ready, or it waits for its prerequisites.
+    static func resultingStatus(_ row: WorkflowImpactTaskDto) -> String {
+        let codes = Set(row.blockers.map(\.code))
+        guard row.resultingStatus == "blocked", codes.contains("no_worker_step"),
+              codes.isSubset(of: ["no_worker_step", "prerequisites", "workflow_turn"]) else { return row.resultingStatus }
+        return codes.contains("prerequisites") ? waitsForPrerequisites : "ready"
+    }
+
+    /// The line under a tick row, or nil.
+    static func startNote(_ row: WorkflowImpactTaskDto, in w: WorkflowDto?) -> String? {
+        guard canTick(row, in: w) else {
+            return row.refusal?.message ?? row.blockers.first { !["start_hold", "workflow_not_started"].contains($0.code) }?.message
+                ?? "Cannot start right now."
+        }
+        if row.selected, resultingStatus(row) == waitsForPrerequisites { return "Starts after its prerequisites." }
+        return row.blockers.first { $0.code == "human_hold" }?.message
+    }
+
+    private static let waitsForPrerequisites = "waiting_for_prerequisites"
 
     static func hiddenLine(_ w: WorkflowDto, name: String?) -> String {
         "Hidden by \(w.hiddenByAlias ?? name ?? "someone") · \(age(w.hiddenAt))"

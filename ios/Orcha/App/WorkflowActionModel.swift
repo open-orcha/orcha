@@ -132,8 +132,9 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
     private(set) var completion: WorkflowCompletionDto?
     /// Finish checklist: what the person accepted just now.
     let accepted: String?
-    /// Review start: the tasks that the person ticked, or nil for the server's choice.
+    /// Review start: the tasks that the person ticked, or nil for the ticks of the last check.
     private var picked: Set<String>?
+    private var firstTicks: Set<String> = []
 
     init(_ action: WorkflowUx.MenuAction, page: WorkflowPageModel, accepted: String? = nil) {
         self.action = action
@@ -196,10 +197,19 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
             let blockers = answer.blockers.map(\.message).joined(separator: "\n")
             return (answer.canFinish ? nil : blockers.isEmpty ? "This workflow cannot finish yet." : blockers, fresh.revision)
         case .start:
-            let answer = try await page.readImpact("start-check", tasks: picked?.sorted() ?? [])
+            var answer = try await page.readImpact("start-check", tasks: picked?.sorted() ?? [])
+            let tasks = page.detail?.tasks ?? []
+            firstTicks = page.detail.map { WorkflowUx.firstTicks($0) } ?? []
+            if selection.isEmpty {
+                impact = answer.impact
+                return (tasks.contains { WorkflowUx.canTick($0) } ? WorkflowUx.nothingTicked : WorkflowUx.nothingToRelease, answer.revision)
+            }
+            // With no tasks named, the server takes each prepared task, also one that a person holds.
+            if selection != Set(answer.impact.tasks.filter(\.selected).map(\.id)) {
+                answer = try await page.readImpact("start-check", tasks: selection.sorted())
+            }
             impact = answer.impact
-            let canStart = answer.impact.tasks.contains { $0.selected && WorkflowUx.canTick($0) }
-            return (canStart ? nil : "No selected task can start right now.", answer.revision)
+            return (nil, answer.revision)
         case .cancel:
             let answer = try await page.readImpact("cancellation-check")
             impact = answer.impact
@@ -224,15 +234,14 @@ final class WorkflowMenuActionModel: WorkflowActionModel {
 
     // MARK: the tick rows of Review start
 
-    private var selection: Set<String> {
-        picked ?? Set((impact?.tasks ?? []).filter(\.selected).map(\.id))
-    }
+    private var selection: Set<String> { picked ?? firstTicks }
 
-    /// The ticked tasks: the confirm button is on only when each of them can start.
+    /// The ticked tasks: the confirm button is on only when Start can release each of them.
     private var released: [WorkflowImpactTaskDto] { (impact?.tasks ?? []).filter { isPicked($0) } }
-    /// The ticked tasks that cannot start now.
-    var unavailable: [WorkflowImpactTaskDto] { released.filter { !WorkflowUx.canTick($0) } }
+    /// The ticked tasks that Start cannot release.
+    var unavailable: [WorkflowImpactTaskDto] { released.filter { !canTick($0) } }
 
+    func canTick(_ task: WorkflowImpactTaskDto) -> Bool { WorkflowUx.canTick(task, in: page.detail) }
     func isPicked(_ task: WorkflowImpactTaskDto) -> Bool { selection.contains(task.id) }
     func toggle(_ task: WorkflowImpactTaskDto) { picked = selection.symmetricDifference([task.id]) }
     func removeUnavailable() { picked = selection.subtracting(unavailable.map(\.id)) }
