@@ -2,11 +2,13 @@ import SwiftUI
 import UIKit
 
 /// One deliverable (web `DeliverableDetail` parity): the selected version's preview
-/// (text / markdown / table as text, image, PDF), who produced it, the version history,
-/// and "Compare with vN" — a unified diff against an earlier version.
+/// (text / markdown / table / JSON, image, PDF), who produced it, the version history,
+/// "Compare with vN" (a line diff, or both pictures) and "Open in browser".
 struct DeliverableDetailScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     let taskId: String
     let deliverable: DeliverableDto
 
@@ -34,12 +36,16 @@ struct DeliverableDetailScreen: View {
                     Text(deliverable.path).ltype(.mono).foregroundStyle(p.text2).textSelection(.enabled)
                     Text(metaLine).ltype(.meta).foregroundStyle(p.muted)
                 }
-                controls
+                if versions.count > 1 { controls }
+                if let url = DeliverableUx.browserURL(model.selectedContainer?.baseUrl, current) {
+                    LButton("Open in browser", icon: "arrow.up.right.square", kind: .secondary, size: .small) { openURL(url) }
+                        .accessibilityHint("Opens version \(selected) in the browser")
+                }
                 if let historyError {
                     Banner(kind: .warn, text: "History unavailable — \(historyError)")
                 }
                 if let from = compareFrom {
-                    DeliverableDiffView(taskId: taskId, deliverableId: deliverable.id, from: from, to: selected)
+                    DeliverableDiffView(taskId: taskId, deliverable: deliverable, from: from, to: selected)
                         .id("diff-\(from)-\(selected)")
                 } else {
                     DeliverablePreviewView(taskId: taskId, deliverable: deliverable, version: selected)
@@ -50,6 +56,8 @@ struct DeliverableDetailScreen: View {
                 }
                 if versions.count > 1 { history }
             }
+            // A short file (an empty table) must still fill the width, text at the leading edge.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(LSpace.l)
         }
         .background(p.bg)
@@ -75,7 +83,11 @@ struct DeliverableDetailScreen: View {
 
     @ViewBuilder
     private var controls: some View {
-        HStack(spacing: LSpace.s) {
+        // Side by side, the largest text sizes break "Preview" inside the word: one control per line.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: LSpace.s))
+            : AnyLayout(HStackLayout(spacing: LSpace.s))
+        layout {
             if versions.count > 1 {
                 Menu {
                     Picker("Version", selection: $selected) {
@@ -90,7 +102,7 @@ struct DeliverableDetailScreen: View {
                 }
                 .accessibilityLabel("Version of \(deliverable.name), v\(selected)")
             }
-            Spacer(minLength: 0)
+            if !stacked { Spacer(minLength: 0) }
             if let first = older.first {
                 if compareFrom == nil {
                     LButton("Compare with v\(first.version)", icon: "arrow.left.arrow.right", kind: .ghost, size: .small) {
@@ -164,12 +176,16 @@ private struct DeliverablePreviewView: View {
     let version: Int
 
     @State private var text: DeliverableTextDto?
+    /// `text` ready to draw: a table, or JSON with line breaks.
+    @State private var prepared: (text: String, table: FileTable?) = ("", nil)
     @State private var bytes: Data?
     @State private var error: String?
 
     var body: some View {
         Group {
-            if let error {
+            if !DeliverableUx.hasPreview(deliverable.kind) {
+                Text(DeliverableUx.noPreview).ltype(.meta).foregroundStyle(p.muted)
+            } else if let error {
                 Banner(kind: .danger, text: "Preview unavailable — \(error)")
             } else if let text {
                 textPreview(text)
@@ -185,19 +201,14 @@ private struct DeliverablePreviewView: View {
 
     @ViewBuilder
     private func textPreview(_ t: DeliverableTextDto) -> some View {
-        LCard {
-            if deliverable.kind == "markdown" {
+        if deliverable.kind == "markdown" {
+            LCard {
                 ChatMarkdownView(text: t.text, tasks: model.snapshot?.tasks ?? [])
                     .ltype(.body).foregroundStyle(p.text2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView(.horizontal) {
-                    Text(t.text.isEmpty ? "(empty file)" : t.text)
-                        .ltype(.mono).foregroundStyle(p.text2)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
             }
+        } else {
+            FileTextPreview(text: prepared.text, table: prepared.table)
         }
         if t.truncated {
             Text("Showing the start of a long file.").ltype(.micro).foregroundStyle(p.faint)
@@ -226,11 +237,14 @@ private struct DeliverablePreviewView: View {
     private func load() async {
         do {
             if DeliverableUx.isText(deliverable.kind) {
-                text = try await model.fetchDeliverableText(taskId, deliverable.id, version: version)
-            } else if deliverable.kind == "image" || deliverable.kind == "pdf" {
+                guard let found = try await model.fetchDeliverableText(taskId, deliverable.id, version: version) else { return }
+                let (name, kind) = (deliverable.path, deliverable.kind)
+                prepared = await Task.detached(priority: .userInitiated) {
+                    FileTextPreview.prepare(found.text, name: name, csv: kind == "csv", json: kind == "json", truncated: found.truncated)
+                }.value
+                text = found
+            } else if DeliverableUx.hasPreview(deliverable.kind) {
                 bytes = try await model.fetchDeliverableRaw(taskId, deliverable.id, version: version)
-            } else {
-                error = "this file type has no preview"
             }
         } catch is CancellationError {
         } catch {
@@ -239,13 +253,13 @@ private struct DeliverablePreviewView: View {
     }
 }
 
-/// "Compare" — a text diff between two versions in the shared `DiffViewer`; binary
-/// kinds say whether the bytes changed.
+/// "Compare" — a text diff between two versions in the shared `DiffViewer`; two pictures one under
+/// the other; other binary kinds say whether the bytes changed.
 private struct DeliverableDiffView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
     let taskId: String
-    let deliverableId: String
+    let deliverable: DeliverableDto
     let from: Int
     let to: Int
 
@@ -257,7 +271,10 @@ private struct DeliverableDiffView: View {
             if let error {
                 Banner(kind: .danger, text: "Diff unavailable — \(error)")
             } else if let diff {
-                if diff.binary {
+                if diff.binary, diff.bytesChanged, deliverable.kind == "image" {
+                    picture("Before", from)
+                    picture("After", to)
+                } else if diff.binary {
                     OrchaCard {
                         Text(diff.bytesChanged ? "v\(from) and v\(to) differ — binary files have no line diff." : "v\(from) and v\(to) are identical.")
                             .ltype(.meta).foregroundStyle(p.muted)
@@ -277,10 +294,54 @@ private struct DeliverableDiffView: View {
         }
         .task {
             do {
-                diff = try await model.fetchDeliverableDiff(taskId, deliverableId, from: from, to: to)
+                diff = try await model.fetchDeliverableDiff(taskId, deliverable.id, from: from, to: to)
             } catch is CancellationError {
             } catch {
                 self.error = model.friendly(error)
+            }
+        }
+    }
+
+    private func picture(_ word: String, _ version: Int) -> some View {
+        VStack(alignment: .leading, spacing: LSpace.xs) {
+            Text("\(word) · v\(version)").ltype(.meta).foregroundStyle(p.text2).accessibilityAddTraits(.isHeader)
+            DeliverablePicture(taskId: taskId, deliverable: deliverable, version: version)
+        }
+    }
+}
+
+/// One version of a picture; the reason in its place when it cannot be shown.
+private struct DeliverablePicture: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var p
+    let taskId: String
+    let deliverable: DeliverableDto
+    let version: Int
+    @State private var image: UIImage?
+    @State private var error: String?
+
+    var body: some View {
+        LCard {
+            if let image {
+                Image(uiImage: image)
+                    .resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 480)
+                    .accessibilityLabel("Image: \(deliverable.name), version \(version)")
+            } else if let error {
+                Text(error).ltype(.meta).foregroundStyle(p.danger)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    .accessibilityLabel("Loading version \(version)")
+            }
+        }
+        .task {
+            do {
+                guard let data = try await model.fetchDeliverableRaw(taskId, deliverable.id, version: version) else { return }
+                image = await CommentAttachmentImages.decode(data, maxEdge: CommentAttachmentImages.viewerMaxEdge)
+                if image == nil { error = "Couldn't show this image." }
+            } catch is CancellationError {
+            } catch {
+                self.error = "Preview unavailable — \(model.friendly(error))"
             }
         }
     }

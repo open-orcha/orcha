@@ -83,6 +83,10 @@ enum CommentAttachments {
         (a.kind == .image ? "Image attachment " : "File attachment ") + a.name + (sizeLabel(a).map { ", \($0)" } ?? "")
     }
 
+    /// A picture that cannot be shown keeps its name and size, for VoiceOver too.
+    static let imageFailed = "Couldn't load this image."
+    static func failedImageLabel(_ a: Attachment) -> String { accessibilityLabel(a) + ". " + imageFailed }
+
     /// Characters the phone renders from a text attachment (the server allows files up to 10 MiB).
     static let maxPreviewChars = 200_000
 

@@ -187,13 +187,6 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         #expect(objective("  \n\t ") == .objective(text: nil, projectTitle: "proj"))
     }
 
-    @Test func cronPresets() {
-        #expect(TaskRoutineUx.cron(.daily, hour: 7, minute: 30, weekday: 1) == "30 7 * * *")
-        #expect(TaskRoutineUx.cron(.weekdays, hour: 9, minute: 0, weekday: 1) == "0 9 * * 1-5")
-        #expect(TaskRoutineUx.cron(.weekly, hour: 16, minute: 0, weekday: 5) == "0 16 * * 5")
-        #expect(TaskRoutineUx.describe(.weekly, hour: 16, minute: 5, weekday: 0) == "Every Sunday at 16:05")
-    }
-
     @Test func routineDraftCopiesTheTaskAndOnlyAnAIAssignee() throws {
         let task = try decode(TaskDto.self, """
         {"id":"t1","title":"Audit deps","description":"  ","definition_of_done":"- report","priority":20,
@@ -202,13 +195,13 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         let agents = try decode([AgentDto].self, """
         [{"id":"a1","alias":"forge","kind":"ai"},{"id":"h1","alias":"maya","kind":"human"}]
         """)
-        let draft = TaskRoutineUx.draft(from: task, agents: agents, cron: "0 9 * * 1-5", timezone: "Africa/Nairobi", skipIfOpen: true)
+        let draft = TaskRoutineUx.draft(from: task, title: task.title, definitionOfDone: task.definitionOfDone ?? "", agents: agents, cron: "0 9 * * 1-5", timezone: "Africa/Nairobi", skipIfOpen: true)
         #expect(draft.assigneeAgentId == "a1")
         #expect(draft.description == nil)
         #expect(draft.priority == 20)
         #expect(draft.originTaskId == "t1")
         let humanTask = try decode(TaskDto.self, #"{"id":"t2","title":"x","assignees":["maya"]}"#)
-        #expect(TaskRoutineUx.draft(from: humanTask, agents: agents, cron: "", timezone: "UTC", skipIfOpen: false).assigneeAgentId == nil)
+        #expect(TaskRoutineUx.draft(from: humanTask, title: "T", definitionOfDone: "", agents: agents, cron: "", timezone: "UTC", skipIfOpen: false).assigneeAgentId == nil)
     }
 
     @Test func reassignCandidatesAndGate() throws {

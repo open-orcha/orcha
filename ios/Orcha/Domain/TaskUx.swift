@@ -219,19 +219,6 @@ enum GoalChainUx {
 
 // MARK: - routines ("Make recurring…")
 
-enum TaskRoutinePreset: String, CaseIterable, Identifiable, Hashable {
-    case daily, weekdays, weekly
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .daily: "Daily"
-        case .weekdays: "Weekdays"
-        case .weekly: "Weekly"
-        }
-    }
-}
-
 /// The create body for `POST …/routines` — a copy of the task, never the task itself.
 struct TaskRoutineDraft: Equatable {
     var title: String
@@ -243,36 +230,22 @@ struct TaskRoutineDraft: Equatable {
     var timezone: String
     var skipIfOpen: Bool
     var originTaskId: String
+
+    /// A routine needs a title and a definition of done.
+    var isComplete: Bool { !title.isEmpty && !definitionOfDone.isEmpty }
 }
 
 enum TaskRoutineUx {
-    static let dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-
-    /// 5-field cron for a preset (web `toCron`). `weekday` is 0 = Sunday … 6 = Saturday.
-    static func cron(_ preset: TaskRoutinePreset, hour: Int, minute: Int, weekday: Int) -> String {
-        let h = min(23, max(0, hour))
-        let m = min(59, max(0, minute))
-        switch preset {
-        case .daily: return "\(m) \(h) * * *"
-        case .weekdays: return "\(m) \(h) * * 1-5"
-        case .weekly: return "\(m) \(h) * * \(((weekday % 7) + 7) % 7)"
-        }
-    }
-
-    /// Local fallback for the schedule line when the preview endpoint isn't reachable.
-    static func describe(_ preset: TaskRoutinePreset, hour: Int, minute: Int, weekday: Int) -> String {
-        let time = String(format: "%02d:%02d", min(23, max(0, hour)), min(59, max(0, minute)))
-        switch preset {
-        case .daily: return "Every day at \(time)"
-        case .weekdays: return "Every weekday at \(time)"
-        case .weekly: return "Every \(dayNames[((weekday % 7) + 7) % 7]) at \(time)"
-        }
+    /// The server's check of a schedule counts only for the schedule that is chosen now: a late answer
+    /// for an older choice shows nothing.
+    static func preview(_ checked: (cron: String, preview: TaskRoutinePreviewDto)?, for cron: String) -> TaskRoutinePreviewDto? {
+        checked?.cron == cron ? checked?.preview : nil
     }
 
     /// The routine template a task becomes (web `routinePrefillFromTask`): assignee only
     /// when it's a live AI agent (routines assign each run to an AI agent).
     static func draft(
-        from task: TaskDto, agents: [AgentDto],
+        from task: TaskDto, title: String, definitionOfDone: String, agents: [AgentDto],
         cron: String, timezone: String, skipIfOpen: Bool
     ) -> TaskRoutineDraft {
         let aliases = task.assignees.isEmpty ? (task.ownerAlias.map { [$0] } ?? []) : task.assignees
@@ -281,9 +254,9 @@ enum TaskRoutineUx {
             .first { $0.kind == "ai" && $0.terminatedAt == nil }
         let description = task.description?.trimmingCharacters(in: .whitespacesAndNewlines)
         return TaskRoutineDraft(
-            title: task.title,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             description: (description?.isEmpty ?? true) ? nil : task.description,
-            definitionOfDone: task.definitionOfDone ?? "",
+            definitionOfDone: definitionOfDone.trimmingCharacters(in: .whitespacesAndNewlines),
             assigneeAgentId: ai?.id,
             priority: max(0, task.priority ?? 100),
             cron: cron,
@@ -353,6 +326,16 @@ enum DeliverableUx {
     static let closedStatuses: Set<String> = ["completed", "cancelled"]
 
     static func isText(_ kind: String) -> Bool { textKinds.contains(kind) }
+
+    /// The kinds the phone draws itself; the browser opens the others.
+    static func hasPreview(_ kind: String) -> Bool { isText(kind) || kind == "image" || kind == "pdf" }
+    static let noPreview = "This file type can't be previewed on the phone — open it in the browser."
+
+    /// Where the browser finds a version. Only a path on the paired server counts.
+    static func browserURL(_ base: String?, _ version: DeliverableVersionDto?) -> URL? {
+        guard let base, let path = version?.rawUrl, CommentAttachments.isServerPath(path) else { return nil }
+        return URL(string: base + path)
+    }
 
     /// Web `KIND_LABEL`.
     static func kindLabel(_ kind: String) -> String {
