@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
-import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
 
 /** One swipe action of a task row: its words, icon, colour and what it opens. */
@@ -57,12 +56,6 @@ internal fun trailingTaskAction(
     needsVerify -> "Verify"
     planWaiting -> "Review plan"
     else -> null
-}
-
-@Composable
-internal fun ReassignSwipeRow(onReassign: () -> Unit, content: @Composable () -> Unit) {
-    val p = Orcha.palette
-    TaskSwipeRow(start = TaskSwipeAction("Reassign", OrchaIcons.SmartToy, p.violet, onReassign), end = null, content = content)
 }
 
 @Composable

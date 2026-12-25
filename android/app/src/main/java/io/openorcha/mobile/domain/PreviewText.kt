@@ -5,20 +5,35 @@ package io.openorcha.mobile.domain
    review sheet keeps the formatted Markdown. */
 
 object PreviewText {
-    private val TABLE_RULE = Regex("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$")
-
     /**
-     * Drops leading "#" heading marks. A table line shows its cell text without pipes, the cells
-     * joined by " · ". The "|---|---|" rule line under a table header is dropped.
+     * Drops leading "#" heading marks. A table shows its cell text without pipes, the cells
+     * joined by " · ", and its rule line ("|---|---|") is dropped. A table is found with the
+     * same rule as the review sheet (MarkdownLite): a line with a pipe over a rule line, then
+     * the following lines that have a pipe. Other lines with a pipe stay as they are.
      */
-    fun clean(body: String): String = body.lines().mapNotNull { raw ->
-        val line = raw.trimStart().trimStart('#').trimStart()
-        val trimmed = line.trimEnd()
-        when {
-            trimmed.startsWith("|") && TABLE_RULE.matches(trimmed) -> null
-            trimmed.startsWith("|") -> trimmed.removePrefix("|").removeSuffix("|")
-                .split("|").map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
-            else -> line
+    fun clean(body: String): String {
+        val lines = body.lines()
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            val next = lines.getOrNull(i + 1)
+            if (line.contains("|") && next != null && MarkdownLite.DELIM_ROW.matches(next)) {
+                out.add(cells(line))
+                var j = i + 2
+                while (j < lines.size && lines[j].contains("|") && lines[j].isNotBlank()) {
+                    out.add(cells(lines[j]))
+                    j++
+                }
+                i = j
+            } else {
+                out.add(line.trimStart().trimStart('#').trimStart())
+                i++
+            }
         }
-    }.joinToString("\n")
+        return out.joinToString("\n")
+    }
+
+    private fun cells(line: String): String =
+        MarkdownLite.splitRow(line.trimStart().trimStart('#')).filter { it.isNotEmpty() }.joinToString(" · ")
 }

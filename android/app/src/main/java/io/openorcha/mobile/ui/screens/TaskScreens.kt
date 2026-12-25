@@ -62,6 +62,7 @@ import io.openorcha.mobile.ui.rememberTaskDeliverables
 import io.openorcha.mobile.domain.DeliverablesUx
 import io.openorcha.mobile.data.DeliverableDto
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -202,7 +203,10 @@ fun TaskDetailScreen(
     }
     // The goal chain loads after the page. A new first row would sit above the top that the
     // list keeps, so the chain was hidden until a scroll up (row 173: iPhone shows it at once).
-    val listState = remember(task?.id) { androidx.compose.foundation.lazy.LazyListState() }
+    // Saved, so a rotation, a theme or text-size change keeps the place on the page.
+    val listState = androidx.compose.runtime.saveable.rememberSaveable(
+        task?.id, saver = androidx.compose.foundation.lazy.LazyListState.Saver,
+    ) { androidx.compose.foundation.lazy.LazyListState() }
     val hasGoalChain = TaskInsightsUx.hasAncestry(ins.goalChain)
     LaunchedEffect(hasGoalChain, task?.id) {
         if (hasGoalChain && listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0) {
@@ -244,8 +248,25 @@ fun TaskDetailScreen(
     val refreshPage: () -> Unit = {
         onTaskChanged?.invoke()
         onRefresh()
-        if (task != null && container != null) deliverables.load(container, task.id)
+        if (task != null && container != null) {
+            deliverables.load(container, task.id)
+            // The Recurring line, the evidence and the goal chain (iPhone pull re-reads the routine).
+            insights.load(container, task.id)
+        }
         onRefreshMembership()
+    }
+    // The pull spinner shows only for a pull, as on iPhone. Opens, the 30-second poll and sends
+    // also set state.loading; they show no spinner here.
+    var pulling by remember(task?.id) { mutableStateOf(false) }
+    val loadingNow by androidx.compose.runtime.rememberUpdatedState(state.loading)
+    LaunchedEffect(pulling) {
+        if (pulling) {
+            kotlinx.coroutines.withTimeoutOrNull(1_000) {
+                androidx.compose.runtime.snapshotFlow { loadingNow }.first { it }
+            }
+            androidx.compose.runtime.snapshotFlow { loadingNow }.first { !it }
+            pulling = false
+        }
     }
 
     Scaffold(
@@ -335,8 +356,8 @@ fun TaskDetailScreen(
             return@Scaffold
         }
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-            isRefreshing = state.loading,
-            onRefresh = refreshPage,
+            isRefreshing = pulling,
+            onRefresh = { pulling = true; refreshPage() },
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
         LazyColumn(

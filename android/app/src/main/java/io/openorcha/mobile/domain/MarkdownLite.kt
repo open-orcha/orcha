@@ -41,7 +41,7 @@ object MarkdownLite {
     private val TASK = Regex("^(\\s*)[-*+]\\s+\\[([ xX])\\]\\s+(.+)$")
     private val BULLET = Regex("^(\\s*)[-*+]\\s+(.+)$")
     private val ORDERED = Regex("^(\\s*)(\\d{1,9})[.)]\\s+(.+)$")
-    private val DELIM_ROW = Regex("^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)+\\|?\\s*$")
+    internal val DELIM_ROW = Regex("^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)+\\|?\\s*$")
     private val URL = Regex("https?://[^\\s\u0000]+")
     /** `[words](address)`, with one level of brackets in each part and an optional "title"; a leading `!` is an image. */
     private val NAMED_LINK = Regex(
@@ -146,7 +146,7 @@ object MarkdownLite {
     /** Two spaces (or one tab) before a list marker nest the item one step. */
     private fun depth(item: MatchResult): Int = item.groupValues[1].replace("\t", "  ").length / 2
 
-    private fun splitRow(line: String): List<String> =
+    internal fun splitRow(line: String): List<String> =
         line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
     private const val Z = '\u0000'

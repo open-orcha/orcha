@@ -22,4 +22,14 @@ class PreviewTextTest {
         assertEquals("Use a | b in the shell", PreviewText.clean("Use a | b in the shell"))
         assertEquals("", PreviewText.clean(""))
     }
+
+    @Test
+    fun tablesAreFoundWithTheSheetRule() {
+        // One dash per cell is a rule line for the sheet, so it is one here too.
+        assertEquals("a · b\n1 · 2", PreviewText.clean("| a | b |\n|-|-|\n| 1 | 2 |"))
+        // A table without the outer pipes.
+        assertEquals("a · b\n1 · 2", PreviewText.clean("a | b\n--- | ---\n1 | 2"))
+        // Lines with a pipe but no rule line are not a table for the sheet: they stay as text.
+        assertEquals("| a | b |\n| 1 | 2 |", PreviewText.clean("| a | b |\n| 1 | 2 |"))
+    }
 }
