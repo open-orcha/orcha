@@ -85,7 +85,7 @@ struct AgentsTabView: View {
             .padding(.horizontal, LSpace.l)
             .padding(.vertical, LSpace.m)
         }
-        .refreshable { await model.refresh(); await loadBudgets() }
+        .refreshable { await model.pullToRefresh(); await loadBudgets() }
     }
 }
 

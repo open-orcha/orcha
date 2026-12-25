@@ -20,11 +20,19 @@ struct ContainerSnapshot: Decodable, Equatable {
     /// counting the loaded arrays when this is nil.
     private var taskOpenTotalRaw: Int?
     private var requestOpenTotalRaw: Int?
+    /// Every task in the project, root included (the snapshot holds at most 1000 of them).
+    /// Rows past `tasks` load with "Load more (N more)". Nil on an older server: no such row.
+    var taskTotal: Int?
+    /// status -> count over every task in the project, root excluded, not capped (a missing
+    /// status means 0). Nil on an older server, where the Tasks tab counts the loaded rows.
+    var taskStatusCounts: [String: Int]?
 
     enum CodingKeys: String, CodingKey {
         case container, agents, tasks, requests
         case taskOpenTotalRaw = "task_open_total"
         case requestOpenTotalRaw = "request_open_total"
+        case taskTotal = "task_total"
+        case taskStatusCounts = "task_status_counts"
     }
 
     /// Non-terminal (open) task count. Prefers the server's true count(*) over the
@@ -38,6 +46,19 @@ struct ContainerSnapshot: Decodable, Equatable {
     /// contract as `taskOpenTotal`.
     var requestOpenTotal: Int {
         requestOpenTotalRaw ?? requests.filter { $0.status == "open" }.count
+    }
+}
+
+/// One page of `GET /api/containers/{cid}/tasks`: same row shape and order as the snapshot rows.
+struct ContainerTaskPage: Decodable, Equatable {
+    let tasks: [TaskDto]
+    /// Every task in the project, root included (same number as the snapshot's `task_total`).
+    var total: Int?
+    var hasMore: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case tasks, total
+        case hasMore = "has_more"
     }
 }
 

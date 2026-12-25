@@ -15,6 +15,9 @@ struct WorkspaceParts: Equatable {
     var requests: [RequestDto] = []
     /// The Tasks tab order: status group, then priority, then newest first.
     var tasksOrdered: [TaskDto] = []
+    /// The snapshot's `task_total` and `task_status_counts` (nil on an older server).
+    var taskTotal: Int?
+    var taskStatusCounts: [String: Int]?
     /// Home "Active work": the first 8 in-flight tasks.
     var homeActive: [TaskDto] = []
     /// Home "Updates": the 8 newest last messages.
@@ -44,6 +47,8 @@ struct WorkspaceParts: Equatable {
         p.tasks = snap.tasks
         p.requests = snap.requests
         p.tasksOrdered = snap.tasks.sorted(by: tasksTabOrder)
+        p.taskTotal = snap.taskTotal
+        p.taskStatusCounts = snap.taskStatusCounts
         p.homeActive = Array(
             snap.tasks
                 .filter { ["in_progress", "blocked", "ready"].contains($0.status) }

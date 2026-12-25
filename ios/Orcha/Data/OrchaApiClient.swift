@@ -48,6 +48,15 @@ struct OrchaApiClient {
         ]))
     }
 
+    /// Tasks past the snapshot's 1000-row cap. The server keeps the snapshot's order and
+    /// clamps `limit` to 100.
+    func containerTasks(_ base: String, _ cid: String, limit: Int, offset: Int) async throws -> ContainerTaskPage {
+        try await get(base, "/api/containers/\(cid)/tasks" + query([
+            "limit": String(limit),
+            "offset": String(offset),
+        ]))
+    }
+
     /// Issue 4: with `limit` the endpoint returns the NEWEST `limit` messages (ASC within the
     /// page) plus a `(next_before, next_before_id)` keyset cursor to load earlier pages.
     func taskMessages(_ base: String, _ tid: String, limit: Int? = nil, before: String? = nil, beforeId: String? = nil) async throws -> TaskMessagesResponse {

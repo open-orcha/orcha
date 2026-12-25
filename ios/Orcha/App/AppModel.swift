@@ -69,7 +69,14 @@ final class AppModel {
 
     // navigation
     var containers: [StoredContainer]
-    var selectedContainer: StoredContainer?
+    var selectedContainer: StoredContainer? {
+        // Another project drops the task pages of the last one (Android binds them the same way).
+        didSet {
+            guard oldValue?.id != selectedContainer?.id else { return }
+            taskPages.bind(selectedContainer?.id)
+            rebuildTabRows()
+        }
+    }
     var selectedTab: WorkspaceTab = .home
     var themeMode: ThemeMode
     var skinMode: SkinMode
@@ -115,6 +122,15 @@ final class AppModel {
     private(set) var wsTasks: [TaskDto] = []
     private(set) var wsRequests: [RequestDto] = []
     private(set) var tasksOrdered: [TaskDto] = []
+    /// The Tasks tab rows: `tasksOrdered` with the rows read past the snapshot's 1000-row cap
+    /// ("Load more (N more)"), in the same order.
+    private(set) var tasksTabRows: [TaskDto] = []
+    /// The snapshot's `task_total` (root included) and `task_status_counts` (root excluded).
+    private(set) var wsTaskTotal: Int?
+    private(set) var wsTaskStatusCounts: [String: Int]?
+    /// The pages read past the snapshot's 1000 rows. They stay across polls and screens until
+    /// the project changes or the person pulls to refresh.
+    let taskPages = TaskPages()
     private(set) var homeActive: [TaskDto] = []
     private(set) var homeActivity: [HomeActivityItem] = []
     private(set) var homeTally = ""
@@ -226,6 +242,10 @@ final class AppModel {
         themeMode = store.loadThemeMode()
         skinMode = store.loadSkinMode()
         notificationsEnabled = store.loadNotificationsEnabled()
+        taskPages.fetch = { [api] container, offset in
+            try await api.containerTasks(container.baseUrl, container.id, limit: TaskPaging.serverPage, offset: offset)
+        }
+        taskPages.onChange = { [weak self] in self?.rebuildTabRows() }
         // Dev/UI-test seam: `-orchaOpenContainer <id>` opens straight into a paired
         // workspace on launch (also the shape a future deep link would take).
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-orchaOpenContainer"),
@@ -749,7 +769,12 @@ final class AppModel {
         if wsAgents != p.agents { wsAgents = p.agents }
         if wsTasks != p.tasks { wsTasks = p.tasks }
         if wsRequests != p.requests { wsRequests = p.requests }
-        if tasksOrdered != p.tasksOrdered { tasksOrdered = p.tasksOrdered }
+        if tasksOrdered != p.tasksOrdered {
+            tasksOrdered = p.tasksOrdered
+            rebuildTabRows()
+        }
+        if wsTaskTotal != p.taskTotal { wsTaskTotal = p.taskTotal }
+        if wsTaskStatusCounts != p.taskStatusCounts { wsTaskStatusCounts = p.taskStatusCounts }
         if homeActive != p.homeActive { homeActive = p.homeActive }
         if homeActivity != p.homeActivity { homeActivity = p.homeActivity }
         if homeTally != p.homeTally { homeTally = p.homeTally }
@@ -772,6 +797,32 @@ final class AppModel {
     var partsPending: Bool { wsContainer == nil && snapshot != nil }
 
     // MARK: workspace refresh + 30s polling (SSE is the listed follow-up)
+
+    /// The Tasks tab rows again, after the snapshot rows or the kept pages changed.
+    private func rebuildTabRows() {
+        let extra = taskPages.containerId == selectedContainer?.id ? taskPages.extraOrdered : []
+        tasksTabRows = TaskPaging.tabRows(tasksOrdered, extra)
+    }
+
+    /// A task of the open project: a snapshot row, or a row read with "Load more" past the cap.
+    func task(_ id: String) -> TaskDto? {
+        if let row = snapshot?.tasks.first(where: { $0.id == id }) { return row }
+        guard taskPages.containerId == selectedContainer?.id else { return nil }
+        return taskPages.extra.first { $0.id == id }
+    }
+
+    /// "Load more (N more)": the next page of tasks after the loaded rows.
+    func loadMoreTasks() {
+        guard let sel = selectedContainer else { return }
+        taskPages.loadMore(sel, snapshot: snapshot?.tasks ?? [])
+    }
+
+    /// A person's pull to refresh on a workspace tab. It also drops the task pages read past the
+    /// snapshot cap, back to the first 1000 rows, as on Android.
+    func pullToRefresh() async {
+        taskPages.reset()
+        await refresh()
+    }
 
     func refresh() async {
         guard let sel = selectedContainer else { return }

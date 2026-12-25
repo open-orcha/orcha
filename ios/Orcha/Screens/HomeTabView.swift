@@ -169,7 +169,7 @@ struct HomeTabView: View {
             .padding(.vertical, LSpace.m)
         }
         .refreshable {
-            async let snapshot: Void = model.refresh()
+            async let snapshot: Void = model.pullToRefresh()
             async let plan: Void = model.planUsage.refresh(bases: pairedBases)
             async let quality: Void = refreshQuality()
             async let workflows: Void = model.workflows.refreshForHome()
