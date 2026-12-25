@@ -73,4 +73,19 @@ class SnapshotOffMainTest {
         assertNotSame(first, second)
         assertEquals(first, second)
     }
+
+    @Test
+    fun answersThatDifferOnlyInTheHeartbeatClockAreEqual() = runBlocking {
+        // The real server sends heartbeat_age_secs, which grows on every call. If the app decoded
+        // it, no refresh would ever be equal and the screens would redraw every 30 s anyway.
+        val api = OrchaApiClient()
+        server.answers["/api/containers/big"] = project.replace(
+            """"alias":"Andrew","kind":"ai"}""", """"alias":"Andrew","kind":"ai","heartbeat_age_secs":3.5}""")
+        val first = api.getSnapshot(server.base, "big")
+        server.answers["/api/containers/big"] = project.replace(
+            """"alias":"Andrew","kind":"ai"}""", """"alias":"Andrew","kind":"ai","heartbeat_age_secs":33.9}""")
+        val second = api.getSnapshot(server.base, "big")
+
+        assertEquals(first, second)
+    }
 }
