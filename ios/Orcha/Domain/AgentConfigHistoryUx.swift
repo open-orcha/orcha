@@ -23,7 +23,6 @@ enum AgentConfigHistoryUx {
         return "Every \(secs) s"
     }
 
-    /// A value the way the Configuration screen shows it. Unset ≠ empty.
     /// One line of the restore confirmation. Row 293 (Android AgentConfigHistorySheet): a
     /// prompt can be very long, so its line says "<label>: replaced with this version's
     /// prompt"; other fields show "<label>: before → after".
@@ -33,6 +32,7 @@ enum AgentConfigHistoryUx {
         return "\(label): \(value(field, current)) → \(value(field, target))"
     }
 
+    /// A value the way the Configuration screen shows it. Unset ≠ empty.
     static func value(_ field: String, _ v: ConfigValue) -> String {
         let text: String? = switch v {
         case let .string(s): s

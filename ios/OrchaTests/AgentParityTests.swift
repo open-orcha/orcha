@@ -66,4 +66,21 @@ import Testing
         #expect(AgentDetailScreen.showsMeta(seen))
         #expect(AgentDetailScreen.showsMeta(AgentDto(id: "a", alias: "Rosa", kind: "ai", model: "claude-opus-5-5")))
     }
+
+    // Row 290 (Code Reviewer round 1): a request count always lands on the Requests list, as
+    // Android does (MainActivity.kt:354-357). Pages open on that tab close, and a sheet over the
+    // tabs gets the signal to close.
+    @Test func aRequestCountOpensTheRequestsList() {
+        let model = AppModel()
+        model.selectedTab = .agents
+        model.requestsPath = [.request("r1"), .agent("a1")]
+        let visits = model.requestsVisits
+        model.openRequestsList()
+        #expect(model.selectedTab == .requests)
+        #expect(model.requestsPath.isEmpty)
+        #expect(model.requestsVisits == visits + 1)
+        model.requestsPath = [.request("r2")]
+        model.openRequestsList()
+        #expect(model.requestsPath.isEmpty && model.requestsVisits == visits + 2)
+    }
 }

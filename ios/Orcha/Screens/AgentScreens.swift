@@ -420,7 +420,7 @@ struct AgentDetailScreen: View {
     // MARK: Requests summary (flow 09 §8)
 
     private func openRequestsButton<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
-        Button { model.selectedTab = .requests } label: {
+        Button { model.openRequestsList() } label: {
             label()
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
