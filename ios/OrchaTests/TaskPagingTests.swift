@@ -36,10 +36,13 @@ struct TaskPagingTests {
     private final class Server {
         var offsets: [Int] = []
         var answer: (Int) throws -> [TaskDto]
+        /// Every task in the project; `has_more` follows it, as on the server.
+        var total = 1001
         init(_ answer: @escaping (Int) throws -> [TaskDto]) { self.answer = answer }
         func fetch(_ c: StoredContainer, _ offset: Int) throws -> ContainerTaskPage {
             offsets.append(offset)
-            return ContainerTaskPage(tasks: try answer(offset), total: 1001, hasMore: false)
+            let tasks = try answer(offset)
+            return ContainerTaskPage(tasks: tasks, total: total, hasMore: offset + tasks.count < total)
         }
     }
 
@@ -247,6 +250,65 @@ struct TaskPagingTests {
         pages.bind("p1")
         await pages.reread(Self.project, snapshot: Self.rows(1000))
         #expect(server.offsets.isEmpty)
+    }
+
+    /// Rows `offset..<offset + 100` of `all`, as the paged route answers them.
+    private static func slice(_ all: [TaskDto], _ offset: Int) -> [TaskDto] {
+        offset >= all.count ? [] : Array(all[offset..<min(offset + 100, all.count)])
+    }
+
+    @Test func aNewTaskInFrontMovesTheKeptRowsDownAndTheRereadStillFindsThem() async {
+        let first = Self.rows(1200)
+        let server = Server { offset in Self.slice(first, offset) }
+        server.total = 1200
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: Array(first[0..<1000]))
+        await pages.settle()
+        #expect(pages.extra.map(\.id).last == "t1099")
+        // Someone adds an in-progress task that sorts in front, and the person closes t1099.
+        var now = first
+        now.insert(Self.task(5000, "in_progress"), at: 1)
+        now[now.firstIndex(where: { $0.id == "t1099" })!].status = "cancelled"
+        let shifted = now
+        server.answer = { offset in Self.slice(shifted, offset) }
+        server.total = 1201
+        await pages.reread(Self.project, snapshot: Array(shifted[0..<1000]))
+        // The same 100 rows end at t1098, so one more page brings t1099 back.
+        #expect(server.offsets == [1000, 1000, 1100])
+        #expect(pages.extra.first { $0.id == "t1099" }?.status == "cancelled")
+        #expect(pages.extra.contains { $0.id == "t999" })
+    }
+
+    @Test func aKeptTaskTheRereadCannotFindKeepsItsOldCopy() async {
+        let server = Server { offset in offset == 1000 ? [Self.task(1000)] : [] }
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: Self.rows(1000))
+        await pages.settle()
+        // The task is no longer past the snapshot rows: the page is empty.
+        server.answer = { _ in [] }
+        server.total = 1000
+        await pages.reread(Self.project, snapshot: Self.rows(1000))
+        #expect(server.offsets == [1000, 1000])
+        #expect(pages.extra.map(\.id) == ["t1000"])
+    }
+
+    @Test func theRereadStopsAfterAsManyMorePagesAsItKept() async {
+        let first = Self.rows(1500)
+        let server = Server { offset in Self.slice(first, offset) }
+        server.total = 1500
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: Array(first[0..<1000]))
+        await pages.settle()
+        #expect(pages.extra.count == 100)
+        // 300 new tasks sort in front: the kept rows are now three pages down.
+        let shifted = Array(first[0..<1]) + (5000..<5300).map { Self.task($0, "in_progress") } + Array(first[1...])
+        server.answer = { offset in Self.slice(shifted, offset) }
+        server.total = shifted.count
+        await pages.reread(Self.project, snapshot: Array(shifted[0..<1000]))
+        // The kept range is one page, so one more page at most; the rest keep their old copy.
+        #expect(server.offsets == [1000, 1000, 1100])
+        #expect(pages.extra.contains { $0.id == "t1099" })
+        #expect(Set(pages.extra.map(\.id)).isSuperset(of: (1000..<1100).map { "t\($0)" }))
     }
 
     @Test func aPatchChangesTheKeptRow() async {
