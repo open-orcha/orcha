@@ -265,6 +265,8 @@ final class Laptop: @unchecked Sendable {
             defer { asked = nil }
             return .init(json: workflow)
         }
+        if path.hasSuffix("/proof") { return .init(json: #"{"digest":"ab12","platforms":[],"warnings":[]}"#) }
+        if path.hasSuffix("/check-now") { return .init(json: #"{"reading":{"state":"live"},"outcome":null,"workflow":\#(workflow)}"#) }
         if path.hasSuffix("/round-context") { return .init(json: state.round) }
         if path.hasSuffix("/evidence") { return .init(json: state.evidence) }
         if path.hasSuffix("/outcome/preview") {
