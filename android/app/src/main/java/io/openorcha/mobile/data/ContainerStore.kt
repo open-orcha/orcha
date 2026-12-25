@@ -50,11 +50,12 @@ enum class PersonSource {
     OnlyHuman,
 }
 
+/** The project list is saved from the main thread and from a refresh off it, so each change of it is atomic. */
 class ContainerStore(context: Context) {
     private val prefs = context.getSharedPreferences("orcha_containers", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun load(): List<StoredContainer> {
+    @Synchronized fun load(): List<StoredContainer> {
         val raw = prefs.getString(KEY, null) ?: return emptyList()
         return runCatching {
             json.decodeFromString(ListSerializer(StoredContainer.serializer()), raw)
@@ -62,7 +63,7 @@ class ContainerStore(context: Context) {
     }
 
     /** Returns the projects in the saved order: the last opened one first. */
-    fun save(containers: List<StoredContainer>): List<StoredContainer> {
+    @Synchronized fun save(containers: List<StoredContainer>): List<StoredContainer> {
         val ordered = containers.distinctBy { it.id }.sortedByDescending { it.lastOpenedAt }
         prefs.edit()
             .putString(KEY, json.encodeToString(ListSerializer(StoredContainer.serializer()), ordered))
@@ -70,10 +71,10 @@ class ContainerStore(context: Context) {
         return ordered
     }
 
-    fun upsert(container: StoredContainer): List<StoredContainer> =
+    @Synchronized fun upsert(container: StoredContainer): List<StoredContainer> =
         save(listOf(container) + load().filterNot { it.id == container.id })
 
-    fun remove(id: String): List<StoredContainer> {
+    @Synchronized fun remove(id: String): List<StoredContainer> {
         val next = load().filterNot { it.id == id }
         save(next)
         return next
@@ -83,14 +84,14 @@ class ContainerStore(context: Context) {
      * Cloud multi-project: disconnecting a project removes its whole server connection —
      * every project of that server (matching iOS `ContainerStore.removeConnection(of:)`).
      */
-    fun removeConnection(id: String): List<StoredContainer> {
+    @Synchronized fun removeConnection(id: String): List<StoredContainer> {
         val next = removeConnectionFrom(load(), id)
         save(next)
         return next
     }
 
     /** Rename is LOCAL ONLY (flow 04): edits the phone's display name, never the server. */
-    fun rename(id: String, displayName: String): List<StoredContainer> {
+    @Synchronized fun rename(id: String, displayName: String): List<StoredContainer> {
         val next = load().map { if (it.id == id) it.copy(displayName = displayName) else it }
         save(next)
         return next
@@ -100,7 +101,7 @@ class ContainerStore(context: Context) {
      * Settings "Add remote…" (iOS §6 parity): set/clear the failover address for one
      * container. `url = null` clears it — the card goes back to LAN-only.
      */
-    fun setRemoteUrl(id: String, url: String?): List<StoredContainer> {
+    @Synchronized fun setRemoteUrl(id: String, url: String?): List<StoredContainer> {
         val next = load().map { if (it.id == id) it.copy(remoteBaseUrl = url) else it }
         save(next)
         return next
@@ -111,7 +112,7 @@ class ContainerStore(context: Context) {
      * bearer token for one container -- set after a successful GitHub sign-in
      * round-trip, or by the Settings "Sign in again" manual-entry fallback.
      */
-    fun setAccessToken(id: String, token: String?): List<StoredContainer> {
+    @Synchronized fun setAccessToken(id: String, token: String?): List<StoredContainer> {
         val normalized = token?.trim()?.takeIf { it.isNotEmpty() }
         val next = load().map { if (it.id == id) it.copy(accessToken = normalized) else it }
         save(next)

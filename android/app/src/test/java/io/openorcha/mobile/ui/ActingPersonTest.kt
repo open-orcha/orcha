@@ -8,7 +8,9 @@ import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.TaskMessageDto
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,7 @@ private class PersonActions(
     val saved = projects.associateBy { it.id }.toMutableMap()
     val open get() = _uiState.value.selectedContainer
 
+    override val backgroundDispatcher: CoroutineDispatcher = Dispatchers.Unconfined // stay on the test clock
     override suspend fun fetchContainerSnapshot(baseUrl: String, containerId: String) = answer(baseUrl)
     override fun persistContainer(container: StoredContainer): List<StoredContainer> {
         saved[container.id] = container

@@ -5,7 +5,10 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /** Exposes the OpenAPI-backed operations used by the Android application. */
@@ -14,6 +17,13 @@ class OrchaApiClient {
     // to this client from the same package without inflating this file.
     internal val client = createOrchaHttpClient()
     internal val transport = OrchaJsonTransport(client)
+
+    /**
+     * Where the project snapshot is read and decoded. Ktor decodes a body on the caller's
+     * dispatcher, and the caller is the main thread: for a big project (about 9 MB) that froze
+     * the screen for 0.18-0.28 s at open and at every 30 s refresh. A seam so tests can name it.
+     */
+    internal var snapshotDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     suspend fun listContainers(baseUrl: String): ContainersResponse = withTimeout(6_000) {
         client.get("${baseUrl.endpoint()}/api/containers").body()
@@ -43,9 +53,11 @@ class OrchaApiClient {
             taskLimit?.let { "task_limit=$it" },
             requestLimit?.let { "request_limit=$it" },
         ).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
-        client.get("${baseUrl.endpoint()}/api/containers/$containerId$window") {
-            overrideToken?.let { bearerOverride(it) }
-        }.body()
+        withContext(snapshotDispatcher) {
+            client.get("${baseUrl.endpoint()}/api/containers/$containerId$window") {
+                overrideToken?.let { bearerOverride(it) }
+            }.body()
+        }
     }
 
     /** [listContainersWithBearer]'s snapshot counterpart -- same override-token contract. */
