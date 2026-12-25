@@ -430,17 +430,17 @@ internal fun RoutineTimePanel(
         periodSelectorBorderColor = p.border2,
     )
     Surface(shape = RoundedCornerShape(28.dp), color = p.raised) { // no tonalElevation: it greys p.raised in light skins
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
-        ) {
-            Text(
-                "Select time", style = ltype(LType.Meta), color = p.text2,
-                modifier = Modifier.padding(bottom = 20.dp).semantics { heading() },
-            )
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (typing) TimeInput(state = state, colors = colors) else TimePicker(state = state, colors = colors)
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp)) {
+            // Only the title and the picker scroll. In phone landscape the side-by-side picker is
+            // taller than the screen; the button row stays pinned below so Cancel / Done always show.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text(
+                    "Select time", style = ltype(LType.Meta), color = p.text2,
+                    modifier = Modifier.padding(bottom = 20.dp).semantics { heading() },
+                )
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (typing) TimeInput(state = state, colors = colors) else TimePicker(state = state, colors = colors)
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { typing = !typing }) {
