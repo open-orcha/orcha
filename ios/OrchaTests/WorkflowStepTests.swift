@@ -306,8 +306,11 @@ import Testing
         let wait = WorkflowSaveTests().wait
         sheet.choice = "go"
         await sheet.readProof()
-        // A QA run ended while the sheet was open.
+        // A QA run ended while the sheet was open: a newer workflow, which this phone did not read yet.
+        let known = page.detail?.revision
+        laptop.title = "Release 1"
         laptop.proof = "cd34"
+        #expect(page.detail?.revision == known)
         sheet.confirm()
         #expect(sheet.locked && !sheet.canConfirm && sheet.hint == "Reading the proof again…")
         try await wait { !sheet.locked }
