@@ -11,30 +11,33 @@ struct ManagerReviewRow: View {
         let via = ManagerReviewUx.via(task.reviewRouting)
         let line = ManagerReviewUx.line(task.managerReview)
         if via != nil || line != nil {
-            VStack(alignment: .leading, spacing: LSpace.xs) {
-                Text("Review")
-                    .ltype(.micro)
-                    .foregroundStyle(p.faint)
-                    .accessibilityAddTraits(.isHeader)
-                if let via {
-                    Text("Reviewer: \(task.reviewRouting?.reviewerAlias ?? "anyone") · \(via)")
-                        .ltype(.meta)
-                        .foregroundStyle(p.text2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let line {
-                    HStack(alignment: .firstTextBaseline, spacing: LSpace.s) {
-                        Image(systemName: icon(line.tone))
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(p.evidenceColor(line.tone == .plain ? .muted : line.tone))
-                            .accessibilityHidden(true)
-                        Text(line.text + (ago.map { " · \($0)" } ?? ""))
+            // Redraws every 30 seconds for the time word (see ClockTicking).
+            ClockTicking {
+                VStack(alignment: .leading, spacing: LSpace.xs) {
+                    Text("Review")
+                        .ltype(.micro)
+                        .foregroundStyle(p.faint)
+                        .accessibilityAddTraits(.isHeader)
+                    if let via {
+                        Text("Reviewer: \(task.reviewRouting?.reviewerAlias ?? "anyone") · \(via)")
                             .ltype(.meta)
                             .foregroundStyle(p.text2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Manager pre-review: \(line.text)")
+                    if let line {
+                        HStack(alignment: .firstTextBaseline, spacing: LSpace.s) {
+                            Image(systemName: icon(line.tone))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(p.evidenceColor(line.tone == .plain ? .muted : line.tone))
+                                .accessibilityHidden(true)
+                            Text(line.text + (ago.map { " · \($0)" } ?? ""))
+                                .ltype(.meta)
+                                .foregroundStyle(p.text2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Manager pre-review: \(line.text)")
+                    }
                 }
             }
         }
