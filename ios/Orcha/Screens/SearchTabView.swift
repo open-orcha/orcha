@@ -145,7 +145,7 @@ struct SearchTabView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(requests.enumerated()), id: \.element.id) { index, req in
                         NavigationLink(value: WorkspaceRoute.request(req.id)) {
-                            LRow(title: req.payload, subtitle: "\(req.requesterAlias ?? "agent") → \(req.targetAlias ?? "you")") {
+                            LRow(title: req.payload, subtitle: MobileUx.requestDirection(req, agents: model.snapshot?.agents ?? [], humanId: model.humanId)) {
                                 Image(systemName: MobileUx.requestStatusGlyph(req.status, escalated: req.targetId == nil))
                                     .foregroundStyle(p.muted)
                                     .accessibilityHidden(true)

@@ -36,6 +36,33 @@ import Testing
         #expect(MobileUx.aliasFor(nil, in: roster) == nil)
     }
 
+    // ---------- Row 465: one "From → to" label (Android RequestsView.directionLabel) ----------
+
+    @Test func requestNamesThePairedPersonAsYou() {
+        #expect(MobileUx.requestDirection(req("r", requester: "a1", target: "h1"), agents: roster, humanId: "h1") == "Ada → you")
+        #expect(MobileUx.requestDirection(req("r", requester: "a1", target: nil), agents: roster, humanId: "h1") == "Ada → you")
+        #expect(MobileUx.requestDirection(req("r", requester: "h1", target: "a2"), agents: roster, humanId: "h1") == "You → Bob")
+        // Another person's request is not "you".
+        #expect(MobileUx.requestDirection(req("r", requester: "a1", target: "h1"), agents: roster, humanId: "h2") == "Ada → Kedar")
+    }
+
+    @Test func retiredAgentKeepsTheNameTheServerSends() {
+        var r = req("r", requester: "gone", target: "gone2")
+        r.requesterAlias = "Old Ada"
+        r.targetAlias = "Old Bob"
+        #expect(MobileUx.requestDirection(r, agents: roster, humanId: "h1") == "Old Ada → Old Bob")
+        // The roster name wins: an agent can be renamed after the request.
+        var renamed = req("r", requester: "a1", target: "a2")
+        renamed.requesterAlias = "Before"
+        renamed.targetAlias = "Before too"
+        #expect(MobileUx.requestDirection(renamed, agents: roster, humanId: "h1") == "Ada → Bob")
+    }
+
+    @Test func requestWithNoNameAtAllSaysAgent() {
+        #expect(MobileUx.requestDirection(req("r", requester: "gone", target: "gone2"), agents: roster, humanId: "h1") == "agent → agent")
+        #expect(MobileUx.requestDirection(req("r", requester: nil, target: nil), agents: roster, humanId: nil) == "agent → you")
+    }
+
     // ---------- Issue 1: isToHuman (web app.js:247-256) ----------
 
     @Test func isToHumanMatchesWebSemantics() {
