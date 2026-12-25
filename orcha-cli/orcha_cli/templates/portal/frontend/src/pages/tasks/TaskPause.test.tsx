@@ -4,13 +4,14 @@ import type { Task } from "../../types";
 import { TaskPauseControl, TaskPausedChip } from "./TaskPause";
 
 const refresh = vi.fn();
+const patchTask = vi.fn();
 const toast = vi.fn();
 vi.mock("../../state/SnapshotProvider", () => ({
-  useSnapshot: () => ({ refresh }),
+  useSnapshot: () => ({ refresh, patchTask }),
   useActingAuthority: () => ({ human: { id: "kedar", kind: "human" } }),
 }));
 vi.mock("../../components/ui", () => ({ useToast: () => toast }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); refresh.mockReset(); toast.mockReset(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); refresh.mockReset(); patchTask.mockReset(); toast.mockReset(); });
 
 const task = (extra: Partial<Task> = {}) => ({ id: "t1", status: "in_progress", is_root: false, ...extra }) as Task;
 const paused = { paused_at: new Date(Date.now() - 5 * 60_000).toISOString(), paused_by_alias: "Kedar", paused_reason: "Waiting on legal" };

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { mapSnapshot, mapThread } from "./client";
+import { serverTaskRow } from "./serverTaskRow.testdata";
 
 describe("mapSnapshot — real shape with pre-D7 fallbacks", () => {
   const m = mapSnapshot({
@@ -202,5 +203,31 @@ describe("UR-08 — requests from/to a retired agent", () => {
   it("a null target is still the human lane", () => {
     const m = mapSnapshot({ ...base, requests: [{ id: "r1", type: "info", status: "open", requester_id: "a1", target_id: null, payload: "x" }] });
     expect(m.requests[0].to).toBe("human");
+  });
+});
+
+describe("mapSnapshot — a task row as the server sends it", () => {
+  const map = (extra: Record<string, unknown> = {}) => mapSnapshot({
+    agents: [{ id: "h1", alias: "kedar", kind: "human" }, { id: "a1", alias: "forge", kind: "ai" }],
+    tasks: [serverTaskRow(extra)],
+  }).tasks[0];
+
+  it("keeps who paused the task, when, why and through what (GH #343)", () => {
+    expect(map()).toMatchObject({
+      paused_at: "2026-12-25T18:19:08.521248+00:00", paused_by_alias: "kedar",
+      paused_reason: "Waiting on legal", paused_via_workflow: true,
+    });
+  });
+  it("reads SQLite's 0/1, and a task that is not paused has no pause", () => {
+    expect(map({ paused_via_workflow: 1 }).paused_via_workflow).toBe(true);
+    expect(map({ paused_at: null, paused_by_alias: null, paused_reason: null, paused_via_workflow: 0 })).toMatchObject({
+      paused_at: null, paused_by_alias: null, paused_reason: null, paused_via_workflow: false,
+    });
+  });
+  it("drops only the server fields that no page reads", () => {
+    const mapped = map() as unknown as Record<string, unknown>;
+    const dropped = Object.keys(serverTaskRow()).filter((k) => mapped[k] == null);
+    // created_by_agent_id is mapped to `created_by`. A new name here means a page cannot see that field.
+    expect(dropped.sort()).toEqual(["created_by_agent_id", "helper_level", "previous_plan_decision", "workflow_hidden"]);
   });
 });
