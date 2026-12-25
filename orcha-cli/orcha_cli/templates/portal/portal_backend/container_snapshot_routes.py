@@ -14,6 +14,7 @@ from portal_backend.request_ownership import (
     _annotate_request_ownership,
 )
 from portal_backend import task_waits
+from portal_backend.schemas.containers import ContainerSnapshotResponse
 from portal_backend.task_list_query import _task_list_sql
 
 
@@ -40,7 +41,7 @@ def _wakes_paused_reason(container, agent):
     return None
 
 
-@app.get("/api/containers/{cid}")
+@app.get("/api/containers/{cid}", responses={200: {"model": ContainerSnapshotResponse}})
 def get_container(
     cid: str, request: Request, task_limit: int = 1000, request_limit: int = 1000
 ):
@@ -318,6 +319,19 @@ def get_container(
         _task_counts = cur.fetchone()
         task_total = _task_counts["n"]
         task_open_total = _task_counts["open_n"]
+        # Additive (phones past the 1000-row cap): status -> count over EVERY non-root
+        # task, so a client can show true filter totals without holding every row. One
+        # GROUP BY on the same table (index on container_id), not a per-row query. Only
+        # statuses with >= 1 task appear; a missing status means 0. The root is excluded
+        # like task_open_total, so the sum is task_total minus the root (task_total itself
+        # is unchanged: it still counts the root, as it always has).
+        cur.execute(
+            """SELECT t.status, count(*) AS n FROM tasks t
+               WHERE t.container_id = %s AND NOT t.is_root
+               GROUP BY t.status""",
+            (cid,),
+        )
+        task_status_counts = {row["status"]: row["n"] for row in cur.fetchall()}
         task_order = (
             "ORDER BY CASE t.status WHEN 'needs_verification' THEN 0 "
             "WHEN 'in_progress' THEN 1 ELSE 2 END, t.priority, t.created_at"
@@ -397,4 +411,5 @@ def get_container(
         # the key — every consumer treats absence as "fall back to prior behavior".
         "task_open_total": task_open_total,
         "request_open_total": request_open_total,
+        "task_status_counts": task_status_counts,
     }
