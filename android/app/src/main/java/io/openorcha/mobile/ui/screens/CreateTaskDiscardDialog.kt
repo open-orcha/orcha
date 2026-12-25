@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +19,7 @@ internal fun CreateTaskDiscardDialog(
 ) {
     if (!visible) return
     val p = Orcha.palette
+    KeepInList()
     AlertDialog(
         onDismissRequest = onKeep,
         title = { Text("Discard draft?", style = ltype(LType.Headline), color = p.text) },

@@ -196,7 +196,7 @@ internal fun AgentTurn(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         androidx.compose.material3.Icon(OrchaIcons.Schedule, null, tint = p.faint, modifier = Modifier.size(12.dp))
-                        Text(it, style = ltype(LType.Micro), color = p.faint)
+                        Text(it, style = ltype(LType.Micro), color = p.muted)
                     }
                 }
                 onWorkLog?.let { WorkLogChip(it) }

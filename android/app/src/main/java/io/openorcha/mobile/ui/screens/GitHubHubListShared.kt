@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
+import io.openorcha.mobile.ui.components.LCard
 import io.openorcha.mobile.ui.components.LChip
 import io.openorcha.mobile.ui.components.LEmptyState
 import io.openorcha.mobile.ui.components.LSize
@@ -65,7 +67,14 @@ internal fun githubLoginOf(state: OrchaUiState): String? =
     state.snapshot?.agents?.firstOrNull { it.id == state.selectedContainer?.humanAgentId }?.githubLogin
 
 @Composable
-internal fun ListScroll(isEmpty: Boolean, emptyNoun: String, mine: Boolean, content: LazyListScope.() -> Unit) {
+internal fun ListScroll(
+    isEmpty: Boolean,
+    emptyNoun: String,
+    mine: Boolean,
+    mineTitle: String = "Nothing assigned to you",
+    mineMessage: String = "Nothing here is assigned to you right now.",
+    content: LazyListScope.() -> Unit,
+) {
     val p = Orcha.palette
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -75,8 +84,8 @@ internal fun ListScroll(isEmpty: Boolean, emptyNoun: String, mine: Boolean, cont
             item {
                 LEmptyState(
                     icon = OrchaIcons.GitHub,
-                    title = if (mine) "Nothing assigned to you" else "No open $emptyNoun",
-                    message = if (mine) "Nothing here is assigned to you right now." else "No open $emptyNoun in this repository.",
+                    title = if (mine) mineTitle else "No open $emptyNoun",
+                    message = if (mine) mineMessage else "No open $emptyNoun in this repository.",
                     modifier = Modifier.padding(top = 40.dp),
                 )
             }
@@ -94,8 +103,8 @@ internal fun GitHubLoadingList() {
 }
 
 @Composable
-internal fun GitHubUnavailableState(reason: String?, detail: String?) {
-    val (title, message) = githubUnavailableCopy(reason, detail)
+internal fun GitHubUnavailableState(reason: String?, detail: String?, repo: String? = null) {
+    val (title, message) = githubUnavailableCopy(reason, detail, repo)
     LEmptyState(
         icon = OrchaIcons.GitHub,
         title = title,
@@ -116,10 +125,13 @@ internal fun isGitHubAppMissing(reason: String?, detail: String?): Boolean {
     return listOf("installation", "token", "github app", "wired", "not configured").any { it in d }
 }
 
-/** Title + message for an `available:false` state — friendly, no server jargon. */
-internal fun githubUnavailableCopy(reason: String?, detail: String?): Pair<String, String> = when {
+/** Title + message for an `available:false` state — friendly, no server jargon. The server sends
+ *  `repo_not_connected` with a [repo] when the project has one but GitHub does not show it. */
+internal fun githubUnavailableCopy(reason: String?, detail: String?, repo: String? = null): Pair<String, String> = when {
     isGitHubAppMissing(reason, detail) -> GITHUB_APP_MISSING_TITLE to GITHUB_APP_MISSING_MESSAGE
     reason == "not_found" -> "Not on GitHub" to GitHubHubUx.unavailableCopy(reason, detail)
+    reason == "repo_not_connected" && !repo.isNullOrBlank() -> "Can't reach $repo" to
+        "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. Check the name, then check Settings › GitHub access on the portal."
     reason == "repo_not_connected" -> "No repository connected" to
         "No GitHub repository is connected to this project yet. Connect one from the Home tab to see its issues and pull requests here."
     else -> "GitHub isn't available" to GitHubHubUx.unavailableCopy(reason, detail).replace("this Embodent", "this server")
@@ -169,6 +181,17 @@ internal fun GitHubPullsFilterRow(
     var query by remember(filter.q) { mutableStateOf(filter.q) }
     var authorMenuOpen by remember { mutableStateOf(false) }
     val disabled = GitHubHubUx.involvementDisabled(login)
+    // Typing applies after a short pause, as on iPhone (350 ms); the Search key still applies at once.
+    LaunchedEffect(author) {
+        if (author == filter.author) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        onAuthorChange(author)
+    }
+    LaunchedEffect(query) {
+        if (query == filter.q) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        onQueryChange(query)
+    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,4 +318,34 @@ internal fun OpenOnGitHubLink(url: String) {
         icon = OrchaIcons.OpenInNew,
         kind = LButtonKind.Secondary,
     )
+}
+
+/**
+ * "Tracked in Embodent" (iPhone GitHubTrackedCard): Open task when a task follows the item,
+ * else Start. Android reads the server's `tracked_task_id`, so a task started earlier or
+ * elsewhere also counts.
+ */
+@Composable
+internal fun GitHubTrackedCard(trackedTaskId: String?, busy: Boolean, onStart: () -> Unit, onOpenTask: (String) -> Unit) {
+    val p = Orcha.palette
+    LCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
+            io.openorcha.mobile.ui.components.BrandMark(size = 28.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    if (trackedTaskId == null) "Not tracked in Embodent" else "Tracked in Embodent",
+                    style = ltype(LType.BodyEmph), color = p.text,
+                )
+                Text(
+                    if (trackedTaskId == null) "Start a task to hand this to an agent." else "A task is following this item.",
+                    style = ltype(LType.Meta), color = p.muted,
+                )
+            }
+            if (trackedTaskId != null) {
+                LButton("Open task", { onOpenTask(trackedTaskId) }, kind = LButtonKind.Ghost, size = LSize.Small)
+            } else {
+                LButton("Start", onStart, icon = OrchaIcons.PlayArrow, kind = LButtonKind.Primary, size = LSize.Small, enabled = !busy)
+            }
+        }
+    }
 }

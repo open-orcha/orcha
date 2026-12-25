@@ -115,7 +115,7 @@ fun QaDraftDetailScreen(
                     if (summary != null) {
                         item("evidence") {
                             LSection("Evidence · $summary") {
-                                if (frames.isNotEmpty()) QaThumbnailStrip(controller, frames, "No screenshot") { viewerAt = it }
+                                if (frames.isNotEmpty()) QaThumbnailStrip(controller.frames, frames, "No screenshot") { viewerAt = it }
                             }
                         }
                     }
@@ -130,7 +130,7 @@ fun QaDraftDetailScreen(
     val at = viewerAt
     if (shownDraft != null && at != null) {
         QaScreenshotViewer(
-            controller = controller,
+            store = controller.frames,
             frames = QaRows.evidenceFrames(shownDraft).map { QaViewerFrame(it, QaRows.evidenceCaption(shownDraft, it)) },
             start = at,
             onClose = { viewerAt = null },

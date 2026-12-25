@@ -12,10 +12,10 @@ class DeliverablesUxTest {
     @Test
     fun formatBytesMatchesWeb() {
         assertEquals("—", DeliverablesUx.formatBytes(null))
-        assertEquals("512 B", DeliverablesUx.formatBytes(512))
-        assertEquals("1.5 KB", DeliverablesUx.formatBytes(1536))
-        assertEquals("20 KB", DeliverablesUx.formatBytes(20 * 1024))
-        assertEquals("2.5 MB", DeliverablesUx.formatBytes(2_621_440))
+        assertEquals("512\u00A0B", DeliverablesUx.formatBytes(512))
+        assertEquals("1.5\u00A0KB", DeliverablesUx.formatBytes(1536))
+        assertEquals("20\u00A0KB", DeliverablesUx.formatBytes(20 * 1024))
+        assertEquals("2.5\u00A0MB", DeliverablesUx.formatBytes(2_621_440))
     }
 
     @Test
@@ -38,7 +38,7 @@ class DeliverablesUxTest {
     fun rowMetaShowsVersionOnlyWhenSeveral() {
         val v = DeliverableVersionDto(source = "attached", authorAlias = "Hussein", sizeBytes = 2048)
         val one = DeliverableDto(path = "a.md", latestVersion = 1, versionCount = 1, latest = v)
-        assertEquals("Attached · Hussein · 2.0 KB", DeliverablesUx.rowMeta(one))
+        assertEquals("Attached · Hussein · 2.0\u00A0KB", DeliverablesUx.rowMeta(one))
         assertTrue(DeliverablesUx.rowMeta(one.copy(latestVersion = 3, versionCount = 3)).startsWith("v3 · "))
     }
 
@@ -82,7 +82,7 @@ class DeliverablesUxTest {
         assertEquals("Attached 2 files · 1 unchanged", DeliverablesUx.uploadNotice(2, 1))
         assertEquals("None yet. Agents publish files by writing to .orcha/outputs; you can also attach one.", DeliverablesUx.emptyCopy(".orcha/outputs", true))
         assertEquals(
-            "v1 → v2: file changed (1.0 KB → 2.0 KB). Binary files have no text diff — preview each version to compare.",
+            "v1 → v2: file changed (1.0\u00A0KB → 2.0\u00A0KB). Binary files have no text diff — preview each version to compare.",
             DeliverablesUx.binaryDiffCopy(DeliverableVersionDto(version = 1, sizeBytes = 1024), DeliverableVersionDto(version = 2, sizeBytes = 2048), true),
         )
     }

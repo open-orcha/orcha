@@ -7,6 +7,7 @@ package io.openorcha.mobile.ui.screens
    display setting: "Show plan usage" switch, "Providers" (Both · Claude · Codex) and caption.
    The sheet itself always lists every provider; the setting only drives the Home card. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -62,6 +63,7 @@ fun PlanUsageSheet(usage: PlanUsageState, baseUrls: List<String>, onDismiss: () 
     val p = Orcha.palette
     val view = usage.view
     val now = usage.now
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
@@ -107,7 +109,16 @@ fun PlanUsageSheet(usage: PlanUsageState, baseUrls: List<String>, onDismiss: () 
                         LEmptyState(OrchaIcons.Schedule, "No plan usage yet", PlanUsageUx.EMPTY_MESSAGE)
                     }
                 }
-                else -> view.entries.forEach { e -> item(key = "p-${e.usage.provider}") { ProviderPanel(e, now) } }
+                else -> {
+                    view.entries.forEach { e -> item(key = "p-${e.usage.provider}") { ProviderPanel(e, now) } }
+                    item(key = "sources") {
+                        Column(Modifier.padding(horizontal = LSpace.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PlanUsageUx.sourceLines(view, now).forEach { (line, stale) ->
+                                Text(line, style = ltype(LType.Micro), color = if (stale) p.faint else p.muted)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -4,6 +4,20 @@ package io.openorcha.mobile.ui.screens
    definition of done, assignee, priority, schedule presets or a custom cron validated live
    by the server preview (plain English + next runs), timezone, skip-if-open, enabled. */
 
+import io.openorcha.mobile.ui.components.KeepInList
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.semantics.contentDescription
+import io.openorcha.mobile.ui.components.LDivider
+import io.openorcha.mobile.ui.components.LEmptyState
+import io.openorcha.mobile.ui.components.LRow
+import io.openorcha.mobile.ui.icons.OrchaIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,7 +69,6 @@ import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.OrchaField
 import io.openorcha.mobile.ui.components.lPrimaryFill
 import io.openorcha.mobile.ui.components.ltype
-import io.openorcha.mobile.ui.components.priorityLabel
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,10 +79,12 @@ import kotlinx.serialization.json.put
 import java.util.TimeZone
 
 /** Preset priority values offered as chips on the routine editor. */
+/** The web's routine priority buckets (`PRIORITY_BUCKETS`; iPhone RoutineScheduleUx.priorities). */
 internal val ROUTINE_PRIORITY_PRESETS: List<Pair<Int, String>> = listOf(
-    300 to "Low",
+    1 to "Urgent",
+    10 to "High",
     100 to "Normal",
-    20 to "High",
+    200 to "Low",
 )
 
 /** Returns [priority] when it is not one of the preset chips so the editor keeps and shows it as Custom. */
@@ -77,7 +92,7 @@ internal fun customRoutinePriority(priority: Int): Int? =
     priority.takeIf { v -> ROUTINE_PRIORITY_PRESETS.none { it.first == v } }
 
 internal fun routinePrioritySummary(priority: Int): String =
-    if (customRoutinePriority(priority) != null) "Custom · P$priority" else "${priorityLabel(priority)} · P$priority"
+    (ROUTINE_PRIORITY_PRESETS.firstOrNull { it.first == priority }?.second ?: "Custom") + " · P$priority"
 
 /** An AI agent the routine can be assigned to (id + alias). */
 data class RoutineAssignee(val id: String, val alias: String)
@@ -112,8 +127,10 @@ fun RoutineEditorScreen(
     var error by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onClose)
 
-    LaunchedEffect(routineId) {
+    var loadTick by remember { mutableStateOf(0) }
+    LaunchedEffect(routineId, loadTick) {
         val rid = routineId ?: return@LaunchedEffect
+        loadError = null
         runCatching { ProjectApi.routine(container.baseUrl, rid) }
             .onSuccess { r ->
                 loaded = r
@@ -169,26 +186,59 @@ fun RoutineEditorScreen(
         }
     }
 
+    // At the largest text sizes the Save button moves to a bottom bar so it never covers the title (owed item).
+    val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    val saveLabel = if (busy) "Saving…" else if (editing) "Save routine" else "Create routine"
     Scaffold(
         containerColor = p.bg,
         topBar = {
             LTopBar(title = if (editing) "Edit routine" else "New routine", onBack = onClose, backIsClose = true) {
-                LButton(
-                    if (busy) "Saving…" else if (editing) "Save routine" else "Create routine",
-                    ::submit, kind = LButtonKind.Primary, size = LSize.Small, enabled = canSubmit,
-                    modifier = Modifier.padding(end = LSpace.s),
-                )
+                if (!bigText) {
+                    LButton(
+                        saveLabel, ::submit, kind = LButtonKind.Primary, size = LSize.Small, enabled = canSubmit,
+                        modifier = Modifier.padding(end = LSpace.s),
+                    )
+                }
+            }
+        },
+        bottomBar = {
+            if (bigText) {
+                Column(Modifier.background(p.bg).navigationBarsPadding().imePadding()) {
+                    LDivider()
+                    LButton(
+                        saveLabel, ::submit, kind = LButtonKind.Primary, enabled = canSubmit,
+                        modifier = Modifier.fillMaxWidth().padding(LSpace.l),
+                    )
+                }
             }
         },
     ) { padding ->
+        // A routine that cannot load shows an error page with Try again, not an empty form (iPhone).
+        if (routineId != null && loaded == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                val err = loadError
+                if (err != null) {
+                    LEmptyState(
+                        icon = OrchaIcons.WarningAmber, title = "Couldn't load the routine",
+                        message = err.replaceFirstChar { it.uppercase() } + ".",
+                        actionTitle = "Try again", onAction = { loadTick++ },
+                    )
+                } else {
+                    Text("Loading routine…", style = ltype(LType.Meta), color = p.muted)
+                }
+            }
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
             contentPadding = PaddingValues(LSpace.l),
             verticalArrangement = Arrangement.spacedBy(LSpace.l),
         ) {
-            loadError?.let { item { Text("Couldn't load the routine — $it.", style = ltype(LType.Body), color = p.danger) } }
             item {
-                OrchaField(title, { title = it }, label = "Task title", placeholder = "Weekly dependency audit — {{date}}", maxLines = 2)
+                OrchaField(
+                    title, { title = it }, label = "Task title", placeholder = "Weekly dependency audit — {{date}}", maxLines = 2,
+                    supporting = "Use {{date}}, {{time}} or {{weekday}} in the title, description or definition of done — they're filled in with the run's date in the routine's timezone.",
+                )
             }
             item {
                 OrchaField(description, { description = it }, label = "Description", placeholder = "What should happen each time", minLines = 2)
@@ -223,7 +273,7 @@ fun RoutineEditorScreen(
                     )
                     Column(Modifier.padding(top = LSpace.s), verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
                         when (form.preset) {
-                            SchedulePreset.Hourly -> ChipLine("At minute", (0..55 step 5).map { it to ":%02d".format(it) }, form.minute) { form = form.copy(minute = it) }
+                            SchedulePreset.Hourly -> MinuteStepper(form.minute) { form = form.copy(minute = it) }
                             SchedulePreset.Weekly -> ChipLine("On", listOf(1, 2, 3, 4, 5, 6, 0).map { it to RoutineSchedule.DAY_NAMES[it].take(3) }, form.weekday) { form = form.copy(weekday = it) }
                             SchedulePreset.Monthly -> ChipLine("On day", (1..28).map { it to it.toString() }, form.monthDay) { form = form.copy(monthDay = it) }
                             else -> Unit
@@ -237,8 +287,8 @@ fun RoutineEditorScreen(
                                 supporting = "5 fields on the local clock: minute hour day-of-month month day-of-week. At most one run every 15 minutes.",
                             )
                         }
-                        val zones = remember(deviceZone, tz) { (listOf(deviceZone, tz) + RoutineSchedule.ZONES).distinct() }
-                        ChipLine("Timezone", zones.map { it to it.replace('_', ' ') }, tz) { tz = it }
+                        // Every time zone the phone knows (iPhone TimeZone.knownTimeZoneIdentifiers), in a searchable list.
+                        RoutineZonePicker(tz, deviceZone) { tz = it }
                         val pv = preview
                         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                             when {
@@ -319,5 +369,59 @@ internal fun ProjectCheckRow(label: String, checked: Boolean, enabled: Boolean =
             colors = CheckboxDefaults.colors(checkedColor = p.lPrimaryFill, uncheckedColor = p.border2),
         )
         Text(label, style = ltype(LType.Body), color = if (enabled) p.text else p.muted)
+    }
+}
+
+/** "At minute N" with minus and plus, every minute 0-59 (iPhone Stepper). */
+@Composable
+internal fun MinuteStepper(minute: Int, onChange: (Int) -> Unit) {
+    val p = Orcha.palette
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+        Text("At minute $minute", style = ltype(LType.Body), color = p.text, modifier = Modifier.weight(1f))
+        LButton("−", { onChange(minute - 1) }, kind = LButtonKind.Secondary, size = LSize.Small, enabled = minute > 0,
+            modifier = Modifier.semantics { contentDescription = "One minute earlier" })
+        LButton("+", { onChange(minute + 1) }, kind = LButtonKind.Secondary, size = LSize.Small, enabled = minute < 59,
+            modifier = Modifier.semantics { contentDescription = "One minute later" })
+    }
+}
+
+/** All zone ids the phone knows, UTC first, the saved zone kept even when unknown (iPhone `zones`). */
+internal fun routineZones(saved: String, known: List<String> = TimeZone.getAvailableIDs().toList()): List<String> {
+    val all = if ("UTC" in known) known else listOf("UTC") + known
+    return if (saved in all) all else listOf(saved) + all
+}
+
+/** The zone as a field; a tap opens a searchable list of every zone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RoutineZonePicker(zone: String, deviceZone: String, onPick: (String) -> Unit) {
+    val p = Orcha.palette
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    LRow(
+        title = zone.replace('_', ' '),
+        subtitle = "Timezone" + if (zone == deviceZone) " · this phone" else "",
+        onClick = { open = true },
+        trailing = { Icon(OrchaIcons.ChevronRight, null, tint = p.faint, modifier = Modifier.size(16.dp)) },
+    )
+    if (open) {
+        val zones = remember(zone) { routineZones(zone) }
+        val shown = zones.filter { query.isBlank() || it.replace('_', ' ').contains(query.trim(), ignoreCase = true) }
+        KeepInList()
+        ModalBottomSheet(onDismissRequest = { open = false; query = "" }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.raised) {
+            Column(Modifier.padding(horizontal = LSpace.l)) {
+                OrchaField(query, { query = it }, label = "Search time zones", placeholder = "Europe/Berlin", maxLines = 1)
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+                    items(shown, key = { it }) { z ->
+                        LRow(
+                            title = z.replace('_', ' '),
+                            subtitle = if (z == deviceZone) "This phone" else null,
+                            onClick = { onPick(z); open = false; query = "" },
+                            trailing = if (z == zone) ({ Icon(OrchaIcons.Check, "Selected", tint = p.accent, modifier = Modifier.size(16.dp)) }) else null,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -5,6 +5,7 @@ package io.openorcha.mobile.ui.screens
    bar chart, the agent's budget meters and the insights that concern this agent.
    GET .../metrics/agents/{aid}/spend?window= and .../metrics/insights?window=. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,7 +68,8 @@ internal fun UsageAgentSpendSheet(
     agentId: String,
     alias: String?,
     initialWindow: String,
-    modelName: String?,
+    model: String?,
+    catalog: Map<String, String>,
     budgets: ProjectBudgetsResponse?,
     onDismiss: () -> Unit,
 ) {
@@ -75,6 +77,7 @@ internal fun UsageAgentSpendSheet(
     var window by remember { mutableStateOf(initialWindow) }
     var data by remember { mutableStateOf<AgentSpendResponse?>(null) }
     var insights by remember { mutableStateOf<List<SpendInsightDto>?>(null) }
+    var insightsError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
 
@@ -86,10 +89,13 @@ internal fun UsageAgentSpendSheet(
             .onFailure { error = routineErrorText(it) }
     }
     LaunchedEffect(agentId, UsageFormat.insightsWindowFor(window), reload) {
-        insights = runCatching { UsageApi.insights(container.baseUrl, container.id, UsageFormat.insightsWindowFor(window)).insights }
-            .getOrNull()
+        insightsError = null
+        runCatching { UsageApi.insights(container.baseUrl, container.id, UsageFormat.insightsWindowFor(window)).insights }
+            .onSuccess { insights = it }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; insightsError = routineErrorText(it).replaceFirstChar { c -> c.uppercase() } + "." }
     }
 
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
@@ -107,8 +113,8 @@ internal fun UsageAgentSpendSheet(
                     Column(Modifier.weight(1f)) {
                         Text(name, style = ltype(LType.Title), color = p.text)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ModelProviderMark(data?.agent?.model, size = 12.dp, decorative = true)
-                            Text(modelName ?: UsageFormat.MODEL_UNKNOWN, style = ltype(LType.Meta), color = p.muted)
+                            ModelProviderMark(data?.agent?.model ?: model, size = 12.dp, decorative = true)
+                            Text(UsageFormat.modelName(data?.agent?.model ?: model, catalog) ?: UsageFormat.MODEL_UNKNOWN, style = ltype(LType.Meta), color = p.muted)
                         }
                     }
                 }
@@ -132,17 +138,9 @@ internal fun UsageAgentSpendSheet(
             }
             budgets?.let { b -> item { UsageBudgetBars(b, onlyAgentId = agentId) } }
             val mine = insights?.let { all -> UsageFormat.insightsForAgent(all, agentId, alias, d?.tasks.orEmpty().map { it.taskId }) }
-            if (!mine.isNullOrEmpty()) {
-                item {
-                    LSection("How to reduce spending", count = mine.size) {
-                        LCard {
-                            mine.forEachIndexed { i, ins ->
-                                if (i > 0) LDivider(Modifier.padding(vertical = LSpace.s))
-                                InsightRow(ins)
-                            }
-                        }
-                    }
-                }
+            // Row 126 (iPhone UsageInsightsSection): the section stays, with an error + Retry or an empty line.
+            if (d != null) item {
+                UsageInsightsList(mine, insightsError, "No suggestions for ${alias ?: d.agent?.alias ?: "this agent"} in this window.") { reload++ }
             }
         }
     }
@@ -157,11 +155,18 @@ private fun SpendTotals(d: AgentSpendResponse) {
         "partial" -> t.runsWithCost?.let { "partial · $it of ${t.runs} runs" } ?: "partial"
         else -> null
     }
+    val hit = UsageFormat.cacheHitPct(t.inputTokens, t.cacheReadInputTokens)
     LCard {
-        Row(horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
-            UsageStatTile("Cost (USD)", if (st == "none") "Not reported" else UsageFormat.usd(t.totalCostUsd), sub, Modifier.weight(1f), st == "none")
-            UsageStatTile("Total tokens", UsageFormat.tokens(t.totalTokens), null, Modifier.weight(1f))
-            UsageStatTile("Runs", t.runs.toString(), null, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(LSpace.m)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
+                UsageStatTile("Cost (USD)", if (st == "none") "Not reported" else UsageFormat.usd(t.totalCostUsd), sub, Modifier.weight(1f), st == "none")
+                UsageStatTile("Total tokens", UsageFormat.tokens(t.totalTokens), null, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
+                UsageStatTile("Runs", t.runs.toString(), null, Modifier.weight(1f))
+                // Row 124 (iPhone "Cache hit" tile).
+                UsageStatTile("Cache hit", hit?.let(UsageFormat::pctText) ?: "n/a", "reads ÷ (input + reads)", Modifier.weight(1f), hit == null)
+            }
         }
     }
 }
@@ -201,9 +206,29 @@ private fun SpendByTask(tasks: List<SpendTaskDto>) {
                     }
                     Text(
                         "${UsageFormat.tokens(r.totalTokens)} tokens · ${plural(r.runs, "run")} · " +
-                            "${UsageFormat.tokens(r.cacheReadInputTokens + r.cacheCreationInputTokens)} cached",
+                            "${UsageFormat.tokens(r.cacheReadInputTokens + r.cacheCreationInputTokens)} cached · " +
+                            (UsageFormat.cacheHitPct(r.inputTokens, r.cacheReadInputTokens)?.let { UsageFormat.pctText(it) + " cache hit" } ?: "cache hit n/a"),
                         style = ltype(LType.Micro), color = p.muted,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** "How to reduce spending" (iPhone `UsageInsightsSection`): error + Retry, loading, empty line or the list. */
+@Composable
+internal fun UsageInsightsList(insights: List<SpendInsightDto>?, error: String?, emptyText: String, onRetry: () -> Unit) {
+    val p = Orcha.palette
+    LSection("How to reduce spending", count = insights?.size?.takeIf { it > 0 }) {
+        when {
+            error != null -> LCard { UsageInlineError("Insights are temporarily unavailable. $error", onRetry) }
+            insights == null -> LCard { UsageSkeleton() }
+            insights.isEmpty() -> Text(emptyText, style = ltype(LType.Meta), color = p.muted)
+            else -> LCard {
+                insights.forEachIndexed { i, ins ->
+                    if (i > 0) LDivider(Modifier.padding(vertical = LSpace.s))
+                    InsightRow(ins)
                 }
             }
         }

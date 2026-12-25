@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui.screens
 /* Owns the projects list ("Projects") and its first-launch pairing empty state —
    iOS ContainersHomeScreen parity (Linear redesign). */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -180,7 +181,7 @@ internal fun projectMeta(health: ContainerHealth?): String = when (health?.state
     null, "probing" -> "Checking…"
     "unreachable" -> "Unreachable — is this project up?"
     "signin" -> "Signed out — sign in again in Settings"
-    else -> "${health.agents} agents · ${health.tasks} open tasks" + (health.githubRepo?.let { " · $it" } ?: "")
+    else -> listOf(health.agents to "agent", health.tasks to "open task").joinToString(" · ") { (n, word) -> "$n $word" + if (n == 1) "" else "s" } + (health.githubRepo?.let { " · $it" } ?: "")
 }
 
 internal fun projectStateLabel(health: ContainerHealth?): String = when (health?.state) {
@@ -236,7 +237,6 @@ private fun ProjectRow(
                     meta,
                     style = ltype(LType.Meta),
                     color = if (health?.state == "signin") p.warn else p.muted,
-                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -258,6 +258,7 @@ private fun ProjectRow(
     }
 
     if (confirmDisconnect) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             title = { Text("Disconnect ${container.displayName}?", style = ltype(LType.Headline)) },
@@ -272,6 +273,7 @@ private fun ProjectRow(
         )
     }
     if (renaming) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rename on this phone", style = ltype(LType.Headline)) },

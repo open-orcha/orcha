@@ -157,13 +157,9 @@ fun LSection(
 ) {
     val p = Orcha.palette
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        TitleWithTrailing(Modifier.fillMaxWidth().padding(horizontal = 4.dp), trailing) {
             Row(
-                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
+                modifier = Modifier.semantics(mergeDescendants = true) { heading() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -172,14 +168,38 @@ fun LSection(
                     Text("$count", style = ltype(LType.Meta), color = p.muted)
                 }
             }
-            trailing?.invoke()
         }
         content()
     }
 }
 
+/**
+ * A section title with its note or button at the end of the line. When both do not fit, the note goes
+ * below: a title never breaks inside a word (row 421).
+ */
+@Composable
+private fun TitleWithTrailing(modifier: Modifier, trailing: (@Composable () -> Unit)?, title: @Composable () -> Unit) {
+    val end: @Composable () -> Unit = { if (trailing != null) trailing() }
+    Layout(contents = listOf(title, end), modifier = modifier) { (titles, trailings), constraints ->
+        val width = constraints.maxWidth
+        val gap = 6.dp.roundToPx()
+        val wanted = titles.maxOf { it.maxIntrinsicWidth(constraints.maxHeight) }
+        val ends = trailings.map { it.measure(Constraints(maxWidth = width)) }
+        val endWidth = ends.maxOfOrNull { it.width } ?: 0
+        val endHeight = ends.maxOfOrNull { it.height } ?: 0
+        val beside = endWidth == 0 || wanted + gap + endWidth <= width
+        val heads = titles.map { it.measure(Constraints(maxWidth = if (beside && endWidth > 0) width - gap - endWidth else width)) }
+        val headHeight = heads.maxOf { it.height }
+        val height = if (beside) maxOf(headHeight, endHeight) else headHeight + 2.dp.roundToPx() + endHeight
+        layout(width, height) {
+            heads.forEach { it.placeRelative(0, if (beside) (height - it.height) / 2 else 0) }
+            ends.forEach { if (beside) it.placeRelative(width - it.width, (height - it.height) / 2) else it.placeRelative(0, height - it.height) }
+        }
+    }
+}
+
 /** From this font scale a locked row puts its value below the reason. */
-private const val LARGE_TEXT = 1.5f
+internal const val LARGE_TEXT = 1.5f
 
 /**
  * The text of a locked row with its value. The value stays beside the text only when it takes half of the

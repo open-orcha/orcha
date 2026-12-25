@@ -76,6 +76,11 @@ data class PortalLinkHandler(
     val onRequest: ((String) -> Unit)? = null,
     val onAgent: ((String) -> Unit)? = null,
     val onQuality: ((QaLinkTarget) -> Unit)? = null,
+    val onGitHubPull: ((Int) -> Unit)? = null,
+    val onGitHubIssue: ((Int) -> Unit)? = null,
+    val onWorkflows: ((PortalTarget.Workflows) -> Unit)? = null,
+    /** Titles of the loaded workflows by id; null on a server without workflows. */
+    val workflows: Map<String, String>? = null,
 )
 
 val LocalPortalLinkHandler = staticCompositionLocalOf<PortalLinkHandler?> { null }
@@ -93,6 +98,9 @@ internal fun openPortalTarget(
         is PortalTarget.Request -> handler?.onRequest?.let { it(target.id); true } ?: false
         is PortalTarget.Agent -> handler?.onAgent?.let { it(target.alias); true } ?: false
         is PortalTarget.Quality -> handler?.onQuality?.let { it(target.target); true } ?: false
+        is PortalTarget.GitHubPull -> handler?.onGitHubPull?.let { it(target.number); true } ?: false
+        is PortalTarget.GitHubIssue -> handler?.onGitHubIssue?.let { it(target.number); true } ?: false
+        is PortalTarget.Workflows -> handler?.onWorkflows?.let { it(target); true } ?: false
         is PortalTarget.Page -> false
     }
     if (!handled) {
@@ -128,7 +136,7 @@ fun LinkifiedText(
 ) {
     val effectiveStyle = if (color != Color.Unspecified) style.copy(color = color) else style
     val handler = LocalPortalLinkHandler.current
-    val portal = remember(body, tasks, handler?.baseUrl) { PortalLinks.find(body, handler?.baseUrl, tasks) }
+    val portal = remember(body, tasks, handler?.baseUrl, handler?.workflows) { PortalLinks.find(body, handler?.baseUrl, tasks, handler?.workflows) }
     val taskMatches = if (onOpenTask == null) emptyList() else remember(body, tasks, portal) {
         OrchaSelectors.taskRefMatches(body, tasks).filter { m ->
             portal.none { it.range.first <= m.range.last && m.range.first <= it.range.last }

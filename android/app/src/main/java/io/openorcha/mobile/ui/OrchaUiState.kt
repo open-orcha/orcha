@@ -110,6 +110,8 @@ data class OrchaUiState(
     val alertsEnabled: Boolean = false,
     /** A tapped alert that opens its item when the project data arrives. */
     val pendingAlert: PendingAlert? = null,
+    /** Counts the taps on a Home Screen widget: each one starts the project's Home from the top. */
+    val homeOpened: Int = 0,
     val containerHealth: Map<String, ContainerHealth> = emptyMap(),
     val agentExtras: AgentExtras = AgentExtras(),
     val closeImplications: List<String>? = null,
@@ -182,6 +184,12 @@ data class OrchaUiState(
     val githubIssueNumber: Int? = null,
     val githubIssueDetailPhase: GitHubIssueDetailPhase = GitHubIssueDetailPhase.Loading,
     val githubPullNumber: Int? = null,
+    /** Where Back from a GitHub item goes when a link outside the hub opened it (iPhone pushes the item). */
+    val githubReturnRoute: AppRoute? = null,
+    /** Where Back from a task goes when a GitHub list or item opened it (iPhone pushes the task). */
+    val taskReturnRoute: AppRoute? = null,
+    /** Row 304: the task or chat that opened the run page, for Back (iPhone pushes the run). */
+    val runReturnRoute: AppRoute? = null,
     val githubPullDetailPhase: GitHubPullDetailPhase = GitHubPullDetailPhase.Loading,
     val githubStarted: GitHubStartResponse? = null,
 )

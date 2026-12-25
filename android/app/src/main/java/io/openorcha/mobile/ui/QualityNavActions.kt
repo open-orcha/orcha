@@ -55,6 +55,14 @@ internal interface QualityNavActions : OrchaViewModelAccess {
      */
     fun backFromDetail() {
         val s = _uiState.value
+        val github = s.taskReturnRoute?.takeIf { s.route == AppRoute.TaskDetail }
+        if (github != null) {
+            cancelRunStream()
+            _uiState.update {
+                it.copy(route = github, taskReturnRoute = null, selectedTask = null, taskMessages = emptyList(), taskRuns = emptyList())
+            }
+            return
+        }
         if (s.qaStack.isEmpty()) {
             showWorkspace()
             return

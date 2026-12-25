@@ -99,14 +99,21 @@ object WorkflowLogic {
             ?.let { "Round ${it.currentRound} of ${it.maxRounds}" }
 
     /** The owner-decision chip for a card (W01): the first waiting task's case in words. */
-    fun decisionChip(w: WorkflowDetailDto): String? = when (w.tasks.firstNotNullOfOrNull { it.awaitingLoopDecision }) {
+    fun decisionChip(w: WorkflowDetailDto): String? = when (w.tasks.firstNotNullOfOrNull { decisionWait(w, it) }) {
         "limit_reached" -> "Limit reached"
         "stalled" -> "Stalled"
         null -> null
         else -> "Needs your decision"
     }
 
-    fun needsDecision(w: WorkflowDetailDto): Boolean = w.tasks.any { it.awaitingLoopDecision != null }
+    fun needsDecision(w: WorkflowDetailDto): Boolean = w.tasks.any { decisionWait(w, it) != null }
+
+    /**
+     * What the task waits for from the owner, or null. A completed or cancelled workflow takes no
+     * decision any more, but the server keeps the wait of its tasks (row 428).
+     */
+    fun decisionWait(w: WorkflowDetailDto, t: WorkflowTaskDto): String? =
+        t.awaitingLoopDecision.takeIf { w.status !in setOf("completed", "cancelled") }
 
     // ---- capability and action reasons (web `workflowWriteReason` / `availableActionReason`) ----
 
@@ -115,7 +122,7 @@ object WorkflowLogic {
         if (!capability.workflowHumanWrite) {
             return when (capability.reason) {
                 "integration_required" -> "Workflow changes are not available on this server yet. You can continue reading."
-                "local_workflow_writes_unavailable" -> "Workflow changes are unavailable on this older server. Update Orcha and try again."
+                "local_workflow_writes_unavailable" -> "Workflow changes are unavailable on this older server. Update Embodent and try again."
                 "verified_sign_in_required" -> "Sign in as a current human member of this project to change workflows on this hosted server."
                 "human_required" -> "Choose a current human member of this project to change workflows."
                 "workflow_owner_required" -> "Only this workflow’s owner can make these changes."
@@ -214,6 +221,11 @@ object WorkflowLogic {
             "Pause the workflow and wait for current turns before changing how work runs."
         } else null
 
+    /** Move: the destination, read again by the check, must still take tasks. */
+    fun destinationReason(to: WorkflowDetailDto?, asked: String, hasHuman: Boolean): String? =
+        if (to?.id == asked && to.status == "active" && actionReason(to, "import", hasHuman) == null) null
+        else "The destination is no longer available for these tasks. Choose another active workflow."
+
     /** W22 field rule (web WorkflowSettings); turn allowance only on loop-capable (semantics v2) workflows. */
     fun settingsInvalid(w: WorkflowDetailDto, title: String, goal: String, reason: String, limits: List<String>, turns: String): String? {
         val loops = w.semanticsVersion == 2
@@ -252,8 +264,10 @@ object WorkflowLogic {
     )
 
     fun menuReason(w: WorkflowDetailDto, action: MenuAction, hasHuman: Boolean): String? = when (action) {
-        MenuAction.Settings -> listOf("patch", "transfer_owner").map { actionReason(w, it, hasHuman) }
-            .let { reasons -> if (reasons.any { it == null }) null else reasons.first() }
+        // The sheet has the settings and the objectives: a right for one of them opens it. The new owner has its own sheet.
+        MenuAction.Settings ->
+            if (w.objectives.any { objectiveActionReason(w, it.id, "edit_objective", hasHuman) == null }) null
+            else actionReason(w, "patch", hasHuman)
         MenuAction.Finish -> null
         MenuAction.Hide -> {
             val key = if (w.hidden) "restore" else "hide"
@@ -318,6 +332,33 @@ object WorkflowLogic {
             .distinct()
             .map { TaskActionRow(it, taskActionReason(w, t, it.key, hasHuman)) }
 
+    /** The server refuses an outcome in a workflow of the older version, also when a step has some. */
+    fun usesOutcomes(w: WorkflowDetailDto, t: WorkflowTaskDto): Boolean = w.semanticsVersion >= 2 && t.outcomes.isNotEmpty()
+
+    /**
+     * A person can report the outcome of finished work that waits for a review (row 419). The server has no
+     * action for this in its list; `reject` has the same conditions. An outcome whose next step started
+     * stays: the server refuses another one.
+     */
+    fun canReport(w: WorkflowDetailDto, t: WorkflowTaskDto): Boolean = usesOutcomes(w, t) && t.reportedOutcome?.applied != true &&
+        t.availableActions.any { it.enabled && it.action in setOf("report_outcome", "reject") }
+
+    /** While the person can report an outcome and none is reported, the result cannot be accepted (row 427, same rule as the web). */
+    fun acceptNeedsOutcome(w: WorkflowDetailDto, t: WorkflowTaskDto): Boolean = canReport(w, t) && t.reportedOutcome == null
+
+    /** Who reported which outcome; the second sentence is for a person who can report another one. */
+    fun reportedLine(r: io.openorcha.mobile.data.ReportedOutcomeDto, canChange: Boolean): String =
+        (if (r.reporterKind == "human") "A person" else "The step") + " reported “${WorkflowStepUx.sentence(r.outcome)}”." +
+            if (canChange) " Change it here if the result says otherwise." else ""
+
+    /** "Resolve findings" on the card of a round: null = not offered; else the reason why it is off, or empty (row 420). */
+    fun resolveFindings(w: WorkflowDetailDto, r: io.openorcha.mobile.data.ReviewHistoryDto, hasHuman: Boolean): String? {
+        if (r.outcome != "changes_requested" || r.resolvedByOwner != null) return null
+        val review = w.tasks.firstOrNull { it.id == r.reviewTaskId } ?: return null
+        if (review.availableActions.none { it.action == "resolve_loop" }) return null
+        return taskActionReason(w, review, "resolve_loop", hasHuman).orEmpty()
+    }
+
     /**
      * Result review (W09) is offered only when the server lists an enabled review action for this
      * viewer (design L100: enabled available_actions only); never the legacy verify.
@@ -360,7 +401,7 @@ object WorkflowLogic {
     /** "Round 2 of 5 · exits when Review reports Passed · then asks Kedar" (design §1 principle 3). */
     fun loopSentence(g: RepeatGroupViewDto, reviewTitle: String?, escalationName: String?): String = buildList {
         add(if (g.currentRound > 0) "Round ${g.currentRound} of ${g.maxRounds}" else "Up to ${g.maxRounds} rounds")
-        add("exits when ${reviewTitle ?: "the review"} reports ${g.exitOutcome}")
+        add("exits when ${reviewTitle ?: "the review"} reports ${WorkflowStepUx.sentence(g.exitOutcome)}")
         add("then asks ${escalationName ?: "the owner"}")
     }.joinToString(" · ")
 
@@ -377,14 +418,17 @@ object WorkflowLogic {
 
     // ---- W05 route sentences ----
 
-    fun routeSentence(r: StepRouteDto, titleOf: (String?) -> String?): String = when (r.destination) {
-        "next" -> "${r.outcome} → next step"
-        "step" -> "${r.outcome} → ${titleOf(r.destinationTask) ?: "a step"}"
-        "return" -> "${r.outcome} ↺ ${titleOf(r.destinationTask) ?: "an earlier step"} (round)"
-        "ask_owner" -> "${r.outcome} → ask the owner"
-        "exit_group" -> "${r.outcome} → leave the repeat group"
-        "stop" -> "${r.outcome} → end of route"
-        else -> "${r.outcome} → ${r.destination}"
+    fun routeSentence(r: StepRouteDto, titleOf: (String?) -> String?): String {
+        val outcome = WorkflowStepUx.sentence(r.outcome)
+        return when (r.destination) {
+            "next" -> "$outcome → next step"
+            "step" -> "$outcome → ${titleOf(r.destinationTask) ?: "a step"}"
+            "return" -> "$outcome ↺ ${titleOf(r.destinationTask) ?: "an earlier step"} (round)"
+            "ask_owner" -> "$outcome → ask the owner"
+            "exit_group" -> "$outcome → leave the repeat group"
+            "stop" -> "$outcome → end of route"
+            else -> "$outcome → ${r.destination}"
+        }
     }
 
     fun dependsLine(t: WorkflowTaskDto, all: List<WorkflowTaskDto>): String {
@@ -456,7 +500,7 @@ object WorkflowLogic {
 
     /** The owner bar text (W03), or null when nothing waits on the owner. */
     fun ownerBar(w: WorkflowDetailDto): Pair<WorkflowTaskDto, String>? {
-        val task = w.tasks.firstOrNull { it.awaitingLoopDecision != null } ?: return null
+        val task = w.tasks.firstOrNull { decisionWait(w, it) != null } ?: return null
         val group = w.repeatGroups.firstOrNull { it.id == task.repeatGroupId }
         val reported = task.reportedOutcome?.outcome
         val text = when (task.awaitingLoopDecision) {
@@ -468,7 +512,7 @@ object WorkflowLogic {
             "stalled" -> group?.let {
                 "“${it.name}” is paused: round ${it.currentRound} brought back the same findings on unchanged work, so another round would likely repeat them."
             } ?: (DECISION_HEADINGS.getValue("stalled") + ".")
-            "missing_outcome" -> "${task.title} was accepted without an outcome, so Orcha did not guess what comes next."
+            "missing_outcome" -> "${task.title} was accepted without an outcome, so Embodent did not guess what comes next."
             else -> "${task.title} reported${reported?.let { " “$it”" } ?: " an outcome"}, and its rule asks you what happens next."
         }
         return task to text
@@ -479,13 +523,23 @@ object WorkflowLogic {
         t.routes.firstOrNull { it.outcome.equals(name, ignoreCase = true) }?.destination != "ask_owner"
     }
 
+    /** The most rounds of a loop (`new_max_rounds` of the server). */
+    const val MOST_ROUNDS = 20
+
+    /** Why the server cannot take this choice, or null: another round is more than a loop can have (row 430). */
+    fun decisionOff(kind: String?, group: RepeatGroupViewDto?): String? =
+        if (kind in setOf("raise_limit", "reassign_continue", "resume_stalled") && (group?.currentRound ?: 0) >= MOST_ROUNDS) {
+            "This loop used all $MOST_ROUNDS rounds that a loop can have."
+        } else null
+
     /** Client-side check before the decision confirm enables (server re-checks). */
     fun decisionInvalid(kind: String?, group: RepeatGroupViewDto?, extra: Int, assignee: String?, outcome: String?, note: String): String? {
         val used = group?.currentRound ?: 0
         return when {
             kind == null -> "Choose what happens next."
-            kind == "raise_limit" && (group == null || extra < 1 || used + extra > 20) ->
-                "Allow between 1 and ${maxOf(20 - used, 1)} more rounds (at most 20 in all)."
+            decisionOff(kind, group) != null -> decisionOff(kind, group)
+            kind == "raise_limit" && (group == null || extra < 1 || used + extra > MOST_ROUNDS) ->
+                "Allow between 1 and ${MOST_ROUNDS - used} more rounds (at most $MOST_ROUNDS in all)."
             kind == "reassign_continue" && assignee.isNullOrBlank() -> "Choose who takes the step."
             kind == "pick_outcome" && outcome.isNullOrBlank() -> "Choose an outcome."
             kind == "resume_stalled" && note.isBlank() -> "Write the guidance the next round should follow."
@@ -577,6 +631,7 @@ object WorkflowLogic {
         val description: String = "",
         val assigneeId: String? = null,
         val dependsOn: List<String> = emptyList(),
+        val type: WorkflowStepUx.StepType = WorkflowStepUx.StepType(),
     )
 
     /** True when [from] already waits (directly or not) on [target] through the new-task drafts. */
@@ -601,6 +656,7 @@ object WorkflowLogic {
         drafts.forEachIndexed { i, t ->
             val name = t.title.trim().ifEmpty { "Task ${i + 1}" }
             if (t.title.isBlank()) return "Name task ${i + 1}."
+            if (!t.type.isComplete) return "$name: say where to look, and which states finish the step."
             if (t.dependsOn.size > 3 || t.dependsOn.toSet().size != t.dependsOn.size) return "$name needs no more than three different dependencies."
             t.dependsOn.forEach { dep ->
                 if (drafts.none { it.key == dep } && dep !in existingIds) return "$name refers to a task that is no longer in this draft."

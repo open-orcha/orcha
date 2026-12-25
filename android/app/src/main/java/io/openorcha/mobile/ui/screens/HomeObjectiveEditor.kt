@@ -4,6 +4,7 @@ package io.openorcha.mobile.ui.screens
    holders add or edit the project's objective; others don't see the control. Saves via
    PUT /api/containers/{cid}/objective; the saved text shows until the next snapshot. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,8 +83,11 @@ internal fun HomeObjectiveEditor(state: OrchaUiState) {
         var text by rememberSaveable(sel.id, editing) { mutableStateOf(shown.orEmpty().take(OBJECTIVE_MAX)) }
         var busy by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
+        val dirty = text.trim() != shown.orEmpty().trim()
+        KeepInList()
         AlertDialog(
-            onDismissRequest = { if (!busy) editing = false },
+            // Typed text is not lost by a tap outside or by Back; Cancel closes.
+            onDismissRequest = { if (!busy && !dirty) editing = false },
             title = { Text("Objective") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -99,11 +103,14 @@ internal fun HomeObjectiveEditor(state: OrchaUiState) {
                     objectiveCharsLeftLabel(text.length)?.let {
                         Text(it, style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(top = 6.dp))
                     }
+                    if (text.isBlank() && !shown.isNullOrBlank()) {
+                        Text("Saving empty clears it.", style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(top = 6.dp))
+                    }
                     error?.let { Text(it, style = ltype(LType.Meta), color = p.danger, modifier = Modifier.padding(top = 6.dp)) }
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                TextButton(enabled = !busy && dirty, onClick = {
                     busy = true; error = null
                     scope.launch {
                         runCatching { ProjectApi.setObjective(sel.baseUrl, sel.id, sel.humanAgentId, text.trim().ifBlank { null }) }
@@ -111,7 +118,7 @@ internal fun HomeObjectiveEditor(state: OrchaUiState) {
                             .onFailure { error = "Couldn't save the objective — " + routineErrorText(it) + "." }
                         busy = false
                     }
-                }) { Text(if (busy) "Saving…" else "Save", color = p.accent, fontWeight = FontWeight.SemiBold) }
+                }) { Text(if (busy) "Saving…" else "Save", color = if (busy || dirty) p.accent else p.faint, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = { TextButton(onClick = { editing = false }, enabled = !busy) { Text("Cancel", color = p.muted) } },
             containerColor = p.raised,

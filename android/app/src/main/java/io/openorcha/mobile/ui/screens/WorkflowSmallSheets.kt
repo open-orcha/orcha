@@ -1,7 +1,9 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import io.openorcha.mobile.data.WorkflowDetailDto
 import io.openorcha.mobile.data.WorkflowWrites
 import io.openorcha.mobile.domain.WorkflowLogic
 import io.openorcha.mobile.ui.WorkflowsController
+import io.openorcha.mobile.domain.cutTo
 
 /* Small workflow sheets: W18 plan approval (the existing flows/08 sheet) and W25's
    "Resolve findings by owner decision". */
@@ -69,15 +72,20 @@ internal fun WorkflowResolveSheet(controller: WorkflowsController, detail: Workf
         // Fresh check (design L134): re-read the workflow, then the server's own resolve_loop gate.
         check = {
             checkRead({ repo.detail(d.id) }) { controller.applyDetail(it) }
-                ?: WorkflowLogic.actionReason(controller.state.value.detail ?: d, "resolve_loop", controller.hasHuman)
+                ?: (controller.state.value.detail ?: d).let { w ->
+                    // The server lists the action on the review task (row 420).
+                    w.tasks.firstOrNull { it.id == taskId }?.let { WorkflowLogic.taskActionReason(w, it, "resolve_loop", controller.hasHuman) }
+                        ?: if (w.tasks.none { it.id == taskId }) WorkflowLogic.GENERIC_UNAVAILABLE else null
+                }
         },
         checkedNote = "Checked against revision ${d.revision}.",
         confirmEnabled = reason.isNotBlank(),
         disabledHint = "Write the reason first.",
+        dirty = reason.isNotBlank(),
         // The write carries the revision the check just read, never the one captured at open.
         write = { key -> WorkflowWrites.resolveLoop(controller.state.value.detail ?: d, taskId, key, reason) },
     ) {
-        OutlinedTextField(reason, { reason = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("Reason (shown in Activity)") }, minLines = 2)
+        OutlinedTextField(reason, { reason = it.cutTo(4000) }, Modifier.fillMaxWidth(), label = { Text("Reason (shown in Activity)") }, minLines = 2)
     }
 }
 
@@ -86,9 +94,10 @@ internal fun WorkflowResolveSheet(controller: WorkflowsController, detail: Workf
 @Composable
 internal fun WorkflowMembershipSheet(membership: io.openorcha.mobile.ui.TaskMembership, onRetry: () -> Unit, onDismiss: () -> Unit) {
     val p = io.openorcha.mobile.ui.theme.Orcha.palette
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.bg) {
+    KeepInList()
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
         androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
         ) {
             WorkflowMembershipLine(membership, onRetry)
@@ -126,9 +135,10 @@ internal fun WorkflowMembershipMenuSheet(controller: WorkflowsController, onAdd:
     val p = io.openorcha.mobile.ui.theme.Orcha.palette
     val s by controller.state.collectAsState()
     val open = s.loaded.filter { !it.hidden && it.status in setOf("active", "paused") }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.bg) {
+    KeepInList()
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
         androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
         ) {
             Text("Workflow membership", style = io.openorcha.mobile.ui.components.ltype(io.openorcha.mobile.ui.components.LType.Headline), color = p.text)

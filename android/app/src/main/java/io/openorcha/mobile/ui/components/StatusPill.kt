@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -178,6 +179,7 @@ fun StatusPill(status: String, domain: StatusDomain, modifier: Modifier = Modifi
 /** 2s ease-in-out opacity pulse (css `@keyframes pulse`: 1 → .35 → 1). */
 @Composable
 fun pulseAlpha(): Float {
+    if (animationsOff()) return 1f
     val transition = rememberInfiniteTransition(label = "pulse")
     val alpha by transition.animateFloat(
         initialValue = 1f,
@@ -196,12 +198,22 @@ fun pulseAlpha(): Float {
     return alpha
 }
 
+/** "Remove animations" in the system settings. */
+@Composable
+internal fun animationsOff(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context) {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+}
+
 /**
  * The same pulse as a modifier that reads the animation in the draw phase, so the
  * pulsing element redraws each frame without recomposing (unlike `alpha(pulseAlpha())`).
  */
 @Composable
 fun Modifier.pulsing(): Modifier {
+    if (animationsOff()) return this
     val transition = rememberInfiniteTransition(label = "pulse")
     val alpha = transition.animateFloat(
         initialValue = 1f,

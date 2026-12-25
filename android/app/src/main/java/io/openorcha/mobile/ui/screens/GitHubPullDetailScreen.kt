@@ -74,6 +74,7 @@ fun GitHubPullDetailScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onStart: (agentId: String?) -> Unit,
+    onOpenTask: (String) -> Unit = {},
 ) {
     val p = Orcha.palette
     val number = state.githubPullNumber ?: 0
@@ -112,7 +113,7 @@ fun GitHubPullDetailScreen(
                     GitHubFailedState(phase.message, onRefresh)
                 }
                 is GitHubPullDetailPhase.Loaded -> PullToRefreshBox(isRefreshing = false, onRefresh = onRefresh) {
-                    PullDetailBody(phase.pull)
+                    PullDetailBody(phase.pull, busy = state.actionInFlight, onStart = { showStartSheet = true }, onOpenTask = onOpenTask)
                 }
             }
         }
@@ -140,7 +141,7 @@ private fun GitHubPullLoading() {
 }
 
 @Composable
-private fun PullDetailBody(pull: GitHubPullDetail) {
+private fun PullDetailBody(pull: GitHubPullDetail, busy: Boolean, onStart: () -> Unit, onOpenTask: (String) -> Unit) {
     val p = Orcha.palette
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -148,6 +149,7 @@ private fun PullDetailBody(pull: GitHubPullDetail) {
         verticalArrangement = Arrangement.spacedBy(LSpace.xl),
     ) {
         item { PullHeader(pull) }
+        item { GitHubTrackedCard(pull.trackedTaskId, busy, onStart, onOpenTask) }
         if (pull.bodyMarkdown.isNotBlank()) {
             item {
                 LSection("Description") {

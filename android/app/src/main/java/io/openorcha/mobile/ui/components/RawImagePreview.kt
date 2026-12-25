@@ -55,12 +55,14 @@ fun RawImagePreview(
     maxHeight: Dp = 420.dp,
     failedText: String = "Couldn't load this version of the image.",
     failedContent: (@Composable (message: String) -> Unit)? = null,
+    /** Which picture this is, without its version: a new version then takes the place of the old one when it is read. */
+    holdFor: Any = key,
     load: suspend () -> ByteArray,
 ) {
     val p = Orcha.palette
-    var state by remember(key) { mutableStateOf<PreviewState>(PreviewState.Loading) }
+    var state by remember(holdFor) { mutableStateOf<PreviewState>(PreviewState.Loading) }
     LaunchedEffect(key) {
-        state = runCatching { load() }.fold(
+        val next = runCatching { load() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.fold(
             onSuccess = { bytes ->
                 withContext(Dispatchers.Default) { decodeSampled(bytes) }
                     ?.let { PreviewState.Ready(it) }
@@ -68,6 +70,7 @@ fun RawImagePreview(
             },
             onFailure = { PreviewState.Failed(failedText) },
         )
+        if (next is PreviewState.Ready || state !is PreviewState.Ready) state = next
     }
     val shape = RoundedCornerShape(8.dp)
     Box(

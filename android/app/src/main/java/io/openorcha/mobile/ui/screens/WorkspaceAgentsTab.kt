@@ -94,8 +94,13 @@ internal fun AgentsTab(
     val p = Orcha.palette
     // Budget hard stops (GET /api/containers/{cid}/budgets): a paused agent's row says so.
     // Without a container key the chips still show what agent-detail visits have loaded.
+    // Read now and every 60 seconds while the tab is open (iPhone AgentsTabView).
     androidx.compose.runtime.LaunchedEffect(baseUrl, containerId) {
-        if (baseUrl != null && containerId != null) io.openorcha.mobile.ui.AgentSliceStore.refreshContainer(baseUrl, containerId)
+        if (baseUrl == null || containerId == null) return@LaunchedEffect
+        while (true) {
+            io.openorcha.mobile.ui.AgentSliceStore.refreshContainer(baseUrl, containerId)
+            kotlinx.coroutines.delay(60_000)
+        }
     }
     val budgets by io.openorcha.mobile.ui.AgentSliceStore.budgets.collectAsState()
     val ai = MobileUx.orderAgents(agents.filter { it.kind == "ai" })
@@ -140,7 +145,7 @@ internal fun AgentsTab(
                 LSection("AI agents", count = ai.size) {
                     LCard(padding = 0.dp) {
                         ai.forEachIndexed { i, agent ->
-                            AgentRosterRow(agent, budgetPaused = budgets[agent.id]?.paused == true) { onOpenAgent(agent.id) }
+                            AgentRosterRow(agent, budget = budgets[agent.id]) { onOpenAgent(agent.id) }
                             if (i != ai.lastIndex) LDivider(inset = 56.dp)
                         }
                     }
@@ -173,8 +178,18 @@ internal fun AgentsTab(
 }
 
 @Composable
-private fun AgentRosterRow(agent: AgentDto, budgetPaused: Boolean = false, onClick: () -> Unit) {
+private fun AgentRosterRow(agent: AgentDto, budget: io.openorcha.mobile.data.AgentBudgetDto? = null, onClick: () -> Unit) {
     val p = Orcha.palette
+    val budgetPaused = budget?.paused == true
+    // This month's spend under the status, coloured near the limit (iPhone rosterLine + spendTint).
+    val spendLine = budget?.let { io.openorcha.mobile.domain.AgentBudgetRoster.rosterLine(it) }
+    val spendTint = budget?.let {
+        when (io.openorcha.mobile.domain.AgentBudgetRoster.tone(io.openorcha.mobile.domain.AgentBudgetRoster.worstRatio(it))) {
+            io.openorcha.mobile.domain.AgentBudgetRoster.Tone.Ok -> p.faint
+            io.openorcha.mobile.domain.AgentBudgetRoster.Tone.Warn -> p.warn
+            io.openorcha.mobile.domain.AgentBudgetRoster.Tone.Over -> p.danger
+        }
+    } ?: p.faint
     val dead = agent.status == "terminated" || agent.terminatedAt != null
     val status = if (dead) "retired" else agent.status ?: "idle"
     val currentTitle = agent.activeRun?.taskTitle ?: agent.currentTask?.title
@@ -183,6 +198,7 @@ private fun AgentRosterRow(agent: AgentDto, budgetPaused: Boolean = false, onCli
     val a11y = buildList {
         add(agent.alias); add("AI agent"); add(agentStatusLabel(status))
         if (budgetPaused && !dead) add("Budget paused")
+        spendLine?.let { add("spend $it") }
         if (working) add("working on $currentTitle") else agent.role?.let { add(it) }
         io.openorcha.mobile.domain.providerFor(agent.model)?.let { add(it.label) }
     }.joinToString(", ")
@@ -212,7 +228,10 @@ private fun AgentRosterRow(agent: AgentDto, budgetPaused: Boolean = false, onCli
                 }
             }
         }
-        if (budgetPaused && !dead) BudgetPausedCapsule() else AgentStatusCapsule(status)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (budgetPaused && !dead) BudgetPausedCapsule() else AgentStatusCapsule(status)
+            spendLine?.let { Text(it, style = ltype(LType.Micro), color = spendTint, maxLines = 1) }
+        }
     }
 }
 
@@ -232,7 +251,8 @@ private fun HumanRosterRow(human: AgentDto, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LSpace.m),
     ) {
-        LAvatar(name, isAI = false, size = 32.dp)
+        // A linked GitHub person shows their GitHub picture (iPhone HumanRosterRow).
+        io.openorcha.mobile.ui.components.GitHubAvatar(human.githubLogin, name, size = 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = ltype(LType.BodyEmph), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = ltype(LType.Meta), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -265,7 +285,14 @@ private fun AgentsOrgPanel(
 ) {
     val p = Orcha.palette
     val byId = (humans + ai).associateBy { it.id }
-    val nodes = io.openorcha.mobile.domain.AgentOrgUx.flatten((humans + ai).map { it.id }, managerOf.orEmpty())
+    // Row 266 (iPhone AgentsOrgView): retired agents stay out of the tree; their reports
+    // sit at the top with "Manager retired". Humans are pinned as roots.
+    fun retired(a: AgentDto) = a.terminatedAt != null || a.status == "terminated"
+    val liveHumans = humans.filterNot(::retired).map { it.id }
+    val liveAi = ai.filterNot(::retired).map { it.id }
+    val lines = managerOf.orEmpty().filterKeys { it !in liveHumans }
+    val nodes = io.openorcha.mobile.domain.AgentOrgUx.flatten(liveHumans + liveAi, lines)
+    val gone = io.openorcha.mobile.domain.AgentOrgUx.managerGone((liveHumans + liveAi).toSet(), managerOf.orEmpty())
     Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
         if (managerOf != null && managerOf.isEmpty()) {
             Text(
@@ -279,7 +306,22 @@ private fun AgentsOrgPanel(
                 if (i > 0) LDivider(inset = 56.dp)
                 Box(Modifier.padding(start = (minOf(node.depth, 4) * 18).dp)) {
                     if (a.kind == "ai") {
-                        AgentRosterRow(a, budgetPaused = budgets[a.id]?.paused == true) { onOpenAgent(a.id) }
+                        Column {
+                            AgentRosterRow(a, budget = budgets[a.id]) { onOpenAgent(a.id) }
+                            if (a.id in gone) {
+                                Row(
+                                    Modifier.padding(start = 56.dp, bottom = LSpace.s),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        io.openorcha.mobile.ui.icons.OrchaIcons.WarningAmber, null,
+                                        tint = p.warn, modifier = Modifier.size(14.dp),
+                                    )
+                                    Text("Manager retired — no active manager", style = ltype(LType.Micro), color = p.warn)
+                                }
+                            }
+                        }
                     } else {
                         HumanRosterRow(a) { onOpenAgent(a.id) }
                     }

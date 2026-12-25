@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.data.isAuthRequired
 import io.openorcha.mobile.domain.PairedPerson
 import kotlinx.coroutines.flow.update
 
@@ -49,6 +50,7 @@ suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throw
     fun isStillSelected(st: OrchaUiState = _uiState.value): Boolean =
         st.selectedContainer?.id == selected.id && st.route != AppRoute.Containers
 
+    if (isAuthRequired(primaryError)) signedOut(selected.id)
     if (!isStillSelected()) return
     val remote = selected.remoteBaseUrl
     if (remote.isNullOrBlank()) {
@@ -80,7 +82,8 @@ suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throw
             }
             refreshAccess()
         }
-        .onFailure {
+        .onFailure { remoteError ->
+            if (isAuthRequired(remoteError)) signedOut(selected.id)
             _uiState.update { st ->
                 if (!isStillSelected(st)) st
                 else st.copy(loading = false, error = friendlyConnectionError(primaryError))

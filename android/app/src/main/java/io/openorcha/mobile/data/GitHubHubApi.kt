@@ -199,12 +199,16 @@ data class GitHubFiles(
     val count: Int = 0,
     val items: List<GitHubChangedFile> = emptyList(),
     val truncated: Boolean = false,
+    /** Some files' diff text was left out (too large) — github_hub_routes.py `patches_truncated`. */
+    @SerialName("patches_truncated") val patchesTruncated: Boolean = false,
 )
 
 /** `GET …/github/pulls/{number}` → the full PR. */
 @Serializable
 data class GitHubPullDetail(
     val number: Int,
+    /** The open Embodent task following this item, or null (github_hub_routes.py `_with_tracked_one`). */
+    @SerialName("tracked_task_id") val trackedTaskId: String? = null,
     val title: String = "",
     val state: String = "open",
     val draft: Boolean = false,
@@ -238,6 +242,8 @@ data class GitHubComment(
 @Serializable
 data class GitHubIssueDetail(
     val number: Int,
+    /** The open Embodent task following this item, or null (github_hub_routes.py `_with_tracked_one`). */
+    @SerialName("tracked_task_id") val trackedTaskId: String? = null,
     val title: String = "",
     val state: String = "open",
     /** RAW markdown — render client-side. */

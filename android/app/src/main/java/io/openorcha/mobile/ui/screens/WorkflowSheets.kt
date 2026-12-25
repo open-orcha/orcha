@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,6 +66,7 @@ internal fun WorkflowSheetHost(
             onAction = { onSheet(WorkflowSheet.TaskAction(sheet.taskId, it)) },
             onReviewResult = { onSheet(WorkflowSheet.ResultReview(sheet.taskId)) },
             onDecide = { onSheet(WorkflowSheet.Decision(sheet.taskId)) },
+            onAnswer = { onSheet(WorkflowSheet.StepAnswer(sheet.taskId)) },
             onOpenTask = onOpenTask,
             onOpenTaskSheet = { onSheet(WorkflowSheet.Task(it)) },
         )
@@ -74,6 +77,7 @@ internal fun WorkflowSheetHost(
         is WorkflowSheet.Menu -> WorkflowMenuSheet(controller, detail, snapshot, sheet.action, onClose = close, preselect = sheet.preselect)
         is WorkflowSheet.ResultReview -> WorkflowResultReviewSheet(controller, detail, snapshot, sheet.taskId, onClose = close)
         is WorkflowSheet.Decision -> WorkflowDecisionSheet(controller, detail, snapshot, sheet.taskId, onClose = close)
+        is WorkflowSheet.StepAnswer -> WorkflowStepAnswerSheet(controller, detail, sheet.taskId, onClose = close)
         is WorkflowSheet.ResolveFindings -> WorkflowResolveSheet(controller, detail, sheet.taskId, onClose = close)
         is WorkflowSheet.Plan -> WorkflowPlanSheet(controller, snapshot, sheet.taskId, onOpenTask = onOpenTask, onClose = close)
     }
@@ -95,6 +99,8 @@ internal fun WorkflowActionSheet(
     confirmLabel: String,
     onClose: () -> Unit,
     danger: Boolean = false,
+    /** The confirm button is red; only [danger] asks a second time. */
+    confirmIsRed: Boolean = danger,
     checkLabel: String? = "Check",
     checkedNote: String? = null,
     check: (suspend () -> String?)? = null,
@@ -102,6 +108,11 @@ internal fun WorkflowActionSheet(
     confirmEnabled: Boolean = true,
     disabledHint: String? = null,
     successNotice: String? = null,
+    /** The person changed something here: Close, Back and a swipe down ask before it is lost (row 478). */
+    dirty: Boolean = false,
+    /** Runs after the tap on the confirm button, while the sheet stays; false = nothing is sent (row 481). */
+    beforeSend: (suspend () -> Boolean)? = null,
+    beforeSendHint: String? = null,
     write: (key: String) -> WorkflowWrite?,
     onSaved: (WorkflowDetailDto) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit = {},
@@ -110,18 +121,26 @@ internal fun WorkflowActionSheet(
     val s by controller.state.collectAsState()
     val key = remember { WorkflowsRepository.newIdempotencyKey() }
     val scope = rememberCoroutineScope()
-    val unresolved = s.operation is WorkflowOperation.Sending || s.operation is WorkflowOperation.Uncertain
+    var preparing by remember { mutableStateOf(false) }
+    val unresolved = preparing || s.operation is WorkflowOperation.Sending || s.operation is WorkflowOperation.Uncertain
     var checking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf<String?>(null) }
     var checkedFor by remember { mutableStateOf<Any?>(NotChecked) }
     val checked = check == null || checkedFor == inputs
     var confirmDanger by remember { mutableStateOf(false) }
+    var asksDiscard by remember { mutableStateOf(false) }
+    val dirtyNow by rememberUpdatedState(dirty)
     val unresolvedNow by rememberUpdatedState(unresolved)
+    /** False = the sheet stays: a save runs, or the person is asked first. */
+    fun mayLeave(): Boolean {
+        if (!unresolvedNow && dirtyNow) asksDiscard = true
+        return !unresolvedNow && !dirtyNow
+    }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !unresolvedNow },
+        // A swipe down and a tap beside the sheet come here before the sheet moves away.
+        confirmValueChange = { it != SheetValue.Hidden || mayLeave() },
     )
-    BackHandler(enabled = unresolved) { controller.notify("Still saving — keep this sheet open.") }
 
     fun runCheck() {
         val c = check ?: return
@@ -136,7 +155,7 @@ internal fun WorkflowActionSheet(
         }
     }
 
-    fun confirm() {
+    fun send() {
         val w = write(key) ?: return
         controller.send(title, w, successNotice ?: "$title saved") { d ->
             onSaved(d)
@@ -144,11 +163,28 @@ internal fun WorkflowActionSheet(
         }
     }
 
+    fun confirm() {
+        val before = beforeSend ?: return send()
+        if (preparing) return
+        preparing = true
+        scope.launch {
+            val go = try { before() } finally { preparing = false }
+            if (go) send()
+        }
+    }
+
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = { if (!unresolved) onClose() },
         sheetState = sheetState,
         containerColor = p.bg,
+        // The sheet's own Back hides it before it asks: the handler below answers Back instead.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
+        BackHandler {
+            if (unresolved) controller.notify("Still saving — keep this sheet open.")
+            else if (mayLeave()) scope.launch { sheetState.hide() }.invokeOnCompletion { onClose() }
+        }
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -167,16 +203,17 @@ internal fun WorkflowActionSheet(
             s.operation?.let { OperationNotice(it, controller) }
             val canConfirm = checked && confirmEnabled && !unresolved && !s.detailStale
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LButton("Close", { if (!unresolved) onClose() }, kind = LButtonKind.Ghost, enabled = !unresolved)
+                LButton("Close", { if (mayLeave()) onClose() }, kind = LButtonKind.Ghost, enabled = !unresolved)
                 LButton(
                     confirmLabel,
                     { if (danger) confirmDanger = true else confirm() },
                     Modifier.weight(1f),
-                    kind = if (danger) LButtonKind.Danger else LButtonKind.Primary,
+                    kind = if (confirmIsRed) LButtonKind.Danger else LButtonKind.Primary,
                     enabled = canConfirm,
                 )
             }
             val hint = when {
+                preparing -> beforeSendHint
                 s.detailStale -> "Refresh the workflow before making changes."
                 !checked && check != null -> "Run the check first."
                 else -> disabledHint.takeIf { !confirmEnabled }
@@ -184,7 +221,18 @@ internal fun WorkflowActionSheet(
             hint?.let { Text(it, style = ltype(LType.Meta), color = p.muted) }
         }
     }
+    if (asksDiscard) {
+        KeepInList()
+        AlertDialog(
+            onDismissRequest = { asksDiscard = false },
+            title = { Text("Discard your changes?") },
+            text = { Text("What you changed here was not saved.") },
+            confirmButton = { TextButton(onClick = { asksDiscard = false; onClose() }) { Text("Discard", color = p.danger) } },
+            dismissButton = { TextButton(onClick = { asksDiscard = false }) { Text("Keep editing") } },
+        )
+    }
     if (confirmDanger) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmDanger = false },
             title = { Text(title) },

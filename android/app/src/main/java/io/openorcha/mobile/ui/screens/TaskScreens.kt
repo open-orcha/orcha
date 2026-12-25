@@ -658,7 +658,7 @@ internal fun LTopBar(
                     color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 subtitle?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = ltype(LType.Micro), color = p.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it, style = ltype(LType.Micro), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, content = actions)

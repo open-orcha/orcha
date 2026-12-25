@@ -162,3 +162,15 @@ object MobileUx {
         }
     }
 }
+
+/** GitHub's well-known avatar address for a login (iPhone MobileUx.githubAvatarURL, web `ghAvatar`). */
+object GitHubAvatarUrl {
+    private val LOGIN = Regex("^[A-Za-z0-9-]+$")
+
+    /** Null for a blank login or one with letters outside GitHub's username alphabet. */
+    fun of(login: String?, sizePx: Int = 96): String? {
+        val l = login?.trim().orEmpty()
+        if (l.isEmpty() || !LOGIN.matches(l)) return null
+        return "https://github.com/$l.png?size=$sizePx"
+    }
+}

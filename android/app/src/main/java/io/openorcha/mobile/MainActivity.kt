@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import io.openorcha.mobile.ui.components.rememberToastHost
 import io.openorcha.mobile.ui.components.LocalPortalLinkHandler
 import io.openorcha.mobile.ui.components.PortalLinkHandler
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,6 +60,15 @@ import io.openorcha.mobile.ui.theme.OrchaTheme
 class MainActivity : ComponentActivity() {
     private val viewModel: OrchaViewModel by viewModels()
 
+    /**
+     * The manifest lists the changes that Compose follows by itself (light or dark, text size, rotation), so the
+     * activity stays, and with it each open sheet and the text typed in it. Only the system bars need a new look.
+     */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppScreen.shown() // before onStart: a tapped alert asks for the project from here
@@ -69,21 +78,17 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             routeQualityLink(intent)
             // Reopened from the recents list, Android sends the first intent again: not a new tap.
-            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) routeAlert(intent)
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                routeAlert(intent)
+                routeWidget(intent)
+            }
         }
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsState()
             OrchaTheme(mode = state.themeMode, skin = state.skinMode) {
                 // Snackbar feedback for every VM toast ("Task verified", "Answer sent", …)
-                val snackbarHost = remember { SnackbarHostState() }
-                LaunchedEffect(state.toast) {
-                    val toast = state.toast
-                    if (toast != null) {
-                        viewModel.clearToast()
-                        snackbarHost.showSnackbar(toast)
-                    }
-                }
+                val snackbarHost = rememberToastHost(state.toast, viewModel::clearToast)
                 // A GitHub Start (hub list, or either detail screen) hands back the
                 // created/already-tracked task; navigate to it once, mirroring iOS's
                 // `navigationDestination(item: $startedTaskId)`.
@@ -99,9 +104,12 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = state.route != AppRoute.Containers) {
                     when (state.route) {
                         AppRoute.TaskThread -> viewModel.backToTaskDetail()
-                        AppRoute.RunDetail, AppRoute.Conversation ->
+                        AppRoute.RunDetail -> if (!viewModel.backFromRun()) {
                             state.selectedAgent?.let { viewModel.openAgent(it.id) } ?: viewModel.showWorkspace()
-                        AppRoute.GitHubIssueDetail, AppRoute.GitHubPullDetail -> viewModel.showGithubHub()
+                        }
+                        AppRoute.Conversation ->
+                            state.selectedAgent?.let { viewModel.openAgent(it.id) } ?: viewModel.showWorkspace()
+                        AppRoute.GitHubIssueDetail, AppRoute.GitHubPullDetail -> viewModel.backFromGithubItem()
                         AppRoute.TaskDetail, AppRoute.RequestDetail -> viewModel.backFromDetail()
                         AppRoute.AgentDetail, AppRoute.CreateTask, AppRoute.GitHubHub -> viewModel.showWorkspace()
                         AppRoute.Quality, AppRoute.QaRun, AppRoute.QaFinding, AppRoute.QaDraft, AppRoute.QaRequest,
@@ -113,6 +121,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val workspaceState = rememberSaveableStateHolder()
+                val workflowsState by viewModel.workflows.state.collectAsState()
+                val workflowTitles = remember(workflowsState.loaded, workflowsState.support) {
+                    if (workflowsState.support == io.openorcha.mobile.ui.WorkflowSupport.Unsupported) null
+                    else workflowsState.loaded.associate { it.id to it.title }
+                }
                 // Portal-link chips anywhere (threads, chat, requests) open in-app screens.
                 val portalLinks = PortalLinkHandler(
                     baseUrl = state.selectedContainer?.baseUrl,
@@ -120,6 +133,10 @@ class MainActivity : ComponentActivity() {
                     onRequest = viewModel::openRequest,
                     onAgent = { ref -> state.snapshot?.agents?.firstOrNull { it.id == ref || it.alias == ref }?.let { viewModel.openAgent(it.id) } },
                     onQuality = { target -> openQualityChip(viewModel, target) },
+                    onGitHubPull = { n -> viewModel.openGithubItemFromLink(n, pull = true) },
+                    onGitHubIssue = { n -> viewModel.openGithubItemFromLink(n, pull = false) },
+                    onWorkflows = { place -> openWorkflowChip(viewModel, place) },
+                    workflows = workflowTitles,
                 )
                 val meByProject by AgentSliceStore.me.collectAsState()
                 val access = Access.of(
@@ -193,7 +210,8 @@ class MainActivity : ComponentActivity() {
                                 base, state.themeMode, state.skinMode, viewModel::setThemeMode, viewModel::setSkinMode,
                             )
                         }
-                        WorkspaceScreen(
+                        // A tapped widget shows Home: a page or sheet that was open over it closes.
+                        androidx.compose.runtime.key(state.homeOpened) { WorkspaceScreen(
                             state = state,
                             onBack = viewModel::showContainers,
                             onRefresh = viewModel::refreshSelected,
@@ -215,7 +233,7 @@ class MainActivity : ComponentActivity() {
                             quality = viewModel.quality,
                             taskPages = viewModel.taskPages,
                             onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
-                        )
+                        ) }
                     }
 
                     AppRoute.Quality, AppRoute.QaRun, AppRoute.QaFinding, AppRoute.QaDraft, AppRoute.QaRequest,
@@ -344,6 +362,7 @@ class MainActivity : ComponentActivity() {
                         onOpenRequest = viewModel::openRequest,
                         onOpenAgent = { ref -> state.snapshot?.agents?.firstOrNull { it.id == ref || it.alias == ref }?.let { viewModel.openAgent(it.id) } },
                         onResolved = viewModel::refreshSelected,
+                        onRefresh = viewModel::loadSelected,
                     )
 
                     AppRoute.AgentDetail -> AgentDetailScreen(
@@ -367,7 +386,9 @@ class MainActivity : ComponentActivity() {
                     AppRoute.RunDetail -> RunDetailScreen(
                         state = state,
                         onBack = {
-                            if (state.selectedAgent != null) viewModel.openAgent(state.selectedAgent!!.id) else viewModel.showWorkspace()
+                            if (!viewModel.backFromRun()) {
+                                if (state.selectedAgent != null) viewModel.openAgent(state.selectedAgent!!.id) else viewModel.showWorkspace()
+                            }
                         },
                         onRefresh = viewModel::refreshRunLog,
                         onStop = viewModel::stopSelectedRun,
@@ -432,7 +453,8 @@ class MainActivity : ComponentActivity() {
 
                     AppRoute.GitHubIssueDetail -> GitHubIssueDetailScreen(
                         state = state,
-                        onBack = viewModel::showGithubHub,
+                        onBack = viewModel::backFromGithubItem,
+                        onOpenTask = viewModel::openTask,
                         onRefresh = viewModel::loadGithubIssueDetail,
                         onStart = { agentId ->
                             val issue = (state.githubIssueDetailPhase as? GitHubIssueDetailPhase.Loaded)?.issue
@@ -448,7 +470,8 @@ class MainActivity : ComponentActivity() {
 
                     AppRoute.GitHubPullDetail -> GitHubPullDetailScreen(
                         state = state,
-                        onBack = viewModel::showGithubHub,
+                        onBack = viewModel::backFromGithubItem,
+                        onOpenTask = viewModel::openTask,
                         onRefresh = viewModel::loadGithubPullDetail,
                         onStart = { agentId ->
                             val pull = (state.githubPullDetailPhase as? GitHubPullDetailPhase.Loaded)?.pull
@@ -506,11 +529,17 @@ class MainActivity : ComponentActivity() {
         routeAuthCallback(intent)
         routeQualityLink(intent)
         routeAlert(intent)
+        routeWidget(intent)
     }
 
     /** A tap on a needs-you alert opens its task or request. */
     private fun routeAlert(intent: Intent?) {
         NeedsYouAlerts.targetOf(intent)?.let(viewModel::openFromAlert)
+    }
+
+    /** A tap on a Home Screen widget (`orcha://needs/<project id>`) opens Home of its project. */
+    private fun routeWidget(intent: Intent?) {
+        io.openorcha.mobile.widget.Widgets.projectOf(intent)?.let(viewModel::openHome)
     }
 
     /**
@@ -640,4 +669,21 @@ private fun openQualityOsLink(viewModel: io.openorcha.mobile.ui.OrchaViewModel, 
     if (entry.switchProject) viewModel.openContainer(entry.containerId)
     viewModel.quality.setFilters(entry.containerId) { io.openorcha.mobile.domain.QaNav.filtersForLink(entry.target, it) }
     viewModel.qaShow(io.openorcha.mobile.domain.QaNav.forLink(entry.target))
+}
+
+/** A workflow link in a message: the Workflows tab, one workflow on its part, or one of its tasks (row 388). */
+private fun openWorkflowChip(viewModel: io.openorcha.mobile.ui.OrchaViewModel, place: io.openorcha.mobile.domain.PortalTarget.Workflows) {
+    val workflows = viewModel.workflows
+    val id = place.id
+    val task = place.task
+    when {
+        id == null -> { workflows.closeWorkflow(); workflows.selectSegment(io.openorcha.mobile.ui.WorkflowsSegment.Workflows) }
+        task != null -> workflows.openTaskControls(id, task)
+        else -> {
+            workflows.selectSegment(io.openorcha.mobile.ui.WorkflowsSegment.Workflows)
+            workflows.openWorkflow(id, io.openorcha.mobile.ui.WorkflowDetailSegment.ofWebTab(place.tab))
+        }
+    }
+    viewModel.showWorkspace()
+    viewModel.selectTab(io.openorcha.mobile.ui.WorkspaceTab.Workflows)
 }

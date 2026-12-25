@@ -6,6 +6,7 @@ package io.openorcha.mobile.ui.screens
    the phone's own notification settings. Every change saves at once; a failed save is
    undone and explained in plain words. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -306,6 +308,7 @@ fun InboxNotificationPrefsScreen(container: StoredContainer, onBack: () -> Unit)
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun PauseSection(
     current: NotifPrefsPayload,
     busy: Boolean,
@@ -315,14 +318,21 @@ private fun PauseSection(
 ) {
     val p = Orcha.palette
     var menu by remember { mutableStateOf(false) }
+    var custom by rememberSaveable { mutableStateOf(false) }
+    if (custom) CustomPause(onPick = { custom = false; onPause(it) }, onDismiss = { custom = false })
     val pausedText = NotifPrefsLogic.pauseText(current.defaults.pause)
     LSection("Pause") {
         LCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
+            // The button goes below the line when both do not fit (large text): the line never breaks inside a word.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(LSpace.s),
+            ) {
                 Text(
                     pausedText ?: "Everything is on.",
                     style = ltype(LType.BodyEmph), color = if (pausedText != null) p.warn else p.text,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.align(Alignment.CenterVertically).padding(end = LSpace.s),
                 )
                 if (pausedText != null) {
                     LButton("Resume notifications", onResume, kind = LButtonKind.Secondary, size = LSize.Small, enabled = !busy)
@@ -336,6 +346,7 @@ private fun PauseSection(
                                     onPause(NotifPrefsLogic.pauseUntil(choice))
                                 })
                             }
+                            DropdownMenuItem(text = { Text("Custom…") }, onClick = { menu = false; custom = true })
                         }
                     }
                 }
@@ -416,37 +427,124 @@ private fun QuietHoursSection(
 ) {
     val p = Orcha.palette
     val quiet = current.defaults.quietHours
-    var start by remember(quiet) { mutableStateOf(quiet?.start ?: "22:00") }
-    var end by remember(quiet) { mutableStateOf(quiet?.end ?: "07:00") }
-    var tz by remember(quiet) { mutableStateOf(quiet?.tz ?: ZoneId.systemDefault().id) }
-    val valid = NotifPrefsLogic.HHMM.matches(start) && NotifPrefsLogic.HHMM.matches(end) && start != end && tz.isNotBlank()
+    val phoneZone = ZoneId.systemDefault().id
+    var on by rememberSaveable(quiet) { mutableStateOf(quiet != null) }
+    var start by rememberSaveable(quiet) { mutableStateOf(quiet?.start ?: "22:00") }
+    var end by rememberSaveable(quiet) { mutableStateOf(quiet?.end ?: "08:00") }
+    var tz by rememberSaveable(quiet) { mutableStateOf(quiet?.tz ?: phoneZone) }
+    val changed = quiet == null || start != quiet.start || end != quiet.end || tz != quiet.tz
     LSection("Quiet hours") {
         LCard {
             SwitchRow(
                 title = "Quiet hours",
-                subtitle = "Hold alerts overnight; they wait in the app.",
-                checked = quiet != null,
+                subtitle = "Desktop, mobile and Slack stay silent (they are not sent later); the in-app bell keeps collecting.",
+                checked = on,
                 enabled = !busy,
-                onChange = { on ->
-                    onSave(if (on) io.openorcha.mobile.data.NotifQuietHours("22:00", "07:00", ZoneId.systemDefault().id) else null)
+                onChange = { next ->
+                    on = next
+                    if (!next && quiet != null) onSave(null)
                 },
             )
-            if (quiet != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LSpace.s), modifier = Modifier.padding(top = LSpace.s)) {
-                    OrchaField(start, { start = it }, label = "Quiet hours start", placeholder = "22:00", modifier = Modifier.weight(1f))
-                    OrchaField(end, { end = it }, label = "Quiet hours end", placeholder = "07:00", modifier = Modifier.weight(1f))
+            if (on) {
+                Column(Modifier.padding(top = LSpace.s)) {
+                    TimeRow("Quiet hours start", start) { start = it }
+                    LDivider()
+                    TimeRow("Quiet hours end", end) { end = it }
+                    LDivider()
+                    RoutineZonePicker(tz, phoneZone) { tz = it }
                 }
-                OrchaField(tz, { tz = it }, label = "Time zone", placeholder = "Europe/London")
-                if (!valid) Text("Use 24-hour times like 22:00, with a different start and end.", style = ltype(LType.Meta), color = p.danger)
-                Spacer(Modifier.size(LSpace.s))
-                LButton(
-                    "Save quiet hours",
-                    { onSave(io.openorcha.mobile.data.NotifQuietHours(start, end, tz.trim())) },
-                    kind = LButtonKind.Secondary, size = LSize.Small,
-                    enabled = !busy && valid && (start != quiet.start || end != quiet.end || tz.trim() != quiet.tz),
-                )
+                if (start == end) Text("Choose a different start and end.", style = ltype(LType.Meta), color = p.danger)
+                if (changed) {
+                    Spacer(Modifier.size(LSpace.s))
+                    LButton(
+                        "Save quiet hours",
+                        { onSave(io.openorcha.mobile.data.NotifQuietHours(start, end, tz)) },
+                        kind = LButtonKind.Primary, size = LSize.Small, enabled = !busy && start != end,
+                    )
+                }
             }
         }
+    }
+}
+
+/** A time as a row; a tap opens the clock. [value] is the "22:00" form of the server. */
+@Composable
+private fun TimeRow(label: String, value: String, onPick: (String) -> Unit) {
+    val p = Orcha.palette
+    val context = LocalContext.current
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    var open by rememberSaveable { mutableStateOf(false) }
+    val hour = value.substringBefore(':').toIntOrNull() ?: 0
+    val minute = value.substringAfter(':').toIntOrNull() ?: 0
+    LRow(
+        title = label,
+        onClick = { open = true },
+        trailing = { Text(NotifPrefsLogic.clock(hour, minute, is24Hour), style = ltype(LType.BodyEmph), color = p.accent) },
+    )
+    if (open) RoutineTimeDialog(
+        hour, minute, is24Hour,
+        onDone = { h, m -> open = false; onPick("%02d:%02d".format(java.util.Locale.US, h, m)) },
+        onDismiss = { open = false },
+    )
+}
+
+/** "Custom…": the day, then the time, when the notifications come back (iPhone `CustomPauseSheet`). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomPause(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+    val p = Orcha.palette
+    val now = remember { java.time.ZonedDateTime.now() }
+    var day by rememberSaveable { mutableStateOf<Long?>(null) }
+    var past by rememberSaveable { mutableStateOf(false) }
+    val picked = day
+    if (picked == null) {
+        // The calendar counts its days in UTC.
+        val today = now.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = today,
+            selectableDates = object : androidx.compose.material3.SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today
+                override fun isSelectableYear(year: Int) = year >= now.year
+            },
+        )
+        val colors = androidx.compose.material3.DatePickerDefaults.colors(
+            containerColor = p.raised, selectedDayContainerColor = p.lPrimaryFill, selectedDayContentColor = p.lPrimaryText,
+            todayDateBorderColor = p.accent, todayContentColor = p.accent,
+        )
+        KeepInList()
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                androidx.compose.material3.TextButton({ day = state.selectedDateMillis }, enabled = state.selectedDateMillis != null) {
+                    Text("Choose time", color = p.accent)
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text("Cancel", color = p.text2) } },
+            colors = colors, tonalElevation = 0.dp,
+        ) {
+            androidx.compose.material3.DatePicker(
+                state, colors = colors,
+                title = { Text("Pause until", style = ltype(LType.Meta), color = p.text2, modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) },
+            )
+        }
+    } else {
+        val next = now.plusHours(1)
+        RoutineTimeDialog(
+            next.hour, 0, android.text.format.DateFormat.is24HourFormat(LocalContext.current),
+            onDone = { h, m ->
+                val date = java.time.Instant.ofEpochMilli(picked).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                val until = NotifPrefsLogic.pauseUntil(date, h, m)
+                if (until == null) past = true else onPick(until)
+            },
+            onDismiss = onDismiss,
+        )
+        if (past) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { past = false },
+            containerColor = p.raised,
+            title = { Text("That time has passed", style = ltype(LType.Headline), color = p.text) },
+            text = { Text("Choose a later time.", style = ltype(LType.Body), color = p.text2) },
+            confirmButton = { androidx.compose.material3.TextButton({ past = false }) { Text("OK", color = p.accent) } },
+        )
     }
 }
 

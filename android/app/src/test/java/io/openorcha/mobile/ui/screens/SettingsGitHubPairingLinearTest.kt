@@ -65,6 +65,28 @@ class SettingsGitHubPairingLinearTest {
     }
 
     @Test
+    fun aRepositoryThatGitHubDoesNotShowIsNamed() {
+        val phase = io.openorcha.mobile.domain.GitHubHubUx.phase(
+            io.openorcha.mobile.data.GitHubPullsResponse(available = false, reason = "repo_not_connected", repo = "acme/shop"),
+        ) as io.openorcha.mobile.domain.GitHubPullsPhase.Unavailable
+        val issues = io.openorcha.mobile.domain.GitHubHubUx.phase(
+            io.openorcha.mobile.data.GitHubIssuesResponse(available = false, reason = "repo_not_connected", repo = "acme/shop"),
+        ) as io.openorcha.mobile.domain.GitHubIssuesPhase.Unavailable
+        assertEquals("acme/shop", issues.repo)
+        assertEquals(
+            "Can't reach acme/shop" to "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. " +
+                "Check the name, then check Settings › GitHub access on the portal.",
+            githubUnavailableCopy(phase.reason, phase.detail, phase.repo),
+        )
+        // No repository: the words stay. Other reasons keep their words, with or without a name.
+        assertEquals(githubUnavailableCopy("repo_not_connected", null), githubUnavailableCopy("repo_not_connected", null, ""))
+        assertEquals("No repository connected", githubUnavailableCopy("repo_not_connected", null, null).first)
+        for (reason in listOf("unreachable", "rate_limited", "no_token")) {
+            assertEquals(githubUnavailableCopy(reason, null), githubUnavailableCopy(reason, null, "acme/shop"))
+        }
+    }
+
+    @Test
     fun pairingStepperHasThreeSteps() {
         assertEquals(listOf("Address", "Sign in", "Connected"), PairingStep.entries.map { it.title })
         assertEquals("Your agents, approvals and reviews — in your pocket.", PAIRING_TAGLINE)

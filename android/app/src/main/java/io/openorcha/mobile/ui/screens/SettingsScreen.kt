@@ -4,6 +4,7 @@ package io.openorcha.mobile.ui.screens
    Execution), ACCESS (Members, Devices and pairing) and PERSONAL (Appearance,
    Notifications, Interface), with a Embodent footer. Linear rows on panel cards. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -150,10 +151,12 @@ internal fun SettingsScreen(
     // Optimistic local copy so the row repaints before the snapshot refresh lands.
     var savedIcon by remember(state.selectedContainer?.id) { mutableStateOf<Pair<Boolean, io.openorcha.mobile.domain.ProjectIconValue?>>(false to null) }
     var subPage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPlanUsage by remember { mutableStateOf(false) }
+    var showPlanUsage by rememberSaveable { mutableStateOf(false) }
+    // Read here, not in the sheet: the row also shows the highest use.
+    val planUsageUrls = state.containers.map { it.baseUrl }
+    val planUsage = rememberPlanUsage(planUsageUrls)
+    val planPercent = planUsage.view?.let { io.openorcha.mobile.domain.PlanUsageUx.overallPct(it) }?.let { Math.round(it) }
     if (showPlanUsage) {
-        val planUsageUrls = state.containers.map { it.baseUrl }
-        val planUsage = rememberPlanUsage(planUsageUrls)
         PlanUsageSheet(planUsage, planUsageUrls, onDismiss = { showPlanUsage = false })
     }
     val snackbar = remember { SnackbarHostState() }
@@ -168,9 +171,15 @@ internal fun SettingsScreen(
         InboxPrefsSync.pull(base, state.themeMode, state.skinMode, onTheme, onSkin)
     }
     var members by remember(selected?.id) { mutableStateOf<InboxMembersResponse?>(null) }
+    var membersError by remember(selected?.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(selected?.id) {
         val sel = selected ?: return@LaunchedEffect
-        members = runCatching { InboxApi.members(sel.baseUrl, sel.id) }.getOrNull()
+        runCatching { InboxApi.members(sel.baseUrl, sel.id) }
+            .onSuccess { members = it }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                membersError = routineErrorText(it).replaceFirstChar { c -> c.uppercase() } + "."
+            }
     }
     // Settings for new tasks: hidden while they load and on a server without them.
     val taskDefaults = rememberTaskDefaults(selected, onTaskDefaultsChanged)
@@ -219,13 +228,7 @@ internal fun SettingsScreen(
                 item {
                     LSection("General") {
                         RowsCard {
-                            val hasPerson = selected.humanAgentId != null
-                            val alias = selected.humanAlias.takeIf { hasPerson } ?: if (hasPerson) "Paired human" else "No person"
-                            LRow(
-                                title = alias,
-                                subtitle = if (hasPerson) "Self-hosted — acting as the paired human" else io.openorcha.mobile.ui.NO_PERSON,
-                                leading = { LAvatar(alias, size = 28.dp) },
-                            )
+                            ActingPersonRow(selected)
                             LDivider()
                             val projectIcon = if (savedIcon.first) savedIcon.second else snapshot?.container?.projectIcon
                             LRow(
@@ -307,11 +310,17 @@ internal fun SettingsScreen(
                 val roster = members
                 if (roster != null) {
                     item { InboxMembersSection(roster, selected.humanAgentId) }
+                } else if (membersError == null) {
+                    item { LSection("Members") { LCard { UsageSkeleton() } } }
                 }
-                val humans = if (roster != null) emptyList() else snapshot?.agents.orEmpty().filter { it.kind == "human" && it.terminatedAt == null }
+                // The roster could not be read: say why, then the people of the project data.
+                membersError?.let { why ->
+                    item { LSection("Members") { LCard { Text(why, style = ltype(LType.Meta), color = p.muted) } } }
+                }
+                val humans = if (membersError == null) emptyList() else snapshot?.agents.orEmpty().filter { it.kind == "human" && it.terminatedAt == null }
                 if (humans.isNotEmpty()) {
                     item {
-                        LSection("Members", count = humans.size) {
+                        LSection("People in this project", count = humans.size) {
                             RowsCard {
                                 humans.forEachIndexed { i, h ->
                                     if (i > 0) LDivider()
@@ -378,7 +387,7 @@ internal fun SettingsScreen(
                             subtitle = "Claude and Codex limits from the Embodent desktop app",
                             onClick = { showPlanUsage = true },
                             leading = { RowIcon(OrchaIcons.Schedule) },
-                            trailing = { TrailingValue("", chevron = true) },
+                            trailing = { TrailingValue(planPercent?.let { "$it%" }.orEmpty(), chevron = true) },
                         )
                     }
                 }
@@ -392,6 +401,12 @@ internal fun SettingsScreen(
                             style = ltype(LType.Meta), color = p.muted,
                             modifier = Modifier.padding(top = LSpace.m),
                         )
+                        if (InboxPrefsSync.activeFor(selected?.baseUrl)) {
+                            Text(
+                                "Appearance follows your GitHub account — changes here sync to the portal and your other devices.",
+                                style = ltype(LType.Micro), color = p.muted, modifier = Modifier.padding(top = LSpace.s),
+                            )
+                        }
                     }
                 }
             }
@@ -448,6 +463,7 @@ internal fun SettingsScreen(
             canAct = selected?.humanAgentId != null && onSetWakes != null,
             busy = state.actionInFlight,
             denial = LocalAccess.current.manageDenialReason(Grant.MANAGE_AUTONOMY, "Changing agent wakes"),
+            error = state.error,
             onDismiss = { showExecution = false },
             onSetWakes = { onSetWakes?.invoke(it) },
         )
@@ -608,6 +624,7 @@ private fun AddRemoteDialog(container: StoredContainer, onDismiss: () -> Unit, o
     val p = Orcha.palette
     var text by remember { mutableStateOf(container.remoteBaseUrl.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
+    KeepInList()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Remote address", style = ltype(LType.Headline), color = p.text) },
@@ -655,6 +672,7 @@ private fun AccessTokenDialog(
 ) {
     val p = Orcha.palette
     var text by remember { mutableStateOf(container.accessToken.orEmpty()) }
+    KeepInList()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Access token", style = ltype(LType.Headline), color = p.text) },
@@ -688,4 +706,48 @@ internal fun projectIconSummary(icon: io.openorcha.mobile.domain.ProjectIconValu
     is io.openorcha.mobile.domain.ProjectIconValue.Glyph ->
         icon.name.replaceFirstChar { it.uppercase() } +
             (icon.color?.let { " · " + io.openorcha.mobile.domain.ProjectIcons.HUE_NAMES.getOrNull(it).orEmpty() } ?: "")
+}
+
+/**
+ * Who the server sees acting from this phone (iPhone `identitySection`): the GitHub login with its role
+ * and permissions, signed in but not a member, or the paired person on a server without sign-in.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun ActingPersonRow(selected: StoredContainer) {
+    val p = Orcha.palette
+    val access = LocalAccess.current
+    val me = access.identity
+    if (me != null && access.trusted) {
+        val name = me.githubLogin ?: me.alias
+        LRow(
+            title = me.githubLogin?.let { "@$it" } ?: me.alias,
+            subtitle = "GitHub identity · verified by the deployment",
+            fullSubtitle = true,
+            leading = { LAvatar(name, size = 28.dp) },
+            trailing = { LTag(memberRoleLabel(me.memberRole), tint = if (access.isOwner) p.violet else null) },
+        )
+        if (!access.isOwner && me.grants.isNotEmpty()) {
+            LDivider()
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(horizontal = LSpace.m, vertical = LSpace.s),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) { me.grants.forEach { LTag(io.openorcha.mobile.domain.Access.label(it)) } }
+        }
+        return
+    }
+    if (access.trusted) {
+        Text(
+            "Signed in via GitHub, but not a member of this project — ask an owner for an invite.",
+            style = ltype(LType.Meta), color = p.muted, modifier = Modifier.padding(LSpace.m),
+        )
+        return
+    }
+    val hasPerson = selected.humanAgentId != null
+    val alias = selected.humanAlias.takeIf { hasPerson } ?: if (hasPerson) "Paired human" else "No person"
+    LRow(
+        title = alias,
+        subtitle = if (hasPerson) "Self-hosted — acting as the paired human" else io.openorcha.mobile.ui.NO_PERSON,
+        leading = { LAvatar(alias, size = 28.dp) },
+    )
 }

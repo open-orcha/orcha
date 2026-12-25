@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns request-detail navigation, action-sheet routing, and owner-close confirmation. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,6 +115,8 @@ fun RequestDetailScreen(
     onOpenRequest: ((String) -> Unit)? = null,
     onOpenAgent: ((String) -> Unit)? = null,
     onResolved: () -> Unit = {},
+    // Pull to refresh (iPhone .refreshable): reloads the workspace data behind the request.
+    onRefresh: () -> kotlinx.coroutines.Job? = { null },
 ) {
     val p = Orcha.palette
     val req = state.selectedRequest
@@ -153,6 +156,19 @@ fun RequestDetailScreen(
     val sheetResult: (String?) -> Unit = { reason -> if (reason == null) closeSheet() else sheetError = reason }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmOwnerClose by remember { mutableStateOf(false) }
+    // Who closed it and why, plus the detail (code-thread link): the project's request list row (iPhone loadExtras).
+    var extras by remember(req?.id) { mutableStateOf<io.openorcha.mobile.data.InboxRequestExtrasDto?>(null) }
+    var pulling by remember { mutableStateOf(false) }
+    var extrasTick by remember { mutableStateOf(0) }
+    val cid = state.selectedContainer?.id
+    LaunchedEffect(req?.id, req?.status, extrasTick) {
+        val r = req ?: return@LaunchedEffect
+        val base = baseUrl ?: return@LaunchedEffect
+        val c = cid ?: return@LaunchedEffect
+        // Extras only enrich the screen; the snapshot row still renders when this fails.
+        runCatching { io.openorcha.mobile.data.InboxApi.requestExtras(base, c, r.status) }
+            .getOrNull()?.requests?.firstOrNull { it.id == r.id }?.let { extras = it }
+    }
 
     CompositionLocalProvider(LocalPortalLinkHandler provides portalHandler) {
     Scaffold(
@@ -194,8 +210,18 @@ fun RequestDetailScreen(
         val isRequester = req.requesterId == humanId
         val isTarget = req.targetId == humanId || req.targetId == null
 
-        LazyColumn(
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = pulling,
+            onRefresh = {
+                pulling = true
+                extrasTick++
+                // The pull ends when the workspace load ends (iPhone awaits model.refresh()).
+                scope.launch { withTimeoutOrNull(15_000) { onRefresh()?.join() }; pulling = false }
+            },
             modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = LSpace.l, vertical = LSpace.l),
             verticalArrangement = Arrangement.spacedBy(LSpace.l),
         ) {
@@ -209,7 +235,9 @@ fun RequestDetailScreen(
                 onResolve = resolve,
                 onUndoResolve = { ResolveUndoStore.undo(req.id); snackbar.currentSnackbarData?.dismiss() },
                 onAcceptTask = onAcceptTask, onOpenTask = onOpenTask,
+                extras = extras,
             )
+        }
         }
 
         when (sheet) {
@@ -252,10 +280,12 @@ fun RequestDetailScreen(
 
         // Owner close (your own request) — a quick confirm, no reason needed (flow 07a §5).
         if (confirmOwnerClose) {
+            KeepInList()
             AlertDialog(
                 onDismissRequest = { confirmOwnerClose = false },
                 title = { Text(if (req.status == "answered") "Resolve this request?" else "Close this request?") },
-                text = { Text("${toAlias ?: "The other party"} sees it closed on the next sync.") },
+                // The server sends the answering side a "closed" notice (request_close_routes.py).
+                text = { Text("${toAlias ?: "The other party"} gets a notice that it was closed.") },
                 confirmButton = {
                     TextButton(onClick = { confirmOwnerClose = false; onClose(null) {} }) {
                         Text(if (req.status == "answered") "Resolve" else "Close", color = p.accent)

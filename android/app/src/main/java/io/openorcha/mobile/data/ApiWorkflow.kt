@@ -23,6 +23,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
+import io.ktor.http.encodeURLQueryComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.SerializationException
@@ -53,7 +54,7 @@ private val errorJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 /** Reads the server's `detail` (string, `{code, message}`, or a validation list) into one message. */
 internal fun workflowErrorFrom(status: Int, body: String, mutation: Boolean): WorkflowApiException {
-    var message = "Orcha could not complete this request."
+    var message = "Embodent could not complete this request."
     var code = ""
     runCatching {
         when (val detail = errorJson.parseToJsonElement(body).jsonObject["detail"]) {
@@ -81,7 +82,7 @@ private suspend inline fun <R> workflowCall(mutation: Boolean, crossinline block
     } catch (e: CancellationException) {
         if (e is kotlinx.coroutines.TimeoutCancellationException) {
             throw WorkflowApiException(
-                "Could not reach Orcha. Check your connection and try again.", 0, "connection", mutation, e,
+                "Could not reach Embodent. Check your connection and try again.", 0, "connection", mutation, e,
             )
         }
         throw e
@@ -95,16 +96,16 @@ private suspend inline fun <R> workflowCall(mutation: Boolean, crossinline block
     } catch (e: io.ktor.serialization.ContentConvertException) {
         // Ktor wraps body decode failures (JsonConvertException); they are not connection errors.
         throw WorkflowApiException(
-            "Orcha returned an unreadable response. Check the saved result before trying again.",
+            "Embodent returned an unreadable response. Check the saved result before trying again.",
             0, "invalid_response", mutation, e,
         )
     } catch (e: SerializationException) {
         throw WorkflowApiException(
-            "Orcha returned an unreadable response. Check the saved result before trying again.",
+            "Embodent returned an unreadable response. Check the saved result before trying again.",
             0, "invalid_response", mutation, e,
         )
     } catch (e: Exception) {
-        throw WorkflowApiException("Could not reach Orcha. Check your connection and try again.", 0, "connection", mutation, e)
+        throw WorkflowApiException("Could not reach Embodent. Check your connection and try again.", 0, "connection", mutation, e)
     }
 
 internal suspend inline fun <reified R> OrchaApiClient.workflowGet(baseUrl: String, path: String, actorId: String?): R =
@@ -150,6 +151,8 @@ object WorkflowPaths {
     fun taskSearch(cid: String) = "/api/containers/${seg(cid)}/workflow-task-search"
     fun detail(wid: String) = "/api/workflows/${seg(wid)}"
     fun action(wid: String, action: String) = "/api/workflows/${seg(wid)}/$action"
+    fun step(wid: String, tid: String, action: String) = "/api/workflows/${seg(wid)}/steps/${seg(tid)}/$action"
+    fun proof(wid: String, gate: String) = "/api/workflows/${seg(wid)}/proof?step=${gate.encodeURLQueryComponent()}"
     fun task(tid: String, action: String) = "/api/tasks/${seg(tid)}/$action"
 }
 
@@ -176,6 +179,10 @@ suspend fun OrchaApiClient.listWorkflows(
 
 suspend fun OrchaApiClient.getWorkflow(baseUrl: String, wid: String, actorId: String?): WorkflowDetailDto =
     workflowGet(baseUrl, WorkflowPaths.detail(wid), actorId)
+
+/** The proof that a gate shows before Go. */
+suspend fun OrchaApiClient.getWorkflowProof(baseUrl: String, wid: String, gate: String, actorId: String?): WorkflowProofDto =
+    workflowGet(baseUrl, WorkflowPaths.proof(wid, gate), actorId)
 
 suspend fun OrchaApiClient.getWorkflowReceipt(
     baseUrl: String,
@@ -298,6 +305,10 @@ suspend fun OrchaApiClient.sendWorkflowWrite(baseUrl: String, actorId: String?, 
         is WorkflowReviewRoundBody -> workflowSend("POST", baseUrl, write.path, actorId, b)
         is WorkflowLoopDecisionBody -> workflowSend("POST", baseUrl, write.path, actorId, b)
         is WorkflowCreateBody -> workflowSend("POST", baseUrl, write.path, actorId, b)
+        is WorkflowDecideStepBody -> workflowSend("POST", baseUrl, write.path, actorId, b)
+        is WorkflowResolveWatchBody -> workflowSend("POST", baseUrl, write.path, actorId, b)
+        is WorkflowCheckNowBody ->
+            workflowSend<WorkflowCheckNowBody, WorkflowCheckNowDto>("POST", baseUrl, write.path, actorId, b).workflow
         else -> throw WorkflowApiException("This change does not match the server's supported fields. Your draft is kept.", 422, "invalid_request")
     }
 

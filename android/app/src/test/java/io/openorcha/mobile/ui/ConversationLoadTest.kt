@@ -105,6 +105,29 @@ class ConversationLoadTest {
         assertEquals("No connection.", vm._uiState.first { it.conversationLoaded }.error)
     }
 
+    @Test fun aLateAnswerWithNoConversationKeepsTheFirstMessage() = onServer(mapOf("/agents/ada/conversation" to """{"conversation":null,"turns":[]}""")) { url ->
+        val vm = ChatActions(this, url)
+        vm.openConversation("ada")
+        assertTrue(adaAsked.await(10, TimeUnit.SECONDS))
+        // The conversation starts while that load is on its way.
+        val first = io.openorcha.mobile.data.TurnDto(id = "t1", seq = 1, role = "human", content = "First")
+        vm._uiState.value = vm._uiState.value.copy(conversation = io.openorcha.mobile.data.ConversationDto(id = "new"), turns = listOf(first))
+        adaAnswers.countDown()
+        allLoadsEnd()
+        assertEquals("new", vm._uiState.value.conversation?.id)
+        assertEquals(listOf("First"), vm._uiState.value.turns.map { it.content })
+        assertTrue(vm._uiState.value.conversationLoaded)
+    }
+
+    @Test fun tryAgainAfterAFailedLoadShowsTheLoadAgain() = onServer(emptyMap()) { url ->
+        val vm = ChatActions(this, url)
+        vm.openConversation("ben")
+        vm._uiState.first { it.conversationLoaded }
+        vm.refreshConversation()
+        vm._uiState.first { !it.conversationLoaded }
+        assertEquals("No connection.", vm._uiState.first { it.conversationLoaded }.error)
+    }
+
     @Test fun aLateAnswerStaysOutOfTheNextChat() = onServer(mapOf(chat("ada", "Hello from Ada"), chat("ben", "Hello from Ben"))) { url ->
         val vm = ChatActions(this, url)
         vm.openConversation("ada")

@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -90,13 +91,12 @@ fun WorkspaceScreen(
     val selected = state.selectedContainer
     val humanId = selected?.humanAgentId
     val needsYou = OrchaSelectors.needsYou(snapshot, humanId)
-    val workflowDecisions = workflows?.state?.collectAsState()?.value?.loaded.orEmpty()
-        // Only the owner decides (design W17), so only the owner's Home lists the decision.
-        .filter { !it.hidden && io.openorcha.mobile.domain.WorkflowLogic.needsDecision(it) && it.ownerHumanId == state.selectedContainer?.humanAgentId }
+    // Home has its own list: a chip of the Workflows tab takes no row away.
+    val workflowDecisions = workflows?.state?.collectAsState()?.value?.forHome.orEmpty()
     // One row list behind the Home tab badge and the Needs you count, so the two always match.
     // QA rows come from the Quality data Home loaded last (kept per project while the app is open).
     val qualityHome = quality?.projects?.collectAsState()?.value?.get(state.selectedContainer?.id)?.home?.value
-    val needsRows = io.openorcha.mobile.domain.NeedsYouRows.build(needsYou, qualityHome, workflowDecisions)
+    val needsRows = io.openorcha.mobile.domain.NeedsYouRows.build(needsYou, qualityHome, workflowDecisions, state.selectedContainer?.humanAgentId)
     val requestGroups = MobileUx.requestGroups(snapshot?.requests.orEmpty(), humanId)
     // GH #148: two orthogonal states. `containerPaused` is the laptop-level lifecycle
     // (/orcha-pause) — a separate, higher tier than the in-container notifier switch.
@@ -216,6 +216,8 @@ fun WorkspaceScreen(
                     if (state.selectedTab == WorkspaceTab.Home && quality != null && qualityCid != null) {
                         refreshScope.launch { quality.loadHome(qualityCid) }
                     }
+                    // Home reads its workflows again too: a loop that stopped, or a decision made on the web.
+                    if (state.selectedTab == WorkspaceTab.Home) workflows?.refreshForHome()
                     // Pull-to-refresh on the Workflows segment resets the list cursor (W01) or re-reads the open detail.
                     if (state.selectedTab == WorkspaceTab.Workflows) workflows?.let { w ->
                         if (w.state.value.openWorkflowId != null) w.refreshDetail() else w.refreshList()
@@ -274,10 +276,14 @@ fun WorkspaceScreen(
     }
 
     selected?.takeIf { metricsOpen }?.let { sel ->
+        KeepInList()
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { metricsOpen = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        ) { ProjectMetricsScreen(sel, onBack = { metricsOpen = false }) }
+        ) {
+            io.openorcha.mobile.ui.components.FullScreenPageBars()
+            ProjectMetricsScreen(sel, onBack = { metricsOpen = false })
+        }
     }
     planSheetTask?.let { task ->
         PlanApprovalSheet(
@@ -330,6 +336,7 @@ fun WorkspaceScreen(
             canAct = humanId != null,
             busy = state.actionInFlight,
             denial = LocalAccess.current.manageDenialReason(Grant.MANAGE_AUTONOMY, "Changing agent wakes"),
+            error = state.error,
             onDismiss = { controlsSheetOpen = false },
             onSetWakes = onSetWakes,
         )

@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns live and completed worker-run detail presentation. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -50,6 +52,7 @@ import kotlinx.coroutines.launch
    Flow 06 — worker run detail: classified feed (no raw JSON), pin-to-bottom, stop-run.
    ============================================================================= */
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RunDetailScreen(
     state: OrchaUiState,
@@ -90,8 +93,14 @@ fun RunDetailScreen(
             }
         },
     ) { padding ->
+        // Row 291 (iPhone .refreshable): pull down on the log to refresh the run.
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = state.loading,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = LSpace.l, vertical = LSpace.m),
+            Modifier.fillMaxSize().padding(horizontal = LSpace.l, vertical = LSpace.m),
             verticalArrangement = Arrangement.spacedBy(LSpace.m),
         ) {
             run?.let {
@@ -122,6 +131,8 @@ fun RunDetailScreen(
             state.runStreamNote?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
             LCard(Modifier.weight(1f)) {
                 if (state.runFeed.isEmpty()) {
+                    // Scrollable so a pull on the empty log still refreshes.
+                    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     Text(
                         when {
                             state.loading -> "Loading stream…"
@@ -131,9 +142,11 @@ fun RunDetailScreen(
                         style = ltype(LType.Meta),
                         color = p.faint,
                     )
+                    }
                 } else {
-                    Box(Modifier.fillMaxWidth()) {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // The list fills the card, so a pull works below a short log too.
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             items(state.runFeed.size) { i ->
                                 val row = state.runFeed[i]
                                 FeedRow(row.type, row.label, row.text, row.detail)
@@ -153,8 +166,10 @@ fun RunDetailScreen(
             }
             state.error?.let { Banner(BannerKind.Danger, it, action = "Retry", onAction = onRefresh) }
         }
+        }
     }
     if (confirmStop) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmStop = false },
             title = { Text("Stop this run?", style = ltype(LType.Headline), color = p.text) },

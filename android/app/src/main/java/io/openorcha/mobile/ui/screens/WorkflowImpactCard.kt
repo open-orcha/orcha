@@ -13,12 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.WorkflowImpactDto
+import io.openorcha.mobile.domain.WorkflowStart
 import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
 
-/** "What this action will do" (W07): one row per task with its resulting status and any refusal or blocker lines. */
+/** "What this action will do" (W07): one row per ticked task with its resulting status and any refusal or blocker lines. */
 @Composable
 internal fun ImpactCard(impact: WorkflowImpactDto) {
     val p = Orcha.palette
@@ -36,13 +37,14 @@ internal fun ImpactCard(impact: WorkflowImpactDto) {
         if (impact.workersToStop.isNotEmpty()) {
             Text("Workers to stop: " + impact.workersToStop.joinToString(", ") { it.name ?: "a worker" }, style = ltype(LType.Meta), color = p.warn)
         }
-        impact.tasks.forEach { t ->
+        impact.tasks.filter { it.selected }.forEach { t ->
+            val status = WorkflowStart.status(t)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(t.title, style = ltype(LType.Body), color = p.text, modifier = Modifier.weight(1f))
                     LTag(
-                        t.resultingStatus.replace('_', ' '),
-                        tint = when (t.resultingStatus) {
+                        status.replace('_', ' '),
+                        tint = when (status) {
                             "refused", "blocked" -> p.danger
                             "ready", "takes_turn_alone" -> p.ok
                             else -> null

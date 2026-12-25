@@ -62,7 +62,7 @@ sealed class GitHubIssuesPhase {
     object Loading : GitHubIssuesPhase()
     /** `available:false` (unbound / rate-limited / GitHub error) OR the endpoint 404'd
      *  on an older server — the friendly "connect a repo" off state. */
-    data class Unavailable(val reason: String?, val detail: String?) : GitHubIssuesPhase()
+    data class Unavailable(val reason: String?, val detail: String?, val repo: String? = null) : GitHubIssuesPhase()
     data class Loaded(val repo: String?, val issues: List<GitHubIssueRow>) : GitHubIssuesPhase()
     /** The request itself failed (network / auth perimeter / non-2xx outside the
      *  hub's own 200-off contract). */
@@ -76,7 +76,7 @@ sealed class GitHubIssuesPhase {
 sealed class GitHubPullsPhase {
     object Idle : GitHubPullsPhase()
     object Loading : GitHubPullsPhase()
-    data class Unavailable(val reason: String?, val detail: String?) : GitHubPullsPhase()
+    data class Unavailable(val reason: String?, val detail: String?, val repo: String? = null) : GitHubPullsPhase()
     data class Loaded(
         val repo: String?,
         val pulls: List<GitHubPullRow>,
@@ -134,7 +134,7 @@ object GitHubHubUx {
         if (response.available) {
             GitHubIssuesPhase.Loaded(response.repo, response.issues)
         } else {
-            GitHubIssuesPhase.Unavailable(response.reason, response.detail)
+            GitHubIssuesPhase.Unavailable(response.reason, response.detail, response.repo)
         }
 
     /** [filter] is the request's own involvement filter — the identity-missing detail
@@ -154,7 +154,7 @@ object GitHubHubUx {
                 identityDetail = identityDetail,
             )
         } else {
-            GitHubPullsPhase.Unavailable(response.reason, response.detail)
+            GitHubPullsPhase.Unavailable(response.reason, response.detail, response.repo)
         }
 
     // ---------- PR list filter/pagination (frozen contract: author, involvement, q, page) ----------
@@ -231,6 +231,16 @@ object GitHubHubUx {
         val normalized = normalizedLogin(login) ?: return issues
         if (filter != GitHubHubFilter.Mine) return issues
         return issues.filter { normalizedLogin(it.assignee) == normalized }
+    }
+
+    /**
+     * The `author` the pulls list asks the server for: "Mine" means pull requests you wrote,
+     * `author=<your login>`, and wins over typed author text (iPhone `pullsQueryParams`).
+     * Without a login "Mine" cannot be asked, so the typed author (or none) is used.
+     */
+    fun pullsAuthor(filter: GitHubHubFilter, typedAuthor: String, login: String?): String? {
+        val mine = if (filter == GitHubHubFilter.Mine) normalizedLogin(login) else null
+        return mine ?: typedAuthor.trim().takeIf { it.isNotEmpty() }
     }
 
     /** PRs whose review is requested from [login]. Same blank-login fallback. A
@@ -311,3 +321,6 @@ object GitHubHubUx {
         else -> detail ?: "The GitHub surface isn't available for this Embodent right now."
     }
 }
+
+/** Snackbar text when starting a task from a GitHub item fails (row 251). */
+fun githubStartFailedText(reason: String): String = "Couldn't start the task — " + reason.trim().trimEnd('.') + "."

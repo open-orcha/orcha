@@ -191,8 +191,8 @@ private fun WorkflowsList(controller: WorkflowsController, agents: List<AgentDto
         }
         WorkflowSupport.Unsupported -> {
             LEmptyState(
-                OrchaIcons.Workflow, "This Orcha runs an older version without workflows",
-                "Update Orcha on the laptop to use workflows here. Your tasks are unchanged.",
+                OrchaIcons.Workflow, "This Embodent runs an older version without workflows",
+                "Update Embodent on the laptop to use workflows here. Your tasks are unchanged.",
                 actionTitle = "Open tasks", onAction = { controller.selectSegment(WorkflowsSegment.Tasks) },
             )
             return

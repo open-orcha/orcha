@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +57,8 @@ import io.openorcha.mobile.domain.ActivityCopy
 import io.openorcha.mobile.domain.CommentExpansion
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.RequestsView
+import io.openorcha.mobile.domain.WorkflowLogic
+import io.openorcha.mobile.ui.LocalAccess
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.WorkspaceTab
 import io.openorcha.mobile.ui.components.Banner
@@ -99,7 +102,7 @@ internal fun HomeTab(
     onOpenGithubHub: () -> Unit = {},
     /** Opens Metrics & usage (the usage card under the header). */
     onOpenMetrics: () -> Unit = {},
-    /** W17: workflows waiting on an owner decision (limit reached, stalled, missing outcome, ask owner). */
+    /** W17: the workflows of the project; the rows are the ones that wait for this person. */
     ownerDecisions: List<io.openorcha.mobile.data.WorkflowDetailDto> = emptyList(),
     onOpenWorkflow: (String) -> Unit = {},
     /** Quality read state: the Home card loads through it while Home is on screen. */
@@ -112,7 +115,7 @@ internal fun HomeTab(
 ) {
     val snapshot = state.snapshot ?: return
     val rows = needsRows ?: io.openorcha.mobile.domain.NeedsYouRows.build(
-        io.openorcha.mobile.domain.NeedsYou(planApprovals, verifications, requestsForMe), null, ownerDecisions,
+        io.openorcha.mobile.domain.NeedsYou(planApprovals, verifications, requestsForMe), null, ownerDecisions, state.selectedContainer?.humanAgentId,
     )
     val needsCount = rows.size
     val active = homeActiveWork(snapshot.tasks)
@@ -173,14 +176,14 @@ internal fun HomeTab(
                                 line = QaRules.draftsRowPlatforms(row.platforms),
                             ) { onOpenQuality(QualityHomeOpen.Quality { it.draftsToReview() }) }
                             is NeedsYouRow.Plan -> NeedsYouTaskRow(row.task, kind = "Plan", tint = Orcha.palette.warn) { onPlanSheet(row.task) }
-                            is NeedsYouRow.Verify -> NeedsYouTaskRow(row.task, kind = "Verify", tint = Orcha.palette.ok) { onVerifySheet(row.task) }
+                            is NeedsYouRow.Verify -> NeedsYouTaskRow(row.task, kind = "Verify", tint = Orcha.palette.ok, reviewTag = reviewTagFor(row.task, state.snapshot?.agents.orEmpty(), LocalAccess.current.identity)) { onVerifySheet(row.task) }
                             is NeedsYouRow.Request -> NeedsYouRequestRow(row.request, snapshot.agents) { onOpenRequest(row.request.id) }
                             is NeedsYouRow.WorkflowDecision -> LRow(
                                 title = row.title,
                                 subtitle = row.workflow.title,
                                 onClick = { onOpenWorkflow(row.workflow.id) },
                                 leading = { LStatusGlyph("blocked") },
-                                trailing = { TrailingMeta("Decide", Orcha.palette.warn, null) },
+                                trailing = { TrailingMeta(if (WorkflowLogic.needsDecision(row.workflow)) "Decide" else "Answer", Orcha.palette.warn, null) },
                             )
                         }
                     }
@@ -360,11 +363,19 @@ private fun TrailingMeta(tag: String, tint: androidx.compose.ui.graphics.Color, 
 }
 
 @Composable
-private fun NeedsYouTaskRow(task: TaskDto, kind: String, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+private fun NeedsYouTaskRow(
+    task: TaskDto,
+    kind: String,
+    tint: androidx.compose.ui.graphics.Color,
+    /** The other person this review belongs to: the row is dimmed and names them (row 90). It still opens. */
+    reviewTag: String? = null,
+    onClick: () -> Unit,
+) {
     LRow(
         title = task.title,
+        modifier = if (reviewTag == null) Modifier else Modifier.alpha(0.65f),
         // Why QA stopped, when it did: the person decides now.
-        subtitle = task.qaStoppedReason,
+        subtitle = listOfNotNull(reviewTag?.let { "Review: $it" }, task.qaStoppedReason).joinToString(" · ").ifEmpty { null },
         onClick = onClick,
         leading = { LStatusGlyph(task.shownStatus) },
         trailing = { TrailingMeta(kind, tint, task.planMessage?.createdAt ?: task.startedAt ?: task.createdAt) },

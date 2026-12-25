@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_radius">16dp</dimen>
+    <string name="widget_needs_name">Needs you</string>
+    <string name="widget_needs_description">How much waits on your decision, at a glance.</string>
+    <string name="widget_glance_name">Workspace glance</string>
+    <string name="widget_glance_description">What waits on you, and your agents.</string>
+    <!-- Text of the widgets. The size comes from WidgetViews: it follows the text size setting up to 1.5 times. -->
+    <style name="WidgetText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textAlignment">viewStart</item>
+        <item name="android:textColor">@color/widget_text3</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="WidgetText.Medium">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="WidgetRule">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:src">@color/widget_border</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <!-- The size grows with the text: WidgetViews sets the largest width and height. -->
+    <style name="WidgetGlyph">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:adjustViewBounds">true</item>
+        <item name="android:maxWidth">13dp</item>
+        <item name="android:maxHeight">13dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+</resources>

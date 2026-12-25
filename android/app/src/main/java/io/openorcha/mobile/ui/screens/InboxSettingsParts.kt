@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.InboxApi
@@ -82,8 +84,11 @@ object InboxPrefsSync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var syncedBase: String? = null
     private var serverBag: JsonObject? = null
-    private var active = false
+    private var active by androidx.compose.runtime.mutableStateOf(false)
     private var pushJob: Job? = null
+
+    /** The server keeps this person's theme and design, so a change also shows in the portal and on their other devices. */
+    fun activeFor(baseUrl: String?): Boolean = active && baseUrl != null && baseUrl == syncedBase
 
     suspend fun pull(
         baseUrl: String,

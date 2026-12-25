@@ -16,6 +16,7 @@ import io.openorcha.mobile.data.ContainerStore
 import io.openorcha.mobile.data.PersonSource
 import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.StoredContainer
+import io.openorcha.mobile.widget.WidgetStore
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -169,14 +170,19 @@ class NeedsYouAlertsTest {
         assertEquals(2, shown().size)
     }
 
-    @Test fun offOrBlockedChecksNothing() {
+    /** Blocked: no alert and nothing counts as seen, but the Home Screen widgets still get the numbers. */
+    @Test fun blockedReadsForTheWidgetsAndOffReadsNothing() {
         shadowOf(manager).setNotificationsEnabled(false)
         check()
+        assertEquals(listOf("http://a", "http://b"), asked)
+        assertEquals(emptySet(), shown())
+        assertEquals(mapOf("a" to 1, "b" to 1), WidgetStore(app).load().mapValues { it.value.requests })
+        assertEquals(emptySet(), store.loadSeenAlerts())
         shadowOf(manager).setNotificationsEnabled(true)
+        asked.clear()
         store.saveAlertsEnabled(false)
         check()
         assertEquals(emptyList(), asked)
-        assertEquals(emptySet(), store.loadSeenAlerts())
     }
 
     @Test fun whatTheOpenAppShowsIsClearedAndDoesNotAlert() {

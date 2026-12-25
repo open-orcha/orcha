@@ -8,6 +8,7 @@ package io.openorcha.mobile.ui.screens
  * detail, so no extra route is needed.
  */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -118,7 +119,9 @@ internal fun AgentConfigHistorySheet(
 
     LaunchedEffect(baseUrl, agentId, reloadKey) { loadPage(null) }
 
+    KeepInList()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        io.openorcha.mobile.ui.components.FullScreenPageBars()
         Scaffold(
             containerColor = p.bg,
             topBar = {
@@ -289,6 +292,7 @@ private fun ConfigRevisionCard(
 
     val d = detail
     if (confirming && d != null && actorId != null) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { if (!restoring) confirming = false },
             title = { Text("Restore revision #${revision.revisionNo}?", style = ltype(LType.Headline), color = p.text) },

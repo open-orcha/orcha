@@ -49,7 +49,7 @@ object NeedsYouRows {
      * server gives one needs-you list (gap G1), QA adds its rows from the last Home load;
      * with no Quality data, or Quality not set up, it adds none.
      */
-    fun build(needs: NeedsYou, qa: QaHomeData?, workflows: List<WorkflowDetailDto> = emptyList()): List<NeedsYouRow> = buildList {
+    fun build(needs: NeedsYou, qa: QaHomeData?, workflows: List<WorkflowDetailDto> = emptyList(), person: String? = null): List<NeedsYouRow> = buildList {
         if (qa != null && qa.available) {
             qa.waitingRequests.forEach { add(NeedsYouRow.QaTimeLimit(it)) }
             if (qa.draftCount > 0) add(NeedsYouRow.QaDrafts(qa.draftCount, qa.draftPlatforms))
@@ -57,6 +57,13 @@ object NeedsYouRows {
         needs.planApprovals.forEach { add(NeedsYouRow.Plan(it)) }
         needs.verifications.forEach { add(NeedsYouRow.Verify(it)) }
         needs.requests.forEach { add(NeedsYouRow.Request(it)) }
-        workflows.forEach { w -> WorkflowLogic.ownerBar(w)?.let { add(NeedsYouRow.WorkflowDecision(w, it.second)) } }
+        workflows.forEach { w -> workflowLine(w, person)?.let { add(NeedsYouRow.WorkflowDecision(w, it)) } }
+    }
+
+    /** What waits for this person: an owner decision, or a person step, a gate or a watch that asks them. */
+    fun workflowLine(w: WorkflowDetailDto, person: String?): String? = when {
+        w.hidden || person == null -> null
+        else -> WorkflowLogic.ownerBar(w)?.second?.takeIf { w.ownerHumanId == person }
+            ?: w.tasks.firstOrNull { WorkflowStepUx.asks(it) && WorkflowStepUx.mayAnswer(it, w, person) }?.let(WorkflowStepUx::askLine)
     }
 }

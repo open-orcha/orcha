@@ -225,6 +225,17 @@ object PlanUsageUx {
         return "Updated ${ago(at, now)}$from"
     }
 
+    /** Row 131 (iPhone `sources`): one line per computer that reports usage, newest first. */
+    fun sourceLines(view: PlanUsageView, now: Instant): List<Pair<String, Boolean>> =
+        view.entries.sortedByDescending { it.capturedAt ?: Instant.MIN }
+            .distinctBy { it.host }
+            .map { e ->
+                val from = "from ${hostName(e.host) ?: e.host}"
+                val stale = e.capturedAt?.let { Duration.between(it, now) > STALE_AFTER } ?: true
+                val line = e.capturedAt?.let { "Updated ${ago(it, now)} $from" } ?: "Updated $from"
+                (if (stale) "$line · $STALE_NOTE" else line) to stale
+            }
+
     fun isStale(view: PlanUsageView, now: Instant): Boolean =
         view.newestAt?.let { Duration.between(it, now) > STALE_AFTER } ?: false
 

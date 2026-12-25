@@ -63,6 +63,15 @@ object InboxApi {
             }.body()
         }
 
+    // ── request extras ──
+
+    /** One page of the project's requests with closed-by, close reason and detail (iPhone inboxRequestExtras). */
+    suspend fun requestExtras(baseUrl: String, cid: String, status: String?, limit: Int = 100): InboxRequestListResponse =
+        withTimeout(8_000) {
+            val q = listOfNotNull(status?.let { "status=${it.encodeURLParameter()}" }, "limit=$limit").joinToString("&")
+            client.get("${baseUrl.endpoint()}/api/containers/$cid/requests?$q").body()
+        }
+
     // ── routines ──
 
     suspend fun routines(baseUrl: String, cid: String): InboxRoutinesResponse = withTimeout(8_000) {

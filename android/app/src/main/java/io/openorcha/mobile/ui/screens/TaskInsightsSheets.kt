@@ -5,6 +5,7 @@ package io.openorcha.mobile.ui.screens
  * (iOS `ReviewerPickerSheet` parity) and "Make recurring…" (web `MakeRecurringDialog`).
  */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +87,7 @@ import java.util.TimeZone
 @Composable
 internal fun InsightSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = Orcha.palette
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -398,6 +400,7 @@ internal fun RoutineTimeDialog(
     onDone: (hour: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    KeepInList()
     BasicAlertDialog(onDismissRequest = onDismiss) {
         RoutineTimePanel(hour, minute, is24Hour, onDone, onDismiss)
     }

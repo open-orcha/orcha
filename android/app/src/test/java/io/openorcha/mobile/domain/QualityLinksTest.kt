@@ -63,7 +63,7 @@ class QualityLinksTest {
         assertEquals(QaLinkTarget.Section(QaSection.Runs), QaLinks.parse("/qa?view=triage"))
         assertEquals(QaLinkTarget.Run(sid), QaLinks.parse("/qa?view=triage&session=$sid"))
         assertEquals(QaLinkTarget.Section(QaSection.Runs), QaLinks.parse("/qa?view=map"))
-        assertEquals(QaLinkTarget.Section(QaSection.Runs), QaLinks.parse("/qa?session=$sid"))
+        assertEquals(QaLinkTarget.Run(sid), QaLinks.parse("/qa?session=$sid")) // no view = the web's default, Runs (row 409)
     }
 
     @Test

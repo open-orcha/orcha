@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.components
 
 /** Provides shared identity, summary, banner, and connectivity presentation components. */
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,36 +130,39 @@ fun Banner(kind: BannerKind, text: String, modifier: Modifier = Modifier, action
         BannerKind.Info -> p.tint("info")
     }
     val shape = RoundedCornerShape(p.radiusCard.dp)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(p.surface, shape)
-            .border(BorderStroke(1.dp, p.border), shape)
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-            .heightIn(min = 40.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(Modifier.size(8.dp).background(tint.color, CircleShape))
-        Text(
-            text,
-            style = ltype(LType.Meta).copy(fontWeight = FontWeight.Medium),
-            color = p.text,
-            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
-        )
-        if (action != null && onAction != null) {
-            Box(
-                Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable(role = Role.Button, onClick = onAction)
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(action, style = ltype(LType.Meta).copy(fontWeight = FontWeight.SemiBold), color = p.accent)
-            }
-        } else {
-            Spacer(Modifier.width(8.dp))
+    // At a large text size the action goes under the text: beside it the text is one word wide.
+    val under = action != null && onAction != null && LocalDensity.current.fontScale >= LARGE_TEXT
+    val frame = modifier
+        .fillMaxWidth()
+        .background(p.surface, shape)
+        .border(BorderStroke(1.dp, p.border), shape)
+        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+        .heightIn(min = 40.dp)
+    Column(frame, verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(8.dp).background(tint.color, CircleShape))
+            Text(
+                text,
+                style = ltype(LType.Meta).copy(fontWeight = FontWeight.Medium),
+                color = p.text,
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+            )
+            if (action != null && onAction != null && !under) BannerAction(action, onAction) else Spacer(Modifier.width(8.dp))
         }
+        if (action != null && onAction != null && under) BannerAction(action, onAction, Modifier.align(Alignment.End))
+    }
+}
+
+@Composable
+private fun BannerAction(action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onAction)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(action, style = ltype(LType.Meta).copy(fontWeight = FontWeight.SemiBold), color = Orcha.palette.accent)
     }
 }
 

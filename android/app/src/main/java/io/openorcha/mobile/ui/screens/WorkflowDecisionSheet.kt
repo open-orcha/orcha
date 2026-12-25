@@ -27,6 +27,7 @@ import io.openorcha.mobile.data.RoundContextDto
 import io.openorcha.mobile.data.WorkflowDetailDto
 import io.openorcha.mobile.data.WorkflowWrites
 import io.openorcha.mobile.domain.WorkflowLogic
+import io.openorcha.mobile.domain.WorkflowStepUx
 import io.openorcha.mobile.domain.WorkflowLogic.plural
 import io.openorcha.mobile.ui.WorkflowsController
 import io.openorcha.mobile.ui.components.LButton
@@ -34,6 +35,7 @@ import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
+import io.openorcha.mobile.domain.cutTo
 
 /* W20 owner decision (#368; web WorkflowLoopDecision.tsx): a loop at its limit, a stalled
    loop, a step accepted without an outcome, or a rule that asks the owner. Options come from
@@ -52,7 +54,7 @@ internal fun WorkflowDecisionSheet(
     val s by controller.state.collectAsState()
     val d = s.detail ?: detail
     val task = d.tasks.firstOrNull { it.id == taskId }
-    val wait = task?.awaitingLoopDecision
+    val wait = task?.let { WorkflowLogic.decisionWait(d, it) }
     // Closing is a side effect: never call it during composition.
     if (task == null || wait == null) {
         LaunchedEffect(Unit) { onClose() }
@@ -61,8 +63,10 @@ internal fun WorkflowDecisionSheet(
     val options = WorkflowLogic.DECISION_OPTIONS[wait].orEmpty()
     val group = d.repeatGroups.firstOrNull { it.reviewTask == task.id } ?: d.repeatGroups.firstOrNull { it.id == task.repeatGroupId }
     val used = group?.currentRound ?: 0
-    var kind by remember { mutableStateOf(options.firstOrNull()) }
-    var extra by remember { mutableIntStateOf(2) }
+    val firstKind = remember { options.firstOrNull().takeIf { used < WorkflowLogic.MOST_ROUNDS } }
+    var kind by remember { mutableStateOf(firstKind) }
+    val firstExtra = remember { if (used == WorkflowLogic.MOST_ROUNDS - 1) 1 else 2 }
+    var extra by remember { mutableIntStateOf(firstExtra) }
     var assignee by remember { mutableStateOf<String?>(null) }
     var outcome by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
@@ -78,7 +82,7 @@ internal fun WorkflowDecisionSheet(
     val next = used + 1
     val rounds = used + extra
     val labels = mapOf(
-        "raise_limit" to "Allow ${plural(extra, "more round")} (new maximum $rounds, $used used)",
+        "raise_limit" to if (used >= WorkflowLogic.MOST_ROUNDS) "Allow more rounds" else "Allow ${plural(extra, "more round")} (new maximum $rounds, $used used)",
         "reassign_continue" to if (wait == "stalled") "Reassign $worker and resume" else "Reassign $worker, then allow 1 more round",
         "accept_override" to "Accept the work as it is and move on",
         "resume_stalled" to "Resume with guidance for the worker",
@@ -116,6 +120,7 @@ internal fun WorkflowDecisionSheet(
         confirmEnabled = invalid == null && isOwner,
         disabledHint = if (!isOwner) "The workflow owner decides what happens next." else invalid,
         successNotice = "Decision recorded",
+        dirty = note.isNotBlank() || assignee != null || outcome != null || kind != firstKind || extra != firstExtra,
         write = { key ->
             val k = kind ?: return@WorkflowActionSheet null
             WorkflowWrites.loopDecision(
@@ -129,9 +134,9 @@ internal fun WorkflowDecisionSheet(
     ) {
         if (wait == "stalled" && group != null) {
             val previous = context?.group?.thisRound
-            Text("Why Orcha paused: rounds ${used - 1} and $used side by side", style = ltype(LType.BodyEmph), color = p.text)
-            RoundCompare("Round ${used - 1}" + (previous?.outcome?.let { " · $it" } ?: ""), previous?.findings?.map { it.text } ?: listOf("Reading the round…"))
-            RoundCompare("Round $used" + (reported?.let { " · $it" } ?: ""), listOf("The work it reviewed did not change since round ${used - 1}.") + open.map { it.text })
+            Text("Why Embodent paused: rounds ${used - 1} and $used side by side", style = ltype(LType.BodyEmph), color = p.text)
+            RoundCompare("Round ${used - 1}" + (previous?.outcome?.let { " · " + WorkflowStepUx.sentence(it) } ?: ""), previous?.findings?.map { it.text } ?: listOf("Reading the round…"))
+            RoundCompare("Round $used" + (reported?.let { " · " + WorkflowStepUx.sentence(it) } ?: ""), listOf("The work it reviewed did not change since round ${used - 1}.") + open.map { it.text })
         }
         if (wait == "limit_reached" && open.isNotEmpty()) {
             RoundCompare("Still open after round $used", open.mapIndexed { i, f -> "${f.id ?: "F${i + 1}"}  ${f.text}" })
@@ -141,14 +146,15 @@ internal fun WorkflowDecisionSheet(
                 style = ltype(LType.Body), color = p.text2)
         }
         options.forEach { k ->
+            val off = WorkflowLogic.decisionOff(k, group)
             Row(
-                Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(p.radiusCard.dp)).clickable { kind = k }.padding(8.dp),
+                Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(p.radiusCard.dp)).clickable(enabled = off == null) { kind = k }.padding(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                RadioButton(kind == k, { kind = k })
+                RadioButton(kind == k, { kind = k }, enabled = off == null)
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(labels[k].orEmpty(), style = ltype(LType.Body), color = if (k == "stop") p.danger else p.text)
-                    Text(consequences[k].orEmpty(), style = ltype(LType.Meta), color = p.text2)
+                    Text(labels[k].orEmpty(), style = ltype(LType.Body), color = if (off != null) p.muted else if (k == "stop") p.danger else p.text)
+                    Text(off ?: consequences[k].orEmpty(), style = ltype(LType.Meta), color = p.text2)
                 }
             }
         }
@@ -157,7 +163,7 @@ internal fun WorkflowDecisionSheet(
                 Text("More rounds", color = p.text)
                 LButton("−", { if (extra > 1) extra-- }, kind = LButtonKind.Secondary, enabled = extra > 1)
                 Text("$extra", style = ltype(LType.BodyEmph), color = p.text)
-                LButton("+", { if (used + extra < 20) extra++ }, kind = LButtonKind.Secondary, enabled = used + extra < 20)
+                LButton("+", { if (used + extra < WorkflowLogic.MOST_ROUNDS) extra++ }, kind = LButtonKind.Secondary, enabled = used + extra < WorkflowLogic.MOST_ROUNDS)
             }
             "reassign_continue" -> AgentPicker("Assign $worker to", snapshot.agents, assignee) { assignee = it }
             "pick_outcome" -> Column {
@@ -166,13 +172,13 @@ internal fun WorkflowDecisionSheet(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { outcome = o }) {
                         RadioButton(outcome == o, { outcome = o })
                         val route = task.routes.firstOrNull { it.outcome.equals(o, ignoreCase = true) }
-                        Text(route?.let { WorkflowLogic.routeSentence(it, title) } ?: o, color = p.text)
+                        Text(route?.let { WorkflowLogic.routeSentence(it, title) } ?: WorkflowStepUx.sentence(o), color = p.text)
                     }
                 }
             }
         }
         OutlinedTextField(
-            note, { note = it.take(4000) }, Modifier.fillMaxWidth(),
+            note, { note = it.cutTo(4000) }, Modifier.fillMaxWidth(),
             label = { Text(if (kind == "resume_stalled") "Note to the worker" else "Reason (shown in Activity)") }, minLines = 2,
         )
     }

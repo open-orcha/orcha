@@ -12,6 +12,12 @@ class PreviewTextTest {
     }
 
     @Test
+    fun onlyAHeadingMarkIsDropped() {
+        assertEquals("#42 is fixed\n#tag\n####### seven", PreviewText.clean("#42 is fixed\n#tag\n####### seven"))
+        assertEquals("Six", PreviewText.clean("###### Six"))
+    }
+
+    @Test
     fun tableLinesShowCellTextWithoutPipes() {
         val body = "| Plant | Price | Stock |\n|---|:---:|---:|\n| Fern | 4 | 12 |\nDone."
         assertEquals("Plant · Price · Stock\nFern · 4 · 12\nDone.", PreviewText.clean(body))

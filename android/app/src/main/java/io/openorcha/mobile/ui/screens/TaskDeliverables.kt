@@ -9,6 +9,7 @@ package io.openorcha.mobile.ui.screens
  * pickers (a write the server re-checks; closed tasks are frozen).
  */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -354,6 +355,7 @@ internal fun DeliverableSheet(
     val current = versions.firstOrNull { it.version == selected } ?: full.latest
     val older = DeliverablesUx.compareCandidates(versions, selected)
 
+    KeepInList()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

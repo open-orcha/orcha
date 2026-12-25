@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns agent detail navigation, menus, dialogs, and sheet coordination. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -162,8 +163,14 @@ fun AgentDetailScreen(
             )
             return@Scaffold
         }
-        LazyColumn(
+        // Row 291 (iPhone .refreshable): pull down to refresh the agent page.
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = state.loading,
+            onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = LSpace.l, vertical = LSpace.l),
             verticalArrangement = Arrangement.spacedBy(LSpace.l),
         ) {
@@ -187,6 +194,7 @@ fun AgentDetailScreen(
                 canManageBudget = canManageAutonomy && !access.readsOnly,
             )
         }
+        }
     }
 
     if (historyOpen && agent != null && baseUrl != null) {
@@ -202,6 +210,7 @@ fun AgentDetailScreen(
     }
 
     if (renaming && agent != null) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rename ${agent.alias}") },
@@ -224,6 +233,7 @@ fun AgentDetailScreen(
         )
     }
     if (confirmRetire && agent != null) {
+        KeepInList()
         AlertDialog(
             onDismissRequest = { confirmRetire = false },
             title = { Text("Retire ${agent.alias} — they stop waking.") },

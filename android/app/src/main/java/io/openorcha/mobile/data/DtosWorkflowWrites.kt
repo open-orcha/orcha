@@ -8,6 +8,8 @@ package io.openorcha.mobile.data
  * to null (omitted, `explicitNulls = false`) and the server applies its own default.
  */
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -166,7 +168,56 @@ data class WorkflowNewTaskBody(
     @SerialName("depends_on") val dependsOn: List<String>? = null,
     val outcomes: List<StepOutcomeBody>? = null,
     val routes: List<StepRouteBody>? = null,
+    /** Null for a step of an agent. */
+    val step: WorkflowNewStepBody? = null,
+    val qa: WorkflowNewQaBody? = null,
 )
+
+/** `StepSpec` as written: the kind, and what a watch or a gate needs. */
+@Serializable
+data class WorkflowNewStepBody(val kind: String, val watch: Watch? = null, val gate: Gate? = null) {
+    /** `WatchAdapter`: one of the two. */
+    @Serializable
+    data class Adapter(val command: String? = null, val http: String? = null)
+
+    /** `WatchSpec`: each state that ends the step, and the outcome it leads to. */
+    @Serializable
+    data class Watch(val adapter: Adapter, @SerialName("state_map") val stateMap: Map<String, String>)
+
+    /** `GateSpec`. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @Serializable
+    data class Gate(
+        @EncodeDefault val choices: List<String> = listOf("go", "no_go"),
+        @EncodeDefault @SerialName("require_reason") val requireReason: List<String> = listOf("no_go"),
+    )
+}
+
+/** `QaStepSpec` as written. */
+@Serializable
+data class WorkflowNewQaBody(val kind: String, val platform: String? = null, val focus: String? = null)
+
+/** `DecideBody`: a gate sends [choice]; a person step sends [outcome], or nothing when it has none. */
+@Serializable
+data class WorkflowDecideStepBody(
+    val choice: String? = null,
+    val outcome: String? = null,
+    val reason: String? = null,
+    @SerialName("send_back_to") val sendBackTo: String? = null,
+    @SerialName("proof_digest") val proofDigest: String? = null,
+)
+
+/** `ResolveBody`: a person says what a watch step waits for. */
+@Serializable
+data class WorkflowResolveWatchBody(val state: String)
+
+/** `check-now` takes no fields. */
+@Serializable
+class WorkflowCheckNowBody
+
+/** The answer of `check-now`: the reading, and the workflow after it. */
+@Serializable
+data class WorkflowCheckNowDto(val workflow: WorkflowDetailDto)
 
 /** `RepeatGroup` as written (create only on the phone, design §1 principle 5). */
 @Serializable

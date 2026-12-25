@@ -59,6 +59,29 @@ object RequestHumanText {
         return HumanRequestText(stored, question)
     }
 
+    /** "Atlas closed it — reason" / "Closed — no further action" (web timeline; iPhone InboxRequestText.closedCopy). */
+    fun closedText(closedBy: String?, reason: String?): String {
+        val r = reason?.trim()?.takeIf { it.isNotEmpty() }
+        val by = closedBy?.trim()?.takeIf { it.isNotEmpty() }
+        if (by != null) return "$by closed it" + (r?.let { " — $it" } ?: "")
+        return "Closed" + (r?.let { " — $it" } ?: " — no further action")
+    }
+
+    /**
+     * Portal link to the code thread a request came from: `detail.code_thread.link`, else the
+     * "view/reply in the portal: <link>" line of a legacy combined payload (iPhone InboxRequestText.humanize).
+     */
+    fun threadLink(payload: String, detail: JsonElement?): String? {
+        val ct = (detail as? JsonObject)?.get("code_thread") as? JsonObject
+        val stored = (ct?.get("link") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        if (stored != null) return stored
+        if (LEGACY_HEAD.find(payload)?.range?.first != 0) return null
+        val i = payload.indexOf(PORTAL_LINE)
+        if (i < 0) return null
+        return payload.substring(i + PORTAL_LINE.length).takeWhile { !it.isWhitespace() }.ifEmpty { null }
+    }
+    private const val PORTAL_LINE = "view/reply in the portal: "
+
     /** The web's auto-resolve line for a request the backend closed, or null. */
     fun autoResolvedText(detail: JsonElement?): String? {
         val v = ((detail as? JsonObject)?.get("auto_resolved") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return null
@@ -75,6 +98,12 @@ sealed class PortalTarget {
     data class Agent(val alias: String) : PortalTarget()
     /** A Quality address (`/qa`, `/qa?view=…`): the Quality screen or one of its items. */
     data class Quality(val target: QaLinkTarget) : PortalTarget()
+    /** `/github?pr=N`: the pull request screen (iPhone PortalLinks .githubPull). */
+    data class GitHubPull(val number: Int) : PortalTarget()
+    /** `/github?issue=N`: the issue screen (iPhone PortalLinks .githubIssue). */
+    data class GitHubIssue(val number: Int) : PortalTarget()
+    /** `/workflows` or `/workflows/<id>?tab=review#workflow-task-<id>`: the tab, one workflow, its part and one task (row 388). */
+    data class Workflows(val id: String? = null, val tab: String? = null, val task: String? = null) : PortalTarget()
     /** A portal page the app has no native screen for — opened in the browser. */
     data class Page(val path: String) : PortalTarget()
 }
@@ -85,10 +114,12 @@ object PortalLinks {
     private val SECTIONS = mapOf(
         "code" to "Code", "tasks" to "Tasks", "requests" to "Requests", "agents" to "Agents", "needs" to "Needs you",
         "activity" to "Activity", "routines" to "Routines", "github" to "GitHub", "metrics" to "Metrics",
-        "members" to "Members", "settings" to "Settings", "qa" to "Quality",
+        "members" to "Members", "settings" to "Settings", "qa" to "Quality", WORKFLOWS to "Workflows",
     )
+    private const val WORKFLOWS = "workflows"
+    private const val WORKFLOW_TASK = "#workflow-task-"
     private const val SECTION_ALT = "code|tasks|requests|agents|needs|activity|routines|github|metrics|members|settings|qa"
-    private val BARE = Regex("(^|[\\s(])(/(?:$SECTION_ALT)(?:\\?[^\\s<]*)?)(?=[\\s<).,;:!?]|$)", RegexOption.MULTILINE)
+    private val BARE = Regex("(^|[\\s(])(/(?:(?:$SECTION_ALT)(?:\\?[^\\s<]*)?|workflows(?:/[\\w-]+)?(?:[?#][^\\s<]*)?))(?=[\\s<).,;:!?]|$)", RegexOption.MULTILINE)
     private val URL = Regex("https?://[^\\s<]+")
     private val TRAILING_PUNCT = Regex("[)\\].,;:!?]+$")
 
@@ -103,12 +134,23 @@ object PortalLinks {
         }.toMap()
     }
 
-    private fun section(path: String): String = path.substringBefore('?').trimStart('/')
+    private fun section(path: String): String = path.substringBefore('?').substringBefore('#').trimStart('/').let {
+        if (it.startsWith("$WORKFLOWS/")) WORKFLOWS else it
+    }
+
+    /** Null for a path that is no workflow page of the app (`/workflows/new` is only on the laptop). */
+    private fun workflowsTarget(path: String): PortalTarget.Workflows? {
+        val names = path.substringBefore('?').substringBefore('#').split('/').filter { it.isNotEmpty() }
+        if (names.firstOrNull() != WORKFLOWS || names.size > 2 || names.last() == "new") return null
+        if (names.size == 1) return PortalTarget.Workflows()
+        val task = path.substringAfter(WORKFLOW_TASK, "").takeIf { it.isNotEmpty() }
+        return PortalTarget.Workflows(names[1], query(path.substringBefore('#'))["tab"], task)
+    }
 
     private fun shortId(id: String): String = id.take(8)
 
     /** Web `portalLinkLabel`: what a portal path opens, in words. */
-    fun label(path: String, tasks: List<TaskDto> = emptyList()): String {
+    fun label(path: String, tasks: List<TaskDto> = emptyList(), workflows: Map<String, String>? = null): String {
         val s = section(path)
         val q = query(path)
         val name = SECTIONS[s] ?: s
@@ -126,6 +168,10 @@ object PortalLinks {
             s == "agents" && q["agent"] != null -> "Open agent " + q.getValue("agent")
             s == "github" && q["pr"] != null -> "Open PR #" + q.getValue("pr")
             s == "github" && q["issue"] != null -> "Open issue #" + q.getValue("issue")
+            s == WORKFLOWS -> workflowsTarget(path)?.id?.let { id ->
+                val title = workflows?.get(id)?.takeIf { it.isNotBlank() } ?: return@let "Open workflow " + shortId(id)
+                "Open workflow · " + if (title.length > 48) title.take(47) + "…" else title
+            } ?: "Open $name"
             s == "qa" -> QaLinks.label(QaLinks.parse(path))
             else -> "Open $name"
         }
@@ -141,7 +187,10 @@ object PortalLinks {
             }
             s == "requests" && q["req"] != null -> PortalTarget.Request(q.getValue("req"))
             s == "agents" && q["agent"] != null -> PortalTarget.Agent(q.getValue("agent"))
+            s == WORKFLOWS -> workflowsTarget(path) ?: PortalTarget.Page(path)
             s == "qa" -> QaLinks.parse(path)?.let { PortalTarget.Quality(it) } ?: PortalTarget.Page(path)
+            s == "github" && q["pr"]?.toIntOrNull() != null -> PortalTarget.GitHubPull(q.getValue("pr").toInt())
+            s == "github" && q["issue"]?.toIntOrNull() != null -> PortalTarget.GitHubIssue(q.getValue("issue").toInt())
             else -> PortalTarget.Page(path)
         }
     }
@@ -157,18 +206,21 @@ object PortalLinks {
     /**
      * Every portal link in [text]: bare portal paths (`/tasks?task=…`) and full URLs on the
      * paired [baseUrl]'s origin. Trailing punctuation stays outside the chip.
+     * [workflows] = the titles of the loaded workflows by id. Null = a server without workflows:
+     * a link to one is not a portal link there.
      */
-    fun find(text: String, baseUrl: String?, tasks: List<TaskDto> = emptyList()): List<PortalLinkMatch> {
+    fun find(text: String, baseUrl: String?, tasks: List<TaskDto> = emptyList(), workflows: Map<String, String>? = null): List<PortalLinkMatch> {
+        fun known(path: String) = section(path) in SECTIONS && (section(path) != WORKFLOWS || workflows != null && workflowsTarget(path) != null)
         val out = mutableListOf<PortalLinkMatch>()
         BARE.findAll(text).forEach { m ->
             val g = m.groups[2] ?: return@forEach
             var path = g.value
             var end = g.range.last
-            TRAILING_PUNCT.find(path)?.takeIf { path.contains('?') }?.let { t ->
+            TRAILING_PUNCT.find(path)?.takeIf { path.contains('?') || path.contains('#') }?.let { t ->
                 path = path.substring(0, path.length - t.value.length)
                 end -= t.value.length
             }
-            out += PortalLinkMatch(g.range.first..end, path, label(path, tasks), target(path, tasks))
+            if (known(path)) out += PortalLinkMatch(g.range.first..end, path, label(path, tasks, workflows), target(path, tasks))
         }
         val base = baseUrl?.let(::origin)
         if (base != null) {
@@ -178,12 +230,13 @@ object PortalLinks {
                 if (origin(url) != base) return@forEach
                 val path = runCatching {
                     val u = URI(url)
-                    (u.rawPath ?: "") + (u.rawQuery?.let { "?$it" } ?: "")
+                    val anchor = u.rawFragment?.takeIf { u.rawPath.orEmpty().startsWith("/$WORKFLOWS/") }
+                    (u.rawPath ?: "") + (u.rawQuery?.let { "?$it" } ?: "") + (anchor?.let { "#$it" } ?: "")
                 }.getOrNull() ?: return@forEach
-                if (section(path) !in SECTIONS) return@forEach
+                if (!known(path)) return@forEach
                 val range = m.range.first until m.range.first + url.length
                 if (out.none { it.range.first <= range.last && range.first <= it.range.last }) {
-                    out += PortalLinkMatch(range, path, label(path, tasks), target(path, tasks))
+                    out += PortalLinkMatch(range, path, label(path, tasks, workflows), target(path, tasks))
                 }
             }
         }
@@ -275,6 +328,10 @@ object NotifPrefsLogic {
         PauseChoice.Tomorrow -> now.toLocalDate().plusDays(1).atTime(8, 0).atZone(now.zone).toEpochSecond()
     }
 
+    /** The `pause.until` of a picked day and time; null when it is not in the future. */
+    fun pauseUntil(day: java.time.LocalDate, hour: Int, minute: Int, now: ZonedDateTime = ZonedDateTime.now()): Long? =
+        day.atTime(hour, minute).atZone(now.zone).toEpochSecond().takeIf { it > now.toEpochSecond() }
+
     /** "Paused until 3:40 PM" / "Paused until tomorrow, 8:00 AM" / "Paused until you turn them back on". */
     fun pauseText(pause: NotifPause?, now: ZonedDateTime = ZonedDateTime.now()): String? {
         if (!isPaused(pause, now.toInstant().toEpochMilli())) return null
@@ -305,7 +362,9 @@ object NotifPrefsLogic {
         else -> "the server refused the change"
     }
 
-    val HHMM = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
+    /** "10:00 PM", or "22:00" when the phone uses 24 hours. */
+    fun clock(hour: Int, minute: Int, is24Hour: Boolean): String =
+        java.time.LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", Locale.US))
 }
 
 // ── Routines ───────────────────────────────────────────────────────────────────

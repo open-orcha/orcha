@@ -68,6 +68,9 @@ internal interface OrchaViewModelAccess {
     /** After each project load: asks who is acting (role and permissions), for [LocalAccess]. */
     fun refreshAccess() = Unit
 
+    /** The project's server asks to sign in: its Home Screen widget says so. */
+    fun signedOut(projectId: String) = Unit
+
     fun refreshSelectedTask()
     fun refreshAgentDetail()
     fun refreshConversation()

@@ -2,14 +2,17 @@ package io.openorcha.mobile.ui.screens
 
 /** Agent detail "Reports to" (org chart): the direct manager plus the chain of command. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.semantics.selected
@@ -160,8 +163,11 @@ private fun ManagerPickerSheet(
         people.map { AgentOrgUx.Person(it.id, it.kind == "human", it.terminatedAt != null || it.status == "terminated") },
         managerOf,
     ).mapNotNull { byId[it] }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.surface) {
-        Column(Modifier.fillMaxWidth().padding(bottom = LSpace.xl)) {
+    // A tap picks; the button at the bottom saves (iPhone ReportsToPickerSheet "Report to X").
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(currentManagerId) }
+    KeepInList()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = LSpace.s)) {
             Text(
                 "Who does $alias report to?",
                 style = ltype(LType.Headline), color = p.text,
@@ -172,18 +178,23 @@ private fun ManagerPickerSheet(
                 style = ltype(LType.Meta), color = p.muted,
                 modifier = Modifier.padding(horizontal = LSpace.l).padding(bottom = LSpace.s),
             )
-            LazyColumn {
+            LazyColumn(Modifier.weight(1f, fill = false)) {
                 item(key = "none") {
-                    PickRow("No manager", "Top of the org chart", null, selected = currentManagerId == null) { onPick(null) }
+                    PickRow("No manager", "Top of the org chart", null, selected = picked == null) { picked = null }
                 }
                 items(candidates, key = { it.id }) { a ->
                     val human = a.kind == "human"
                     val name = if (human) a.githubLogin ?: a.alias else a.alias
-                    PickRow(name, if (human) "Human" else a.role ?: "AI agent", a, selected = a.id == currentManagerId) {
-                        if (a.id != currentManagerId) onPick(a.id) else onDismiss()
-                    }
+                    PickRow(name, if (human) "Human" else a.role ?: "AI agent", a, selected = a.id == picked) { picked = a.id }
                 }
             }
+            LButton(
+                reportsToConfirmTitle(picked, currentManagerId, candidates),
+                { onPick(picked) },
+                kind = io.openorcha.mobile.ui.components.LButtonKind.Primary,
+                enabled = picked != currentManagerId,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = LSpace.l, vertical = LSpace.s),
+            )
         }
     }
 }
@@ -198,7 +209,7 @@ private fun PickRow(title: String, subtitle: String, agent: AgentDto?, selected:
         modifier = Modifier.semantics { this.selected = selected },
         leading = agent?.let { a -> { LAvatar(a.alias, isAI = a.kind != "human", size = 24.dp) } },
         trailing = if (selected) {
-            { Icon(OrchaIcons.Check, contentDescription = "Current manager", tint = p.accent, modifier = Modifier.size(18.dp)) }
+            { Icon(OrchaIcons.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp)) }
         } else null,
     )
 }
@@ -219,4 +230,13 @@ private fun ChainRow(m: ChainMemberDto, depth: Int, onOpenAgent: ((String) -> Un
             { Icon(OrchaIcons.ChevronRight, contentDescription = null, tint = p.faint, modifier = Modifier.size(16.dp)) }
         } else null,
     )
+}
+
+/** The save button's words (iPhone `confirmTitle`): nothing changed, clear, or "Report to X". */
+internal fun reportsToConfirmTitle(picked: String?, current: String?, options: List<AgentDto>): String {
+    if (picked == current) return "Pick a manager"
+    if (picked == null) return "Clear — top of the org"
+    val a = options.firstOrNull { it.id == picked }
+    val name = a?.let { if (it.kind == "human") it.githubLogin ?: it.alias else it.alias }
+    return "Report to ${name ?: "manager"}"
 }

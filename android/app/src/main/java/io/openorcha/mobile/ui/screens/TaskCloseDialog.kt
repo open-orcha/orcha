@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ internal fun TaskCloseDialog(
 ) {
     if (task == null) return
     val p = Orcha.palette
+    KeepInList()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Close ${task.title}?", style = ltype(LType.Headline), color = p.text, maxLines = 3, overflow = TextOverflow.Ellipsis) },

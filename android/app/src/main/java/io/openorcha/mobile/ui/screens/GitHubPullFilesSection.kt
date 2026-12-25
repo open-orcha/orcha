@@ -72,6 +72,14 @@ internal fun FilesSection(files: GitHubFiles, htmlUrl: String? = null) {
                             modifier = Modifier.padding(LSpace.m),
                         )
                     }
+                    // Under the files, as on iPhone: the server left out some diffs.
+                    if (files.patchesTruncated) {
+                        Text(
+                            "Some diffs were too large to include here — view the full changes on GitHub.",
+                            style = ltype(LType.Micro), color = p.faint,
+                            modifier = Modifier.padding(LSpace.m),
+                        )
+                    }
                 }
             }
         }

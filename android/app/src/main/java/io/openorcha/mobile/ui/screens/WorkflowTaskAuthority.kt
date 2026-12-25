@@ -103,7 +103,7 @@ internal fun TaskAuthoritySection(
                                             .onSuccess { proposed = null }
                                             .onFailure { e ->
                                                 uncertain = e is WorkflowApiException && e.uncertain
-                                                error = e.message ?: "Orcha refused this change."
+                                                error = e.message ?: "Embodent refused this change."
                                                 if (uncertain) proposed = null
                                             }
                                         saving = false

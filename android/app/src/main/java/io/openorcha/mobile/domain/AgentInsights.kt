@@ -137,6 +137,13 @@ object AgentInsights {
     fun pausedTitle(b: AgentBudgetDto): String =
         if (b.blockedBy == "project") "Paused for new runs — project budget reached" else "Paused for new runs"
 
+    /** Row 288: where the project budget is changed (Settings › Budgets & limits on Android). */
+    const val PROJECT_BUDGET_HINT = "The project budget is managed in Settings › Budgets & limits."
+
+    /** An older server without budgets answers 404/405: hide the Budget section (iPhone). */
+    fun budgetUnsupported(err: Throwable): Boolean =
+        (err as? io.ktor.client.plugins.ResponseException)?.response?.status?.value.let { it == 404 || it == 405 }
+
     /** Only the agent's own budget can be overridden here; the project cap lives on the web. */
     fun canGrantOverride(b: AgentBudgetDto): Boolean =
         b.paused && b.blockedBy == "agent" && !b.override.active
@@ -251,6 +258,10 @@ object AgentOrgUx {
         roots.forEach { walk(it, 0) }
         return out
     }
+
+    /** Live agents whose manager is retired or gone (iPhone `AgentOrgUx.managerGone`, row 266). */
+    fun managerGone(live: Set<String>, managerOf: Map<String, String>): Set<String> =
+        managerOf.filter { (child, manager) -> child in live && manager !in live }.keys
 
     /** Every id below [id] (its reports, their reports, …) — cycle-safe. */
     fun descendants(id: String, managerOf: Map<String, String>): Set<String> {

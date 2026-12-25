@@ -1,8 +1,5 @@
 package io.openorcha.mobile.domain
 
-import io.openorcha.mobile.data.PerfCostDto
-import io.openorcha.mobile.data.PerfMedianDto
-import io.openorcha.mobile.data.PerfRateDto
 import io.openorcha.mobile.data.ProjectMemberDto
 import io.openorcha.mobile.data.ProjectMembersResponse
 import kotlin.test.Test
@@ -37,12 +34,6 @@ class ProjectLogicTest {
 
     @Test
     fun `metrics formatting uses the web wording`() {
-        assertEquals("75%", MetricsFormat.rate(PerfRateDto(0.75, 3, 4, true)))
-        assertEquals(MetricsFormat.NOT_ENOUGH, MetricsFormat.rate(PerfRateDto(0.5, 1, 2, false)))
-        assertEquals("1h 30m", MetricsFormat.duration(PerfMedianDto(5400.0, 4, true)))
-        assertEquals("2d", MetricsFormat.duration(PerfMedianDto(172_800.0, 4, true)))
-        assertEquals(MetricsFormat.NOT_METERED, MetricsFormat.cost(PerfCostDto(null, 0, 4, false)))
-        assertEquals("$1.25", MetricsFormat.cost(PerfCostDto(1.25, 3, 0, true)))
         assertEquals("1.5M", MetricsFormat.tokens(1_500_000))
     }
 

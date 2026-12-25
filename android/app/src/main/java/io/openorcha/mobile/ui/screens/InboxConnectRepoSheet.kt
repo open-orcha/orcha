@@ -4,6 +4,7 @@ package io.openorcha.mobile.ui.screens
    the graceful "GitHub isn't connected" off state, or a searchable repo list with the
    current binding checked and an Unbind row. Picking a row PUTs the binding. */
 
+import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -107,6 +108,7 @@ fun InboxConnectRepoSheet(
         }
     }
 
+    KeepInList()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.bg) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = LSpace.l).navigationBarsPadding(),

@@ -46,6 +46,7 @@ class ShellHomeHelpersTest {
     @Test fun projectMetaByReachability() {
         assertEquals("Checking…", projectMeta(null))
         assertEquals("Unreachable — is this project up?", projectMeta(ContainerHealth("unreachable")))
+        assertEquals("1 agent · 1 open task", projectMeta(ContainerHealth("polling", agents = 1, tasks = 1)))
         assertEquals("3 agents · 4 open tasks · o/r", projectMeta(ContainerHealth("polling", agents = 3, tasks = 4, githubRepo = "o/r")))
         assertEquals("Running", projectStateLabel(ContainerHealth("live")))
     }

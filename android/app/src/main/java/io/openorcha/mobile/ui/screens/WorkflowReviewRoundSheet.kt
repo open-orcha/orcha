@@ -31,6 +31,7 @@ import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
 import java.util.UUID
+import io.openorcha.mobile.domain.cutTo
 
 /* W25 Record review outcome — the web's WorkflowReviewEditor: review sequence (existing loop or
    a new one) · review task · reviewed task · its current saved evidence · outcome · optional
@@ -101,6 +102,8 @@ internal fun WorkflowReviewRoundSheet(
             else "Record the outcome without adding tasks.") + " Goal acceptance will need review again. This does not finish the workflow.",
         confirmEnabled = serverReason == null && invalid == null,
         disabledHint = serverReason ?: invalid,
+        dirty = review.isNotEmpty() || reviewed.isNotEmpty() || loop.isNotEmpty() || reference != null || pair || outcome != "changes_requested" ||
+            listOf(correction, next).any { it.title.isNotBlank() || it.criteria.isNotBlank() || it.assignee != null },
         write = { key ->
             reference?.let { ref ->
                 WorkflowWrites.reviewRound(
@@ -161,8 +164,8 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun NewTaskFields(legend: String, note: String, t: NewTaskDraft, workers: List<AgentDto>, onChange: (NewTaskDraft) -> Unit) {
     val p = Orcha.palette
     Text(legend, style = ltype(LType.BodyEmph), color = p.text)
-    OutlinedTextField(t.title, { onChange(t.copy(title = it.take(200))) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-    OutlinedTextField(t.criteria, { onChange(t.copy(criteria = it.take(4000))) }, Modifier.fillMaxWidth(), label = { Text("Done when") }, minLines = 2)
+    OutlinedTextField(t.title, { onChange(t.copy(title = it.cutTo(200))) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+    OutlinedTextField(t.criteria, { onChange(t.copy(criteria = it.cutTo(4000))) }, Modifier.fillMaxWidth(), label = { Text("Done when") }, minLines = 2)
     AgentPicker("Assignee", workers, t.assignee) { onChange(t.copy(assignee = it)) }
     Text(note, style = ltype(LType.Meta), color = p.muted)
 }

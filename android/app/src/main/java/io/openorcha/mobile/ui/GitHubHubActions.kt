@@ -25,6 +25,7 @@ import io.openorcha.mobile.data.startGithubItem
 import io.openorcha.mobile.domain.GitHubHubFilter
 import io.openorcha.mobile.domain.GitHubHubKind
 import io.openorcha.mobile.domain.GitHubHubUx
+import io.openorcha.mobile.domain.githubStartFailedText
 import io.openorcha.mobile.domain.GitHubIssueDetailPhase
 import io.openorcha.mobile.domain.GitHubIssuesPhase
 import io.openorcha.mobile.domain.GitHubPullDetailPhase
@@ -68,7 +69,7 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
         api.githubChecks(baseUrl, containerId, numbers)
 
     fun showGithubHub() {
-        _uiState.update { it.copy(route = AppRoute.GitHubHub, error = null) }
+        _uiState.update { it.copy(route = AppRoute.GitHubHub, error = null, githubReturnRoute = null) }
         loadGithubIssues()
         loadGithubPulls()
     }
@@ -78,7 +79,15 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
     }
 
     fun selectGithubHubFilter(filter: GitHubHubFilter) {
+        val changed = _uiState.value.githubHubFilter != filter
         _uiState.update { it.copy(githubHubFilter = filter) }
+        // "Mine" on pull requests is a server query (author = your login), so the list reloads (iPhone).
+        if (changed) loadGithubPulls()
+    }
+
+    private fun githubPullsAuthor(st: OrchaUiState, typed: String): String? {
+        val login = st.snapshot?.agents?.firstOrNull { it.id == st.selectedContainer?.humanAgentId }?.githubLogin
+        return GitHubHubUx.pullsAuthor(st.githubHubFilter, typed, login)
     }
 
     /** A decode of the hub's own `available:false` 200 becomes Unavailable; a transport /
@@ -137,7 +146,7 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
             runCatching {
                 fetchGithubPulls(
                     selected.baseUrl, selected.id,
-                    author = filter.author.takeIf { it.isNotBlank() },
+                    author = githubPullsAuthor(_uiState.value, filter.author),
                     involvement = filter.involvement.wire,
                     q = filter.q.takeIf { it.isNotBlank() },
                     page = 1,
@@ -215,7 +224,7 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
             runCatching {
                 fetchGithubPulls(
                     selected.baseUrl, selected.id,
-                    author = filter.author.takeIf { it.isNotBlank() },
+                    author = githubPullsAuthor(_uiState.value, filter.author),
                     involvement = filter.involvement.wire,
                     q = filter.q.takeIf { it.isNotBlank() },
                     page = filter.page,
@@ -269,6 +278,19 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
     fun clearGithubPullsFilters() {
         _uiState.update { it.copy(githubPullsFilter = GitHubPullsFilterState()) }
         loadGithubPulls()
+    }
+
+    /** Back from an issue or pull request: to the screen whose link opened it, else the hub. */
+    fun backFromGithubItem() {
+        val back = _uiState.value.githubReturnRoute
+        if (back == null) showGithubHub() else _uiState.update { it.copy(route = back, githubReturnRoute = null) }
+    }
+
+    /** A portal link (request text, thread, chat) opens the item; Back returns to that screen. */
+    fun openGithubItemFromLink(number: Int, pull: Boolean) {
+        val from = _uiState.value.route.takeUnless { it == AppRoute.GitHubHub || it == AppRoute.GitHubIssueDetail || it == AppRoute.GitHubPullDetail }
+        if (pull) openGithubPull(number) else openGithubIssue(number)
+        if (from != null) _uiState.update { it.copy(githubReturnRoute = from) }
     }
 
     fun openGithubIssue(number: Int) {
@@ -355,7 +377,9 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
                 _uiState.update { it.copy(actionInFlight = false, toast = toast, githubStarted = response) }
                 refreshSelected()
             }.onFailure { err ->
-                _uiState.update { it.copy(actionInFlight = false, error = friendlyConnectionError(err)) }
+                // The GitHub screens show no error banner, so a failed Start says so in the
+                // snackbar, from the sheet and from the one-tap Start on a list row (row 251).
+                _uiState.update { it.copy(actionInFlight = false, toast = githubStartFailedText(friendlyConnectionError(err))) }
             }
         }
     }

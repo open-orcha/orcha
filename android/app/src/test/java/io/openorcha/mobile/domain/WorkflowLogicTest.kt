@@ -58,8 +58,10 @@ class WorkflowLogicTest {
     @Test fun hideIsUnavailableWhenTheServerDoesNotOfferIt() =
         assertEquals("Hiding workflows is not available on this server.", WorkflowLogic.menuReason(wf("pause"), MenuAction.Hide, true))
 
-    @Test fun settingsIsEnabledWhenEitherPatchOrTransferIs() {
-        assertNull(WorkflowLogic.menuReason(wf("transfer_owner"), MenuAction.Settings, true))
+    @Test fun settingsFollowsTheRightForSettingsNotTheOneForTheOwner() {
+        assertNull(WorkflowLogic.menuReason(wf("patch"), MenuAction.Settings, true))
+        assertTrue(WorkflowLogic.menuReason(wf("transfer_owner"), MenuAction.Settings, true) != null)
+        assertNull(WorkflowLogic.menuReason(wf("transfer_owner"), MenuAction.TransferOwner, true))
         assertTrue(WorkflowLogic.menuReason(wf(), MenuAction.Settings, true) != null)
     }
 

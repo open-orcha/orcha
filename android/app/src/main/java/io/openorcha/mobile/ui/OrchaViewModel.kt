@@ -86,7 +86,10 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
         scope.launch { AgentSliceStore.refreshMe(api, open.baseUrl, open.id) }
     }
 
-    private val alerts = NeedsYouAlerts(application, store)
+    private val widgets = io.openorcha.mobile.widget.Widgets(application, store)
+    private val alerts = NeedsYouAlerts(application, store, widgets)
+
+    override fun signedOut(projectId: String) = widgets.signedOut(projectId)
 
     /** The Settings switch. The caller has the permission when [on] is true. */
     fun setAlertsEnabled(on: Boolean) {
@@ -105,6 +108,7 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
         val first = _uiState.value.containers.firstOrNull()
         if (first != null) openContainer(first.id) else probeContainers()
         scope.launch { followAlerts(alerts) }
+        scope.launch { followWidgets(widgets) }
     }
 
     override val scope get() = viewModelScope
