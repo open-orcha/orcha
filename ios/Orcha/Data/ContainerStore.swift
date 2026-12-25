@@ -157,3 +157,18 @@ struct ContainerStore {
         defaults.set(skin.rawValue, forKey: Self.skinKey)
     }
 }
+
+extension StoredContainer {
+    /// The person of this phone in a project that was never opened: the one with the name that the
+    /// connection uses (the same person across the projects of a computer), else the only person.
+    /// It never guesses between more people.
+    func withPerson(from snap: ContainerSnapshot) -> StoredContainer {
+        guard humanAgentId == nil else { return self }
+        let people = snap.agents.filter { $0.kind == "human" }
+        guard let person = people.first(where: { $0.alias == humanAlias }) ?? (people.count == 1 ? people.first : nil) else { return self }
+        var found = self
+        found.humanAgentId = person.id
+        found.humanAlias = person.alias
+        return found
+    }
+}

@@ -46,6 +46,8 @@ struct OrchaApp: App {
                         NotificationCoordinator.scheduleAppRefresh()
                     }
                     if phase == .background {
+                        // The widget shows when the project was read last.
+                        WidgetPublisher.reload()
                         // Resolves still inside their undo window go out now, with a little
                         // background time so the request isn't cut off mid-flight.
                         let bg = UIApplication.shared.beginBackgroundTask(withName: "resolve-flush")

@@ -232,7 +232,7 @@ private func needItems(_ w: WidgetWorkspace) -> [NeedItem] {
 }
 
 private func statusDotColor(_ t: WLTokens, _ w: WidgetWorkspace?) -> Color {
-    guard let w else { return t.text3 }
+    guard let w, w.signedOut != true else { return t.text3 }
     if w.escalations > 0 { return t.red }
     if w.needsYou > 0 { return t.amber }
     return t.green
@@ -259,6 +259,7 @@ struct NeedsYouView: View {
     let entry: OrchaEntry
 
     private var count: Int { entry.workspace?.needsYou ?? 0 }
+    private var signedOut: Bool { entry.workspace?.signedOut == true }
 
     var body: some View {
         switch family {
@@ -271,9 +272,10 @@ struct NeedsYouView: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .widgetAccentable()
-                    Text("NEED")
-                        .font(.system(size: 7, weight: .semibold))
-                        .tracking(0.6)
+                        .opacity(signedOut ? 0.6 : 1)
+                    Text(signedOut ? "SIGNED OUT" : "NEED")
+                        .font(.system(size: signedOut ? 6 : 7, weight: .semibold))
+                        .tracking(signedOut ? 0.2 : 0.6)
                         .opacity(0.7)
                 }
             }
@@ -282,8 +284,12 @@ struct NeedsYouView: View {
         case .accessoryRectangular:
             rectangularView
         case .accessoryInline:
-            Label(count == 0 ? "Embodent · all clear" : "Embodent · \(count) need you",
-                  systemImage: count == 0 ? "checkmark.circle" : "circle.lefthalf.filled")
+            if signedOut {
+                Label("Embodent · signed out", systemImage: "person.crop.circle.badge.exclamationmark")
+            } else {
+                Label(count == 0 ? "Embodent · all clear" : "Embodent · \(count) need you",
+                      systemImage: count == 0 ? "checkmark.circle" : "circle.lefthalf.filled")
+            }
         default:
             smallView
         }
@@ -296,7 +302,8 @@ struct NeedsYouView: View {
                     .font(.system(size: 20, weight: .semibold))
                     .monospacedDigit()
                     .widgetAccentable()
-                Text(count == 0 ? "all clear" : "need you")
+                    .opacity(signedOut ? 0.6 : 1)
+                Text(count == 0 && !signedOut ? "all clear" : "need you")
                     .font(.system(size: 13, weight: .medium))
             }
             Text(entry.workspace?.name ?? "Embodent")
@@ -333,7 +340,7 @@ struct NeedsYouView: View {
                 .font(.system(size: 48, weight: .semibold))
                 .tracking(-1.5)
                 .monospacedDigit()
-                .foregroundStyle(count > 0 ? t.accent : t.text3)
+                .foregroundStyle(count > 0 && !signedOut ? t.accent : t.text3)
                 .contentTransition(.numericText())
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -358,6 +365,10 @@ struct NeedsYouView: View {
 
     private var breakdown: String {
         guard let w = entry.workspace else { return "Open the app to pair" }
+        return signedOut ? "Signed out" : waiting(w)
+    }
+
+    private func waiting(_ w: WidgetWorkspace) -> String {
         if w.needsYou == 0 { return "All clear" }
         var parts: [String] = []
         if w.verify > 0 { parts.append("\(w.verify) verify") }
@@ -370,8 +381,9 @@ struct NeedsYouView: View {
         guard let w = entry.workspace else { return "Embodent. Open the app to pair a workspace." }
         let head = w.needsYou == 0 ? "all clear" : "\(w.needsYou) need you"
         var s = "\(w.name), \(head)"
-        if w.needsYou > 0 { s += ": \(breakdown)" }
+        if w.needsYou > 0 { s += ": \(waiting(w))" }
         if entry.othersNeedYou > 0 { s += ". \(entry.othersNeedYou) more in other workspaces" }
+        if signedOut { s += ". Signed out" }
         return s
     }
 }
@@ -431,14 +443,14 @@ struct GlanceView: View {
                 .font(.system(size: 22, weight: .semibold))
                 .tracking(-0.5)
                 .monospacedDigit()
-                .foregroundStyle(w.needsYou > 0 ? t.accent : t.text3)
+                .foregroundStyle(w.needsYou > 0 && w.signedOut != true ? t.accent : t.text3)
                 .widgetAccentable()
             Text("need you")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(t.text3)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(w.needsYou == 0 ? "\(w.name), all clear" : "\(w.name), \(w.needsYou) need you")
+        .accessibilityLabel((w.needsYou == 0 ? "\(w.name), all clear" : "\(w.name), \(w.needsYou) need you") + (w.signedOut == true ? ". Signed out" : ""))
     }
 
     @ViewBuilder
@@ -555,7 +567,10 @@ struct GlanceView: View {
 
     private func footer(_ w: WidgetWorkspace, _ t: WLTokens) -> some View {
         HStack(spacing: 4) {
-            if entry.othersNeedYou > 0 {
+            if w.signedOut == true {
+                Text("Signed out").fontWeight(.semibold).foregroundStyle(t.text2).layoutPriority(1)
+                Text("·")
+            } else if entry.othersNeedYou > 0 {
                 Text("+\(entry.othersNeedYou) elsewhere")
                 Text("·")
             }

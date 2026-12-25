@@ -427,7 +427,7 @@ struct SettingsScreen: View {
 
     // MARK: Personal → Notifications
 
-    @State private var testStatus: String?
+    @State private var testStatus: (text: String, failed: Bool)?
 
     private var notificationsSection: some View {
         LSection("Notifications") {
@@ -455,10 +455,14 @@ struct SettingsScreen: View {
                         LButton("Send test alert", icon: "bell.badge", kind: .secondary, size: .small) {
                             Task { testStatus = await NotificationCoordinator.shared.sendTest(model: model) }
                         }
-                        Text(testStatus ?? "Arrives in about 3 seconds")
-                            .ltype(.micro)
-                            .foregroundStyle(p.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(alignment: .firstTextBaseline, spacing: LSpace.xs) {
+                            if testStatus?.failed == true {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(p.danger).accessibilityLabel("Error")
+                            }
+                            Text(testStatus?.text ?? "Arrives in about 3 seconds").foregroundStyle(p.muted)
+                        }
+                        .ltype(.micro)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(LSpace.m)
                 }
