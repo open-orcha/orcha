@@ -70,10 +70,12 @@ class ProjectConnectionTest {
         BearerTokens.clear()
     }
 
-    private fun list(vararg ids: String) {
-        server.answers["/api/containers"] = ids.joinToString(",", """{"containers":[""", "]}") { """{"id":"$it","name":"Name $it"}""" }
+    private fun list(vararg ids: String) = server.list(*ids)
+
+    private fun SmallServer.list(vararg ids: String) {
+        answers["/api/containers"] = ids.joinToString(",", """{"containers":[""", "]}") { """{"id":"$it","name":"Name $it"}""" }
         ids.forEach {
-            server.answers["/api/containers/$it"] = """{"container":{"id":"$it","name":"Name $it"},
+            answers["/api/containers/$it"] = """{"container":{"id":"$it","name":"Name $it"},
                 "agents":[{"id":"op-$it","alias":"operator","kind":"human"},{"id":"ke-$it","alias":"Kedar","kind":"human"}],
                 "requests":[{"id":"r1","status":"open","target_id":"ke-$it","payload":"for Kedar"},{"id":"r2","status":"open","target_id":"op-$it","payload":"for operator"}]}"""
         }
@@ -274,6 +276,57 @@ class ProjectConnectionTest {
             } finally {
                 server.hold = null
                 slow.close()
+            }
+        }
+    }
+
+    @Test fun aLateSuccessOfTheOldCodeNeverChangesTheScreen() = runBlocking<Unit> {
+        // The next code connects first / fails / connects, while the old code is out or after it connected.
+        for (order in listOf("next connects, old connects late", "old connects, next fails", "old connects, next connects")) {
+            val slow = SmallServer().apply { list("old") }
+            val next = SmallServer().apply { if (!order.endsWith("fails")) list("house") }
+            try {
+                val holdOld = CountDownLatch(1).also { slow.hold = it }
+                val vm = ConnectionActions(this, listOf(StoredContainer("far", "Far", noOne, lastOpenedAt = 5)))
+                val oldCode = """{"kind":"orcha-pair","baseUrl":"${slow.base}","containerId":"old"}"""
+                vm.connectScanned(oldCode)
+                until("$order: the old code is on its way") { slow.calls.isNotEmpty() }
+                vm.showScanner()
+                val holdNext = CountDownLatch(1).also { next.hold = it }
+                vm.connectScanned("""{"kind":"orcha-pair","baseUrl":"${next.base}","containerId":"house"}""")
+                until("$order: the next code is on its way") { next.calls.isNotEmpty() }
+                if (order.startsWith("next")) {
+                    holdNext.countDown()
+                    until("$order: the next code ended") { vm.ended.size == 1 }
+                    holdOld.countDown()
+                } else {
+                    holdOld.countDown()
+                    until("$order: the old code ended") { vm.ended.size == 1 }
+                    assertEquals(listOf(oldCode), vm.ended.toList(), order)
+                    assertTrue(vm.state.connecting, "$order: the next code is still out")
+                    assertNull(vm.state.selectedContainer, "$order: the old project opened while the next code is out")
+                    assertEquals(AppRoute.AddContainer, vm.state.route, order)
+                    holdNext.countDown()
+                }
+                until("$order: both codes ended") { vm.ended.size == 2 }
+                // The old pairing is saved with the rest, but never marked as the one last opened.
+                assertTrue("old" in vm.ids, order)
+                assertEquals(0, vm.state.containers.first { it.id == "old" }.lastOpenedAt, order)
+                if (order.endsWith("fails")) {
+                    assertNull(vm.state.selectedContainer, order)
+                    assertEquals(next.base, vm.state.connectFailure?.address, "$order: the checklist of the next code")
+                    assertEquals(false, vm.state.connecting, order)
+                    assertEquals(listOf("far", "old"), vm.store.load().map { it.id }, order)
+                } else {
+                    assertEquals("house", vm.state.selectedContainer?.id, order)
+                    assertEquals(AppRoute.Workspace, vm.state.route, order)
+                    assertNull(vm.state.connectFailure, order)
+                    // The app starts again in the project of the code scanned last.
+                    assertEquals("house", vm.store.load().first().id, order)
+                }
+            } finally {
+                slow.close()
+                next.close()
             }
         }
     }
