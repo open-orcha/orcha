@@ -1,5 +1,7 @@
 package io.openorcha.mobile.domain
 
+import io.openorcha.mobile.data.ActingIdentityDto
+import io.openorcha.mobile.data.EvidenceRiskFlag
 import io.openorcha.mobile.data.EvidenceSummaryDod
 import io.openorcha.mobile.data.EvidenceSummaryDto
 import io.openorcha.mobile.data.EvidenceSummaryTests
@@ -167,5 +169,56 @@ class TaskInsightsUxTest {
         )
         assertTrue(TaskInsightsUx.goalCrumbLabel(long).endsWith("…"))
         assertTrue('\n' !in TaskInsightsUx.goalCrumbLabel(long))
+    }
+
+    // Row 176: each flag shows its explanation and its files, as on iPhone.
+    @Test
+    fun riskFlagFilesListsTheFirstFilesAndHowManyMore() {
+        val flag = EvidenceRiskFlag(label = "Migrations", detail = "Changes the database.", files = listOf("db/001.sql", "db/002.sql"), count = 4)
+        assertEquals("db/001.sql, db/002.sql +2 more", TaskInsightsUx.riskFlagFiles(flag))
+        assertEquals("db/001.sql", TaskInsightsUx.riskFlagFiles(flag.copy(files = listOf("db/001.sql"), count = 1)))
+        assertEquals("db/001.sql", TaskInsightsUx.riskFlagFiles(flag.copy(files = listOf("db/001.sql"), count = 0)))
+        assertNull(TaskInsightsUx.riskFlagFiles(flag.copy(files = emptyList())))
+    }
+
+    @Test
+    fun riskFlagSpokenSaysWhatItIsAndWhy() {
+        val flag = EvidenceRiskFlag(label = "Migrations", detail = "Changes the database.")
+        assertEquals("Risk flag, Migrations: Changes the database.", TaskInsightsUx.riskFlagSpoken(flag))
+    }
+
+    // Row 158: "Review: name" when the review belongs to someone else (iOS MobileUx.reviewTag).
+    @Test
+    fun reviewTagNamesAnotherPersonsReview() {
+        val me = ActingIdentityDto(agentId = "me", memberRole = "member")
+        assertEquals("dana", TaskInsightsUx.reviewTag("r1", "dana", me))
+        assertEquals("someone", TaskInsightsUx.reviewTag("r1", null, me))
+        assertEquals("someone", TaskInsightsUx.reviewTag("r1", " ", me))
+        assertEquals("dana", TaskInsightsUx.reviewTag("r1", "dana", me.copy(memberRole = "viewer")))
+    }
+
+    @Test
+    fun reviewTagIsHiddenForMeAnOwnerNoReviewerOrNoIdentity() {
+        val me = ActingIdentityDto(agentId = "me", memberRole = "member")
+        assertNull(TaskInsightsUx.reviewTag("me", "kedar", me))
+        assertNull(TaskInsightsUx.reviewTag("r1", "dana", me.copy(memberRole = "owner")))
+        assertNull(TaskInsightsUx.reviewTag(null, "dana", me))
+        assertNull(TaskInsightsUx.reviewTag("r1", "dana", null))
+    }
+
+    @Test
+    fun reviewAssignedNoteUsesTheIPhoneWords() {
+        assertEquals("Assigned to dana for review — you can still verify if needed.", TaskInsightsUx.reviewAssignedNote("dana"))
+    }
+
+    // Row 172: the picked time shows in the phone's own clock style.
+    @Test
+    fun timeLabelFollowsThePhoneClockStyle() {
+        assertEquals("09:00", TaskInsightsUx.timeLabel(9, 0, is24Hour = true))
+        assertEquals("21:05", TaskInsightsUx.timeLabel(21, 5, is24Hour = true))
+        assertEquals("9:00 AM", TaskInsightsUx.timeLabel(9, 0, is24Hour = false))
+        assertEquals("12:30 PM", TaskInsightsUx.timeLabel(12, 30, is24Hour = false))
+        assertEquals("12:00 AM", TaskInsightsUx.timeLabel(0, 0, is24Hour = false))
+        assertEquals("11:59 PM", TaskInsightsUx.timeLabel(23, 59, is24Hour = false))
     }
 }

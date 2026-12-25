@@ -22,6 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -220,7 +228,7 @@ private fun roleLabel(role: String?): String = when (role) {
 
 /* ---------- Make recurring… ---------- */
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun MakeRecurringSheet(
     task: TaskDto,
@@ -241,18 +249,22 @@ internal fun MakeRecurringSheet(
     var title by remember(task.id) { mutableStateOf(task.title) }
     var dod by remember(task.id) { mutableStateOf(task.definitionOfDone.orEmpty()) }
     var preset by remember { mutableStateOf(Preset.Weekdays) }
-    var time by remember { mutableStateOf("09:00") }
+    // Row 172: a time picker, like iPhone's "At" (it was a typed HH:MM field).
+    var atHour by remember { mutableStateOf(9) }
+    var atMinute by remember { mutableStateOf(0) }
+    var pickingTime by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val is24Hour = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
     var minute by remember { mutableStateOf("0") }
     var weekday by remember { mutableStateOf(1) }
     var monthDay by remember { mutableStateOf("1") }
     var skipIfOpen by remember { mutableStateOf(true) }
     var preview by remember { mutableStateOf<SchedulePreviewDto?>(null) }
 
-    val (hour, min) = parseTime(time)
     val cron = TaskInsightsUx.toCron(
         preset,
-        hour = hour,
-        minute = if (preset == Preset.Hourly) minute.toIntOrNull() ?: 0 else min,
+        hour = atHour,
+        minute = if (preset == Preset.Hourly) minute.toIntOrNull() ?: 0 else atMinute,
         weekday = weekday,
         monthDay = monthDay.toIntOrNull() ?: 1,
     )
@@ -274,7 +286,38 @@ internal fun MakeRecurringSheet(
         LSegmented(options = Preset.entries.map { it to it.label }, selection = preset, onSelect = { preset = it })
         when (preset) {
             Preset.Hourly -> OrchaField(minute, { minute = it.filter(Char::isDigit).take(2) }, label = "Minute past the hour", maxLines = 1)
-            else -> OrchaField(time, { time = it.take(5) }, label = "Time (HH:MM)", maxLines = 1, isError = !TIME_RE.matches(time.trim()))
+            else -> {
+                val label = TaskInsightsUx.timeLabel(atHour, atMinute, is24Hour)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "Change the time") { pickingTime = true }
+                        .heightIn(min = 48.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "At $label" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("At", style = ltype(LType.Body), color = p.text, modifier = Modifier.weight(1f))
+                    Text(
+                        label, style = ltype(LType.Body), color = p.text,
+                        modifier = Modifier.background(p.surface2, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+        if (pickingTime) {
+            val picker = rememberTimePickerState(initialHour = atHour, initialMinute = atMinute, is24Hour = is24Hour)
+            AlertDialog(
+                onDismissRequest = { pickingTime = false },
+                title = { Text("At", style = ltype(LType.Headline)) },
+                text = { TimePicker(state = picker) },
+                confirmButton = {
+                    TextButton(onClick = { atHour = picker.hour; atMinute = picker.minute; pickingTime = false }) {
+                        Text("Done", color = p.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { pickingTime = false }) { Text("Cancel", color = p.text2) } },
+                containerColor = p.raised,
+            )
         }
         if (preset == Preset.Weekly) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -314,7 +357,7 @@ internal fun MakeRecurringSheet(
         }
         Text("Each run creates a normal task as you — plan approval, verification and autonomy rules apply as usual.", style = ltype(LType.Micro), color = p.faint)
         error?.let { Banner(BannerKind.Danger, it) }
-        val valid = title.isNotBlank() && dod.isNotBlank() && (preset == Preset.Hourly || TIME_RE.matches(time.trim())) && preview?.valid != false
+        val valid = title.isNotBlank() && dod.isNotBlank() && preview?.valid != false
         LButton(
             "Create routine",
             {
@@ -341,10 +384,3 @@ internal fun MakeRecurringSheet(
     }
 }
 
-private val TIME_RE = Regex("^\\d{1,2}:\\d{2}$")
-
-internal fun parseTime(raw: String): Pair<Int, Int> {
-    val m = TIME_RE.find(raw.trim()) ?: return 9 to 0
-    val (h, mi) = m.value.split(":").map { it.toInt() }
-    return h.coerceIn(0, 23) to mi.coerceIn(0, 59)
-}

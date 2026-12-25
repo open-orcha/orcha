@@ -3,6 +3,7 @@ package io.openorcha.mobile.ui.screens
 /** Owns task detail presentation and its approval and close entry points. */
 
 import io.openorcha.mobile.domain.Grant
+import io.openorcha.mobile.domain.QaHoldUx
 import io.openorcha.mobile.domain.inQa
 import io.openorcha.mobile.domain.needsVerify
 import io.openorcha.mobile.domain.PreviewText
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.AgentDto
+import io.openorcha.mobile.data.ActingIdentityDto
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.data.TaskMessageDto
@@ -468,11 +470,8 @@ fun TaskDetailScreen(
                     }
                 }
             } }
-            if (task.inQa && !member) {
-                item(key = "in-qa") { InQaCard(task) }
-            }
-            if (task.needsVerify && !member) {
-                item(key = "verify") {
+            if ((task.needsVerify || task.inQa) && !member) {
+                item(key = if (task.inQa) "in-qa" else "verify") {
                     VerificationCard(
                         task = task,
                         tasks = state.snapshot?.tasks.orEmpty(),
@@ -481,6 +480,8 @@ fun TaskDetailScreen(
                         onReview = { verifyRejecting = false; showVerify = true },
                         onReject = { verifyRejecting = true; showVerify = true },
                         onAccept = { onVerify(true, null) {} },
+                        inQa = task.inQa,
+                        reviewTag = reviewTagFor(task, agents, LocalAccess.current.identity),
                         review = { ManagerReviewNote(task, reviewerName(task, agents)) },
                         proof = {
                             EvidenceProofBlock(
@@ -491,7 +492,8 @@ fun TaskDetailScreen(
                     )
                 }
             }
-            if (!task.needsVerify && TaskInsightsUx.managerReviewLine(task.managerReview) != null) {
+            // The manager's words stay on the page after the decision; before it (also In QA) they are in the card above (iPhone).
+            if (!task.needsVerify && !task.inQa && TaskInsightsUx.managerReviewLine(task.managerReview) != null) {
                 item(key = "mgr") { LCard(padding = LSpace.l) { ManagerReviewNote(task, reviewerName(task, agents)) } }
             }
             if (isPlanWaiting(task)) {
@@ -501,7 +503,8 @@ fun TaskDetailScreen(
                 // iOS parity (row 154): task ids in the description open that task.
                 item(key = "desc") { MarkdownText(it, tasks = state.snapshot?.tasks.orEmpty(), onOpenTask = onOpenTask) }
             }
-            if (!task.needsVerify) {
+            // Finished work (also In QA) shows Done when in its card above (iPhone).
+            if (!task.needsVerify && !task.inQa) {
                 item(key = "dod") { DoneWhenBlock(task.definitionOfDone) }
             }
             item(key = "props") {
@@ -570,6 +573,7 @@ fun TaskDetailScreen(
             onDismiss = { showVerify = false; approvalError = null },
             startRejecting = verifyRejecting,
             error = approvalError,
+            reviewTag = reviewTagFor(task, agents, LocalAccess.current.identity),
         ) { approve, feedback ->
             approvalError = null
             onVerify(approve, feedback) { reason -> if (reason == null) showVerify = false else approvalError = reason }
@@ -746,28 +750,10 @@ private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
 
 /* ---------- verification + plan cards ---------- */
 
-/** Finished, and QA tests it: what happens now, with nothing for the person to press. */
-@Composable
-internal fun InQaCard(task: TaskDto) {
-    val p = Orcha.palette
-    LCard(padding = LSpace.l) {
-        Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                LStatusGlyph(task.shownStatus, Modifier.clearAndSetSemantics {}, size = 14.dp)
-                Text("In QA", style = ltype(LType.Headline), color = p.text, modifier = Modifier.semantics { heading() })
-            }
-            Text(
-                if (task.qaHold?.state == "retry") "QA gave no result, so it tests this work again. You have nothing to do now."
-                else "QA tests this work. You have nothing to do now.",
-                style = ltype(LType.Body), color = p.text2,
-            )
-            task.qaHold?.failed?.takeIf { it > 0 }?.let {
-                Text(if (it == 1) "1 failed round so far" else "$it failed rounds so far", style = ltype(LType.Meta), color = p.muted)
-            }
-        }
-    }
-}
-
+/**
+ * The finished-work card. Awaiting your verification: result, proof, Done when and the buttons.
+ * In QA ([inQa], row 156): the same card as on iPhone, with what QA does now and no buttons.
+ */
 @Composable
 private fun VerificationCard(
     task: TaskDto,
@@ -777,6 +763,8 @@ private fun VerificationCard(
     onReview: () -> Unit,
     onReject: () -> Unit,
     onAccept: () -> Unit,
+    inQa: Boolean = false,
+    reviewTag: String? = null,
     review: @Composable () -> Unit = {},
     proof: @Composable () -> Unit = {},
 ) {
@@ -785,10 +773,21 @@ private fun VerificationCard(
     LCard(padding = LSpace.l) {
         Column(verticalArrangement = Arrangement.spacedBy(LSpace.m)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                LStatusGlyph("needs_verification", size = 14.dp)
-                Text("Awaiting your verification", style = ltype(LType.Headline), color = p.text, modifier = Modifier.semantics { heading() })
+                LStatusGlyph(if (inQa) task.shownStatus else "needs_verification", Modifier.clearAndSetSemantics {}, size = 14.dp)
+                Text(
+                    if (inQa) "In QA" else "Awaiting your verification", style = ltype(LType.Headline), color = p.text,
+                    modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                )
+                if (!inQa) reviewTag?.let { Spacer(Modifier.weight(1f)); LTag("Review: $it", tint = p.accent) }
             }
-            task.qaStoppedReason?.let { Banner(BannerKind.Warn, "QA stopped. $it") }
+            if (inQa) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(QaHoldUx.line(task.qaHold), style = ltype(LType.Body), color = p.text2)
+                    QaHoldUx.failedRounds(task.qaHold)?.let { Text(it, style = ltype(LType.Meta), color = p.muted) }
+                }
+            } else {
+                task.qaStoppedReason?.let { Banner(BannerKind.Warn, "QA stopped. $it") }
+            }
             (task.result ?: task.messageSummary?.last?.body)?.let(ActivityCopy::humanize)?.takeIf { it.isNotBlank() }?.let { result ->
                 val reveal = rememberCommentReveal()
                 Column(Modifier.commentRevealTarget(reveal), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -801,15 +800,18 @@ private fun VerificationCard(
             proof()
             review()
             DoneWhenBlock(task.definitionOfDone, compact = true)
-            Text(
-                "See full review",
-                style = ltype(LType.Meta),
-                color = p.accent,
-                modifier = Modifier.clickable(onClick = onReview).heightIn(min = 48.dp).padding(vertical = 14.dp),
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
-                LButton("Reject…", onReject, kind = LButtonKind.Secondary, enabled = canWrite && !busy)
-                LButton("Accept", onAccept, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = canWrite && !busy)
+            // In QA there is nothing for the person to press (iPhone).
+            if (!inQa) {
+                Text(
+                    "See full review",
+                    style = ltype(LType.Meta),
+                    color = p.accent,
+                    modifier = Modifier.clickable(onClick = onReview).heightIn(min = 48.dp).padding(vertical = 14.dp),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
+                    LButton("Reject…", onReject, kind = LButtonKind.Secondary, enabled = canWrite && !busy)
+                    LButton("Accept", onAccept, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = canWrite && !busy)
+                }
             }
         }
     }
@@ -931,6 +933,14 @@ private fun TaskPropertiesSection(
 }
 
 private enum class InsightSheetKind { Reassign, Reviewer, Recurring }
+
+/** "Review: name" when the review belongs to someone else (row 158, iOS MobileUx.reviewTag). */
+internal fun reviewTagFor(task: TaskDto, agents: List<AgentDto>, identity: ActingIdentityDto?): String? =
+    TaskInsightsUx.reviewTag(
+        task.reviewerAgentId,
+        task.reviewerAgentId?.let { id -> agents.firstOrNull { it.id == id }?.let { it.githubLogin ?: it.alias } },
+        identity,
+    )
 
 /** The reviewer's display name: the snapshot member for `reviewer_agent_id`, else the routed alias. */
 private fun reviewerName(task: TaskDto, agents: List<AgentDto>): String? =
