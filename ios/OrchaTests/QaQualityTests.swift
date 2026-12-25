@@ -320,15 +320,18 @@ import UIKit
         return l
     }
 
+    private let sid = "0b1c2d3e-4f50-4a61-8b72-9c83ad94be05"
+    private let item = "7A6B5C4D-3e2f-4101-9283-a4b5c6d7e8f9"
+
     @Test func webLinkShapesLandOnTheirItems() {
         #expect(link("/qa") == .quality(.runs, platform: nil))
         #expect(link("/qa?platform=android") == .quality(.runs, platform: "android"))
-        #expect(link("/qa?view=sessions&session=s1") == .run(sid: "s1", part: nil, sub: nil))
-        #expect(link("/qa?view=sessions&session=s1&part=findings") == .run(sid: "s1", part: "findings", sub: nil))
-        #expect(link("/qa?view=sessions&session=s1&sub=run") == .run(sid: "s1", part: nil, sub: "run"))
-        #expect(link("/qa?view=sessions&session=s1&sub=run&finding=2") == .finding(sid: "s1", index: 2))
-        #expect(link("/qa?view=scenarios&scenario=sc1") == .scenario(scid: "sc1"))
-        #expect(link("/qa?view=requests&request=r1") == .request(rid: "r1"))
+        #expect(link("/qa?view=sessions&session=\(sid)") == .run(sid: sid, part: nil, sub: nil))
+        #expect(link("/qa?view=sessions&session=\(sid)&part=findings") == .run(sid: sid, part: "findings", sub: nil))
+        #expect(link("/qa?view=sessions&session=\(sid)&sub=run") == .run(sid: sid, part: nil, sub: "run"))
+        #expect(link("/qa?view=sessions&session=\(sid)&sub=run&finding=2") == .finding(sid: sid, index: 2))
+        #expect(link("/qa?view=scenarios&scenario=\(item)") == .scenario(scid: item))
+        #expect(link("/qa?view=requests&request=\(item)") == .request(rid: item))
     }
 
     @Test func viewWithoutItemSelectsItsSectionOnly() {
@@ -336,24 +339,40 @@ import UIKit
         #expect(link("/qa?view=requests&platform=ios") == .quality(.requests, platform: "ios"))
         #expect(link("/qa?view=triage") == .quality(.runs, platform: nil))
         #expect(link("/qa?view=nonsense") == .quality(.runs, platform: nil))
-        #expect(link("/qa?view=sessions&session=s1&sub=run&finding=0") == .run(sid: "s1", part: nil, sub: "run"))
+        #expect(link("/qa?view=sessions&session=\(sid)&sub=run&finding=0") == .run(sid: sid, part: nil, sub: "run"))
         #expect(link("/qa?platform=windows") == .quality(.runs, platform: nil))
     }
 
     @Test func qaLinksAreFoundInMessageText() {
-        let text = "See /qa?view=requests&request=r9. Also /qa-thing and /qa."
+        let text = "See /qa?view=requests&request=\(item). Also /qa-thing and /qa."
         let found = PortalLinks.matches(in: text, baseURL: nil).map(\.link.path)
-        #expect(found == ["/qa?view=requests&request=r9", "/qa"])
-        #expect(PortalLinks.parse("/qa?view=requests&request=r9")?.label() == "Open QA request")
+        #expect(found == ["/qa?view=requests&request=\(item)", "/qa"])
+        #expect(PortalLinks.parse("/qa?view=requests&request=\(item)")?.label() == "Open QA request")
     }
 
     @Test func appLinkNamesTheProject() {
-        let url = URL(string: "orcha://qa/cid-1?view=sessions&session=s1&sub=run&finding=3")!
+        let url = URL(string: "orcha://qa/cid-1?view=sessions&session=\(sid)&sub=run&finding=3")!
         let parsed = QaLink.parse(appURL: url)
         #expect(parsed?.cid == "cid-1")
-        #expect(parsed?.link == .finding(sid: "s1", index: 3))
+        #expect(parsed?.link == .finding(sid: sid, index: 3))
         #expect(QaLink.parse(appURL: URL(string: "orcha://needs/cid-1")!) == nil)
         #expect(QaLink.parse(appURL: URL(string: "orcha://qa/")!) == nil)
+    }
+
+    @Test func anOldTriageLinkAndALinkWithoutAViewOpenTheRun() {
+        #expect(link("/qa?view=triage&session=\(sid)") == .run(sid: sid, part: nil, sub: nil))
+        #expect(link("/qa?view=triage&session=\(sid)&sub=run&finding=2") == .finding(sid: sid, index: 2))
+        #expect(link("/qa?session=\(sid)&part=findings") == .run(sid: sid, part: "findings", sub: nil))
+    }
+
+    @Test func anIdNoItemCanHaveSaysTheItemIsNotAvailable() {
+        for path in ["/qa?view=sessions&session=nope", "/qa?view=triage&session=1", "/qa?session=\(sid)0",
+                     "/qa?view=scenarios&scenario=sc-1", "/qa?view=requests&request=r9"] {
+            #expect(link(path) == .unavailable, "\(path)")
+        }
+        #expect(QaLink.unavailable.homePath == [.quality(nil), .unavailable])
+        #expect(QaLink.unavailable.route == .unavailable)
+        #expect(QaLink.unavailable.label == "Open Quality")
     }
 
     @Test func backGoesToQualityThenHome() {

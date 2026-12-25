@@ -50,6 +50,11 @@ private struct UsageInsightRow: View {
             if let detail = insight.detail {
                 Text(detail).ltype(.meta).foregroundStyle(p.text2).fixedSize(horizontal: false, vertical: true)
             }
+            let figures = UsageUx.evidenceChips(insight)
+            if !figures.isEmpty {
+                Text(figures.joined(separator: " · ")).ltype(.micro).foregroundStyle(p.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let action = insight.action {
                 (Text("Suggested  ").fontWeight(.semibold).foregroundStyle(p.muted) + Text(action).foregroundStyle(p.text2))
                     .ltype(.meta)

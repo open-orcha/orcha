@@ -28,6 +28,7 @@ struct ProjectBudgetLimitsScreen: View {
                 if let notice { Banner(kind: .info, text: notice) }
                 if let actionError { Banner(kind: .danger, text: actionError) }
                 budgetSection
+                agentsSection
                 limitSection
             }
             .padding(.horizontal, LSpace.l)
@@ -178,6 +179,44 @@ struct ProjectBudgetLimitsScreen: View {
         } catch {
             actionError = "Couldn't change the project budget — " + InboxErrorText.describe(error)
         }
+    }
+
+    // MARK: spend of every agent
+
+    @ViewBuilder
+    private var agentsSection: some View {
+        if let agents = budgets?.agents, !agents.isEmpty {
+            LSection("Agents", count: agents.count) {
+                VStack(alignment: .leading, spacing: LSpace.s) {
+                    LCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(agents.enumerated()), id: \.offset) { i, agent in
+                                if i > 0 { LDivider(inset: LSpace.m) }
+                                agentRow(agent)
+                            }
+                        }
+                    }
+                    Text("Set an agent's own limit from its page.").ltype(.meta).foregroundStyle(p.muted)
+                }
+            }
+        }
+    }
+
+    private func agentRow(_ a: AgentBudgetDto) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: LSpace.s) {
+                Text(a.alias ?? "Agent").ltype(.bodyEmph).foregroundStyle(p.text).lineLimit(1)
+                Spacer(minLength: LSpace.s)
+                Text(AgentBudgetUx.usageLine(a)).ltype(.meta).foregroundStyle(a.paused ? p.danger : p.text2).lineLimit(1)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(a.alias ?? "Agent").ltype(.bodyEmph).foregroundStyle(p.text)
+                Text(AgentBudgetUx.usageLine(a)).ltype(.meta).foregroundStyle(a.paused ? p.danger : p.text2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(LSpace.m)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: agent limit

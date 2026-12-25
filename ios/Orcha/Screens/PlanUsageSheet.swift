@@ -59,6 +59,10 @@ struct PlanUsageScreen: View {
         if !usage.loaded {
             SkeletonBlock(height: 60)
             SkeletonBlock(height: 160)
+        } else if usage.providers.isEmpty, usage.unreachable {
+            LEmptyState(icon: "exclamationmark.triangle", title: "Plan usage is unavailable",
+                        message: "Couldn't reach your Embodent. Check your connection and try again.",
+                        actionTitle: "Retry") { Task { await usage.refresh(bases: bases) } }
         } else if usage.providers.isEmpty {
             LEmptyState(icon: "gauge.with.dots.needle.33percent", title: "No plan usage yet", message: PlanUsageUx.emptyText)
         } else {

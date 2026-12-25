@@ -80,15 +80,22 @@ enum AgentBudgetUx {
 
     enum ParsedLimit: Equatable { case none, value(Double), invalid }
 
-    /// Blank → no limit; a non-negative number → that value; anything else → invalid.
+    /// Blank → no limit; a non-negative number (tokens: a whole one) → that value; anything
+    /// else → invalid. A lone "$" is a mistake, not a cleared limit (Android `BudgetLimitInput`).
     static func parseLimit(_ raw: String, integer: Bool) -> ParsedLimit {
-        let t = raw.trimmingCharacters(in: .whitespaces)
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.isEmpty { return .none }
+        let t = typed
             .replacingOccurrences(of: "$", with: "")
             .replacingOccurrences(of: ",", with: "")
             .replacingOccurrences(of: " ", with: "")
-        if t.isEmpty { return .none }
-        guard let n = Double(t), n.isFinite, n >= 0 else { return .invalid }
-        return .value(integer ? n.rounded() : (n * 100).rounded() / 100)
+        if integer {
+            guard let n = Int(t), n >= 0 else { return .invalid }
+            return .value(Double(n))
+        }
+        // Swift also reads "0x1F" and "1e3" as numbers; a person typed a mistake.
+        guard t.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), let n = Double(t), n.isFinite else { return .invalid }
+        return .value((n * 100).rounded() / 100)
     }
 
     /// The compact roster line: "$12.40 of $50.00" / "1.2M of 2M tokens" / nil when no limit.
@@ -100,6 +107,12 @@ enum AgentBudgetUx {
             return "\(tokens(b.usage.tokens)) of \(tokens(cap)) tokens"
         }
         return nil
+    }
+
+    /// Spend and tokens of one agent with its limits: "$1.20 of $5.00 · 45k tokens of 2M".
+    static func usageLine(_ b: AgentBudgetDto) -> String {
+        let spend = b.spendUnknown ? "Spend not metered" : usd(b.usage.spendUsd) + (b.limits.usd.map { " of \(usd($0))" } ?? "")
+        return "\(spend) · \(tokens(b.usage.tokens)) tokens" + (b.limits.tokens.map { " of \(tokens($0))" } ?? "")
     }
 
     /// The worst ratio among the set limits (drives the roster tone).

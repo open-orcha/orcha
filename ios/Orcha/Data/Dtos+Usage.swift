@@ -350,6 +350,20 @@ struct InsightDto: Decodable, Equatable, Identifiable {
     var action: String?
     var taskId: String?
     var evidenceAlias: String?
+    /// The figures behind the suggestion; nested values are dropped.
+    var evidence: [String: EvidenceValue] = [:]
+
+    /// One plain evidence value. The server sends text, numbers and yes / no.
+    enum EvidenceValue: Equatable, Sendable {
+        case text(String), number(Double), flag(Bool)
+    }
+
+    private struct AnyKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
 
     enum CodingKeys: String, CodingKey { case id, severity, title, detail, action, evidence }
     enum EvidenceKeys: String, CodingKey {
@@ -358,7 +372,9 @@ struct InsightDto: Decodable, Equatable, Identifiable {
         case agent
     }
 
-    init(id: String, severity: String, title: String, taskId: String? = nil, evidenceAlias: String? = nil) {
+    init(id: String, severity: String, title: String, taskId: String? = nil, evidenceAlias: String? = nil,
+         evidence: [String: EvidenceValue] = [:]) {
+        self.evidence = evidence
         self.id = id
         self.severity = severity
         self.title = title
@@ -376,6 +392,17 @@ struct InsightDto: Decodable, Equatable, Identifiable {
         if let e = try? c.nestedContainer(keyedBy: EvidenceKeys.self, forKey: .evidence) {
             taskId = e.string(.taskId)
             evidenceAlias = e.string(.agentAlias) ?? e.string(.agent)
+        }
+        if let e = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .evidence) {
+            for key in e.allKeys {
+                if let b = try? e.decode(Bool.self, forKey: key) {
+                    evidence[key.stringValue] = .flag(b)
+                } else if let n = try? e.decode(Double.self, forKey: key) {
+                    evidence[key.stringValue] = .number(n)
+                } else if let s = try? e.decode(String.self, forKey: key) {
+                    evidence[key.stringValue] = .text(s)
+                }
+            }
         }
     }
 }

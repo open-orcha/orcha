@@ -23,7 +23,7 @@ struct QaRequestDetailScreen: View {
                 if let r = res.shownValue {
                     content(r)
                 } else {
-                    QaLandingState(error: res.error, errorTitle: "Couldn't load this request") { Task { await load() } }
+                    QaLandingState(error: res.error, itemName: "This request", errorTitle: "Couldn't load this request") { Task { await load() } }
                 }
             }
             .padding(.horizontal, LSpace.l)

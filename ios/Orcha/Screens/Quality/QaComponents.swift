@@ -327,7 +327,7 @@ struct QaLandingState: View {
                 }
             case .offline?:
                 QaEmptyState(title: "Can't reach this Embodent",
-                             message: itemName.map { "\($0) opens when your laptop is back." } ?? "This item opens when your laptop is back.",
+                             message: QaUx.offlineItemMessage(itemName),
                              actionTitle: "Try again", action: onRetry)
             case .signIn?:
                 QaEmptyState(title: "Sign in again to open this",
