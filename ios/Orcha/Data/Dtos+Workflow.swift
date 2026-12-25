@@ -269,6 +269,13 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     /// The outcome that the step already reported for this result, or nil.
     var reportedOutcome: Reported?
 
+    /// What the step is; nil on an older server and for a classic step.
+    var step: WorkflowStepDto?
+    var qa: WorkflowQaStepDto?
+    var watch: WorkflowWatchDto?
+    /// Every outcome that the step reported, the oldest first.
+    var history: [WorkflowStepReportDto] = []
+
     struct Outcome: Decodable, Equatable, Sendable { var name = "" }
 
     struct Reported: Decodable, Equatable, Sendable {
@@ -296,7 +303,7 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, status, autonomy, blockers, routes, round, acceptance, outcomes
+        case id, title, status, autonomy, blockers, routes, round, acceptance, outcomes, step, qa, watch, history
         case workRevision = "work_revision"
         case humanHoldBy = "human_hold_by"
         case humanHoldReason = "human_hold_reason"
@@ -324,6 +331,10 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         id = try c.value(.id, or: "")
         title = try c.value(.title, or: "")
         status = try c.value(.status, or: "")
+        step = try c.decodeIfPresent(WorkflowStepDto.self, forKey: .step)
+        qa = try c.decodeIfPresent(WorkflowQaStepDto.self, forKey: .qa)
+        watch = try c.decodeIfPresent(WorkflowWatchDto.self, forKey: .watch)
+        history = try c.value(.history, or: [])
         autonomy = try c.value(.autonomy, or: "off")
         displayState = try c.value(.displayState, or: WorkflowDisplayStateDto())
         blockers = try c.value(.blockers, or: [])

@@ -155,6 +155,8 @@ private struct WorkflowActionForm: View {
                     WorkflowReviewFields(sheet: review)
                 } else if let decision = sheet as? WorkflowDecisionModel {
                     WorkflowDecisionFields(sheet: decision)
+                } else if let answer = sheet as? WorkflowStepAnswerModel {
+                    WorkflowStepAnswerFields(sheet: answer)
                 } else if let acceptance = sheet as? WorkflowAcceptanceModel {
                     WorkflowAcceptanceFields(sheet: acceptance)
                 } else if let round = sheet as? WorkflowReviewRoundModel {

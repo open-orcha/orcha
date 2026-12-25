@@ -111,6 +111,18 @@ final class WorkflowPageModel {
     /// The same, over the sheet of the task.
     func decideInTask(_ task: String) { taskAction = decision(on: task) }
 
+    /// The answer of a person to a step that waits for them, over the page or over the sheet of the task.
+    func answer(_ task: WorkflowTaskDto) { sheet = .action(WorkflowStepAnswerModel(task, page: self)) }
+    func answerInTask(_ task: WorkflowTaskDto) { taskAction = WorkflowStepAnswerModel(task, page: self) }
+
+    /// Reads the outside status of a watch step now; the notice says what it read.
+    func checkNow(_ task: WorkflowTaskDto) {
+        saves.send(.checkNow(id, step: task.id, key: WorkflowWrite.newKey()), label: "Check now", notice: nil, made: { [saves] fresh in
+            let state = fresh.tasks.first { $0.id == task.id }?.watch?.latest?.state ?? ""
+            saves.say(.init("Status: \(WorkflowUx.watchWord(state))"))
+        })
+    }
+
     private func openReview() {
         guard let task = reviewed, detail?.tasks.contains(where: { $0.id == task }) == true else { return }
         reviewed = nil
@@ -208,6 +220,11 @@ final class WorkflowPageModel {
     /// The saved evidence of a task now.
     func readEvidence(of task: String) async throws -> WorkflowEvidencePageDto {
         try await answer { try await self.api.workflowEvidence($0.baseUrl, self.id, task, actor: $0.humanAgentId) }
+    }
+
+    /// The proof that a gate shows.
+    func readProof(gate: String) async throws -> WorkflowProofDto {
+        try await answer { try await self.api.workflowProof($0.baseUrl, self.id, gate: gate, actor: $0.humanAgentId) }
     }
 
     /// The round of the loop that a task runs in, or nil.

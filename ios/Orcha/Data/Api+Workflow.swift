@@ -123,7 +123,12 @@ extension OrchaApiClient {
 
     /// Sends one change; the server answers with the whole workflow after it.
     func sendWorkflowWrite(_ base: String, _ write: WorkflowWrite, actor: String) async throws -> WorkflowDto {
-        try await workflowCall(base, write.path, actor: actor, json: write.body, method: write.method)
+        if write.operation == WorkflowWrite.checkNow {
+            struct Reading: Decodable { let workflow: WorkflowDto }
+            let answer: Reading = try await workflowCall(base, write.path, actor: actor, json: write.body, method: write.method)
+            return answer.workflow
+        }
+        return try await workflowCall(base, write.path, actor: actor, json: write.body, method: write.method)
     }
 
     /// What the server saved for a change that got no reply.

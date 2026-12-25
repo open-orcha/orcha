@@ -68,10 +68,10 @@ struct WorkflowTaskFields: View {
         switch sheet.action {
         case .prepare:
             WorkflowTextField(label: "Done when", text: $sheet.doneWhen)
-            picker("Assignee")
+            if !sheet.task.kind.hasNoAgent { picker("Assignee") }
         case .retry:
             reason
-            picker("Reassign for this attempt (optional)", keep: "Keep the current assignment")
+            if !sheet.task.kind.hasNoAgent { picker("Reassign for this attempt (optional)", keep: "Keep the current assignment") }
         case .release:
             if !sheet.releasable.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {

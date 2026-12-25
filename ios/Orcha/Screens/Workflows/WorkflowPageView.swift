@@ -34,6 +34,11 @@ struct WorkflowPageView: View {
                         Banner(kind: .warn, text: (mine ? "Needs you. " : "Waiting for \(name(w.ownerHumanId) ?? "the owner"). ") + decision.bar,
                                action: mine && !page.frozen ? "Decide…" : nil) { page.decide(decision.task.id) }
                     }
+                    if let step = w.tasks.first(where: WorkflowUx.asks) {
+                        let mine = WorkflowUx.mayAnswer(step, in: w, model.humanId)
+                        Banner(kind: .warn, text: (mine ? "Needs you. " : "Waiting for \(name(WorkflowUx.answerer(step, in: w)) ?? "a person"). ") + step.title,
+                               action: mine && !page.frozen ? "Answer…" : nil) { page.answer(step) }
+                    }
                     // With the list open it stays after the last item: its button is the way back.
                     if !inputs.isEmpty || page.showsInput {
                         Banner(kind: .info, text: WorkflowUx.inputTitle(inputs.count), action: page.showsInput ? "Close" : "View") {
@@ -138,7 +143,7 @@ struct WorkflowPageView: View {
     }
 
     private func taskRow(_ task: WorkflowTaskDto) -> some View {
-        Button { page.openTask = task.id } label: { WorkflowTaskRow(task: task, nameOf: name) }
+        Button { page.openTask = task.id } label: { WorkflowTaskRow(task: task, answerer: page.detail.map { WorkflowUx.answerer(task, in: $0) }, nameOf: name) }
             .buttonStyle(.plain)
     }
 }
@@ -208,6 +213,8 @@ private struct WorkflowTaskRow: View {
     @Environment(\.palette) private var p
     @Environment(\.dynamicTypeSize) private var typeSize
     let task: WorkflowTaskDto
+    /// Who answers a person step or a gate.
+    let answerer: String?
     let nameOf: (String?) -> String?
 
     var body: some View {
@@ -221,6 +228,7 @@ private struct WorkflowTaskRow: View {
                 Text(WorkflowUx.statusLine(task, nameOf: nameOf)).ltype(.meta).foregroundStyle(p.text2)
                     .fixedSize(horizontal: false, vertical: true)
                 WrapLayout {
+                    if task.kind != .agent { WorkflowKindTag(kind: task.kind) }
                     ForEach(Array(WorkflowUx.taskTags(task).enumerated()), id: \.offset) { _, tag in
                         LTag(tag.text, tint: tag.tone == .warn ? p.warn : nil, wraps: true)
                     }
@@ -242,7 +250,11 @@ private struct WorkflowTaskRow: View {
 
     private var assignees: some View {
         HStack(spacing: 4) {
-            if task.assigneeIds.isEmpty {
+            if task.kind == .watch {
+                EmptyView()
+            } else if task.kind.hasNoAgent {
+                LAvatar(name: nameOf(answerer) ?? "?", size: 22)
+            } else if task.assigneeIds.isEmpty {
                 Circle().strokeBorder(p.muted, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 22, height: 22)
             } else {
                 ForEach(task.assigneeIds.prefix(2), id: \.self) { LAvatar(name: nameOf($0) ?? "?", size: 22) }
@@ -251,9 +263,10 @@ private struct WorkflowTaskRow: View {
     }
 
     private var spoken: String {
-        let people = task.assigneeIds.compactMap(nameOf)
-        return ([task.title, WorkflowUx.statusLine(task, nameOf: nameOf)] + WorkflowUx.taskTags(task).map(\.text)
-            + [people.isEmpty ? "No assignee" : "Assigned to \(people.joined(separator: ", "))"])
+        let people = task.kind.hasNoAgent ? [task.kind == .watch ? nil : nameOf(answerer)].compactMap { $0 } : task.assigneeIds.compactMap(nameOf)
+        let kind = task.kind == .agent ? [] : ["\(WorkflowUx.word(task.kind)) step"]
+        return ([task.title] + kind + [ WorkflowUx.statusLine(task, nameOf: nameOf)] + WorkflowUx.taskTags(task).map(\.text)
+            + [people.isEmpty ? (task.kind == .watch ? "Watched for you" : "No assignee") : "Assigned to \(people.joined(separator: ", "))"])
             .joined(separator: ", ")
     }
 }

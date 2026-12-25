@@ -63,7 +63,8 @@ struct WorkflowGraphView: View {
             let text = frame.insetBy(dx: 7, dy: 5)
             context.draw(Text(task.title).font(p.uiFont(12, .medium)).foregroundStyle(p.text),
                          in: CGRect(x: text.minX, y: text.minY, width: text.width, height: 30))
-            context.draw(Text(task.displayState.label).font(p.uiFont(11)).foregroundStyle(p.text2),
+            let kind = task.kind == .agent ? Text(verbatim: "") : Text(Image(systemName: WorkflowUx.symbol(task.kind))) + Text(verbatim: " ")
+            context.draw((kind + Text(task.displayState.label)).font(p.uiFont(11)).foregroundStyle(p.text2),
                          in: CGRect(x: text.minX, y: text.maxY - 14, width: text.width, height: 15))
         }
     }

@@ -29,6 +29,20 @@ final class WorkflowCreateDraft {
         var dependsOn: [String] = []
         var outcomes: [String] = []
         var routes: [Route] = []
+        /// Change it with `choose(_:for:)`: each kind has its own outcomes.
+        fileprivate(set) var kind = WorkflowStepKind.agent
+        fileprivate(set) var qaWork = "check"
+        /// A QA step: "ios", "android" or "web"; nil: any.
+        var platform: String?
+        /// A watch step: a command or a web address that answers with the status.
+        var source = "" { didSet { source.cut(2000) } }
+        /// The states that end a watch step, with commas.
+        var doneStates = "done, live"
+
+        var states: [String] {
+            doneStates.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        }
 
         var name: String { WorkflowUx.isBlank(title) ? "Untitled step" : title }
     }
@@ -85,7 +99,9 @@ final class WorkflowCreateDraft {
     // MARK: the pages
 
     var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) }
-    var stepsReady: Bool { !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) } }
+    var stepsReady: Bool {
+        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && ($0.kind != .watch || !WorkflowUx.isBlank($0.source) && !$0.states.isEmpty) }
+    }
 
     /// The answer of the server for the draft as it is now. A change after the review makes it void.
     var preview: WorkflowPreviewDto? { answer.flatMap { $0.of == body ? $0.preview : nil } }
@@ -132,6 +148,45 @@ final class WorkflowCreateDraft {
         change(step.id) { s in
             if s.dependsOn.contains(other) { s.dependsOn.removeAll { $0 == other } } else { s.dependsOn.append(other) }
         }
+    }
+
+    // MARK: step types
+
+    /// The outcomes of a kind, and where each one leads at first (the web's "Add a step").
+    private static func outcomes(of kind: WorkflowStepKind, qa: String) -> [(name: String, kind: String?, to: String)] {
+        switch kind {
+        case .agent: []
+        case .person, .watch: [("done", "success", "next")]
+        case .gate: [("go", "success", "next"), ("no_go", "failure", "stop")]
+        // The server's own outcomes of a triage.
+        case .qa where qa == "triage": [("fix", nil, "ask_owner"), ("clear", nil, "next"), ("needs_person", nil, "ask_owner")]
+        case .qa: [("pass", "success", "next"), ("fail", "failure", "ask_owner")]
+        }
+    }
+
+    /// "Done when" of a step that the person left empty.
+    static func doneWhen(_ kind: WorkflowStepKind) -> String? {
+        switch kind {
+        case .agent: nil
+        case .gate: "You chose Go or No-go."
+        case .person: "You did it and said so."
+        case .watch: "The status says done."
+        case .qa: "Its proof is posted."
+        }
+    }
+
+    /// Another kind has other outcomes, so the ones of the step go away.
+    func choose(_ kind: WorkflowStepKind, for step: Step, qa: String = "check") {
+        guard step.kind != kind || step.qaWork != qa else { return }
+        change(step.id) { s in
+            s.kind = kind
+            s.qaWork = qa
+            if kind.hasNoAgent { s.assignee = nil }
+            let outcomes = Self.outcomes(of: kind, qa: qa)
+            s.outcomes = outcomes.map(\.name)
+            s.routes = outcomes.map { Route(outcome: $0.name, destination: $0.to) }
+        }
+        if group?.review == step.id { group?.exit = Self.outcomes(of: kind, qa: qa).first?.name ?? "" }
     }
 
     // MARK: outcomes
@@ -197,14 +252,15 @@ final class WorkflowCreateDraft {
         let goals = objectives.filter { !WorkflowUx.isBlank($0.title) }
             .map { WorkflowDraftBody.Objective(title: trimmed($0.title), criteria: trimmed($0.doneWhen)) }
         let tasks = steps.map { s in
-            WorkflowDraftBody.Step(
+            let kinds = Self.outcomes(of: s.kind, qa: s.qaWork)
+            return WorkflowDraftBody.Step(
                 client_key: s.id, title: trimmed(s.title), description: WorkflowWrite.clean(s.instructions),
-                definition_of_done: WorkflowWrite.clean(s.doneWhen), assignee_id: s.assignee,
+                definition_of_done: WorkflowWrite.clean(s.doneWhen) ?? Self.doneWhen(s.kind), assignee_id: s.assignee,
                 depends_on: s.dependsOn.isEmpty ? nil : s.dependsOn,
-                outcomes: s.outcomes.isEmpty ? nil : s.outcomes.map(WorkflowDraftBody.Outcome.init),
+                outcomes: s.outcomes.isEmpty ? nil : s.outcomes.map { name in .init(name: name, kind: kinds.first { $0.name == name }?.kind) },
                 routes: s.routes.isEmpty ? nil : s.routes.map {
                     .init(outcome: $0.outcome, destination: $0.destination, destination_task: $0.destination == "step" ? $0.step : nil)
-                })
+                }, step: Self.spec(s), qa: s.kind == .qa ? .init(kind: s.qaWork, platform: s.platform, focus: trimmed(s.title)) : nil)
         }
         let groups = group.flatMap { g in
             g.review.map { review in
@@ -215,6 +271,19 @@ final class WorkflowCreateDraft {
         }
         return WorkflowDraftBody(title: trimmed(title), goal: trimmed(goal), execution_mode: mode, objectives: goals.isEmpty ? nil : goals,
                                  tasks: tasks, repeat_groups: groups)
+    }
+
+    private static func spec(_ s: Step) -> WorkflowDraftBody.Kind? {
+        switch s.kind {
+        case .agent: return nil
+        case .person, .qa: return .init(kind: s.kind.rawValue)
+        case .gate: return .init(kind: s.kind.rawValue, gate: .init())
+        case .watch:
+            let source = s.source.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isAddress = source.lowercased().hasPrefix("http://") || source.lowercased().hasPrefix("https://")
+            return .init(kind: s.kind.rawValue, watch: .init(adapter: isAddress ? .init(http: source) : .init(command: source),
+                                                             state_map: Dictionary(uniqueKeysWithValues: s.states.map { ($0, "done") })))
+        }
     }
 
     /// "Review draft": the server checks the draft. It saves nothing.

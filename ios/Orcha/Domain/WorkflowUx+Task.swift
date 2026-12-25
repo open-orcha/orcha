@@ -54,7 +54,8 @@ extension WorkflowUx {
     }
 
     static func authorityLine(_ t: WorkflowTaskDto) -> String {
-        t.autonomy == "on"
+        t.kind.hasNoAgent ? (t.kind == .watch ? "This step watches an outside status. No agent works on it." : "A person does this step. No agent works on it.")
+            : t.autonomy == "on"
             ? "Task authority: Autonomy ON — the agent acts without asking for plan or result approval."
             : "Task authority: Autonomy OFF — the agent asks for plan approval and a human verifies finished work."
     }

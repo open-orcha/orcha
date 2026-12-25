@@ -60,7 +60,8 @@ private struct WorkflowTaskBody: View {
             ScrollView {
                 if let task = sheet.task, let workflow = sheet.page.detail {
                     VStack(alignment: .leading, spacing: LSpace.l) {
-                        WorkflowTaskHeader(task: task, nameOf: name)
+                        WorkflowTaskHeader(task: task, answerer: name(WorkflowUx.answerer(task, in: workflow)), nameOf: name)
+                        WorkflowStepPart(page: sheet.page, workflow: workflow, task: task, me: model.humanId, answerer: name(WorkflowUx.answerer(task, in: workflow)))
                         WorkflowTaskState(page: sheet.page, workflow: workflow, task: task, round: sheet.round, isOwner: model.humanId == workflow.ownerHumanId, nameOf: name)
                         WorkflowTaskActions(page: sheet.page, workflow: workflow, task: task)
                         WorkflowTaskPrerequisites(task: task, all: workflow.tasks) { sheet.page.openTask = $0 }
@@ -92,7 +93,7 @@ private struct WorkflowTaskBody: View {
 }
 
 /// A part of the sheet: its name, then its lines.
-private struct WorkflowTaskPart<Content: View>: View {
+struct WorkflowTaskPart<Content: View>: View {
     @Environment(\.palette) private var p
     let title: String
     @ViewBuilder let content: Content
@@ -112,7 +113,7 @@ private struct WorkflowTaskPart<Content: View>: View {
 }
 
 /// One line of text that is never cut.
-private struct WorkflowTaskLine: View {
+struct WorkflowTaskLine: View {
     let text: String
     var type: LType = .meta
     let color: Color
@@ -127,6 +128,7 @@ private struct WorkflowTaskHeader: View {
     @ScaledMetric(relativeTo: .title3) private var glyph: CGFloat = 14
     @ScaledMetric(relativeTo: .footnote) private var avatar: CGFloat = 20
     let task: WorkflowTaskDto
+    let answerer: String?
     let nameOf: (String?) -> String?
 
     var body: some View {
@@ -136,7 +138,10 @@ private struct WorkflowTaskHeader: View {
                 WorkflowTaskLine(text: task.title, type: .title, color: p.text).accessibilityAddTraits(.isHeader)
             }
             WrapLayout(spacing: 6) {
-                if task.assigneeIds.isEmpty {
+                if task.kind != .agent { WorkflowKindTag(kind: task.kind) }
+                if task.kind.hasNoAgent {
+                    WorkflowTaskLine(text: task.kind == .watch ? "Watched for you" : answerer ?? "The workflow owner", color: p.text2)
+                } else if task.assigneeIds.isEmpty {
                     WorkflowTaskLine(text: "Unassigned", color: p.muted)
                 }
                 ForEach(task.assigneeIds, id: \.self) { id in
@@ -145,7 +150,7 @@ private struct WorkflowTaskHeader: View {
                         WorkflowTaskLine(text: nameOf(id) ?? "Unknown", color: p.text2)
                     }
                 }
-                LTag("Autonomy \(task.autonomy.uppercased())", wraps: true)
+                if !task.kind.hasNoAgent { LTag("Autonomy \(task.autonomy.uppercased())", wraps: true) }
                 WorkflowTaskLine(text: String(task.id.prefix(8)), type: .mono, color: p.muted)
             }
         }

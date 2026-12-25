@@ -9,7 +9,7 @@ enum NeedsYouItem: Identifiable {
     case plan(TaskDto)
     case verify(TaskDto)
     case request(RequestDto)
-    /// A loop or a step that waits for the owner of its workflow.
+    /// A loop or a step that waits for the owner of its workflow, or a step that waits for this person.
     case decision(WorkflowDto, line: String)
 
     var id: String {
@@ -40,8 +40,11 @@ enum NeedsYou {
         out += tasks.filter(\.waitsForPlanApproval).map(NeedsYouItem.plan)
         out += tasks.filter(\.waitsForVerification).map(NeedsYouItem.verify)
         out += requests.filter { $0.status == "open" && ($0.targetId == humanId || $0.targetId == nil) }.map(NeedsYouItem.request)
-        out += workflows.filter { !$0.hidden && $0.ownerHumanId == humanId }
-            .compactMap { w in WorkflowDecisionCase(w).map { .decision(w, line: $0.bar) } }
+        out += workflows.filter { !$0.hidden }.compactMap { w in
+            if w.ownerHumanId == humanId, let decision = WorkflowDecisionCase(w) { return .decision(w, line: decision.bar) }
+            // A person step, a gate or a watch that waits for this person.
+            return w.tasks.first { WorkflowUx.asks($0) && WorkflowUx.mayAnswer($0, in: w, humanId) }.map { .decision(w, line: WorkflowUx.askLine($0)) }
+        }
         return out
     }
 

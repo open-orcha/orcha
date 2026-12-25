@@ -76,7 +76,7 @@ final class WorkflowTaskActionModel: WorkflowActionModel {
 
     private var complete: Bool {
         switch action {
-        case .prepare: !doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && assignee != nil
+        case .prepare: !doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (assignee != nil || task.kind.hasNoAgent)
         case .retry, .hold, .stop, .reissueStop, .withdraw: hasReason
         case .withdrawEvidence: hasReason && task.outsideResultId != nil
         // Another tick after the check needs a new check.
