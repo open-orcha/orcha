@@ -11,11 +11,12 @@ export type OutsideTask = {
 };
 
 /** A task the snapshot does not hold (it stops at 1000 rows): read by id, then again on every applied
- *  refresh so its status and gates stay current. One read at a time; a refresh that lands during a
- *  read starts one more after it, so a change just saved is never left on screen in its old form.
- *  A failed read keeps the last row. */
+ *  refresh so its status and gates stay current, and as soon as a page asks for a refresh (Pause,
+ *  Accept, a new priority): a full project load can take many seconds. One read at a time; a refresh
+ *  that lands during a read starts one more after it, so a change just saved is never left on screen
+ *  in its old form. A failed read keeps the last row. */
 export function useOutsideTask(taskId: string | null): OutsideTask {
-  const { cid, snap, bump } = useSnapshot();
+  const { cid, snap, bump, asked } = useSnapshot();
   const [value, setValue] = useState<{ key: string; task: Task | null; state: OutsideTask["state"] }>({ key: "", task: null, state: "idle" });
   const agentsRef = useRef(snap?.agents ?? []);
   agentsRef.current = snap?.agents ?? [];
@@ -57,12 +58,12 @@ export function useOutsideTask(taskId: string | null): OutsideTask {
     };
   }, [cid, taskId, key]);
 
-  const firstBump = useRef(bump);
+  const seen = useRef({ bump, asked });
   useEffect(() => {
-    if (firstBump.current === bump) return;
-    firstBump.current = bump;
+    if (seen.current.bump === bump && seen.current.asked === asked) return;
+    seen.current = { bump, asked };
     readRef.current?.();
-  }, [bump]);
+  }, [bump, asked]);
 
   const retry = () => {
     setValue((old) => (old.key === key && !old.task ? { ...old, state: "loading" } : old));
