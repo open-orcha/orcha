@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.EvidencePackDto
 import io.openorcha.mobile.data.GoalChainDto
+import io.openorcha.mobile.ui.components.LStatusGlyph
+import io.openorcha.mobile.data.GoalNodeDto
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.TaskInsightsUx
@@ -87,61 +89,83 @@ private fun openExternal(context: android.content.Context, url: String) {
 
 /* ---------- goal ancestry ---------- */
 
-/** "Objective → parent → …" above the title; parents open via [onOpenTask]. Nothing when there's no ancestry. */
+/**
+ * "Objective › … › parent › This task" above the title (iOS `TaskGoalChainBar`, row 173). Far
+ * parents fold into "…", a loop or missing ancestors get a note, each parent shows its status.
+ * Parents open via [onOpenTask]. Nothing when there's no ancestry.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GoalChainBreadcrumb(chain: GoalChainDto?, onOpenTask: (String) -> Unit) {
     if (!TaskInsightsUx.hasAncestry(chain)) return
     val p = Orcha.palette
-    val crumbs = TaskInsightsUx.goalCrumbs(chain)
+    val crumbs = TaskInsightsUx.goalChainCrumbs(chain)
     FlowRow(
         verticalArrangement = Arrangement.Center,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.semantics(mergeDescendants = false) { contentDescription = "Goal ancestry" },
+        modifier = Modifier.semantics(mergeDescendants = false) { contentDescription = TaskInsightsUx.goalChainSpoken(crumbs) },
     ) {
-        crumbs.forEachIndexed { i, node ->
+        crumbs.forEachIndexed { i, crumb ->
             if (i > 0) Icon(OrchaIcons.ChevronRight, null, tint = p.faint, modifier = Modifier.size(12.dp).align(Alignment.CenterVertically))
-            val label = TaskInsightsUx.goalCrumbLabel(node)
-            if (node.kind == "parent" && node.id != null) {
-                Text(
-                    label,
-                    style = ltype(LType.Meta), color = p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clickable(role = Role.Button, onClickLabel = "Open parent task") { onOpenTask(node.id) }
-                        .heightIn(min = 48.dp)
-                        .padding(vertical = 14.dp)
-                        .semantics { contentDescription = "Parent task: $label" },
+            when (crumb) {
+                is TaskInsightsUx.GoalCrumb.Parent -> {
+                    val label = TaskInsightsUx.clip(crumb.title, TaskInsightsUx.GOAL_PARENT_MAX_CHARS)
+                    Row(
+                        Modifier
+                            .clickable(role = Role.Button, onClickLabel = "Open parent task") { onOpenTask(crumb.id) }
+                            .heightIn(min = 48.dp)
+                            .semantics(mergeDescendants = true) { contentDescription = "Parent task: ${crumb.title}" },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        crumb.status?.let { LStatusGlyph(it, size = 12.dp) }
+                        Text(label, style = ltype(LType.Meta), color = p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                is TaskInsightsUx.GoalCrumb.Gap -> Text(
+                    crumb.label, style = ltype(LType.Meta), color = p.faint,
+                    modifier = Modifier.align(Alignment.CenterVertically).semantics { contentDescription = crumb.hint },
                 )
-            } else {
-                // GH #378: the objective opens in full on tap whenever it is cut off: shortened to 60
-                // characters, or wider than the screen at the reader's text size (the row wraps to fit it).
-                val full = TaskInsightsUx.goalCrumbFull(node) ?: label
-                var open by rememberSaveable(full) { mutableStateOf(false) }
-                var overflowing by remember(full) { mutableStateOf(false) }
-                val expandable = open || full != label || overflowing
-                Text(
-                    if (open) full else label,
-                    style = ltype(LType.Meta), color = p.faint,
-                    maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!open) overflowing = it.hasVisualOverflow },
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .then(
-                            if (expandable) {
-                                Modifier
-                                    .clickable(role = Role.Button, onClickLabel = if (open) "Shorten objective" else "Show full objective") { open = !open }
-                                    .heightIn(min = 48.dp)
-                                    .padding(vertical = 14.dp)
-                            } else Modifier,
-                        )
-                        .semantics {
-                            contentDescription = "Objective: $full"
-                            if (expandable) stateDescription = if (open) "Expanded" else "Collapsed"
-                        },
+                TaskInsightsUx.GoalCrumb.This -> Text(
+                    "This task", style = ltype(LType.Meta), color = p.faint,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
+                is TaskInsightsUx.GoalCrumb.Objective -> ObjectiveCrumb(crumb.node, Modifier.align(Alignment.CenterVertically))
             }
         }
     }
+}
+
+/** GH #378: the objective opens in full on tap whenever it is cut off: shortened to 60 characters,
+ *  or wider than the screen at the reader's text size (the row wraps to fit it). */
+@Composable
+private fun ObjectiveCrumb(node: GoalNodeDto, modifier: Modifier) {
+    val p = Orcha.palette
+    val label = TaskInsightsUx.goalCrumbLabel(node)
+    val hasText = !node.text.isNullOrBlank()
+    val full = TaskInsightsUx.goalCrumbFull(node) ?: label
+    var open by rememberSaveable(full) { mutableStateOf(false) }
+    var overflowing by remember(full) { mutableStateOf(false) }
+    val expandable = hasText && (open || full != label || overflowing)
+    Text(
+        if (open) full else label,
+        style = ltype(LType.Meta), color = if (hasText) p.text2 else p.faint,
+        maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (!open) overflowing = it.hasVisualOverflow },
+        modifier = modifier
+            .then(
+                if (expandable) {
+                    Modifier
+                        .clickable(role = Role.Button, onClickLabel = if (open) "Shorten objective" else "Show full objective") { open = !open }
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 14.dp)
+                } else Modifier,
+            )
+            .semantics {
+                contentDescription = if (hasText) "Project objective: $full" else "No objective set"
+                if (expandable) stateDescription = if (open) "Expanded" else "Collapsed"
+            },
+    )
 }
 
 /* ---------- AI manager pre-review ---------- */

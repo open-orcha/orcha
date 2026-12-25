@@ -205,6 +205,13 @@ fun CreateTaskScreen(
                     LSection("Depends on", count = dependsOn.size.takeIf { it > 0 }) {
                         Text("This task won't become ready until these complete.", style = ltype(LType.Meta), color = p.faint)
                         LCard(padding = 0.dp) {
+                            // iOS parity (row 148): an empty card reads as broken; say why it is empty.
+                            if (openTasks.isEmpty()) {
+                                Text(
+                                    "No open tasks to wait on.", style = ltype(LType.Meta), color = p.faint,
+                                    modifier = Modifier.padding(LSpace.m),
+                                )
+                            }
                             openTasks.take(12).forEachIndexed { i, t ->
                                 if (i > 0) LDivider()
                                 val on = t.id in dependsOn

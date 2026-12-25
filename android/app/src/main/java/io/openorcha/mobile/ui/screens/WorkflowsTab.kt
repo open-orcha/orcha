@@ -84,6 +84,9 @@ internal fun WorkflowsTab(
     onTaskChanged: () -> Unit,
     /** W01 Forbidden "Choose acting human": the acting human comes from pairing, chosen in Settings. */
     onChooseActingHuman: () -> Unit = {},
+    /** Task-row trailing swipes (parity row 142): open the workspace plan and verify sheets. */
+    onPlanSheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)? = null,
+    onVerifySheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)? = null,
 ) {
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val notice = controller?.state?.collectAsState()?.value?.let { it.notice to it.noticeRestoreId }
@@ -95,7 +98,7 @@ internal fun WorkflowsTab(
         controller.clearNotice()
     }
     Box(Modifier.fillMaxSize()) {
-        WorkflowsTabContent(controller, snapshot, container, onOpenTask, onCreateTask, onTaskChanged, onChooseActingHuman)
+        WorkflowsTabContent(controller, snapshot, container, onOpenTask, onCreateTask, onTaskChanged, onChooseActingHuman, onPlanSheet, onVerifySheet)
         androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -110,9 +113,11 @@ private fun WorkflowsTabContent(
     onCreateTask: () -> Unit,
     onTaskChanged: () -> Unit,
     onChooseActingHuman: () -> Unit,
+    onPlanSheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)?,
+    onVerifySheet: ((io.openorcha.mobile.data.TaskDto) -> Unit)?,
 ) {
     if (controller == null) {
-        TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged)
+        TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged, onPlanSheet = onPlanSheet, onVerifySheet = onVerifySheet)
         return
     }
     LaunchedEffect(container?.id, container?.humanAgentId) { controller.bind(container) }
@@ -143,7 +148,7 @@ private fun WorkflowsTabContent(
                     text = { Text("Tasks") })
             }
             when (s.segment) {
-                WorkflowsSegment.Tasks -> TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged)
+                WorkflowsSegment.Tasks -> TasksTab(snapshot.tasks, snapshot.agents, onOpenTask, container = container, onTaskChanged = onTaskChanged, onPlanSheet = onPlanSheet, onVerifySheet = onVerifySheet)
                 WorkflowsSegment.Workflows -> WorkflowsList(controller, snapshot.agents, onChooseActingHuman)
             }
         }
