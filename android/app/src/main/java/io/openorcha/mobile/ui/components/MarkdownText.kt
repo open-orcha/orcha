@@ -231,9 +231,11 @@ private fun annotate(spans: List<MdSpan>, linker: TaskLinker? = null): Annotated
     }
 }
 
-/** Column widths for a Markdown table: about 7 dp a letter of the cell text, times the system text size. */
+/** Column widths for a Markdown table: about 8 dp a letter of the cell text, times the system text size. */
 internal object MdTableLayout {
-    const val LETTER_DP = 7f
+    // Row 461: 7 dp a letter broke "Thyme" inside its own column at normal text size ("Thym / e").
+    // iPhone moved its letter to 8 for the same word; 8 keeps a short word on one line.
+    const val LETTER_DP = 8f
     const val PADDING_DP = 20f
     const val MIN_DP = 36f
     const val MAX_DP = 220f
