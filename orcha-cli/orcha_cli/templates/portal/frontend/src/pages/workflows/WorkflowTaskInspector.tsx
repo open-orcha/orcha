@@ -2,7 +2,7 @@ import { WorkflowDiscussion } from "./WorkflowDiscussion";
 import { useWorkflowOperation } from "./workflowOperations";
 /**
  * Task inspector (issue #350 §4.3): replaces the "Manage {task}" dialog. Header · State · Actions ·
- * Dependencies · Acceptance and saved evidence · Task authority. Escape closes (the page returns
+ * Task authority (the task page's autonomy switch) · Dependencies · Acceptance and saved evidence. Escape closes (the page returns
  * focus to the row); the expand icon opens the task page. All action logic stays in
  * `WorkflowTaskActions` (inline mode); the result review (§4.5) opens `WorkflowTaskDecision`.
  */
@@ -23,11 +23,14 @@ import { WorkflowRoundContext } from "./WorkflowRoundContext";
 import { formatServerTime } from "./WorkflowTaskRows";
 import { WorkflowQaStepPanel } from "./WorkflowQaStep";
 import type { QaRequest } from "../qa/requests/api";
+import { TaskAuthority } from "../tasks/TaskAuthority";
 
-export function WorkflowTaskInspector({ detail, task, cid, scope, verified, stale, agents, actorName, onSaved, onClose, onExpand, request, onRequest, reviewRequest, qa }: {
+export function WorkflowTaskInspector({ detail, task, cid, scope, verified, stale, agents, actorName, onSaved, onClose, onExpand, request, onRequest, reviewRequest, qa, onChanged }: {
   detail: WorkflowDetail; task: WorkflowTask; cid: string; scope: DraftScope; verified: boolean; stale: boolean;
   agents: { id: string; alias: string }[]; actorName: (id: string) => string;
-  onSaved: (result: WorkflowDetail) => void; onClose: () => void; onExpand: () => void;
+  onSaved: (result: WorkflowDetail) => void;
+  /** Something about the step was saved outside the workflow routes (its autonomy): read it again. */
+  onChanged: () => void; onClose: () => void; onExpand: () => void;
   request: TaskActionRequest | null; onRequest: (action: TaskActionRequest["action"]) => void;
   /** A row-menu "Review result…" request (§4.5); a new number opens the review dialog. */
   reviewRequest: number | null;
@@ -75,6 +78,7 @@ export function WorkflowTaskInspector({ detail, task, cid, scope, verified, stal
         <WorkflowTaskActions inline detail={detail} task={task} scope={scope} verified={verified} stale={stale} agents={agents} onSaved={onSaved} request={request}
           leading={task.status === "needs_verification" ? <Button size="sm" variant="secondary" disabled={stale || unresolved} title={stale ? "Refresh before making changes." : undefined} onClick={() => setDecisionOpen(true)}>Review result…</Button> : undefined} />
       </Section>
+      <TaskAuthority task={{ id: task.id, status: task.status, autonomy: task.autonomy, autonomy_revision: task.autonomy_revision, workflow_id: detail.id, is_root: false }} workflow={{ detail, stale, onChanged }} />
       <Section title="Dependencies" actions={<Button size="sm" variant="ghost" disabled={stale || unresolved || !!taskReason(detail, task, "dependencies", verified)} title={taskReason(detail, task, "dependencies", verified) ?? undefined} onClick={() => onRequest("dependencies")}>Edit</Button>}>
         <dl className="wf-kv">
           <dt>Depends on</dt><dd>{prerequisites.length === 0 ? <span className="wf-muted">None</span> : <span className="wf-chipline">{prerequisites.map((t) => <Chip key={t.id}><WorkflowTaskLink cid={cid} taskId={t.id}>{t.title}</WorkflowTaskLink></Chip>)}</span>}</dd>
@@ -83,9 +87,6 @@ export function WorkflowTaskInspector({ detail, task, cid, scope, verified, stal
       </Section>
       {task.acceptance && <Section title="Acceptance"><WorkflowTaskAcceptanceRecord task={task} /></Section>}
       <Section title="Saved evidence"><WorkflowEvidencePanel key={task.id} detail={detail} taskId={task.id} /></Section>
-      <Section title="Task authority">
-        <p className="wf-p">Task autonomy {task.autonomy === "on" ? "ON: the agent approves its own plan, start and completion" : "OFF: plan and finished work need approval"}. Dependencies, holds and workflow controls still apply. Only the human project owner changes it, from the <WorkflowTaskLink cid={cid} taskId={task.id}>task page</WorkflowTaskLink>.</p>
-      </Section>
       </>}
     </Inspector>
     {decisionOpen && <Dialog title={`Review result: ${task.title}`} size="lg" className="wf-page wf-review-dialog" onClose={() => { if (!unresolved) setDecisionOpen(false); }}

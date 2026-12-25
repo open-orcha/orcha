@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { fetchSnapshot, getJSON } from "../../api/client";
+import { fetchTask, getJSON } from "../../api/client";
 import { Button, Property, PropertySection } from "../../components/primitives";
 import { getTaskDefaults, type TaskDefaults } from "../../lib/taskDefaults";
 import { useActingAuthority, useSnapshot } from "../../state/SnapshotProvider";
 import type { Task } from "../../types";
 import { workflowRequest, WorkflowApiError } from "../workflows/workflowApi";
-import type { TaskApprovalHistory, TaskAutonomyResult } from "../workflows/workflowContract.generated";
+import type { TaskApprovalHistory, TaskAutonomyResult, WorkflowDetail } from "../workflows/workflowContract.generated";
 import { useTaskWorkflow } from "../workflows/WorkflowTaskContext";
 
 /** The existing task plan route permits a verified human member; it is not
@@ -22,14 +22,20 @@ export function useWorkflowPlanApproval(taskId: string): boolean {
     && (member.detail.capability.workflow_human_write === true || capabilityReason === "workflow_owner_required");
 }
 
-export function TaskAuthority({ task }: { task: Task }) {
+/** What the switch reads from a task; a workflow step carries the same fields. */
+export type AuthorityTask = Pick<Task, "id" | "status" | "autonomy" | "autonomy_revision" | "autonomy_source" | "workflow_id" | "is_root" | "qa_hold">;
+/** The workflow page's own copy of the step's workflow: it has no Tasks-page membership index. */
+export type AuthorityWorkflow = { detail: WorkflowDetail; stale: boolean; onChanged: () => void };
+
+export function TaskAuthority({ task, workflow }: { task: AuthorityTask; workflow?: AuthorityWorkflow }) {
   const { cid, identity, identityTrusted, identityPending } = useSnapshot();
-  return <TaskAuthorityState key={JSON.stringify([window.location.origin, cid, identity?.agent_id, identityTrusted, identityPending, task.id])} task={task} />;
+  return <TaskAuthorityState key={JSON.stringify([window.location.origin, cid, identity?.agent_id, identityTrusted, identityPending, task.id])} task={task} workflow={workflow} />;
 }
 
-function TaskAuthorityState({ task }: { task: Task }) {
-  const { cid, refresh, identityPending } = useSnapshot();
-  const { index, member, stale } = useTaskWorkflow(task.id);
+function TaskAuthorityState({ task, workflow }: { task: AuthorityTask; workflow?: AuthorityWorkflow }) {
+  const { cid, snap, refresh, identityPending } = useSnapshot();
+  const { index, member: indexed, stale } = useTaskWorkflow(task.id);
+  const member: { detail: WorkflowDetail } | undefined = workflow ?? indexed;
   const authority = useActingAuthority();
   const [support, setSupport] = useState<{ autonomy: boolean; approvals: boolean } | null>(null);
   const [discoveryError, setDiscoveryError] = useState("");
@@ -73,6 +79,7 @@ function TaskAuthorityState({ task }: { task: Task }) {
   }, [retry]);
   useEffect(() => { setConfirm(null); }, [task.autonomy, task.autonomy_revision, task.status, authority.human?.id]);
   const blocked = authority.reason || (!authority.human || authority.human.member_role !== "owner" ? "Only the human project owner can change task autonomy." : null)
+    || (workflow?.stale ? "Refresh before making changes." : null)
     || (index && index.state !== "unsupported" && stale ? "Check workflow membership before changing task authority." : null)
     || (member && (identityPending || !authority.human) ? "Choose a current human member of this project to change a workflow task." : null)
     || (member?.detail.capability.reason === "local_workflow_writes_unavailable" ? "Workflow task changes require an updated Orcha server." : null)
@@ -89,7 +96,7 @@ function TaskAuthorityState({ task }: { task: Task }) {
       });
       if (result.task_id !== task.id || result.autonomy !== desired) throw new WorkflowApiError("The saved setting could not be matched to this task.", 0, "scope_mismatch", true);
       setSaved(result); setMessage(`Task autonomy ${result.autonomy.toUpperCase()} saved. It applies to future actions.${result.send_to_qa ? ` Send to QA is on too.${result.qa_agent_created && result.qa_agent_alias ? ` Orcha added a QA agent: ${result.qa_agent_alias}.` : ""}` : ""}`);
-      void refresh();
+      void refresh(); workflow?.onChanged();
     } catch (e) {
       const unknown = !(e instanceof WorkflowApiError) || e.uncertain;
       setUncertain(unknown);
@@ -103,13 +110,13 @@ function TaskAuthorityState({ task }: { task: Task }) {
     setBusy(true);
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 15_000);
     try {
-      const snapshot = await fetchSnapshot(cid, controller.signal);
-      const current = snapshot.tasks.find((t) => t.id === task.id);
+      // By id: the task may be past the rows the project snapshot holds.
+      const current = await fetchTask(cid, task.id, snap?.agents ?? [], controller.signal);
       if (!current || (current.autonomy !== "on" && current.autonomy !== "off") || !current.autonomy_revision) throw new Error("Setting unavailable");
       setSaved({ autonomy: current.autonomy, autonomy_revision: current.autonomy_revision });
       // A read is a current-state observation, not a receipt for the lost PUT.
       setMessage(`Current setting: ${current.autonomy.toUpperCase()}. The earlier change has no save receipt. Review any further change before saving.`);
-      setUncertain(false); void refresh(); setRetry((n) => n + 1);
+      setUncertain(false); void refresh(); workflow?.onChanged(); setRetry((n) => n + 1);
     } catch { setMessage("The current setting could not be confirmed. The earlier change remains unconfirmed; reconnect and check again."); }
     finally { clearTimeout(timer); setBusy(false); }
   }
