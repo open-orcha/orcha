@@ -18,7 +18,7 @@ struct WorkflowCreateView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: LSpace.m) {
-                    pageLine.id("top")
+                    pageLine
                     WorkflowFormLine("Draft kept while this app stays open. Nothing starts until you review Start.", .meta, p.muted)
                     WorkflowSaveNotice(saves: saves)
                     switch draft.page {
@@ -28,6 +28,7 @@ struct WorkflowCreateView: View {
                     }
                 }
                 .padding(LSpace.l)
+                .id("top")
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: draft.page) { proxy.scrollTo("top", anchor: .top) }
@@ -167,8 +168,8 @@ private struct WorkflowCreateGoalPage: View {
             LCard {
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     WorkflowTextField(label: "Title", text: $objective.title, lines: 1...6)
-                    if draft.needsTitle(objective) { WorkflowFormLine("Give this objective a title.", .meta, p.danger) }
                     WorkflowTextField(label: "Done when", text: $objective.doneWhen)
+                    if let line = draft.missing(objective) { WorkflowFormLine(line, .meta, p.muted) }
                     WorkflowLinkButton("Remove") { draft.objectives.removeAll { $0.id == objective.id } }
                 }
             }
@@ -338,18 +339,21 @@ private struct WorkflowCreateGroupCard: View {
 
     var body: some View {
         if let group = draft.group {
+            let missing = draft.missingInGroup
             LCard {
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     WorkflowFormLine("Repeat group", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
                     WorkflowTextField(label: "Name", text: Binding { draft.group?.name ?? "" } set: { draft.group?.name = $0 }, lines: 1...3)
+                    note(missing[.name])
                     rows("Steps in the group (2–10)", draft.steps) { step in
                         WorkflowTickRow(title: step.name, note: nil, on: group.members.contains(step.id)) { draft.toggleMember(step.id) }
                     }
+                    note(missing[.members])
                     rows("Review step", draft.steps.filter { group.members.contains($0.id) }) { step in
                         WorkflowRadioRow(title: step.name, on: group.review == step.id) { draft.choose(review: step) }
                     }
-                    if draft.groupNeedsReview { WorkflowFormLine("Choose the review step.", .meta, p.danger) }
-                    exit(group)
+                    note(missing[.review])
+                    exit(group, missing[.exit])
                     rounds(group)
                     VStack(alignment: .leading, spacing: 0) {
                         WorkflowFormLine("Escalation owner", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
@@ -378,13 +382,16 @@ private struct WorkflowCreateGroupCard: View {
         }
     }
 
-    private func exit(_ group: WorkflowCreateDraft.Group) -> some View {
+    /// What a part still needs. Red is only for a choice that the group had and lost.
+    @ViewBuilder private func note(_ text: String?, lost: Bool = false) -> some View {
+        if let text { WorkflowFormLine(text, .meta, lost ? p.danger : p.muted) }
+    }
+
+    private func exit(_ group: WorkflowCreateDraft.Group, _ missing: String?) -> some View {
         let outcomes = draft.step(group.review)?.outcomes ?? []
         return VStack(alignment: .leading, spacing: 6) {
             WorkflowFormLine("Exit when the review step reports", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
-            if draft.groupNeedsExit {
-                WorkflowFormLine(outcomes.isEmpty ? "Give the review step an outcome first." : "Choose the outcome that ends the group.", .meta, p.danger)
-            }
+            note(missing, lost: draft.lostExit)
             WrapLayout {
                 ForEach(outcomes, id: \.self) { outcome in
                     WorkflowPickChip(text: outcome, on: group.exit == outcome) { draft.group?.exit = outcome }

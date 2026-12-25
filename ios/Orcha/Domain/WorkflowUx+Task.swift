@@ -16,7 +16,7 @@ extension WorkflowUx {
     static func roundTitle(_ g: WorkflowRoundContextDto.Group) -> String { "Round \(g.round) of \(g.maxRounds) · \(g.name)" }
 
     static func exitLine(_ g: WorkflowRoundContextDto.Group) -> String {
-        "Exits when \(g.reviewStep ?? "the review") reports \(g.exitOutcome)."
+        "Exits when \(g.reviewStep ?? "the review") reports \(sentence(g.exitOutcome))."
     }
 
     /// What the task waits for, and who decides when it is another person.

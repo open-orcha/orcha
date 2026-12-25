@@ -523,13 +523,16 @@ struct LChip: View {
     var icon: String?
     var tint: Color?
     var selected: Bool = false
+    /// Long text goes to more lines instead of "…".
+    var wraps = false
     var action: (() -> Void)?
 
-    init(_ text: String, icon: String? = nil, tint: Color? = nil, selected: Bool = false, action: (() -> Void)? = nil) {
+    init(_ text: String, icon: String? = nil, tint: Color? = nil, selected: Bool = false, wraps: Bool = false, action: (() -> Void)? = nil) {
         self.text = text
         self.icon = icon
         self.tint = tint
         self.selected = selected
+        self.wraps = wraps
         self.action = action
     }
 
@@ -545,6 +548,9 @@ struct LChip: View {
         }
     }
 
+    /// A capsule; more lines of text have the corners of one line.
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: wraps ? 13 : 100, style: .continuous) }
+
     private var label: some View {
         HStack(spacing: 5) {
             if let icon {
@@ -559,12 +565,15 @@ struct LChip: View {
                 .ltype(.meta)
                 .fontWeight(.medium)
                 .foregroundStyle(selected ? p.text : p.text2)
-                .lineLimit(1)
+                .lineLimit(wraps ? nil : 1)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: wraps)
         }
         .padding(.horizontal, 10)
+        .padding(.vertical, wraps ? 4 : 0)
         .frame(minHeight: 26)
-        .background(selected ? p.lSelected : Color.clear, in: Capsule())
-        .overlay(Capsule().strokeBorder(selected ? p.border2 : p.border, lineWidth: 1))
+        .background(selected ? p.lSelected : Color.clear, in: shape)
+        .overlay(shape.strokeBorder(selected ? p.border2 : p.border, lineWidth: 1))
     }
 }
 

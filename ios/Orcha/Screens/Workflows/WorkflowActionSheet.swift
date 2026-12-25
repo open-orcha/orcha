@@ -181,7 +181,7 @@ private struct WorkflowActionForm: View {
                 WorkflowSaveNotice(saves: sheet.page.saves)
                 VStack(alignment: .leading, spacing: LSpace.xs) {
                     Button { if sheet.danger { asksAgain = true } else { confirm() } } label: { WorkflowButtonLabel(sheet.confirmLabel) }
-                        .buttonStyle(LButtonStyle(kind: sheet.danger ? .danger : .primary, outlineWhenOff: true))
+                        .buttonStyle(LButtonStyle(kind: sheet.confirmIsRed ? .danger : .primary, outlineWhenOff: true))
                         .disabled(!sheet.canConfirm)
                     if let hint = sheet.hint { line(hint, .meta, p.muted) }
                 }

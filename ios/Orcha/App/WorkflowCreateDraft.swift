@@ -94,16 +94,37 @@ final class WorkflowCreateDraft {
 
     // MARK: the pages
 
-    var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) && !objectives.contains(where: needsTitle) }
-    /// The server has no objective without a title, so its "Done when" would be lost without a word.
-    func needsTitle(_ objective: Objective) -> Bool { WorkflowUx.isBlank(objective.title) && !WorkflowUx.isBlank(objective.doneWhen) }
-    var stepsReady: Bool {
-        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && !groupNeedsReview && !groupNeedsExit && !hasLostRoute
+    var goalReady: Bool { !WorkflowUx.isBlank(title) && !WorkflowUx.isBlank(goal) && objectives.allSatisfy { missing($0) == nil } }
+    /// What an objective still needs. The server takes one only with both texts; one with neither is not sent.
+    func missing(_ objective: Objective) -> String? {
+        switch (WorkflowUx.isBlank(objective.title), WorkflowUx.isBlank(objective.doneWhen)) {
+        case (true, false): "Give this objective a title."
+        case (false, true): "Say when this objective is done."
+        default: nil
+        }
     }
-    /// Row 468: the server takes no repeat group without its review step, so the draft waits for it.
-    var groupNeedsReview: Bool { group.map { $0.review == nil } ?? false }
-    /// The outcome that ends the group is not one of the review step any more.
-    var groupNeedsExit: Bool { group.map { g in step(g.review).map { !$0.outcomes.contains(g.exit) } ?? false } ?? false }
+    var stepsReady: Bool {
+        !steps.isEmpty && steps.allSatisfy { !WorkflowUx.isBlank($0.title) && $0.type.isComplete } && missingInGroup.isEmpty && !hasLostRoute
+    }
+
+    /// The parts of the repeat group that the server needs.
+    enum GroupPart { case name, members, review, exit }
+    /// What the repeat group still needs, at its place on the card: the server refuses a group without it (row 468).
+    var missingInGroup: [GroupPart: String] {
+        guard let group else { return [:] }
+        var lines: [GroupPart: String] = [:]
+        if WorkflowUx.isBlank(group.name) { lines[.name] = "Name the repeat group." }
+        if group.members.count == 1 { lines[.members] = "Tick at least 2 steps." }
+        if let review = step(group.review) {
+            if review.outcomes.isEmpty { lines[.exit] = "Give the review step an outcome first." }
+            else if !review.outcomes.contains(group.exit) { lines[.exit] = "Choose the outcome that ends the group." }
+        } else {
+            lines[.review] = group.members.isEmpty ? "Tick the steps in the group first." : "Choose the review step."
+        }
+        return lines
+    }
+    /// The outcome that ended the group is gone from its review step.
+    var lostExit: Bool { group?.exit.isEmpty == false && missingInGroup[.exit] != nil }
     private var hasLostRoute: Bool { steps.contains { step in step.routes.contains { isLost($0, of: step) } } }
 
     /// The answer of the server for the draft as it is now. A change after the review makes it void.
@@ -197,12 +218,12 @@ final class WorkflowCreateDraft {
         }
     }
 
-    /// Row 469: only the review step of the repeat group can send work back, to another step of the group, or end the
-    /// group. The server refuses these from each other step.
+    /// The routes that the server takes. "Go to" leads only to a step that waits for this one (row 470). Only the review
+    /// step of the repeat group can send work back, to another step of the group, or end the group (row 469).
     private func canLead(_ step: Step, to destination: String, _ target: String?) -> Bool {
         let loop = group.flatMap { $0.review == step.id ? $0.members : nil }
         switch destination {
-        case "step": return target != step.id && self.step(target) != nil
+        case "step": return self.step(target)?.dependsOn.contains(step.id) == true
         case "return": return target != step.id && target.map { loop?.contains($0) == true } == true
         case "exit_group": return loop != nil
         default: return true
@@ -227,7 +248,7 @@ final class WorkflowCreateDraft {
         return all.filter { canLead(step, to: $0.0, $0.1) }.map { Choice(destination: $0.0, step: $0.1, text: text($0.0, $0.1)) }
     }
 
-    /// The group, its review step or the target changed, and the server would refuse the route now. It never
+    /// The group, its review step, the target or what it waits for changed, and the server would refuse the route now. It never
     /// becomes "Next step" by itself: the person chooses again.
     func isLost(_ route: Route, of step: Step) -> Bool { !canLead(step, to: route.destination, route.step) }
 

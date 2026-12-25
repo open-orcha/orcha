@@ -30,7 +30,7 @@ extension WorkflowUx {
         /// A QA step: "ios", "android" or "web"; nil: any.
         var platform: String?
         /// A watch step: a command or a web address that answers with the status.
-        var source = "" { didSet { if source.count > 2000 { source = String(source.prefix(2000)) } } }
+        var source = "" { didSet { if let short = WorkflowActionModel.cut(source, 2000) { source = short } } }
         /// The states that end a watch step, with commas.
         var doneStates = "done, live"
 
@@ -128,6 +128,12 @@ extension WorkflowUx {
         }
     }
 
+    /// The steps that wait for this person, gates first; when none does, the first one that waits for somebody else.
+    static func asking(in w: WorkflowDto, _ person: String?) -> [WorkflowTaskDto] {
+        let waiting = w.tasks.filter(asks), mine = waiting.filter { mayAnswer($0, in: w, person) }
+        return mine.isEmpty ? Array(waiting.prefix(1)) : mine.filter { $0.kind == .gate } + mine.filter { $0.kind != .gate }
+    }
+
     static func askLine(_ t: WorkflowTaskDto) -> String {
         t.kind == .gate ? "\(t.title): the proof is ready for your decision." : "\(t.title) needs you."
     }
@@ -172,6 +178,30 @@ extension WorkflowUx {
         // The error of a command ends with a line break, and often with a full stop.
         let error = (watch.error ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         return "Couldn't read the status" + (error.isEmpty ? "" : ": \(error)") + ". This is the status command failing, not the store; it tries again."
+    }
+
+    /// How QA ended on one platform (the web's `platformVerdict`).
+    enum ProofVerdict: String { case passed = "Passed", failed = "Failed", blocked = "Blocked", waiting = "Waiting" }
+
+    /// The step that speaks for a platform: the full regression, or else the first one.
+    private static func lead(_ p: WorkflowProofDto.Platform) -> WorkflowProofDto.Step? { p.steps.first { $0.scope == "full" } ?? p.steps.first }
+
+    static func verdict(_ p: WorkflowProofDto.Platform) -> ProofVerdict {
+        if !p.checked || p.steps.contains(where: { $0.status != "completed" }) { return .waiting }
+        if ["fail", "fix"].contains(lead(p)?.outcome) || p.totals.failed > 0 { return .failed }
+        return p.totals.blocked > 0 ? .blocked : .passed
+    }
+
+    /// The platforms of a proof. "API" has a place only after a check of it.
+    static func platforms(_ proof: WorkflowProofDto) -> [WorkflowProofDto.Platform] { proof.platforms.filter { $0.platform != "api" || $0.checked } }
+
+    /// "Build QA tested: v2.8 (3) · a1b2c3d4": a Go is for this build.
+    static func buildLine(_ p: WorkflowProofDto.Platform) -> String? {
+        guard let step = lead(p), let b = step.build else { return nil }
+        let version = [b.version.map { "v\($0)" }, b.build.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
+        let parts = [b.type, version, b.commit.map { String($0.prefix(8)) }, b.env].compactMap { $0 }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        return (step.buildTested ? "Build QA tested: " : "Planned build (QA has not named the one it tested): ") + parts.joined(separator: " · ")
     }
 
     static func qaLine(_ qa: WorkflowQaStepDto) -> String {

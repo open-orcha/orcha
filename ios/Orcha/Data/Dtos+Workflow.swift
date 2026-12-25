@@ -570,6 +570,8 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
     var limitReached = false
     /// 2: the workflow has routes, repeat groups and a count of agent turns.
     var semanticsVersion = 1
+    /// A rehearsal: no agent works, and the QA counts are not real.
+    var dryRun = false
     var turnAllowance = 40
     var turnsUsed = 0
     var progress = WorkflowProgressDto()
@@ -596,6 +598,7 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         case roundLimit = "round_limit"
         case limitReached = "limit_reached"
         case semanticsVersion = "semantics_version"
+        case dryRun = "dry_run"
         case turnAllowance = "turn_allowance"
         case turnsUsed = "turns_used"
         case reviewRounds = "review_rounds"
@@ -631,6 +634,7 @@ struct WorkflowDto: Decodable, Equatable, Identifiable, Sendable {
         roundLimit = try c.value(.roundLimit, or: 0)
         limitReached = try c.value(.limitReached, or: false)
         semanticsVersion = try c.value(.semanticsVersion, or: 1)
+        dryRun = try c.value(.dryRun, or: false)
         turnAllowance = try c.value(.turnAllowance, or: 40)
         turnsUsed = try c.value(.turnsUsed, or: 0)
         progress = try c.value(.progress, or: WorkflowProgressDto())

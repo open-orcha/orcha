@@ -140,7 +140,7 @@ struct NotificationPrefsScreen: View {
                 if let presets = prefs.catalog.presets, !presets.isEmpty {
                     WrapLayout(spacing: LSpace.s) {
                         ForEach(presets) { item in
-                            LChip(item.label, selected: preset == item.key) { Task { await use(item) } }
+                            LChip(item.label, selected: preset == item.key, wraps: true) { Task { await use(item) } }
                                 .accessibilityHint(item.description ?? "")
                         }
                     }

@@ -34,7 +34,7 @@ struct WorkflowPageView: View {
                         Banner(kind: .warn, text: (mine ? "Needs you. " : "Waiting for \(name(w.ownerHumanId) ?? "the owner"). ") + decision.bar,
                                action: mine && !page.frozen ? "Decide…" : nil) { page.decide(decision.task.id) }
                     }
-                    if let step = w.tasks.first(where: WorkflowUx.asks) {
+                    ForEach(WorkflowUx.asking(in: w, model.humanId)) { step in
                         let mine = WorkflowUx.mayAnswer(step, in: w, model.humanId)
                         Banner(kind: .warn, text: (mine ? "Needs you. " : "Waiting for \(name(WorkflowUx.answerer(step, in: w)) ?? "a person"). ") + step.title,
                                action: mine && !page.frozen ? "Answer…" : nil) { page.answer(step) }
@@ -175,6 +175,7 @@ private struct WorkflowHeader: View {
                     .accessibilityLabel("Owner \(ownerName)")
                 }
                 LTag(WorkflowUx.mode(workflow.executionMode))
+                if workflow.dryRun { LTag("Dry run") }
                 fact(WorkflowUx.progressText(workflow.progress))
                 if WorkflowUx.goalAccepted(workflow) {
                     LTag("Goal accepted", tint: p.ok, wraps: true)
@@ -265,7 +266,7 @@ private struct WorkflowTaskRow: View {
 
     private var spoken: String {
         let people = task.kind.hasNoAgent ? [task.kind == .watch ? nil : nameOf(answerer)].compactMap { $0 } : task.assigneeIds.compactMap(nameOf)
-        let kind = task.kind == .agent ? [] : ["\(WorkflowUx.word(task.kind)) step"]
+        let kind = kind.map { ["\(WorkflowUx.word($0)) step"] } ?? []
         return ([task.title] + kind + [ WorkflowUx.statusLine(task, nameOf: nameOf)] + WorkflowUx.taskTags(task).map(\.text)
             + [people.isEmpty ? (task.kind == .watch ? "Watched for you" : "No assignee") : "Assigned to \(people.joined(separator: ", "))"])
             .joined(separator: ", ")
@@ -359,7 +360,7 @@ private struct WorkflowRoutePart: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([task.title, task.kind == .agent ? "" : "\(WorkflowUx.word(task.kind)) step", task.displayState.label, depends] + routes.map(WorkflowUx.spokenRoute))
+        .accessibilityLabel(([task.title, WorkflowUx.kindTag(task, in: workflow).map { "\(WorkflowUx.word($0)) step" } ?? "", task.displayState.label, depends] + routes.map(WorkflowUx.spokenRoute))
             .filter { !$0.isEmpty }.joined(separator: ", "))
     }
 

@@ -18,8 +18,13 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     var choice: String?
     /// The step that a gate sends the work back to; nil: the first one.
     var target: String?
-    private(set) var proof: WorkflowProofDto?
+    /// The last proof that the server gave, and the state of the workflow that it is for.
+    private var read: (proof: WorkflowProofDto, of: ProofKey)?
     private(set) var proofError: String?
+    /// The proof of the work that the gate asks about now. The proof of an older round is never shown.
+    var proof: WorkflowProofDto? { read.flatMap { $0.of.round == proofKey?.round ? $0.proof : nil } }
+    /// Another step can add a finding: Go waits until the proof is read again.
+    private var proofIsNew: Bool { read.map { $0.of == proofKey } ?? false }
 
     init(_ task: WorkflowTaskDto, page: WorkflowPageModel) {
         opened = task
@@ -41,7 +46,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         switch opened.kind {
         case .gate:
             let allowed = task.step?.gate?.choices ?? WorkflowStepDto.Gate().choices
-            return [("go", "Go"), ("no_go", "No-go"), ("send_back", "Send back…")]
+            return [("go", "Go"), ("no_go", "No-go"), ("send_back", "Send back")]
                 .filter { allowed.contains($0.0) && ($0.0 != "send_back" || !backTo.isEmpty) }.map { Choice(id: $0.0, title: $0.1) }
         case .watch:
             return (task.watch?.outcomes ?? []).filter { state(for: $0) != nil }.map { Choice(id: $0, title: WorkflowUx.outcomeWord($0)) }
@@ -64,21 +69,27 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         return places.isEmpty ? nil : places.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")
     }
 
-    /// The gate shows the proof of the newest work.
-    var proofKey: Int? { isGate ? task.workRevision : nil }
+    struct ProofKey: Hashable { let round: Int, revision: Int }
+    /// The gate shows the proof of the newest work, and reads it again after each change of the workflow.
+    var proofKey: ProofKey? { isGate ? ProofKey(round: task.workRevision, revision: page.detail?.revision ?? 0) : nil }
 
     func readProof() async {
-        guard isGate else { return }
-        let asked = proofKey
+        guard let asked = proofKey else { return }
         proofError = nil
         do {
             let fresh = try await page.readProof(gate: opened.id)
-            if asked == proofKey { proof = fresh }
+            if asked == proofKey { read = (fresh, asked) }
         } catch is CancellationError {
         } catch {
-            if asked == proofKey { proofError = WorkflowPageModel.message(error) }
+            guard asked == proofKey else { return }
+            // An older proof never stays next to a Go that it does not belong to.
+            read = nil
+            proofError = WorkflowPageModel.message(error)
         }
     }
+
+    /// The counts in the proof are not real.
+    private var isDryRun: Bool { isGate && (page.detail?.dryRun == true || proof?.dryRun == true) }
 
     // MARK: what the sheet says
 
@@ -93,7 +104,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     override var taskId: String? { opened.id }
     override var about: String {
         switch opened.kind {
-        case .gate: "Nothing reaches a store or production before you say Go here."
+        case .gate: (isDryRun ? "Dry run: the QA counts are canned. " : "") + "Nothing reaches a store or production before you say Go here."
         case .watch: task.watch?.needsOwner ?? ""
         case .person, .agent, .qa: task.definitionOfDone
         }
@@ -104,10 +115,12 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         switch (isGate, choice) {
         case (true, "no_go"): "Say No-go"
         case (true, "send_back"): "Send back"
-        case (true, _): "Go"
+        case (true, "go"): "Go"
+        case (true, _): "Save"
         case (false, let id): choices.first { $0.id == id }?.title ?? "Save"
         }
     }
+    override var confirmIsRed: Bool { isGate && choice == "no_go" }
     private var needsReason: Bool {
         isGate && choice.map { (task.step?.gate?.requireReason ?? WorkflowStepDto.Gate().requireReason).contains($0) } == true
     }
@@ -123,7 +136,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     override var fieldsHint: String? {
         guard let choice, choices.contains(where: { $0.id == choice }) else { return "Choose an answer." }
         if needsReason, !hasReason { return "Say why, so the team knows what to change." }
-        if isGate, choice == "go", proof == nil { return proofError == nil ? "Assembling the proof…" : "Read the proof before you say Go." }
+        if isGate, choice == "go", !proofIsNew { return proofError == nil ? "Assembling the proof…" : "Read the proof before you say Go." }
         return nil
     }
 

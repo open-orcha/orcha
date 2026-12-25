@@ -50,6 +50,29 @@ import Testing
         #expect(!WorkflowUx.asks(try workflow(#"{"id":"a","status":"ready"}"#).tasks[0]))
     }
 
+    /// The page shows each step that this person may answer, not only the first one that waits.
+    @Test func thePageShowsMyStepsBeforeTheOnesOfOthers() throws {
+        func step(_ id: String, _ kind: String, _ person: String, _ status: String = "ready") -> String {
+            #"{"id":"\#(id)","status":"\#(status)","step":{"kind":"\#(kind)","person_id":"\#(person)"}}"#
+        }
+        let w = try workflow([step("a", "person", "h2"), step("b", "person", "h3"), step("c", "gate", "h3"), step("d", "gate", "h2", "pending")].joined(separator: ","))
+        func ids(_ person: String?) -> [String] { WorkflowUx.asking(in: w, person).map(\.id) }
+        #expect(ids("h3") == ["c", "b"] && ids("h2") == ["a"])
+        // The owner may answer each one. A person who may answer none sees who the first one waits for.
+        #expect(ids("h1") == ["c", "a", "b"] && ids("h9") == ["a"] && ids(nil) == ["a"])
+        #expect(WorkflowUx.asking(in: try workflow(#"{"id":"x","status":"ready"}"#), "h1").isEmpty)
+    }
+
+    @Test func aWatchThatNeedsAPersonSaysWhyInItsRow() throws {
+        func line(_ watch: String, status: String = "ready") throws -> String {
+            let w = try workflow(#"{"id":"w","status":"\#(status)","display_state":{"label":"Watching an outside status"},"step":{"kind":"watch"},"watch":\#(watch)}"#)
+            return WorkflowUx.statusLine(w.tasks[0]) { _ in nil }
+        }
+        #expect(try line(#"{"needs_owner":"Look in Play."}"#) == "Watching an outside status · Look in Play.")
+        #expect(try line("{}") == "Watching an outside status")
+        #expect(try line(#"{"needs_owner":"Look in Play."}"#, status: "completed") == "Watching an outside status")
+    }
+
     @Test func homeShowsAStepThatWaitsForThisPerson() throws {
         let w = try workflow(gate)
         func lines(_ person: String) -> [String] {
@@ -106,12 +129,34 @@ import Testing
 
     @Test func theProofIsRead() throws {
         let proof = try JSONDecoder().decode(WorkflowProofDto.self, from: Data(#"""
-        {"digest":"ab12","warnings":["Draft scenarios"],"platforms":[{"word":"iOS","headline":"2 checks","checked":true,
+        {"digest":"ab12","dry_run":true,"warnings":["Draft scenarios"],"platforms":[{"platform":"ios","word":"iOS","headline":"running","checked":true,
          "totals":{"passed":4,"failed":1},"steps":[{"failures":[{"title":"Login","reason":"Crash"}]},{}]}],
          "findings":{"items":[{"title":"Login","severity":"major","state":"open"}],"tally":{}},"unit_only":[{"task_id":"t","title":"API"}]}
         """#.utf8))
         #expect(proof.digest == "ab12" && proof.platforms[0].totals.passed == 4 && proof.platforms[0].totals.blocked == 0)
-        #expect(proof.platforms[0].failures.map(\.title) == ["Login"] && proof.findings.count == 1 && proof.unitOnly == ["API"])
+        #expect(proof.platforms[0].failures.map(\.title) == ["Login"] && proof.findings.count == 1 && proof.unitOnly == ["API"] && proof.dryRun)
+    }
+
+    /// The words of the web's `platformVerdict`, and the build that the counts are for.
+    @Test func eachPlatformSaysItsVerdictAndTheBuild() throws {
+        func platform(_ json: String) throws -> WorkflowProofDto.Platform { try JSONDecoder().decode(WorkflowProofDto.Platform.self, from: Data(json.utf8)) }
+        func verdict(_ steps: String, _ totals: String = "{}", checked: Bool = true) throws -> WorkflowUx.ProofVerdict {
+            WorkflowUx.verdict(try platform(#"{"checked":\#(checked),"totals":\#(totals),"steps":[\#(steps)]}"#))
+        }
+        let done = #"{"status":"completed","outcome":"pass"}"#
+        #expect(try verdict(done, #"{"passed":4}"#) == .passed && verdict(done, #"{"blocked":1}"#) == .blocked && verdict(done, #"{"failed":1,"blocked":1}"#) == .failed)
+        #expect(try verdict(done, checked: false) == .waiting && verdict(done + #",{"status":"in_progress"}"#) == .waiting)
+        // The full regression speaks for the platform.
+        #expect(try verdict(done + #",{"status":"completed","outcome":"fail","scope":"full"}"#) == .failed)
+        #expect(try verdict(#"{"status":"completed","outcome":"fail"},{"status":"completed","outcome":"pass","scope":"full"}"#) == .passed)
+
+        func build(_ step: String) throws -> String? { WorkflowUx.buildLine(try platform(#"{"steps":[\#(step)]}"#)) }
+        #expect(try build(#"{"build":{"version":"2.8","build":"3","commit":"a1b2c3d4e5f6"},"build_tested":true}"#) == "Build QA tested: v2.8 (3) · a1b2c3d4")
+        #expect(try build(#"{"build":{"version":"2.8","type":"TestFlight"}}"#) == "Planned build (QA has not named the one it tested): TestFlight · v2.8")
+        #expect(try build(#"{"build":null}"#) == nil && build(#"{"build":{}}"#) == nil && build("") == nil)
+
+        let proof = try JSONDecoder().decode(WorkflowProofDto.self, from: Data(#"{"platforms":[{"platform":"api","word":"API"},{"platform":"ios","word":"iOS"}]}"#.utf8))
+        #expect(WorkflowUx.platforms(proof).map(\.word) == ["iOS"])
     }
 }
 
@@ -180,6 +225,7 @@ import Testing
         let (page, sheet) = try await open(laptop)
         // No loop: the gate has nowhere to send the work back to.
         #expect(sheet.choices.map(\.id) == ["go", "no_go"] && sheet.title == "Build: Go or No-go" && !sheet.canConfirm)
+        #expect(sheet.confirmLabel == "Save" && !sheet.confirmIsRed)
         sheet.choice = "go"
         #expect(sheet.hint == "Assembling the proof…")
         await sheet.readProof()
@@ -187,13 +233,63 @@ import Testing
         sheet.choice = "no_go"
         #expect(sheet.hint == "Say why, so the team knows what to change." && sheet.reasonLabel == "Why? (required)")
         sheet.reason = "It crashes"
-        #expect(sheet.canConfirm && sheet.confirmLabel == "Say No-go")
+        #expect(sheet.canConfirm && sheet.confirmLabel == "Say No-go" && sheet.confirmIsRed && !sheet.danger)
         sheet.confirm()
         try await WorkflowSaveTests().wait { !page.saves.busy }
         let sent = try #require(laptop.calls("POST").last)
         #expect(sent.path == "/api/workflows/w1/steps/t1/decide" && sent.header("X-Orcha-Local-Actor") == "h1")
         #expect(sent.body == #"{"choice":"no_go","proof_digest":"ab12","reason":"It crashes"}"#)
         #expect(page.saves.notice?.text == "No-go. The release stops here; nothing reaches a store." && page.sheet == nil)
+    }
+
+    /// A Go can release to a store: it never stands next to the proof of an older round.
+    @Test func goWaitsForTheProofOfTheNewestRound() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate + #","work_revision":3"#
+        let (page, sheet) = try await open(laptop)
+        sheet.choice = "go"
+        await sheet.readProof()
+        #expect(sheet.canConfirm)
+        // Another step changed the workflow: the proof stays on the screen, and Go waits for the new read.
+        laptop.title = "Release 2"
+        await page.refresh()
+        #expect(sheet.proof != nil && !sheet.canConfirm && sheet.hint == "Assembling the proof…")
+        await sheet.readProof()
+        #expect(sheet.canConfirm)
+        // A new round: the old proof goes at once, also when the new one cannot be read.
+        laptop.task = gate + #","work_revision":7"#
+        laptop.proofDown = true
+        await page.refresh()
+        #expect(sheet.proof == nil && !sheet.canConfirm)
+        await sheet.readProof()
+        #expect(sheet.proof == nil && sheet.proofError != nil && !sheet.canConfirm && sheet.hint == "Read the proof before you say Go.")
+        laptop.proofDown = false
+        await sheet.readProof()
+        #expect(sheet.proof != nil && sheet.proofError == nil && sheet.canConfirm)
+    }
+
+    @Test func aFailedReadTakesTheOldProofAway() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.proofDown = true
+        laptop.title = "Release 2"
+        await page.refresh()
+        await sheet.readProof()
+        #expect(sheet.proof == nil && sheet.proofError != nil && !sheet.canConfirm)
+    }
+
+    @Test func aDryRunSaysSoAtItsGate() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let real = "Nothing reaches a store or production before you say Go here."
+        #expect(page.detail?.dryRun == false && sheet.about == real)
+        laptop.more = #","dry_run":true"#
+        await page.refresh()
+        #expect(page.detail?.dryRun == true && sheet.about == "Dry run: the QA counts are canned. " + real)
     }
 
     @Test func aGateWithALoopCanSendTheWorkBack() async throws {

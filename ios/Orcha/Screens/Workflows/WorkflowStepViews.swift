@@ -6,13 +6,15 @@ struct WorkflowKindTag: View {
     let kind: WorkflowStepKind
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: p.radiusTag, style: .continuous)
         HStack(spacing: 4) {
             Image(systemName: WorkflowUx.symbol(kind)).ltype(.micro).foregroundStyle(p.text2)
             Text(WorkflowUx.word(kind)).ltype(.micro).foregroundStyle(p.text2)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(p.surface2, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .background(p.surface2, in: shape)
+        .overlay(shape.strokeBorder(p.border, lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(WorkflowUx.word(kind)) step")
     }
@@ -123,19 +125,37 @@ struct WorkflowStepAnswerFields: View {
         .task(id: sheet.proofKey) { await sheet.readProof() }
     }
 
+    private func tint(_ verdict: WorkflowUx.ProofVerdict) -> Color {
+        switch verdict {
+        case .passed: p.ok
+        case .failed: p.danger
+        case .blocked: p.warn
+        case .waiting: p.muted
+        }
+    }
+
     @ViewBuilder private var proof: some View {
         if let proof = sheet.proof {
             LCard {
                 VStack(alignment: .leading, spacing: LSpace.s) {
-                    WorkflowFormLine("Proof" + (proof.digest.isEmpty ? "" : " \(proof.digest)"), .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: 2) {
+                        WorkflowFormLine("Proof", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
+                        if !proof.digest.isEmpty {
+                            WorkflowFormLine(proof.digest, .meta, p.muted).monospaced().accessibilityLabel("Proof code \(proof.digest)")
+                        }
+                    }
+                    let platforms = WorkflowUx.platforms(proof)
                     ForEach(proof.warnings, id: \.self) { WorkflowFormLine($0, .body, p.warn) }
-                    if proof.platforms.isEmpty { WorkflowFormLine("No QA proof for this step.", .body, p.text2) }
-                    ForEach(Array(proof.platforms.enumerated()), id: \.offset) { _, platform in
+                    if platforms.isEmpty { WorkflowFormLine("No QA proof for this step.", .body, p.text2) }
+                    ForEach(Array(platforms.enumerated()), id: \.offset) { _, platform in
                         VStack(alignment: .leading, spacing: 2) {
-                            WorkflowFormLine(platform.word, .bodyEmph, p.text)
-                            if !platform.headline.isEmpty { WorkflowFormLine(platform.headline, .meta, p.text2) }
-                            let n = platform.totals
+                            let verdict = WorkflowUx.verdict(platform), n = platform.totals
+                            WrapLayout(spacing: LSpace.s) {
+                                WorkflowFormLine(platform.word, .bodyEmph, p.text)
+                                LTag(verdict.rawValue, tint: tint(verdict), wraps: true)
+                            }
                             WorkflowFormLine("\(n.passed) passed · \(n.failed) failed · \(n.blocked) blocked · \(n.skipped) skipped", .meta, n.failed > 0 ? p.danger : p.text2)
+                            if let build = WorkflowUx.buildLine(platform) { WorkflowFormLine(build, .meta, p.text2) }
                             ForEach(Array(platform.failures.enumerated()), id: \.offset) { _, failure in
                                 WorkflowFormLine("• \(failure.title)" + (failure.reason.isEmpty ? "" : ": \(failure.reason)"), .meta, p.text2)
                             }
