@@ -404,7 +404,7 @@ private fun WorkflowTaskRow(t: WorkflowTaskDto, d: WorkflowDetailDto, nameOf: (S
         // "Watching an outside status" does not say that the watch needs a person.
         if (WorkflowStepUx.asks(t)) t.watch?.needsOwner?.let(::add)
         t.round?.let { add("Round $it") }
-        t.blockers.firstOrNull()?.let { add(it.message) }
+        WorkflowLogic.rowBlocker(t)?.let(::add)
         t.displayState.releaseAvailableAt?.let { add("Release lost worker becomes available at ${shortTime(it)}") }
         if (withdrawn) add("Withdrawn by ${nameOf(t.withdrawnBy) ?: t.withdrawnBy ?: "someone"}")
     }.joinToString(" · ")

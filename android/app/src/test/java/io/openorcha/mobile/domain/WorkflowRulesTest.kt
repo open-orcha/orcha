@@ -336,4 +336,14 @@ class WorkflowRulesTest {
         assertEquals("🎨".repeat(200), "🎨".repeat(201).cutTo(200))
         assertEquals("ab", "abc".cutTo(2))
     }
+
+    @Test fun aTaskRowSaysAWaitOnlyOnce() {
+        fun line(status: String, vararg blockers: Pair<String, String>) = WorkflowLogic.rowBlocker(
+            wf("""{"id":"t","status":"$status","display_state":{"label":"Waiting for Build"},"blockers":[${blockers.joinToString { """{"code":"${it.first}","message":"${it.second}"}""" }}]}""").tasks.single(),
+        )
+        assertNull(line("not_ready", "prerequisites" to "waiting for build."))
+        assertEquals("This task is on hold", line("not_ready", "prerequisites" to "Waiting for Build.", "human_hold" to "This task is on hold."))
+        assertNull(line("not_ready", "task_not_waiting" to "The task runs.", "reservation_live" to "Wait for the turn."))
+        assertNull(line("completed", "human_hold" to "This task is on hold."))
+    }
 }

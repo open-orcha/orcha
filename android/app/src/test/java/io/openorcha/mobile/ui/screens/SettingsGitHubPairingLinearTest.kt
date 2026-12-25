@@ -49,7 +49,7 @@ class SettingsGitHubPairingLinearTest {
     fun missingGitHubAppGetsFriendlyCopyWithoutJargon() {
         val (title, message) = githubUnavailableCopy("no_token", "No GitHub installation token is wired")
         assertEquals("GitHub isn't connected on this server", title)
-        assertEquals("An admin can install the Embodent GitHub App from the portal under Settings › GitHub.", message)
+        assertEquals("An admin can install the Embodent GitHub App from the portal under Settings › Integrations.", message)
         assertFalse(message.contains("token", ignoreCase = true))
         assertFalse(message.contains("wired", ignoreCase = true))
         // Unknown reason but a jargon detail is still the missing-app case.
@@ -75,7 +75,7 @@ class SettingsGitHubPairingLinearTest {
         assertEquals("acme/shop", issues.repo)
         assertEquals(
             "Can't reach acme/shop" to "GitHub does not show this repository to Embodent. It may be renamed, deleted or private. " +
-                "Check the name, then check Settings › GitHub access on the portal.",
+                "Check the name, then check Settings › Integrations on the portal.",
             githubUnavailableCopy(phase.reason, phase.detail, phase.repo),
         )
         // No repository: the words stay. Other reasons keep their words, with or without a name.

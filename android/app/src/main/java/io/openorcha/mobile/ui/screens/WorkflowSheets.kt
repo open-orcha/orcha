@@ -42,6 +42,7 @@ import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /* Sheet routing for the workflow detail (design #373 §2 stack: detail → task sheet → action
@@ -121,8 +122,9 @@ internal fun WorkflowActionSheet(
     val s by controller.state.collectAsState()
     val key = remember { WorkflowsRepository.newIdempotencyKey() }
     val scope = rememberCoroutineScope()
-    var preparing by remember { mutableStateOf(false) }
-    val unresolved = preparing || s.operation is WorkflowOperation.Sending || s.operation is WorkflowOperation.Uncertain
+    /** [beforeSend] runs. Nothing is sent yet, so the person can still leave, and that stops it. */
+    var preparing by remember { mutableStateOf<Job?>(null) }
+    val unresolved = s.operation is WorkflowOperation.Sending || s.operation is WorkflowOperation.Uncertain
     var checking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf<String?>(null) }
     var checkedFor by remember { mutableStateOf<Any?>(NotChecked) }
@@ -133,6 +135,7 @@ internal fun WorkflowActionSheet(
     val unresolvedNow by rememberUpdatedState(unresolved)
     /** False = the sheet stays: a save runs, or the person is asked first. */
     fun mayLeave(): Boolean {
+        preparing?.cancel()
         if (!unresolvedNow && dirtyNow) asksDiscard = true
         return !unresolvedNow && !dirtyNow
     }
@@ -165,10 +168,9 @@ internal fun WorkflowActionSheet(
 
     fun confirm() {
         val before = beforeSend ?: return send()
-        if (preparing) return
-        preparing = true
-        scope.launch {
-            val go = try { before() } finally { preparing = false }
+        if (preparing != null) return
+        preparing = scope.launch {
+            val go = try { before() } finally { preparing = null }
             if (go) send()
         }
     }
@@ -195,13 +197,13 @@ internal fun WorkflowActionSheet(
             if (check != null && checkLabel != null) {
                 LButton(
                     if (checking) "Checking…" else checkLabel, { runCheck() },
-                    kind = LButtonKind.Secondary, enabled = !checking && !unresolved,
+                    kind = LButtonKind.Secondary, enabled = !checking && !unresolved && preparing == null,
                 )
                 checkError?.let { Banner(BannerKind.Danger, it) }
                 if (checked && checkError == null) checkedNote?.let { Text(it, style = ltype(LType.Meta), color = p.muted) }
             }
             s.operation?.let { OperationNotice(it, controller) }
-            val canConfirm = checked && confirmEnabled && !unresolved && !s.detailStale
+            val canConfirm = checked && confirmEnabled && !unresolved && preparing == null && !s.detailStale
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LButton("Close", { if (mayLeave()) onClose() }, kind = LButtonKind.Ghost, enabled = !unresolved)
                 LButton(
@@ -213,7 +215,7 @@ internal fun WorkflowActionSheet(
                 )
             }
             val hint = when {
-                preparing -> beforeSendHint
+                preparing != null -> beforeSendHint
                 s.detailStale -> "Refresh the workflow before making changes."
                 !checked && check != null -> "Run the check first."
                 else -> disabledHint.takeIf { !confirmEnabled }

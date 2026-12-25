@@ -204,6 +204,17 @@ class ExpiryAndDividerTest {
     }
 
     @Test
+    fun onlyAnOpenRequestHasAnEndTime() {
+        fun chip(status: String, delta: Long) = MobileUx.expiryChip(RequestDto(id = "r", status = status, expiresAt = iso(delta)), now)
+        assertEquals(ExpiryChip.Warn("expires in 12m"), chip("open", 12 * 60_000))
+        assertEquals(ExpiryChip.Expired, chip("open", -60_000))
+        listOf("answered", "accepted", "rejected", "closed").forEach { status ->
+            assertEquals(null, chip(status, 12 * 60_000), status)
+            assertEquals(null, chip(status, -60_000), status)
+        }
+    }
+
+    @Test
     fun dayKeyGroupsTurnsByCalendarDay() {
         // flow 10: day dividers between calendar days (UTC keying is deterministic for tests)
         assertEquals("2026-07-01", MobileUx.dayKey("2026-07-01T21:40:00Z"))
