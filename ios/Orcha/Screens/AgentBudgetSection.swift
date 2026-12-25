@@ -87,7 +87,7 @@ struct AgentBudgetSection: View {
                 }
                 .disabled(busy)
             } else if b.blockedBy == "project" {
-                Text("The project budget is managed from Metrics in the web portal.")
+                Text("The project budget is managed in Settings › Budgets & limits.")
                     .ltype(.micro).foregroundStyle(p.muted)
             }
         }

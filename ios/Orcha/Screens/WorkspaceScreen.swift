@@ -200,6 +200,15 @@ struct WorkspaceScreen: View {
                     Button("All projects", systemImage: "chevron.backward") { model.closeWorkspace() }
                         .labelStyle(.iconOnly)
                 }
+                ToolbarItem(placement: .principal) {
+                    ProjectSwitcherMenu(dotColor: titleDotColor, dotState: titleDotState)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // The execution chip opens the project-wide wake switch.
+                    ExecutionChip(running: isRunning) {
+                        model.showContainerControls = true
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Metrics & usage", systemImage: "chart.bar") { showMetrics = true }
@@ -215,7 +224,6 @@ struct WorkspaceScreen: View {
                     }
                 }
             }
-            .modifier(SwitcherBar(dotColor: titleDotColor, dotState: titleDotState, running: isRunning))
             .navigationDestination(for: WorkspaceRoute.self) { WorkspaceRouteView(route: $0) }
     }
 
@@ -244,44 +252,32 @@ struct WorkspaceScreen: View {
     }
 }
 
+/// Icon, project name and arrow, between the back button and the buttons at the end of the bar. With
+/// no room for all three the icon goes (the button at the end has the status dot too), then the end of
+/// the name. The arrow always shows.
+struct SwitcherLabel<Icon: View>: View {
+    @Environment(\.palette) private var p
+    let name: String
+    @ViewBuilder let icon: Icon
 
-/// The room for the project name between the back button and the buttons at the end of the bar.
-enum SwitcherRoom {
-    static let usual: CGFloat = 120
-
-    /// From xxxLarge the bar has no room for the icon: it went under the back button.
-    static func showsIcon(_ size: DynamicTypeSize) -> Bool { size < .xxxLarge }
-
-    /// `end` = where the first button at the end of the bar starts. The back button ends at 60; the
-    /// chevron and the gaps around the name take 52.
-    static func nameWidth(_ size: DynamicTypeSize, end: CGFloat?) -> CGFloat {
-        guard !showsIcon(size), let end, end > 0 else { return usual }
-        return min(usual, max(48, end - 60 - 52))
-    }
-}
-
-/// The project switcher and the execution chip. A bar gives its own, smaller text size to its content,
-/// so the size of the screen is read here, outside the bar.
-private struct SwitcherBar: ViewModifier {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var end: CGFloat?
-    let dotColor: Color
-    let dotState: String
-    let running: Bool
-
-    func body(content: Content) -> some View {
-        content.toolbar {
-            ToolbarItem(placement: .principal) {
-                ProjectSwitcherMenu(dotColor: dotColor, dotState: dotState, showsIcon: SwitcherRoom.showsIcon(typeSize),
-                                    nameWidth: SwitcherRoom.nameWidth(typeSize, end: end))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                // The execution chip opens the project-wide wake switch.
-                ExecutionChip(running: running) { model.showContainerControls = true }
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { end = $0 }
-            }
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { icon; text }
+            HStack(spacing: 6) { text }
         }
+    }
+
+    @ViewBuilder private var text: some View {
+        Text(name)
+            .ltype(.headline)
+            .foregroundStyle(p.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .truncationMode(.tail)
+        Image(systemName: "chevron.down")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(p.muted)
+            .fixedSize()
     }
 }
 
@@ -292,12 +288,29 @@ private struct ProjectSwitcherMenu: View {
     @Environment(\.palette) private var p
     let dotColor: Color
     let dotState: String
-    let showsIcon: Bool
-    let nameWidth: CGFloat
 
     private var name: String { model.selectedContainer?.displayName ?? "Embodent" }
 
     var body: some View {
+        // A menu draws its label at full size, also when the bar gives it less room, so the label is
+        // outside the menu.
+        SwitcherLabel(name: name) {
+            // The status dot rides on the icon's corner so the switcher stays compact.
+            ProjectIconView(icon: model.projectIcon(for: model.selectedContainer?.id), size: 20, tile: false)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().strokeBorder(p.bg, lineWidth: 1.5))
+                        .offset(x: 2, y: 2)
+                }
+        }
+        .accessibilityHidden(true)
+        .frame(minHeight: 44)
+        .overlay { menu }
+    }
+
+    private var menu: some View {
         Menu {
             Section("Switch project") {
                 ForEach(model.containers) { container in
@@ -312,36 +325,11 @@ private struct ProjectSwitcherMenu: View {
             }
             Button("All projects", systemImage: "square.grid.2x2") { model.closeWorkspace() }
         } label: {
-            HStack(spacing: 6) {
-                // The status dot rides on the icon's corner so the switcher stays compact
-                // next to a crowded toolbar (Tasks adds filter + new).
-                if showsIcon {
-                    ProjectIconView(icon: model.projectIcon(for: model.selectedContainer?.id), size: 20, tile: false)
-                        .overlay(alignment: .bottomTrailing) {
-                            Circle()
-                                .fill(dotColor)
-                                .frame(width: 7, height: 7)
-                                .overlay(Circle().strokeBorder(p.bg, lineWidth: 1.5))
-                                .offset(x: 2, y: 2)
-                        }
-                        .accessibilityHidden(true)
-                }
-                Text(name)
-                    .ltype(.headline)
-                    .foregroundStyle(p.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: nameWidth, alignment: .leading)
-                    .layoutPriority(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(p.muted)
-            }
-            // Leave a gap before the trailing toolbar group so the chevron never touches it.
-            .padding(.trailing, LSpace.s)
-            .contentShape(.rect)
+            Color.clear.contentShape(.rect)
         }
+        // With the standard style a clear label gets no tap in the bar.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .accessibilityLabel("\(name), \(dotState)")
         .accessibilityHint("Switch project")
         .accessibilityShowsLargeContentViewer()

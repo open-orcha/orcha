@@ -21,14 +21,20 @@ import Testing
         #expect(size(value, .accessibility5).height > size(plain, .accessibility5).height + 30)
     }
 
+    /// Row 487: icon, name and arrow stay between the buttons at every size.
     @Test func theProjectNameInTheBarStaysBetweenTheButtons() {
-        #expect(SwitcherRoom.showsIcon(.large) && SwitcherRoom.showsIcon(.xxLarge))
-        #expect(!SwitcherRoom.showsIcon(.xxxLarge) && !SwitcherRoom.showsIcon(.accessibility5))
-        #expect(SwitcherRoom.nameWidth(.large, end: 172) == 120)
-        #expect(SwitcherRoom.nameWidth(.xxxLarge, end: nil) == 120)
-        #expect(SwitcherRoom.nameWidth(.xxxLarge, end: 172) == 60)
-        #expect(SwitcherRoom.nameWidth(.accessibility5, end: 300) == 120)
-        #expect(SwitcherRoom.nameWidth(.accessibility5, end: 90) == 48)
+        func bar(_ name: String, _ room: CGFloat, _ type: DynamicTypeSize = .large) -> CGFloat {
+            size(SwitcherLabel(name: name) { Color.clear.frame(width: 20, height: 20) }, type, width: room).width
+        }
+        let long = "Balcony Garden", full = bar(long, 400)
+        #expect(bar("Garden", 127) == bar("Garden", 400))
+        // One point too narrow: the icon and its gap go, and the name stays full.
+        #expect(bar(long, ceil(full)) == full && bar(long, floor(full) - 1) == full - 26)
+        for name in ["Garden", long, "A garden project with a very long name"] {
+            for type in [DynamicTypeSize.large, .xxLarge, .xxxLarge, .accessibility5] {
+                for room: CGFloat in [74, 86, 127] { #expect(bar(name, room, type) <= room) }
+            }
+        }
     }
 
     @Test func aChevronStaysNextToTheText() {

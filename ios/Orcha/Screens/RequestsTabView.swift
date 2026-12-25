@@ -252,7 +252,7 @@ struct RequestRowCard: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        let expiry = MobileUx.expiryChip(request.expiresAt)
+        let expiry = MobileUx.expiryChip(request.expiresAt, status: request.status)
         let ends = MobileUx.requestEnds(request, agents: agents, humanId: humanId)
         let big = typeSize.isAccessibilitySize
         HStack(alignment: big ? .top : .center, spacing: LSpace.m) {

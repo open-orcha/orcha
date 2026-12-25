@@ -91,7 +91,16 @@ import Testing
         let w = try Self.workflow()
         let name: (String?) -> String? = { $0 == "h1" ? "Kedar" : nil }
         #expect(WorkflowUx.statusLine(w.tasks[1], nameOf: name) == "Running · Round 2")
-        #expect(WorkflowUx.statusLine(w.tasks[2], nameOf: name) == "Waiting for Build · Waiting for Build.")
+        #expect(WorkflowUx.statusLine(w.tasks[2], nameOf: name) == "Waiting for Build")
+        // The first blocker that says more than the state; none on a task that is over or has its turn.
+        var held = w.tasks[2]
+        held.blockers.append(.init(code: "human_hold", message: "Kedar holds this task. "))
+        #expect(WorkflowUx.statusLine(held, nameOf: name) == "Waiting for Build · Kedar holds this task")
+        held.status = "completed"
+        #expect(WorkflowUx.statusLine(held, nameOf: name) == "Waiting for Build")
+        held.status = "ready"
+        held.blockers = [.init(code: "task_not_waiting", message: "The task does not wait."), .init(code: "reservation_live", message: "A worker has it."), .init()]
+        #expect(WorkflowUx.statusLine(held, nameOf: name) == "Waiting for Build")
         var t = w.tasks[1]
         t.displayState.releaseAvailableAt = "2026-12-23T14:05:09.123456+00:00"
         t.withdrawnAt = "2026-12-23T14:05:09+00:00"
