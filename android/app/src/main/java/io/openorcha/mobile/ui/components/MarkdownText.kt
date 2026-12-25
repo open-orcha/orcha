@@ -42,6 +42,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import io.openorcha.mobile.domain.PortalLinks
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -237,6 +238,12 @@ internal object MdTableLayout {
     const val MIN_DP = 36f
     const val MAX_DP = 220f
 
+    /** Test tag on each line under the header and between rows (row 451, like iPhone's LDivider). */
+    const val LINE_TAG = "md-table-line"
+
+    /** The header text weight: SemiBold, as on iPhone. */
+    val HEADER_WEIGHT = FontWeight.SemiBold
+
     /** Width of a column whose longest cell has [longest] letters, at system text size [fontScale]. */
     fun columnWidthDp(longest: Int, fontScale: Float): Float {
         val scale = fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
@@ -260,6 +267,9 @@ private fun MdTable(table: MdBlock.Table) {
             .maxOf { cell -> MarkdownLite.inline(cell).sumOf { it.text.length } }
         MdTableLayout.columnWidthDp(longest, fontScale).dp
     }
+    // The lines span every column. The Column sits in a horizontal scroll, so fillMaxWidth alone
+    // would give a line no width; give it the table's own width.
+    val tableWidth = widths.fold(0.dp) { sum, w -> sum + w }
     Column(
         Modifier
             .fillMaxWidth()
@@ -270,12 +280,14 @@ private fun MdTable(table: MdBlock.Table) {
         Row(Modifier.background(p.surface2)) {
             widths.forEachIndexed { c, w ->
                 Text(
-                    table.header.getOrNull(c).orEmpty(), style = ltype(LType.Meta).copy(fontWeight = FontWeight.Medium), color = p.text,
+                    table.header.getOrNull(c).orEmpty(), style = ltype(LType.Meta).copy(fontWeight = MdTableLayout.HEADER_WEIGHT), color = p.text,
                     modifier = Modifier.width(w).padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
         }
         table.rows.forEach { row ->
+            // Like iPhone: a hairline under the header and between rows, none after the last row.
+            LDivider(Modifier.width(tableWidth).testTag(MdTableLayout.LINE_TAG))
             Row {
                 widths.forEachIndexed { c, w ->
                     Text(

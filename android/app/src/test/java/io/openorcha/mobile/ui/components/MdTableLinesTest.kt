@@ -1,0 +1,74 @@
+package io.openorcha.mobile.ui.components
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import io.openorcha.mobile.ui.theme.OrchaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Row 451: like iPhone, a Markdown table draws a line under the header and between rows (none after
+ * the last row), and the header text is SemiBold.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MdTableLinesTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun table(vararg rows: String) = rule.setContent {
+        OrchaTheme { MarkdownText((listOf("| Plant | Count |", "|---|---|") + rows).joinToString("\n")) }
+    }
+
+    private fun lines() = rule.onAllNodesWithTag(MdTableLayout.LINE_TAG, useUnmergedTree = true)
+
+    @Test
+    fun aLineUnderTheHeaderAndBetweenRowsButNotAfterTheLast() {
+        table("| Fern | 3 |", "| Thyme | 12 |", "| Basil | 1 |")
+        lines().assertCountEquals(3)
+    }
+
+    @Test
+    fun aOneRowTableHasOnlyTheLineUnderTheHeader() {
+        table("| Fern | 3 |")
+        lines().assertCountEquals(1)
+    }
+
+    @Test
+    fun eachLineSpansTheWholeTable() {
+        table("| Fern | 3 |", "| Thyme | 12 |")
+        val density = rule.density.density
+        // Plant (5 letters) = 55 dp, Count (5) = 55 dp at normal text size.
+        val expected = (MdTableLayout.columnWidthDp(5, 1f) * 2) * density
+        lines().assertCountEquals(2)
+        lines().fetchSemanticsNodes().forEach { node ->
+            assertEquals(expected, node.size.width.toFloat(), 1.5f)
+            assertEquals(true, node.size.height >= 1)
+        }
+    }
+
+    @Test
+    fun theHeaderIsSemiBoldAndTheCellsAreNot() {
+        table("| Fern | 3 |")
+        assertEquals(FontWeight.SemiBold, weightOf("Plant"))
+        assertEquals(FontWeight.SemiBold, weightOf("Count"))
+        assertEquals(true, weightOf("Fern") != FontWeight.SemiBold)
+    }
+
+    private fun weightOf(text: String): FontWeight? {
+        val results = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.single().layoutInput.style.fontWeight
+    }
+}
