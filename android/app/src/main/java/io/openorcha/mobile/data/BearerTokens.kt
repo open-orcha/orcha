@@ -33,10 +33,13 @@ object BearerTokens {
     /** The registered token for this URL's origin, if any (path/query are ignored). */
     fun token(url: String): String? = originOf(url)?.let { tokens[it] }
 
-    /** Rebuild from every stored container -- call once at startup (iOS `rebuild` parity). */
+    /**
+     * Rebuild from every stored container -- call once at startup (iOS `rebuild` parity). A project
+     * without a token adds nothing: it must not remove the token that its server's other projects have.
+     */
     fun seed(containers: List<StoredContainer>) {
         tokens.clear()
-        containers.forEach { c ->
+        containers.filter { !it.accessToken.isNullOrBlank() }.forEach { c ->
             set(c.baseUrl, c.accessToken)
             c.remoteBaseUrl?.let { set(it, c.accessToken) }
         }
