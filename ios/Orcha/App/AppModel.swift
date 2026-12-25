@@ -343,7 +343,7 @@ final class AppModel {
     func setNotificationsEnabled(_ enabled: Bool) {
         notificationsEnabled = enabled
         store.saveNotificationsEnabled(enabled)
-        if enabled { NotificationCoordinator.scheduleAppRefresh() }
+        if enabled { NotificationCoordinator.scheduleAppRefresh() } else { NotificationCoordinator.shared.turnedOff() }
     }
 
     /// Notification tap → the exact linked screen: open the right container,
@@ -390,6 +390,8 @@ final class AppModel {
     func forgetContainer(_ id: String) {
         let base = containers.first { $0.id == id }?.baseUrl
         containers = store.removeConnection(of: id)
+        NotificationCoordinator.shared.keepOnly(containers)
+        WidgetPublisher.keepOnly(containers)
         if let sel = selectedContainer, sel.baseUrl == base || sel.id == id {
             selectedContainer = nil
             snapshot = nil
@@ -739,7 +741,9 @@ final class AppModel {
                 let snap = try await api.snapshot(stored.baseUrl, stored.id)
                 let plans = snap.tasks.filter(\.waitsForPlanApproval)
                 let verifs = snap.tasks.filter(\.waitsForVerification)
-                let reqs = snap.requests.filter { $0.status == "open" && ($0.targetId == stored.humanAgentId || $0.targetId == nil) }
+                // A project that was never opened has no saved person yet.
+                let person = stored.withPerson(from: snap).humanAgentId
+                let reqs = snap.requests.filter { $0.status == "open" && ($0.targetId == person || $0.targetId == nil) }
                 containerHealth[stored.id] = ContainerHealth(
                     state: "polling", agents: snap.agents.count, tasks: snap.taskOpenTotal,
                     needsYou: plans.count + verifs.count + reqs.count,
@@ -859,22 +863,13 @@ final class AppModel {
             let same = await Task.detached(priority: .userInitiated) { old == snap }.value
             guard selectedContainer?.id == sel.id else { return }
             let changed = !same || revision != snapshotRevision
-            // Resolve the human identity lazily for projects paired via discovery:
-            // match the connection's operator alias first (the same person across a
-            // box's projects), else the sole human — never guess among several.
+            // Resolve the human identity lazily for projects paired via discovery.
             // Before the snapshot is set, so the request groups are built for this human.
-            var upgradedHuman = false
-            if sel.humanAgentId == nil {
-                let humans = snap.agents.filter { $0.kind == "human" }
-                let match = humans.first { $0.alias == sel.humanAlias } ?? (humans.count == 1 ? humans.first : nil)
-                if let human = match {
-                    var upgraded = sel
-                    upgraded.humanAgentId = human.id
-                    upgraded.humanAlias = human.alias
-                    containers = store.upsert(upgraded)
-                    selectedContainer = upgraded
-                    upgradedHuman = true
-                }
+            let upgraded = sel.withPerson(from: snap)
+            let upgradedHuman = upgraded.humanAgentId != sel.humanAgentId
+            if upgradedHuman {
+                containers = store.upsert(upgraded)
+                selectedContainer = upgraded
             }
             if changed {
                 snapshot = snap
@@ -891,7 +886,7 @@ final class AppModel {
             // Anything visible in the open app counts as seen — it must never
             // fire later as a background needs-you notification.
             NotificationCoordinator.shared.markSeen(snap, container: shown)
-            WidgetPublisher.publish(snap, container: shown)
+            WidgetPublisher.publish(snap, container: shown, opened: true)
             await waitForParts()
             // The person closed or switched the project during the wait: the shown
             // parts are not this project's, so they must not become its last-seen.
@@ -926,6 +921,7 @@ final class AppModel {
                 await waitForParts()
                 return
             }
+            if error is OrchaAuthRequiredError { WidgetPublisher.signedOut(sel.id) }
             self.error = friendly(error)
         }
     }

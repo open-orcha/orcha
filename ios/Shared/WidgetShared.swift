@@ -20,7 +20,10 @@ struct WidgetWorkspace: Codable, Identifiable, Hashable {
     /// widget process — widgets can't afford inference); nil when Apple
     /// Intelligence is off or generation failed.
     let headline: String?
+    /// The last read of the project that worked.
     let updatedAt: Date
+    /// The server asked for a new sign-in after that read; the numbers are the old ones.
+    var signedOut: Bool? = nil
 
     var needsYou: Int { verify + plans + escalations }
 }
@@ -29,7 +32,7 @@ enum WidgetStore {
     static let appGroup = "group.io.openorcha.mobile.fx6lq4m698"
     private static let key = "orcha_widget_state"
 
-    /// Most-recently-viewed workspace first — the widget's primary.
+    /// The workspace that the person opened last is first — the widget's primary.
     static func load() -> [WidgetWorkspace] {
         guard let defaults = UserDefaults(suiteName: appGroup),
               let data = defaults.data(forKey: key) else { return [] }
@@ -42,10 +45,17 @@ enum WidgetStore {
         defaults.set(data, forKey: key)
     }
 
-    /// Upsert one workspace to the front (most-recent-first ordering).
-    static func update(_ workspace: WidgetWorkspace) {
-        var all = load().filter { $0.id != workspace.id }
-        all.insert(workspace, at: 0)
-        save(Array(all.prefix(8)))
+    /// `all` with the new numbers of one workspace. Only a workspace that the person opened moves to
+    /// the front: a background check does not change which one the widget shows.
+    static func placed(_ workspace: WidgetWorkspace, in all: [WidgetWorkspace], opened: Bool) -> [WidgetWorkspace] {
+        var next = all
+        let at = next.firstIndex { $0.id == workspace.id }
+        if let at, !opened {
+            next[at] = workspace
+        } else {
+            if let at { next.remove(at: at) }
+            next.insert(workspace, at: opened ? 0 : next.count)
+        }
+        return Array(next.prefix(8))
     }
 }

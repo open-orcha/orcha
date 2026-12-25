@@ -57,4 +57,71 @@ import Testing
         let seen = ["gone|request|g1", "p|request|r1", "p2|request|x"]
         #expect(Coordinator.compare([try answer("p", nil)], seen: seen).seen == ["p|request|r1"])
     }
+
+    @Test func theNumberOnTheAppIconDoesNotDropWhileALaptopSleeps() throws {
+        let first = Coordinator.counts([try answer("a", ["1"]), try answer("s", ["1", "2"])], before: [:])
+        #expect(first == ["a": 1, "s": 2])
+        let asleep = Coordinator.counts([try answer("a", []), try answer("s", nil)], before: first)
+        #expect(asleep == ["a": 0, "s": 2])
+        // A project that is not paired any more has no number, and one that never answered has none.
+        #expect(Coordinator.counts([try answer("a", []), try answer("new", nil)], before: asleep) == ["a": 0])
+    }
+
+    @Test func anAlertGoesWhenItsItemWasHandledSomewhereElse() throws {
+        let delivered = ["a|request|1", "a|request|2", "s|request|1", "orcha-test"]
+        #expect(Coordinator.finished(delivered, [try answer("a", ["2"]), try answer("s", nil)]) == ["a|request|1"])
+        #expect(Coordinator.finished(delivered, [try answer("a", nil), try answer("s", nil)]).isEmpty)
+    }
+
+    @Test func aProjectThatWasNeverOpenedHasItsPersonFromTheAnswer() throws {
+        func stored(_ person: String?, _ name: String?) -> StoredContainer {
+            StoredContainer(id: "p", displayName: "P", baseUrl: "http://x", humanAgentId: person, humanAlias: name, pairingToken: nil, remoteBaseUrl: nil)
+        }
+        func snap(_ people: String) throws -> ContainerSnapshot {
+            try JSONDecoder().decode(ContainerSnapshot.self, from: Data(#"""
+            {"container":{"id":"p","name":"P","status":"active"},"agents":[{"id":"a1","alias":"Ann","kind":"ai"},\#(people)],"tasks":[],
+             "requests":[{"id":"r1","type":"info","status":"open","payload":"Q","target_id":"h2"}]}
+            """#.utf8))
+        }
+        let two = try snap(#"{"id":"h1","alias":"Bo","kind":"human"},{"id":"h2","alias":"Kedar","kind":"human"}"#)
+        #expect(stored(nil, "Kedar").withPerson(from: two).humanAgentId == "h2")
+        #expect(Coordinator.needsYou(two, container: stored(nil, "Kedar").withPerson(from: two)).map(\.key) == ["p|request|r1"])
+        // Never a guess between two people, and a saved person stays.
+        #expect(stored(nil, "Cy").withPerson(from: two).humanAgentId == nil && stored("h1", "Bo").withPerson(from: two).humanAgentId == "h1")
+        #expect(stored(nil, nil).withPerson(from: try snap(#"{"id":"h2","alias":"Kedar","kind":"human"}"#)).humanAgentId == "h2")
+    }
+}
+
+/// What the app writes for the Home Screen widget.
+@Suite struct WidgetStateTests {
+    private func row(_ id: String, _ verify: Int = 0) -> WidgetWorkspace {
+        WidgetWorkspace(id: id, name: id, verify: verify, plans: 0, escalations: 0, agents: [], headline: nil, updatedAt: .distantPast)
+    }
+
+    @Test func onlyAnOpenedProjectMovesToTheFront() {
+        let all = [row("a"), row("b")]
+        let checked = WidgetStore.placed(row("b", 3), in: all, opened: false)
+        #expect(checked.map(\.id) == ["a", "b"] && checked[1].verify == 3)
+        #expect(WidgetStore.placed(row("c"), in: all, opened: false).map(\.id) == ["a", "b", "c"])
+        #expect(WidgetStore.placed(row("b", 3), in: all, opened: true).map(\.id) == ["b", "a"])
+        #expect(WidgetStore.placed(row("n"), in: (1...8).map { row("\($0)") }, opened: true).map(\.id) == ["n"] + (1...7).map(String.init))
+    }
+
+    @Test func aReadThatWorksHasItsTimeAndEndsTheSign() throws {
+        var old = row("p", 1)
+        old.signedOut = true
+        let snap = try JSONDecoder().decode(ContainerSnapshot.self, from: Data(#"""
+        {"container":{"id":"p","name":"P","status":"active"},"agents":[{"id":"a1","alias":"Ann","kind":"ai","status":"working"}],"tasks":[],"requests":[]}
+        """#.utf8))
+        let stored = StoredContainer(id: "p", displayName: "Mine", baseUrl: "http://x", humanAgentId: "h1", humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let new = WidgetPublisher.row(snap, container: stored, headline: nil, previous: old, now: now)
+        #expect(new.updatedAt == now && new.signedOut == nil && new.verify == 0 && new.name == "Mine" && new.agents.map(\.status) == ["working"])
+    }
+
+    @Test func numbersOfAnOlderAppStillLoad() throws {
+        let saved = #"[{"id":"p","name":"P","verify":1,"plans":0,"escalations":0,"agents":[],"updatedAt":0}]"#
+        let rows = try JSONDecoder().decode([WidgetWorkspace].self, from: Data(saved.utf8))
+        #expect(rows.first?.signedOut == nil && rows.first?.needsYou == 1)
+    }
 }
