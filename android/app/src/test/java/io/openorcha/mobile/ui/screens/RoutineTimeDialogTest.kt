@@ -59,4 +59,27 @@ class RoutineTimeDialogTest {
         assertTrue(dismissed)
         assertEquals(null, done)
     }
+
+    @Test fun the24HourDialOpensInTypingModeAtLargeTextOnly() {
+        assertTrue(io.openorcha.mobile.domain.TaskInsightsUx.timeStartsTyping(is24Hour = true, fontScale = 2f))
+        assertTrue(io.openorcha.mobile.domain.TaskInsightsUx.timeStartsTyping(is24Hour = true, fontScale = 1.5f))
+        assertTrue(!io.openorcha.mobile.domain.TaskInsightsUx.timeStartsTyping(is24Hour = true, fontScale = 1.3f))
+        // the 12-hour dial fits at 200%: it keeps the clock
+        assertTrue(!io.openorcha.mobile.domain.TaskInsightsUx.timeStartsTyping(is24Hour = false, fontScale = 2f))
+    }
+
+    @Test fun at200PercentThe24HourDialogOpensTypingAndCanSwitchToTheClock() {
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f),
+            ) {
+                // The panel itself: the dialog window takes its text size from the system, not from this override.
+                OrchaTheme { RoutineTimePanel(hour = 9, minute = 30, is24Hour = true, onDone = { h, m -> done = h to m }, onDismiss = {}) }
+            }
+        }
+        rule.onNodeWithContentDescription("Switch to clock").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Switch to clock").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Switch to typing the time").assertIsDisplayed()
+    }
 }

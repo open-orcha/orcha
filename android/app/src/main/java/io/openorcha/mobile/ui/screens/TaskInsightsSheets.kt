@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.contentDescription
@@ -415,15 +416,20 @@ internal fun RoutineTimePanel(
 ) {
     val p = Orcha.palette
     val state = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = is24Hour)
-    var typing by rememberSaveable { mutableStateOf(startTyping) }
+    // At large text the 24-hour dial's inner and outer rings collide: open in typing mode there.
+    // In the saved value, so a person who switches back to the clock keeps that through rotation.
+    val bigText = LocalDensity.current.fontScale
+    var typing by rememberSaveable { mutableStateOf(startTyping || TaskInsightsUx.timeStartsTyping(is24Hour, bigText)) }
+    // One recessed "well" for the dial and the time boxes, visible against the dialog in every skin.
+    val well = if (p.isDark) p.bg else p.surface3
     val colors = TimePickerDefaults.colors(
-        clockDialColor = p.surface2,
-        timeSelectorUnselectedContainerColor = p.surface2,
+        clockDialColor = well,
+        timeSelectorUnselectedContainerColor = well,
         periodSelectorSelectedContainerColor = p.accentSoft,
         periodSelectorSelectedContentColor = p.accent,
         periodSelectorBorderColor = p.border2,
     )
-    Surface(shape = RoundedCornerShape(28.dp), color = p.raised, tonalElevation = 6.dp) {
+    Surface(shape = RoundedCornerShape(28.dp), color = p.raised) { // no tonalElevation: it greys p.raised in light skins
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
