@@ -84,8 +84,7 @@ data class AgentDto(
     @SerialName("current_task") val currentTask: AgentTaskRef? = null,
     @SerialName("active_run") val activeRun: ActiveRunDto? = null,
     @SerialName("last_active") val lastActive: String? = null,
-    // The server's `heartbeat_age_secs` is NOT decoded: nothing shows it, and it changes on
-    // every call, so it would make every 30 s refresh look like a change and redraw the screens.
+    @SerialName("heartbeat_age_secs") val heartbeatAgeSecs: Double? = null,
     @SerialName("terminated_at") val terminatedAt: String? = null,
     /** The signed-in GitHub login for a human agent, or null (self-host / unmapped).
      *  Drives the GitHub hub's "Mine" filter (iOS `AgentDto.githubLogin`). */

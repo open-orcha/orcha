@@ -34,9 +34,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 
 /** Web-parity retained-line cap for the run feed. */
 internal const val RUN_FEED_CAP = 400
@@ -58,9 +56,6 @@ internal interface OrchaViewModelAccess {
     val deviceAuthSession: DeviceAuthSession
     val _uiState: MutableStateFlow<OrchaUiState>
     val scope: CoroutineScope
-
-    /** Off-main work of a refresh (compare snapshots, save the project list). Tests replace it to stay on their clock. */
-    val backgroundDispatcher: CoroutineDispatcher get() = Dispatchers.Default
 
     fun showWorkspace()
     fun refreshSelected()
