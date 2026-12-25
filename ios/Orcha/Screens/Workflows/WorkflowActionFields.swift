@@ -13,8 +13,8 @@ struct WorkflowMenuFields: View {
                     WorkflowFormLine("Tasks to release", .bodyEmph, p.text).accessibilityAddTraits(.isHeader)
                     ForEach(impact.tasks) { task in
                         if task.id != impact.tasks.first?.id { LDivider() }
-                        WorkflowTickRow(title: task.title, note: WorkflowUx.startNote(task), on: sheet.isPicked(task),
-                                        enabled: WorkflowUx.canTick(task) || sheet.isPicked(task)) { sheet.toggle(task) }
+                        WorkflowTickRow(title: task.title, note: WorkflowUx.startNote(task, in: sheet.page.detail), on: sheet.isPicked(task),
+                                        enabled: sheet.canTick(task) || sheet.isPicked(task)) { sheet.toggle(task) }
                     }
                 }
                 if !sheet.unavailable.isEmpty {

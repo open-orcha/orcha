@@ -65,7 +65,7 @@ final class Laptop: @unchecked Sendable {
 
     private let lock = NSLock()
     private var state = (status: "active", hidden: false, workers: 0, revision: 12, reply: Reply.normal, receipt: String?.none, listed: true,
-                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, evidence: #"{"sets":[]}"#, version: 2,
+                         task: #""assignee_ids":["a1"],"work_revision":3"#, refusesRelease: false, lost: false, held: true, chain: false, evidence: #"{"sets":[]}"#, version: 2,
                          groups: "[]", round: "{}", more: "", allowed: [String](), completion: #"{"can_finish":false}"#, draftFault: String?.none, another: false,
                          preview: #"{"preview_digest":"d1","blockers":[],"task_impacts":[]}"#)
     private var gates: [String: (gate: DispatchSemaphore, calls: Int)] = [:]
@@ -96,6 +96,12 @@ final class Laptop: @unchecked Sendable {
     var held: Bool {
         get { lock.withLock { state.held } }
         set { lock.withLock { state.held = newValue } }
+    }
+
+    /// Task t2 waits for the task t1.
+    var chain: Bool {
+        get { lock.withLock { state.chain } }
+        set { lock.withLock { state.chain = newValue } }
     }
 
     /// The fields of the task t1.
@@ -194,9 +200,16 @@ final class Laptop: @unchecked Sendable {
         """
         {"id":"w1","title":"Ship","owner_human_id":"h1","status":"\(state.status)","launch_enabled":\(state.status != "draft"),
          "revision":\(state.revision),"semantics_version":\(state.version),"hidden":\(state.hidden),"hidden_by_alias":\(state.hidden ? "\"Kedar\"" : "null"),
-         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[{"id":"t1","title":"Build",\(state.task)}],"repeat_groups":\(state.groups),
+         "capability":{"workflow_read":true,"workflow_human_write":true},"tasks":[\(tasks)],"repeat_groups":\(state.groups),
          "available_actions":[\(actions)]\(impact)\(state.more)}
         """
+    }
+
+    /// A draft has two prepared tasks, and Start did not release them yet.
+    private var tasks: String {
+        let first = #""id":"t1","title":"Build",\#(state.task)"#, ready = #","preparation_state":"prepared","start_hold":true"#
+        guard state.status == "draft" else { return "{\(first)}" }
+        return "{\(first)\(ready)}," + #"{"id":"t2","title":"Ship it"\#(ready)\#(state.held ? #","human_hold_by":"h2""# : "")}"#
     }
 
     private var ended: Bool { ["completed", "cancelled"].contains(state.status) }
@@ -220,12 +233,14 @@ final class Laptop: @unchecked Sendable {
             // As the server: a task that is not in the check keeps the hold of the start.
             let mine = asked.isEmpty || asked.contains(id)
             let blockers = [mine ? nil : #"{"code":"start_hold","message":"The owner has not released this task."}"#,
-                            id == "t2" && state.held ? #"{"code":"human_hold","message":"This task is on hold."}"# : nil].compactMap { $0 }
+                            id == "t2" && state.held ? #"{"code":"human_hold","message":"This task is on hold."}"# : nil,
+                            id == "t2" && state.chain ? #"{"code":"prerequisites","message":"Waiting for Build."}"# : nil].compactMap { $0 }
+            let waits = mine && !state.held && id == "t2" && state.chain
             let refused = id == "t1" && state.refusesRelease
             let refusal = refused ? #"{"code":"held","message":"Kedar put this task on hold."}"# : "null"
             let ready = blockers.isEmpty && !refused
             return #"{"task_id":"\#(id)","title":"Task \#(id)","selected":\#(mine),"can_start":\#(ready),"#
-                + #""resulting_status":"\#(refused ? "refused" : ready ? "ready" : "blocked")","refusal":\#(refusal),"blockers":[\#(blockers.joined(separator: ","))]}"#
+                + #""resulting_status":"\#(refused ? "refused" : ready ? "ready" : waits ? "waiting_for_prerequisites" : "blocked")","refusal":\#(refusal),"blockers":[\#(blockers.joined(separator: ","))]}"#
         }
         return #","impact":{"task_revisions":{"t1":3,"t2":5},"tasks":[\#(tasks.joined(separator: ","))]}"#
     }

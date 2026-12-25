@@ -250,6 +250,10 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     /// The owner decision this task waits for: limit_reached, stalled, missing_outcome or ask_owner.
     var awaitingLoopDecision: String?
     var workRevision = 1
+    /// "draft" or "prepared".
+    var preparationState = ""
+    /// The owner did not release the task yet.
+    var startHold = false
     var humanHoldBy: String?
     var humanHoldReason: String?
     var currentEvidenceSetId: String?
@@ -305,6 +309,8 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, title, status, autonomy, blockers, routes, round, acceptance, outcomes, step, qa, watch, history
         case workRevision = "work_revision"
+        case preparationState = "preparation_state"
+        case startHold = "start_hold"
         case humanHoldBy = "human_hold_by"
         case humanHoldReason = "human_hold_reason"
         case currentEvidenceSetId = "current_evidence_set_id"
@@ -348,6 +354,8 @@ struct WorkflowTaskDto: Decodable, Equatable, Identifiable, Sendable {
         withdrawnBy = try c.decodeIfPresent(String.self, forKey: .withdrawnBy)
         awaitingLoopDecision = try c.decodeIfPresent(String.self, forKey: .awaitingLoopDecision)
         workRevision = try c.value(.workRevision, or: 1)
+        preparationState = try c.value(.preparationState, or: "")
+        startHold = try c.value(.startHold, or: false)
         humanHoldBy = try c.decodeIfPresent(String.self, forKey: .humanHoldBy)
         humanHoldReason = try c.decodeIfPresent(String.self, forKey: .humanHoldReason)
         currentEvidenceSetId = try c.decodeIfPresent(String.self, forKey: .currentEvidenceSetId)

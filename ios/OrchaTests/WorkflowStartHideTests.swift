@@ -8,21 +8,44 @@ import Testing
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
-    /// Seen on the real server: the first step is for a person, so nothing "can start", but Start opens it.
-    @Test func aStepWithoutAWorkerCanBeStarted() throws {
-        func task(_ blockers: String, refusal: String = "null") throws -> WorkflowImpactTaskDto {
-            try JSONDecoder().decode(WorkflowImpactTaskDto.self, from: Data(#"""
-            {"task_id":"t","title":"Sign","selected":true,"resulting_status":"blocked","can_start":false,"refusal":\#(refusal),"blockers":[\#(blockers)]}
-            """#.utf8))
+    private func row(_ blockers: [String] = [], _ status: String = "blocked", id: String = "t", selected: Bool = true, refusal: String? = nil) -> WorkflowImpactTaskDto {
+        let codes = blockers.map { #"{"code":"\#($0)","message":"Says \#($0)."}"# }.joined(separator: ",")
+        return try! decode(WorkflowImpactTaskDto.self, #"""
+        {"task_id":"\#(id)","selected":\#(selected),"resulting_status":"\#(status)","can_start":false,
+         "refusal":\#(refusal.map { #"{"code":"held","message":"\#($0)"}"# } ?? "null"),"blockers":[\#(codes)]}
+        """#)
+    }
+
+    /// The rule of the web: `can_start` never blocks a tick.
+    @Test func startReleasesEachPreparedTaskThatItDidNotReleaseBefore() throws {
+        let ready = #""preparation_state":"prepared","start_hold":true"#
+        let w = try decode(WorkflowDto.self, #"""
+        {"id":"w1","tasks":[{"id":"t",\#(ready)},{"id":"held",\#(ready),"human_hold_by":"h2"},{"id":"draft","preparation_state":"draft","start_hold":true},
+         {"id":"out",\#(ready),"withdrawn_at":"2026-12-25T10:00:00Z"},{"id":"done",\#(ready),"status":"completed"},{"id":"ended",\#(ready),"status":"cancelled"},
+         {"id":"released","preparation_state":"prepared","start_hold":false}]}
+        """#)
+        #expect(w.tasks.filter { WorkflowUx.canTick($0) }.map(\.id) == ["t", "held"] && WorkflowUx.firstTicks(w) == ["t"])
+        #expect(WorkflowUx.canTick(row(["prerequisites"]), in: w) && WorkflowUx.canTick(row(["no_worker_step"]), in: w))
+        #expect(!WorkflowUx.canTick(row(refusal: "On hold."), in: w) && !WorkflowUx.canTick(row(id: "draft"), in: w))
+        #expect(!WorkflowUx.canTick(row(id: "unknown"), in: w) && !WorkflowUx.canTick(row(), in: nil))
+        // The line under the row.
+        #expect(WorkflowUx.startNote(row(["prerequisites"], "waiting_for_prerequisites"), in: w) == "Starts after its prerequisites.")
+        #expect(WorkflowUx.startNote(row(["prerequisites", "no_worker_step"]), in: w) == "Starts after its prerequisites.")
+        #expect(WorkflowUx.startNote(row([], "ready"), in: w) == nil && WorkflowUx.startNote(row(["start_hold"], selected: false), in: w) == nil)
+        #expect(WorkflowUx.startNote(row(["start_hold", "human_hold"], id: "held", selected: false), in: w) == "Says human_hold.")
+        #expect(WorkflowUx.startNote(row(["workflow_not_started", "task_draft", "start_hold"], id: "draft"), in: w) == "Says task_draft.")
+        #expect(WorkflowUx.startNote(row(["start_hold"], refusal: "On hold."), in: w) == "On hold." && WorkflowUx.startNote(row(id: "draft"), in: w) == "Cannot start right now.")
+    }
+
+    /// Seen on the real server: it calls the first step "blocked" when the step is for a person, but Start opens it.
+    @Test func aStepWithoutAWorkerIsReadyOrWaits() {
+        #expect(WorkflowUx.resultingStatus(row(["no_worker_step"])) == "ready" && WorkflowUx.resultingStatus(row(["no_worker_step", "workflow_turn"])) == "ready")
+        #expect(WorkflowUx.resultingStatus(row(["prerequisites", "no_worker_step"])) == "waiting_for_prerequisites")
+        for other in [["no_worker_step", "human_hold"], ["start_hold", "no_worker_step"], ["worker_unavailable"], []] {
+            #expect(WorkflowUx.resultingStatus(row(other)) == "blocked")
         }
-        let own = #"{"code":"no_worker_step","message":"A person does this step."}"#
-        let open = try task(own)
-        #expect(WorkflowUx.canTick(open) && WorkflowUx.startNote(open) == nil && WorkflowUx.resultingStatus(open) == "ready")
-        let held = try task(own + #",{"code":"start_hold","message":"Not released."}"#)
-        #expect(WorkflowUx.canTick(held) && WorkflowUx.resultingStatus(held) == "blocked")
-        let waiting = try task(#"{"code":"prerequisites","message":"Waiting for Build."},"# + own)
-        #expect(!WorkflowUx.canTick(waiting) && WorkflowUx.startNote(waiting) == "Waiting for Build." && WorkflowUx.resultingStatus(waiting) == "blocked")
-        #expect(!WorkflowUx.canTick(try task(own, refusal: #"{"code":"held","message":"On hold."}"#)))
+        #expect(WorkflowUx.resultingStatus(row(["no_worker_step"], "refused")) == "refused")
+        #expect(WorkflowUx.words("waiting_for_prerequisites") == "waiting for prerequisites" && WorkflowUx.impactTone("waiting_for_prerequisites") == nil)
     }
 
     @Test func theMainButtonIsStartThenResumeAndEndedWorkOffersHide() throws {
@@ -54,16 +77,11 @@ import Testing
          "workers_to_stop":[{"name":"Milo"},{}],"tasks":[
           {"task_id":"t1","title":"Build","selected":true,"can_start":true,"resulting_status":"takes_turn_alone"},
           {"task_id":"t2","can_start":false,"resulting_status":"refused","refusal":{"code":"held","message":"On hold."},"blockers":[{"code":"b","message":"Later."}]},
-          {"task_id":"t3","blockers":[{"code":"b","message":"Waiting for Build."}]},{"task_id":"t4"},
-          {"task_id":"t5","blockers":[{"code":"start_hold","message":"The owner has not released this task."}]},
-          {"task_id":"t6","blockers":[{"code":"start_hold","message":"The owner has not released this task."},{"code":"human_hold","message":"This task is on hold."}]},
-          {"task_id":"t7","refusal":{"code":"reservation_live","message":"Wait."},"blockers":[{"code":"start_hold","message":"The owner has not released this task."}]}]}}
+          {"task_id":"t3"}]}}
         """)
         #expect(answer.workflow.revision == 7 && answer.impact.workersToStop.map(\.name) == ["Milo", nil])
         #expect(WorkflowUx.countsLine(answer.impact.countsByState) == "1 completed · 2 in progress")
-        #expect(answer.impact.tasks.map { WorkflowUx.startNote($0) } == [nil, "On hold.", "Waiting for Build.", "Cannot start right now.", nil, "This task is on hold.", "Wait."])
-        // The hold of the start alone does not count: the start takes it away.
-        #expect(answer.impact.tasks.map { WorkflowUx.canTick($0) } == [true, false, false, false, true, false, false])
+        #expect(answer.impact.tasks.map(\.resultingStatus) == ["takes_turn_alone", "refused", ""] && answer.impact.tasks[1].refusal?.message == "On hold.")
         #expect(["ready", "takes_turn_alone", "refused", "blocked", "waiting"].map { WorkflowUx.impactTone($0) } == [.good, .good, .bad, .bad, nil])
         #expect(WorkflowUx.words("takes_turn_alone") == "takes turn alone")
     }
@@ -92,69 +110,70 @@ extension WorkflowSaveTests {
         return try #require(sheet as? WorkflowMenuActionModel)
     }
 
-    @Test func aStartReleasesOnlyTheTasksThatThePersonCheckedAndThatCanStart() async throws {
-        let laptop = try await Laptop()
+    private func startSheet(_ laptop: Laptop) async throws -> (flows: WorkflowsModel, page: WorkflowPageModel, sheet: WorkflowMenuActionModel, tasks: [WorkflowImpactTaskDto]) {
         laptop.set(status: "draft")
         let (flows, page) = await open(laptop)
         let sheet = try sheet(page, .start)
         #expect(sheet.impact == nil && sheet.hint == "Run the check first.")
         await sheet.check()
+        return (flows, page, sheet, try #require(sheet.impact?.tasks))
+    }
+
+    @Test func aStartReleasesTheNextStepTooAndNotOnlyTheFirst() async throws {
+        let laptop = try await Laptop()
+        laptop.held = false
+        laptop.chain = true
+        let (flows, page, sheet, tasks) = try await startSheet(laptop)
         #expect(laptop.calls("GET").last?.path == "/api/workflows/w1/start-check")
-        // The server selects each prepared task. One of them cannot start.
-        let tasks = try #require(sheet.impact?.tasks)
-        #expect(tasks.map { sheet.isPicked($0) } == [true, true] && sheet.unavailable.map(\.id) == ["t2"])
-        #expect(sheet.checkError == nil && sheet.hint == "Remove unavailable selections first." && !sheet.canConfirm)
-        sheet.removeUnavailable()
-        #expect(sheet.unavailable.isEmpty && !sheet.checked && sheet.checkedNote == nil && sheet.hint == "Run the check first.")
-        await sheet.check()
-        #expect(laptop.calls("GET").last?.path == "/api/workflows/w1/start-check?task_ids=t1" && sheet.canConfirm)
-        // Another choice needs another check.
-        sheet.toggle(tasks[0])
-        #expect(!sheet.canConfirm && !sheet.isPicked(tasks[0]))
-        sheet.toggle(tasks[0])
-        #expect(sheet.canConfirm)
+        #expect(tasks.map(\.canStart) == [true, false] && tasks.map { sheet.isPicked($0) } == [true, true] && sheet.unavailable.isEmpty)
+        #expect(WorkflowUx.startNote(tasks[1], in: page.detail) == "Starts after its prerequisites." && sheet.canConfirm)
         sheet.confirm()
         try await wait { page.sheet == nil }
         let post = try #require(laptop.calls("POST").first)
-        #expect(post.path == "/api/workflows/w1/start" && post.body.contains(#""task_ids":["t1"],"task_revisions":{"t1":3}"#))
+        #expect(post.path == "/api/workflows/w1/start" && post.body.contains(#""task_ids":["t1","t2"],"task_revisions":{"t1":3,"t2":5}"#))
         #expect(page.detail?.status == "active" && flows.saves.notice?.text == "Review start saved")
     }
 
-    @Test func aTaskThatThePersonLeftOutCanBeTickedAgain() async throws {
+    @Test func aTaskOnHoldIsNotTickedAtFirstButThePersonCanTickIt() async throws {
         let laptop = try await Laptop()
-        laptop.set(status: "draft")
-        laptop.held = false
-        let (_, page) = await open(laptop)
-        let sheet = try sheet(page, .start)
-        await sheet.check()
-        sheet.toggle(try #require(sheet.impact?.tasks.last))
-        await sheet.check()
-        // The server says that t2 is not released, but the start releases it: its row stays on.
-        let left = try #require(sheet.impact?.tasks.last)
-        #expect(!left.canStart && !left.selected && WorkflowUx.canTick(left) && WorkflowUx.startNote(left) == nil && sheet.canConfirm)
-        sheet.toggle(left)
-        #expect(sheet.unavailable.isEmpty && sheet.hint == "Run the check first.")
+        let (_, page, sheet, tasks) = try await startSheet(laptop)
+        // The server takes each prepared task when no task is named, so the app asks again with its own ticks.
+        #expect(laptop.calls("GET").suffix(2).map(\.path) == ["/api/workflows/w1/start-check", "/api/workflows/w1/start-check?task_ids=t1"])
+        #expect(tasks.map { sheet.isPicked($0) } == [true, false] && tasks.map(\.selected) == [true, false] && sheet.canConfirm)
+        #expect(sheet.canTick(tasks[1]) && WorkflowUx.startNote(tasks[1], in: page.detail) == "This task is on hold.")
+        // Another choice needs another check.
+        sheet.toggle(tasks[1])
+        #expect(sheet.unavailable.isEmpty && !sheet.canConfirm && sheet.checkedNote == nil && sheet.hint == "Run the check first.")
         await sheet.check()
         #expect(sheet.canConfirm)
+        sheet.toggle(tasks[1])
+        await sheet.check()
         sheet.confirm()
         try await wait { page.sheet == nil }
-        #expect(laptop.calls("POST").first?.body.contains(#""task_ids":["t1","t2"]"#) == true)
+        #expect(laptop.calls("POST").first?.body.contains(#""task_ids":["t1"],"task_revisions":{"t1":3}"#) == true)
     }
 
-    @Test func aStartWithoutATaskThatCanStartIsNotPossible() async throws {
+    @Test func aRefusedTaskLeavesTheChoiceAndAnEmptyChoiceDoesNotStart() async throws {
         let laptop = try await Laptop()
-        laptop.set(status: "draft")
+        laptop.held = false
+        laptop.refusesRelease = true
+        let (_, _, sheet, tasks) = try await startSheet(laptop)
+        #expect(sheet.unavailable.map(\.id) == ["t1"] && !sheet.canTick(tasks[0]) && sheet.hint == "Remove unavailable selections first." && !sheet.canConfirm)
+        sheet.removeUnavailable()
+        #expect(sheet.unavailable.isEmpty && !sheet.checked && sheet.hint == "Run the check first.")
+        await sheet.check()
+        #expect(laptop.calls("GET").last?.path == "/api/workflows/w1/start-check?task_ids=t2" && sheet.canConfirm)
+        sheet.toggle(tasks[1])
+        await sheet.check()
+        #expect(sheet.checkError == "Tick at least one task to start." && !sheet.canConfirm)
+    }
+
+    @Test func aWorkflowWithNoPreparedTaskSaysSo() async throws {
+        let laptop = try await Laptop()
         let (_, page) = await open(laptop)
         let sheet = try sheet(page, .start)
         await sheet.check()
-        let tasks = try #require(sheet.impact?.tasks)
-        sheet.toggle(tasks[0])
-        await sheet.check()
-        #expect(sheet.checkError == "No selected task can start right now." && !sheet.canConfirm)
-        // With no tick the server looks at all tasks, but nothing is released.
-        sheet.toggle(tasks[1])
-        await sheet.check()
-        #expect(sheet.checkError == nil && sheet.hint == "Fill in the fields above, then check again." && !sheet.canConfirm)
+        #expect(sheet.checkError == "No task can be released. Prepare a task first." && !sheet.canConfirm)
     }
 
     @Test func theCheckOfACancelRenewsThePageAndAReasonIsNeeded() async throws {
