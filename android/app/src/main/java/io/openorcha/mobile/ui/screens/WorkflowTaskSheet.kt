@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,6 +52,7 @@ import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LChip
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LType
@@ -109,7 +109,7 @@ internal fun WorkflowTaskSheet(
     }
 
     KeepInList()
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState, containerColor = p.bg) {
+    LSheet(onDismissRequest = onClose, sheetState = sheetState, containerColor = p.bg) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -135,7 +135,7 @@ internal fun WorkflowTaskSheet(
             // 2. State
             Section("State") {
                 Text(task.displayState.label, style = ltype(LType.BodyEmph), color = p.text)
-                task.blockers.forEach { Text("• ${it.message}", style = ltype(LType.Body), color = p.text2) }
+                WorkflowLogic.heldBy(task).forEach { Text("• ${it.message}", style = ltype(LType.Body), color = p.text2) }
                 task.displayState.warning?.let { Banner(BannerKind.Warn, it) }
                 task.displayState.releaseAvailableAt?.let { Text("Release lost worker becomes available at ${shortTime(it)}.", style = ltype(LType.Meta), color = p.text2) }
                 task.humanHoldReason?.let { Text("On hold: $it" + (nameOf(task.humanHoldBy)?.let { n -> " ($n)" } ?: ""), style = ltype(LType.Meta), color = p.text2) }

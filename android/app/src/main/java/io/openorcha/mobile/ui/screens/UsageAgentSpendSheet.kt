@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -50,6 +49,7 @@ import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LEmptyState
 import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSegmented
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LTag
@@ -96,7 +96,7 @@ internal fun UsageAgentSpendSheet(
     }
 
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

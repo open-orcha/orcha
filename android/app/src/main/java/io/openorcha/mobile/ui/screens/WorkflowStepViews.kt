@@ -49,6 +49,7 @@ import io.openorcha.mobile.domain.QaViewerFrame
 import io.openorcha.mobile.domain.WorkflowStepUx
 import io.openorcha.mobile.ui.CHECK_NOW
 import io.openorcha.mobile.ui.QaFrameStore
+import io.openorcha.mobile.ui.WorkflowOperation
 import io.openorcha.mobile.ui.WorkflowsController
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
@@ -160,14 +161,24 @@ private fun is24Hour() = android.text.format.DateFormat.is24HourFormat(androidx.
 /** A person answers a step that waits for them. The gate shows the proof of the newest work first. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: WorkflowDetailDto, taskId: String, onClose: () -> Unit) {
+internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: WorkflowDetailDto, taskId: String, nameOf: (String?) -> String?, onClose: () -> Unit) {
     val p = Orcha.palette
     val s by controller.state.collectAsState()
     val d = s.detail ?: detail
     val t = d.tasks.firstOrNull { it.id == taskId }
-    // Another person answered it: the sheet has nothing to ask any more.
+    /** An answer of this sheet is on its way, saved, or it got no reply. A refused one does not count. */
+    var sent by remember { mutableStateOf(false) }
+    LaunchedEffect(s.operation) { if (s.operation is WorkflowOperation.Refused) sent = false }
+    var left by remember { mutableStateOf(false) }
+    /** Another person was first: the sheet closes, and the person reads that their answer did not count (row 491). */
+    fun over(now: WorkflowTaskDto?, goUnsent: Boolean) {
+        if (left) return
+        left = true
+        if (!sent) controller.notify(WorkflowStepUx.closedLine(now, goUnsent, nameOf))
+        onClose()
+    }
     if (t == null || !WorkflowStepUx.asks(t)) {
-        LaunchedEffect(Unit) { onClose() }
+        LaunchedEffect(Unit) { over(t, goUnsent = false) }
         return
     }
     val repo = controller.repository ?: return
@@ -214,7 +225,7 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         // An alert can open another project during the read: this Go is not for that one.
         if (controller.repository !== repo) return false
         fresh?.let(controller::applyDetail)
-        if (answered) { onClose(); return false }
+        if (answered) { over(fresh?.tasks?.firstOrNull { it.id == taskId }, goUnsent = true); return false }
         proof = again
         proofOf = again?.let { (controller.state.value.detail ?: d).revision }
         proofError = error
@@ -243,6 +254,7 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         beforeSendHint = "Reading the proof again…",
         write = { key ->
             val picked = choice
+            sent = picked != null
             when {
                 picked == null -> null
                 gate -> WorkflowWrites.decideGate(d, t, key, picked, reason, sendTo?.id?.takeIf { picked == "send_back" }, proofNow?.digest)
@@ -268,7 +280,7 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         t.watch?.let { Text(WorkflowStepUx.readings(it, is24Hour()), style = ltype(LType.Body), color = p.text) }
         choices.forEach { c ->
             val goes = WorkflowStepUx.destination(t, d)?.takeIf { c.id == "go" }
-            AnswerRow(c.title, goes?.let { "Go sends this to $it" }, choice == c.id, danger = c.id == "no_go") { choice = c.id; goFor = proofNow ?: goFor }
+            AnswerRow(c.title, goes?.let { "Go sends this to $it" }, choice == c.id, danger = c.id == "no_go") { choice = c.id; goFor = proof ?: goFor }
         }
         if (choice == "send_back" && gate) {
             Text("Send back to", style = ltype(LType.BodyEmph), color = p.text)

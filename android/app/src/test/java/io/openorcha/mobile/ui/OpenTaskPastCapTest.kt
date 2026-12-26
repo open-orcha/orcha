@@ -32,7 +32,8 @@ private class OpenFlow(override val scope: CoroutineScope, override val taskPage
     )
     val state get() = _uiState.value
 
-    override fun refreshSelected() = Unit
+    var reads = 0
+    override fun refreshSelected() { reads++ }
     override fun refreshSelectedTask() = Unit
     override fun refreshAgentDetail() = error("unused")
     override fun refreshConversation() = error("unused")
@@ -76,6 +77,19 @@ class OpenTaskPastCapTest {
         flow.openTask("t1001")
         assertEquals(AppRoute.Workspace, flow.state.route)
         assertNull(flow.state.selectedTask)
+    }
+
+    /** Row 499: a task of "Depends on" that the phone did not load opens with the title and status of the server. */
+    @Test fun aTaskOfDependsOnOpensWhenItIsNotLoaded() = runTest(UnconfinedTestDispatcher()) {
+        val flow = OpenFlow(backgroundScope, TaskPagesController(backgroundScope) { _, _ -> ContainerTaskPage(emptyList(), total = 1001) })
+        val need = io.openorcha.mobile.data.UpstreamTaskDto("t2000", "Order the pots", "completed", satisfied = true)
+        flow._uiState.value = flow.state.copy(taskNeeds = TaskNeeds("t1", listOf(need, need.copy(taskId = "t2", title = "old"))))
+        flow.openTask("t2000")
+        assertEquals("Order the pots" to "completed", flow.state.selectedTask?.let { it.title to it.status })
+        assertEquals(1, flow.reads, "the whole task is read")
+        flow.openTask("t2")
+        assertEquals("Task 2", flow.state.selectedTask?.title, "the loaded row is the better one")
+        assertEquals(1, flow.reads)
     }
 
     /** Row 256: "Open task" on a GitHub item, then Back, is the item again, as on the iPhone. */

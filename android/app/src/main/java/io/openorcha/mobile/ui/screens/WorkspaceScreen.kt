@@ -270,6 +270,8 @@ fun WorkspaceScreen(
                         onOpenTask = onOpenTask,
                         onOpenRequest = onOpenRequest,
                         onOpenAgent = onOpenAgent,
+                        container = state.selectedContainer,
+                        taskPages = pages,
                     )
                 }
                 }

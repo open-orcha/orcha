@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +66,7 @@ import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
+import io.openorcha.mobile.ui.components.wrapLines
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
 
@@ -321,6 +323,7 @@ private fun WorkflowsList(controller: WorkflowsController, agents: List<AgentDto
 }
 
 /** W01 card: glyph + server label · title · goal · chips · progress · owner · age. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkflowCard(w: WorkflowDetailDto, ownerName: String?, dim: Boolean = false, onClick: () -> Unit) {
     val p = Orcha.palette
@@ -345,11 +348,12 @@ internal fun WorkflowCard(w: WorkflowDetailDto, ownerName: String?, dim: Boolean
         }
         Text(w.title, style = ltype(LType.BodyEmph), color = p.text)
         if (w.goal.isNotBlank()) {
-            Text(w.goal, style = ltype(LType.Body), color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(w.goal, style = ltype(LType.Body), color = p.text2, maxLines = wrapLines(1, 4), overflow = TextOverflow.Ellipsis)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The tags wrap: in a line that scrolls sideways the warning was cut (row 486).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             LTag(WorkflowLogic.modeLabel(w.executionMode))
-            w.completion.blockers.firstOrNull()?.let { LTag(it.message, tint = p.warn) }
+            w.completion.blockers.firstOrNull()?.let { LTag(it.message, tint = p.warn, wraps = true) }
             WorkflowLogic.runningRound(w)?.let { LTag(it, tint = p.info) }
             WorkflowLogic.decisionChip(w)?.let { LTag(it, tint = p.warn) }
         }

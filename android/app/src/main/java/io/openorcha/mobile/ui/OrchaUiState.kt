@@ -97,6 +97,9 @@ data class AgentExtras(
     val outboxAnswered: Int? = null,
 )
 
+/** The tasks that [taskId] waits for: "Depends on" on its page (row 499). */
+data class TaskNeeds(val taskId: String, val tasks: List<io.openorcha.mobile.data.UpstreamTaskDto>)
+
 /** A connect that got no answer at [address]. "Try again" sends the same [draft] (typed address or scanned code) and token. */
 data class ConnectFailure(val address: String, val draft: String, val accessToken: String?)
 
@@ -129,6 +132,8 @@ data class OrchaUiState(
     // survives tab switches within the same workspace session.
     val searchQuery: String = "",
     val selectedTask: TaskDto? = null,
+    /** The last answer; it counts only for the task it names. */
+    val taskNeeds: TaskNeeds? = null,
     val taskMessages: List<TaskMessageDto> = emptyList(),
     // thread keyset paging (issue 4): cursors point at the OLDEST loaded message
     val threadHasMore: Boolean = false,

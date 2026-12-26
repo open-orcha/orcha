@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -39,6 +38,7 @@ import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.theme.Orcha
@@ -78,7 +78,11 @@ internal fun WorkflowSheetHost(
         is WorkflowSheet.Menu -> WorkflowMenuSheet(controller, detail, snapshot, sheet.action, onClose = close, preselect = sheet.preselect)
         is WorkflowSheet.ResultReview -> WorkflowResultReviewSheet(controller, detail, snapshot, sheet.taskId, onClose = close)
         is WorkflowSheet.Decision -> WorkflowDecisionSheet(controller, detail, snapshot, sheet.taskId, onClose = close)
-        is WorkflowSheet.StepAnswer -> WorkflowStepAnswerSheet(controller, detail, sheet.taskId, onClose = close)
+        is WorkflowSheet.StepAnswer -> WorkflowStepAnswerSheet(
+            controller, detail, sheet.taskId,
+            nameOf = { id -> snapshot.agents.firstOrNull { it.id == id }?.alias },
+            onClose = close,
+        )
         is WorkflowSheet.ResolveFindings -> WorkflowResolveSheet(controller, detail, sheet.taskId, onClose = close)
         is WorkflowSheet.Plan -> WorkflowPlanSheet(controller, snapshot, sheet.taskId, onOpenTask = onOpenTask, onClose = close)
     }
@@ -176,7 +180,7 @@ internal fun WorkflowActionSheet(
     }
 
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = { if (!unresolved) onClose() },
         sheetState = sheetState,
         containerColor = p.bg,

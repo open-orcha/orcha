@@ -201,17 +201,28 @@ private fun TitleWithTrailing(modifier: Modifier, trailing: (@Composable () -> U
 /** From this font scale a locked row puts its value below the reason. */
 internal const val LARGE_TEXT = 1.5f
 
+/** A large text size: names, titles and help lines wrap, and tags go under them (row 486). */
+@Composable
+internal fun isLargeText(): Boolean = LocalDensity.current.fontScale >= LARGE_TEXT
+
+/** [normal] lines, and at a large text size as many as the text needs, or [large]. */
+@Composable
+internal fun wrapLines(normal: Int, large: Int = Int.MAX_VALUE): Int = if (isLargeText()) large else normal
+
+/** An icon or an avatar stays beside a text at every text size; it does not grow with the font. */
+private val ICON_WIDTH = 32.dp
+
 /**
  * The text of a locked row with its value. The value stays beside the text only when it takes half of the
  * width or less: next to a long model name the reason has no space and breaks inside a word.
  */
 @Composable
 private fun TextWithValue(value: @Composable () -> Unit, modifier: Modifier = Modifier, text: @Composable () -> Unit) {
-    val largeText = LocalDensity.current.fontScale >= LARGE_TEXT
+    val largeText = isLargeText()
     Layout(contents = listOf(text, value), modifier = modifier) { (texts, values), constraints ->
         val width = constraints.maxWidth
         val v = values.single().measure(Constraints(maxWidth = width))
-        val beside = !largeText && v.width * 2 <= width
+        val beside = if (largeText) v.width <= ICON_WIDTH.roundToPx() else v.width * 2 <= width
         val t = texts.single().measure(Constraints(maxWidth = if (beside) width - v.width - LSpace.m.roundToPx() else width))
         val top = t.height + 2.dp.roundToPx()
         val height = if (beside) maxOf(t.height, v.height) else top + v.height
@@ -238,8 +249,11 @@ fun LRow(
      * [trailing] goes below it, see [TextWithValue].
      */
     fullSubtitle: Boolean = false,
+    /** The most lines of the title at a large text size: for a title that quotes a message. */
+    largeTitleLines: Int = Int.MAX_VALUE,
 ) {
     val p = Orcha.palette
+    val large = isLargeText()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val clickMod = if (onClick != null) {
@@ -258,9 +272,9 @@ fun LRow(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // GH #378: cut-off text opens in place. A tappable row's title opens in full on the page it leads to.
             if (onClick != null) {
-                Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = wrapLines(2, largeTitleLines), overflow = TextOverflow.Ellipsis)
             } else {
-                ExpandableText(title, style = ltype(LType.BodyEmph), color = p.text, collapsedLines = 2)
+                ExpandableText(title, style = ltype(LType.BodyEmph), color = p.text, collapsedLines = wrapLines(2, 6))
             }
             if (hasSub) {
                 // A tappable row's subtitle is usually a short label and the row opens the full item, so it gets
@@ -268,9 +282,9 @@ fun LRow(
                 if (fullSubtitle) {
                     Text(subtitle!!, style = ltype(LType.Meta), color = p.muted)
                 } else if (onClick != null && !expandSubtitle) {
-                    Text(subtitle!!, style = ltype(LType.Meta), color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle!!, style = ltype(LType.Meta), color = p.muted, maxLines = wrapLines(2), overflow = TextOverflow.Ellipsis)
                 } else {
-                    ExpandableText(subtitle!!, style = ltype(LType.Meta), color = p.muted, collapsedLines = 1)
+                    ExpandableText(subtitle!!, style = ltype(LType.Meta), color = p.muted, collapsedLines = wrapLines(1, 6))
                 }
             }
         }
@@ -287,7 +301,7 @@ fun LRow(
         if (leading != null) {
             Box(Modifier.padding(top = if (hasSub) 3.dp else 0.dp)) { leading() }
         }
-        if (fullSubtitle && trailing != null) {
+        if ((fullSubtitle || large) && trailing != null) {
             TextWithValue({ Box { trailingSlot() } }, Modifier.weight(1f), text)
         } else {
             Box(Modifier.weight(1f)) { text() }
@@ -942,7 +956,14 @@ fun LBadgeCount(n: Int, modifier: Modifier = Modifier) {
 
 /** Compact neutral tag; a tint shows as a leading dot (when [dot]) or tints the text. */
 @Composable
-fun LTag(text: String, modifier: Modifier = Modifier, tint: Color? = null, dot: Boolean = false) {
+fun LTag(
+    text: String,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    dot: Boolean = false,
+    /** The text is a sentence: at a large text size it wraps, for a tag that has the whole line. */
+    wraps: Boolean = false,
+) {
     val p = Orcha.palette
     val shape = RoundedCornerShape(p.radiusTag.dp)
     Row(
@@ -961,7 +982,7 @@ fun LTag(text: String, modifier: Modifier = Modifier, tint: Color? = null, dot: 
             text,
             style = ltype(LType.Micro).copy(fontWeight = FontWeight.Medium),
             color = p.text2,
-            maxLines = 1,
+            maxLines = if (wraps) wrapLines(1) else 1,
             overflow = TextOverflow.Ellipsis,
         )
     }

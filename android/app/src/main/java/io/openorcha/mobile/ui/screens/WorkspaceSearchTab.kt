@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +33,14 @@ import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.RequestDto
+import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.domain.MobileUx
 import io.openorcha.mobile.domain.RequestsView
 import io.openorcha.mobile.domain.SearchView
+import io.openorcha.mobile.domain.TaskPaging
+import io.openorcha.mobile.ui.TaskPagesController
+import io.openorcha.mobile.ui.rememberTaskPages
 import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LEmptyState
 import io.openorcha.mobile.ui.components.LPriorityGlyph
@@ -78,7 +83,16 @@ internal fun SearchTab(
     onOpenTask: (String) -> Unit,
     onOpenRequest: (String) -> Unit,
     onOpenAgent: (String) -> Unit,
+    /** With [taskPages]: search also finds the tasks past the snapshot's 1000 rows that the phone has read (row 500). */
+    container: StoredContainer? = null,
+    taskPages: TaskPagesController? = null,
 ) {
+    val pages = taskPages ?: rememberTaskPages()
+    LaunchedEffect(pages, container?.id) { pages.bind(container?.id) }
+    val pageState by pages.state.collectAsState()
+    val extra = if (pageState.containerId == container?.id) pageState.extra else emptyList()
+    val loadedTasks = remember(snapshot?.tasks, extra) { TaskPaging.merge(snapshot?.tasks.orEmpty(), extra) }
+    val remaining = TaskPaging.remaining(snapshot?.taskTotal, loadedTasks.size)
     val ctx = LocalContext.current
     var recents by remember { mutableStateOf(loadRecents(ctx)) }
     val rememberQuery = {
@@ -142,16 +156,18 @@ internal fun SearchTab(
                 }
             }
         } else {
-            val tasks = SearchView.matchTasks(snapshot?.tasks.orEmpty(), trimmed)
+            val tasks = SearchView.matchTasks(loadedTasks, trimmed)
             val agents = SearchView.matchAgents(snapshot?.agents.orEmpty(), trimmed)
             val requests = SearchView.matchRequests(snapshot?.requests.orEmpty(), trimmed)
+            val pagedContainer = container?.takeIf { remaining > 0 }
 
             if (tasks.isEmpty() && agents.isEmpty() && requests.isEmpty()) {
                 item(key = "search-none") {
                     LEmptyState(
                         icon = OrchaIcons.Search,
                         title = "No matches",
-                        message = "Nothing matches “$trimmed”. Try a title, an agent, or a status.",
+                        message = if (pagedContainer != null) "Nothing matches in the loaded tasks. Load more to search the rest."
+                        else "Nothing matches “$trimmed”. Try a title, an agent, or a status.",
                         modifier = Modifier.padding(top = 24.dp),
                     )
                 }
@@ -161,6 +177,11 @@ internal fun SearchTab(
                     LSection("Tasks", count = tasks.size) {
                         Column { tasks.forEach { t -> SearchTaskRow(t) { rememberQuery(); onOpenTask(t.id) } } }
                     }
+                }
+            }
+            if (pagedContainer != null) {
+                item(key = "search-server-more") {
+                    ServerLoadMoreRow(remaining, pageState.loading, pageState.failed, named = true) { pages.loadMore(pagedContainer, snapshot?.tasks.orEmpty()) }
                 }
             }
             if (agents.isNotEmpty()) {

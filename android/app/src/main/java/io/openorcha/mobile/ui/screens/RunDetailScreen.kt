@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns live and completed worker-run detail presentation. */
 
+import androidx.compose.foundation.layout.height
 import io.openorcha.mobile.ui.components.KeepInList
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.domain.ActivityCopy
 import io.openorcha.mobile.domain.MobileUx
@@ -44,6 +46,7 @@ import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LType
+import io.openorcha.mobile.ui.components.isLargeText
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
@@ -100,28 +103,43 @@ fun RunDetailScreen(
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
+        // At a large text size the page scrolls as one: beside a summary and an error the log had no room (row 496).
+        val large = isLargeText()
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val logHeight = maxHeight * 0.6f
         Column(
-            Modifier.fillMaxSize().padding(horizontal = LSpace.l, vertical = LSpace.m),
+            Modifier.fillMaxSize()
+                .then(if (large) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier)
+                .padding(horizontal = LSpace.l, vertical = LSpace.m),
             verticalArrangement = Arrangement.spacedBy(LSpace.m),
         ) {
+            val error: @Composable () -> Unit = { state.error?.let { Banner(BannerKind.Danger, it, action = "Retry", onAction = onRefresh) } }
+            // Below the log it would be under the end of the screen.
+            if (large) error()
             run?.let {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                    LStatusGlyph(runGlyphStatus(it.status), size = 15.dp)
-                    Text(
-                        MobileUx.statusCopy(it.status).capitalizedFirst() +
-                            (if (it.status != "running") MobileUx.agoLabel(it.endedAt)?.let { t -> " · $t" } ?: "" else ""),
-                        style = ltype(LType.Meta),
-                        color = if (it.status == "running") p.warn else p.text2,
-                        maxLines = 1,
-                    )
-                    it.wakeKind?.let { wk -> LTag(wk) }
-                    io.openorcha.mobile.ui.components.ModelProviderMark(it.runtime)
-                    Spacer(Modifier.weight(1f))
-                    it.agentAlias?.let { a -> LAvatar(a, isAI = true, size = 20.dp) }
-                    if (it.status == "running" && legacyStop) {
-                        LButton("Stop run", { confirmStop = true }, kind = LButtonKind.Danger, size = LSize.Small, enabled = !state.actionInFlight)
-                    }
-                }
+                RunStatusLine(
+                    large,
+                    state = {
+                        LStatusGlyph(runGlyphStatus(it.status), size = 15.dp)
+                        Text(
+                            MobileUx.statusCopy(it.status).capitalizedFirst() +
+                                (if (it.status != "running") MobileUx.agoLabel(it.endedAt)?.let { t -> " · $t" } ?: "" else ""),
+                            style = ltype(LType.Meta),
+                            color = if (it.status == "running") p.warn else p.text2,
+                            maxLines = 1,
+                        )
+                    },
+                    tags = {
+                        it.wakeKind?.let { wk -> LTag(wk) }
+                        io.openorcha.mobile.ui.components.ModelProviderMark(it.runtime)
+                    },
+                    end = {
+                        it.agentAlias?.let { a -> LAvatar(a, isAI = true, size = 20.dp) }
+                        if (it.status == "running" && legacyStop) {
+                            LButton("Stop run", { confirmStop = true }, kind = LButtonKind.Danger, size = LSize.Small, enabled = !state.actionInFlight)
+                        }
+                    },
+                )
             }
             // Live changes while the agent works (polled; a finished run's changes read once)
             val changesBase = state.selectedContainer?.baseUrl
@@ -130,14 +148,15 @@ fun RunDetailScreen(
                 RunChangesBar(changesBase, changesAgent, run.runId, running = run.status == "running")
             }
             state.runStreamNote?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
-            // The summary scrolls in its own space, so the log always has most of the page.
+            // The summary scrolls in its own space, so the log always has most of the page. A page that scrolls shows it whole.
             if (run != null && run.status != "running") {
                 val third = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).dp
                 io.openorcha.mobile.ui.components.RunBriefCard(
-                    state.runFeed, Modifier.heightIn(max = third).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    state.runFeed,
+                    if (large) Modifier else Modifier.heightIn(max = third).verticalScroll(androidx.compose.foundation.rememberScrollState()),
                 )
             }
-            LCard(Modifier.weight(1f)) {
+            LCard((if (large) Modifier.height(logHeight) else Modifier.weight(1f)).testTag("run-log")) {
                 if (state.runFeed.isEmpty()) {
                     // Scrollable so a pull on the empty log still refreshes.
                     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -172,7 +191,8 @@ fun RunDetailScreen(
                     }
                 }
             }
-            state.error?.let { Banner(BannerKind.Danger, it, action = "Retry", onAction = onRefresh) }
+            if (!large) error()
+        }
         }
         }
     }
@@ -191,5 +211,28 @@ fun RunDetailScreen(
             dismissButton = { LButton("Cancel", { confirmStop = false }, kind = LButtonKind.Ghost) },
             containerColor = p.surface,
         )
+    }
+}
+
+/** The state of a run with its tags: one line. At a large text size the tags go under the state, on as many lines as they need. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RunStatusLine(large: Boolean, state: @Composable () -> Unit, tags: @Composable () -> Unit, end: @Composable () -> Unit) {
+    val line = Arrangement.spacedBy(LSpace.s)
+    if (large) {
+        Column(verticalArrangement = Arrangement.spacedBy(LSpace.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = line) { state() }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = line, verticalArrangement = Arrangement.spacedBy(LSpace.xs)) {
+                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = line) { tags() }
+                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = line) { end() }
+            }
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = line) {
+            state()
+            tags()
+            Spacer(Modifier.weight(1f))
+            end()
+        }
     }
 }

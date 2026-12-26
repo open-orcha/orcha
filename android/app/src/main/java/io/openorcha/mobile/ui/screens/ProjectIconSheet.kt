@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -61,6 +60,7 @@ import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LSearchField
 import io.openorcha.mobile.ui.components.LSegmented
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSize
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
@@ -121,7 +121,7 @@ fun ProjectIconSheet(
     }
 
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

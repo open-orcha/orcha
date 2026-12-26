@@ -5,6 +5,7 @@ import io.openorcha.mobile.data.ImportTaskImpactDto
 import io.openorcha.mobile.data.RepeatGroupViewDto
 import io.openorcha.mobile.data.StepRouteDto
 import io.openorcha.mobile.data.WorkflowAvailableActionDto
+import io.openorcha.mobile.data.WorkflowBlockerDto
 import io.openorcha.mobile.data.WorkflowCapabilityDto
 import io.openorcha.mobile.data.WorkflowDetailDto
 import io.openorcha.mobile.data.WorkflowImportAcceptanceBody
@@ -434,11 +435,15 @@ object WorkflowLogic {
         }
     }
 
+    /** What holds the task, as on the web: a finished task has nothing, and two codes are only notes (row 498). */
+    fun heldBy(t: WorkflowTaskDto): List<WorkflowBlockerDto> =
+        if (t.status == "completed" || t.status == "cancelled") emptyList()
+        else t.blockers.filter { it.code != "task_not_waiting" && it.code != "reservation_live" }
+
     /** The first blocker that says more than the state label, as on the web (row 485). */
     fun rowBlocker(t: WorkflowTaskDto): String? {
-        if (t.status == "completed" || t.status == "cancelled") return null
         fun bare(s: String) = s.trim().removeSuffix(".")
-        return t.blockers.filter { it.code != "task_not_waiting" && it.code != "reservation_live" }.map { bare(it.message) }
+        return heldBy(t).map { bare(it.message) }
             .firstOrNull { it.isNotEmpty() && !it.equals(bare(t.displayState.label), ignoreCase = true) }
     }
 

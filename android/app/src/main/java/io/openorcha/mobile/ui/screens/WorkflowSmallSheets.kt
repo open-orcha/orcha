@@ -1,6 +1,7 @@
 package io.openorcha.mobile.ui.screens
 
 import io.openorcha.mobile.ui.components.KeepInList
+import io.openorcha.mobile.ui.components.LSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.verticalScroll
@@ -95,7 +96,7 @@ internal fun WorkflowResolveSheet(controller: WorkflowsController, detail: Workf
 internal fun WorkflowMembershipSheet(membership: io.openorcha.mobile.ui.TaskMembership, onRetry: () -> Unit, onDismiss: () -> Unit) {
     val p = io.openorcha.mobile.ui.theme.Orcha.palette
     KeepInList()
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
+    LSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
@@ -136,7 +137,7 @@ internal fun WorkflowMembershipMenuSheet(controller: WorkflowsController, onAdd:
     val s by controller.state.collectAsState()
     val open = s.loaded.filter { !it.hidden && it.status in setOf("active", "paused") }
     KeepInList()
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
+    LSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),

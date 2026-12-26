@@ -70,6 +70,17 @@ class PhoneAssistTest {
         assertEquals(2, model.prompts.size)
     }
 
+    /** The phone keeps the last 40 answers: the oldest one goes first. */
+    @Test fun onlyTheLastAnswersAreKept() = runBlocking {
+        val model = FakePhoneModel()
+        val assist = PhoneAssist(model, scope).also { it.refresh() }
+        repeat(41) { assertTrue(assist.workspace("p", "$digest $it").isSuccess) }
+        assist.workspace("p", "$digest 1")
+        assertEquals(41, model.prompts.size, "still kept")
+        assist.workspace("p", "$digest 0")
+        assertEquals(42, model.prompts.size, "gone, so it is asked again")
+    }
+
     @Test fun anAnswerThatCannotBeReadHidesTheCard() = runBlocking {
         val lines = mutableListOf<String>()
         val assist = PhoneAssist(FakePhoneModel(reply = { "Sorry." }), scope, onHeadline = { _, h, _ -> lines += h }).also { it.refresh() }

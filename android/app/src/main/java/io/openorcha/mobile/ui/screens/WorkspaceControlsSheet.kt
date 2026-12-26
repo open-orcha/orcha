@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -36,6 +35,7 @@ import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.LCard
 import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSegmented
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
@@ -63,7 +63,7 @@ fun ContainerControlsSheet(
     var pendingWakes by remember { mutableStateOf<Boolean?>(null) }
 
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.bg,

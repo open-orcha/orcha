@@ -41,7 +41,9 @@ import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LType
+import io.openorcha.mobile.ui.components.isLargeText
 import io.openorcha.mobile.ui.components.ltype
+import io.openorcha.mobile.ui.components.wrapLines
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
 
@@ -202,6 +204,11 @@ private fun AgentRosterRow(agent: AgentDto, budget: io.openorcha.mobile.data.Age
         if (working) add("working on $currentTitle") else agent.role?.let { add(it) }
         io.openorcha.mobile.domain.providerFor(agent.model)?.let { add(it.label) }
     }.joinToString(", ")
+    val large = isLargeText()
+    val state: @Composable () -> Unit = {
+        if (budgetPaused && !dead) BudgetPausedCapsule() else AgentStatusCapsule(status)
+        spendLine?.let { Text(it, style = ltype(LType.Micro), color = spendTint, maxLines = 1) }
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -215,23 +222,21 @@ private fun AgentRosterRow(agent: AgentDto, budget: io.openorcha.mobile.data.Age
     ) {
         LAvatar(agent.alias, isAI = true, size = 32.dp, status = status)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(agent.alias, style = ltype(LType.BodyEmph), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(agent.alias, style = ltype(LType.BodyEmph), color = p.text, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
             if (working) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     LStatusGlyph("in_progress", size = 11.dp)
-                    Text(currentTitle.orEmpty(), style = ltype(LType.Meta), color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(currentTitle.orEmpty(), style = ltype(LType.Meta), color = p.text2, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     io.openorcha.mobile.ui.components.ModelProviderMark(agent.model, size = 12.dp)
-                    Text(meta, style = ltype(LType.Meta), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(meta, style = ltype(LType.Meta), color = p.muted, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (large) state()
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (budgetPaused && !dead) BudgetPausedCapsule() else AgentStatusCapsule(status)
-            spendLine?.let { Text(it, style = ltype(LType.Micro), color = spendTint, maxLines = 1) }
-        }
+        if (!large) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) { state() }
     }
 }
 
@@ -241,6 +246,10 @@ private fun HumanRosterRow(human: AgentDto, onClick: () -> Unit) {
     val name = human.githubLogin ?: human.alias
     val subtitle = if (human.githubLogin != null && human.githubLogin != human.alias) "${human.alias} · Human authority" else "Human authority"
     val role = humanRoleTag(human)
+    val large = isLargeText()
+    val tag: @Composable () -> Unit = {
+        role?.let { io.openorcha.mobile.ui.components.LTag(it, tint = if (it == "Owner") p.violet else null, dot = it == "Owner") }
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -254,10 +263,11 @@ private fun HumanRosterRow(human: AgentDto, onClick: () -> Unit) {
         // A linked GitHub person shows their GitHub picture (iPhone HumanRosterRow).
         io.openorcha.mobile.ui.components.GitHubAvatar(human.githubLogin, name, size = 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = ltype(LType.BodyEmph), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = ltype(LType.Meta), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = ltype(LType.BodyEmph), color = p.text, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = ltype(LType.Meta), color = p.muted, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
+            if (large) tag()
         }
-        role?.let { io.openorcha.mobile.ui.components.LTag(it, tint = if (it == "Owner") p.violet else null, dot = it == "Owner") }
+        if (!large) tag()
     }
 }
 

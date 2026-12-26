@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.semantics.contentDescription
 import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LEmptyState
@@ -63,6 +62,7 @@ import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LChip
 import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSegmented
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSize
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
@@ -408,7 +408,7 @@ internal fun RoutineZonePicker(zone: String, deviceZone: String, onPick: (String
         val zones = remember(zone) { routineZones(zone) }
         val shown = zones.filter { query.isBlank() || it.replace('_', ' ').contains(query.trim(), ignoreCase = true) }
         KeepInList()
-        ModalBottomSheet(onDismissRequest = { open = false; query = "" }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.raised) {
+        LSheet(onDismissRequest = { open = false; query = "" }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.raised) {
             Column(Modifier.padding(horizontal = LSpace.l)) {
                 OrchaField(query, { query = it }, label = "Search time zones", placeholder = "Europe/Berlin", maxLines = 1)
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {

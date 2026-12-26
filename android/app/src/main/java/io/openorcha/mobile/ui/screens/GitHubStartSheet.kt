@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -37,6 +36,7 @@ import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LCard
 import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LSection
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.ltype
@@ -67,7 +67,7 @@ fun GitHubStartSheet(
     val confirmTitle = agents.firstOrNull { it.id == picked }?.alias?.let { "Start · assign $it" } ?: "Start — unassigned"
 
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.bg,

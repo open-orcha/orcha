@@ -14,11 +14,14 @@ import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.PhoneModel
 import io.openorcha.mobile.data.PhoneModelException
+import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.domain.CatchUpSeen
 import io.openorcha.mobile.domain.RunFeedRow
 import io.openorcha.mobile.ui.FakePhoneModel
 import io.openorcha.mobile.ui.LocalPhoneAssist
+import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.PhoneAssist
+import io.openorcha.mobile.ui.screens.RunDetailScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -76,6 +79,31 @@ class BriefCardsTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitUntil(5_000) { rule.onAllNodesWithText("The run finished.").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("painted five walls").assertExists()
+    }
+
+    /** The log of a run that still works changes all the time: the model gets it only after the end. */
+    @Test fun aRunGetsItsSummaryOnlyAfterTheEnd() {
+        val model = FakePhoneModel(reply = { "DID: painted five walls\nOUTCOME: The run finished." })
+        var run by androidx.compose.runtime.mutableStateOf(RunDto("r1", agentAlias = "Ada", status = "running"))
+        show(model) { RunDetailScreen(OrchaUiState(selectedRun = run, runFeed = feed), onBack = {}, onRefresh = {}, onStop = {}) }
+        // The log is made ready on another thread, so a question can come a little later.
+        repeat(10) { rule.mainClock.advanceTimeBy(200); Thread.sleep(50); rule.waitForIdle() }
+        assertEquals(0, model.prompts.size)
+        run = run.copy(status = "exited")
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("painted five walls").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, model.prompts.size)
+    }
+
+    /** Row 502: a log with nothing but "exited" gives no card, no error and no question to the model. */
+    @Test fun aRunThatOnlyExitedGetsNoSummary() {
+        val model = FakePhoneModel()
+        show(model) { RunBriefCard(List(5) { RunFeedRow(type = "done", label = "", text = "exited") }) }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        gone("on this phone", "Reading")
+        assertEquals(0, model.prompts.size)
     }
 
     @Test fun dismissCallsBack() {

@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -49,6 +48,7 @@ import io.openorcha.mobile.ui.components.LCard
 import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LEmptyState
 import io.openorcha.mobile.ui.components.LSearchField
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSize
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LTag
@@ -109,7 +109,7 @@ fun InboxConnectRepoSheet(
     }
 
     KeepInList()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.bg) {
+    LSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.bg) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = LSpace.l).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(LSpace.m),

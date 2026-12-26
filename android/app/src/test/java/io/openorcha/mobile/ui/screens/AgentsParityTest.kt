@@ -6,6 +6,7 @@ import io.openorcha.mobile.data.BudgetLimits
 import io.openorcha.mobile.data.BudgetUsage
 import io.openorcha.mobile.data.RunChangesDto
 import io.openorcha.mobile.domain.AgentBudgetRoster
+import io.openorcha.mobile.domain.AgentInsights
 import io.openorcha.mobile.domain.AgentOrgUx
 import io.openorcha.mobile.domain.GitHubAvatarUrl
 import io.openorcha.mobile.domain.GitHubHubFilter
@@ -44,6 +45,12 @@ class AgentsParityTest {
         assertNull(AgentBudgetRoster.rosterLine(unknown))
         assertEquals(AgentBudgetRoster.Tone.Warn, AgentBudgetRoster.tone(0.85))
         assertEquals(AgentBudgetRoster.Tone.Over, AgentBudgetRoster.tone(1.0))
+    }
+
+    @Test
+    fun anAgentWithoutALimitUnderAProjectBudget() { // row 493
+        assertEquals("Ada has no separate limit. The project budget applies.", AgentInsights.noLimitLine(AgentBudgetDto(blockedBy = "project"), "Ada"))
+        assertEquals("Ada can start runs without a spending limit.", AgentInsights.noLimitLine(AgentBudgetDto(), "Ada"))
     }
 
     @Test

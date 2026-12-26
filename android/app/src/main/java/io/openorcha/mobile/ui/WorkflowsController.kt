@@ -40,10 +40,10 @@ enum class WorkflowDetailSegment(val label: String) {
 /** W02 support phases: what the Workflows segment can show before (or instead of) a list. */
 enum class WorkflowSupport { Checking, Supported, Unsupported, Forbidden, Unreachable }
 
-/** The detail-level operation notice (W03): one unresolved write blocks every other action. */
 /** The label of the write that reads a watch step now. */
 internal const val CHECK_NOW = "Check now"
 
+/** The detail-level operation notice (W03): one unresolved write blocks every other action. */
 sealed interface WorkflowOperation {
     val label: String
 

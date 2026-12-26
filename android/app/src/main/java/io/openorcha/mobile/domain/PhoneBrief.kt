@@ -81,15 +81,19 @@ You shorten the work log of an AI agent for the person who leads it. Report only
 
 $FORMAT
 DID: one thing that the agent did, at most 12 words (2 to 4 DID lines)
-OUTCOME: one short sentence: how the run ended
+OUTCOME: the result of the run in one full sentence of 5 to 14 words, in the words of the log: what the worker found or made, or what stopped the work
 
 LOG:
 ${clip(log, budget)}
 """.trim()
 
-    /** The rows of a run's log that say something: what it told, decided, failed at and finished. */
+    /**
+     * The rows of a run's log that say something: what it told, decided, failed at and finished.
+     * A last row that says only "exited" is no result, and the model repeats it as one (row 502).
+     */
     fun runLog(rows: List<Pair<String, String>>): String = rows
         .filter { (type, _) -> type in setOf("narrate", "decision", "error", "done") }
+        .filterNot { (type, text) -> type == "done" && text.trim().equals("exited", ignoreCase = true) }
         .joinToString("\n") { (type, text) -> if (type == "narrate") text else "[$type] $text" }
 
     /** Too long: keep the start (what is wanted) and the end (what came out), leave the middle out. */

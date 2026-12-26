@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +32,7 @@ import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LCard
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LType
@@ -88,7 +88,7 @@ fun PlanApprovalSheet(
     var reason by remember { mutableStateOf("") }
     val canWrite = LocalAccess.current.canWrite
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberSubmitSheetState(busy),
         containerColor = p.surface,
@@ -154,7 +154,7 @@ fun VerifySheet(
     var feedback by remember { mutableStateOf("") }
     val canWrite = LocalAccess.current.canWrite
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberSubmitSheetState(busy),
         containerColor = p.surface,
