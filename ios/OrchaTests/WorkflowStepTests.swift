@@ -343,8 +343,9 @@ import Testing
     }
 
     /// A Go that did not go out never stands next to a proof that nobody read: the read failed, the person
-    /// closed the sheet and came back, or the server refused.
-    @Test(arguments: ["read fails", "keep editing", "refused"]) func aGoThatDidNotGoIsComparedWithTheNextProof(way: String) async throws {
+    /// closed the sheet and came back, or the server refused, also when the sheet read the same proof while the
+    /// Go was on its way.
+    @Test(arguments: ["read fails", "keep editing", "refused", "refused after a read"]) func aGoThatDidNotGoIsComparedWithTheNextProof(way: String) async throws {
         let laptop = try await Laptop()
         laptop.task = gate
         let (page, sheet) = try await open(laptop)
@@ -372,9 +373,21 @@ import Testing
                 laptop.open("GET /api/workflows/w1/proof")
                 #expect(!sheet.readsAgain && laptop.calls("POST").count == sent)
             default:
+                let decide = "POST /api/workflows/w1/steps/t1/decide"
+                let late = way == "refused after a read"
                 laptop.reply = .refuse
+                if late {
+                    laptop.title += "+"
+                    laptop.hold(decide)
+                }
                 sheet.confirm()
-                try await wait { laptop.calls("POST").count == sent + 1 && !page.saves.busy }
+                try await wait { laptop.calls("POST").count == sent + 1 }
+                if late {
+                    await sheet.readProof()
+                    #expect(page.saves.busy && sheet.choice == "go" && !sheet.proofChanged)
+                    laptop.open(decide)
+                }
+                try await wait { !page.saves.busy }
                 laptop.reply = .normal
                 laptop.title += "+"
                 await page.refresh()
