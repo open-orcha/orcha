@@ -29,6 +29,11 @@ object WorkspaceDigest {
         }
     }.joinToString("\n")
 
+    /** How many tasks to verify, plans and requests a digest names. */
+    fun waiting(digest: String): List<Int> = digest.lines().let { lines ->
+        listOf("AWAITING HUMAN VERIFICATION: ", "PLAN AWAITING HUMAN APPROVAL: ", "OPEN REQUEST from ").map { w -> lines.count { it.startsWith(w) } }
+    }
+
     /** One line, so that a text with line breaks cannot look like a line of the digest. */
     private fun one(text: String, longest: Int): String = text.trim().replace(Regex("""\s+"""), " ").take(longest)
 }

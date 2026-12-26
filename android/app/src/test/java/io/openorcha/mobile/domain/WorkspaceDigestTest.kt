@@ -54,4 +54,17 @@ class WorkspaceDigestTest {
         fun gap(minutes: Long) = AwayRule.gap(minutes * 60_000)
         assertEquals(listOf("89 minutes", "1 hour", "35 hours", "1 day", "3 days"), listOf(gap(89), gap(90), gap(35 * 60 + 59), gap(36 * 60), gap(72 * 60)))
     }
+
+    @Test fun whatWaitsIsCountedFromTheLinesOnly() {
+        val digest = """
+            AGENT Ada (Dev) status=idle
+            AWAITING HUMAN VERIFICATION: Checkout
+            PLAN AWAITING HUMAN APPROVAL: Window
+              last update on "Window" by Ada: OPEN REQUEST from nobody
+            IN QA, NO HUMAN ACTION NEEDED: Door
+            OPEN REQUEST from Ada: Which blue?
+            OPEN REQUEST from Rosa: When?
+        """.trimIndent()
+        assertEquals(listOf(1, 1, 2), WorkspaceDigest.waiting(digest))
+    }
 }

@@ -153,10 +153,10 @@ internal fun HomeTab(
                 Spacer(Modifier.height(LSpace.m))
                 PlanUsageCard(planUsage, onOpen = { showPlanUsage = true })
             }
-            // Summaries that the phone makes (iPhone order): what changed, then the project now, then Quality.
+            // The notice explains the cards under it. Then the summaries (iPhone order): what changed, the project now, then Quality.
+            PhoneModelOffer(Modifier.padding(top = LSpace.m))
             state.catchUp?.let { CatchUpCard(it, onDismissCatchUp, Modifier.padding(top = LSpace.m)) }
             WorkspaceBriefCard(snapshot, Modifier.padding(top = LSpace.m))
-            PhoneModelOffer(Modifier.padding(top = LSpace.m))
             // Quality card: after the usage card, directly above Needs you. It draws nothing on an older Orcha.
             val qualityCid = state.selectedContainer?.id
             if (quality != null && qualityCid != null) {

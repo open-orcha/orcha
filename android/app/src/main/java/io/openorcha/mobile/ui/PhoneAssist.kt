@@ -25,8 +25,8 @@ val LocalPhoneAssist = staticCompositionLocalOf<PhoneAssist?> { null }
 class PhoneAssist(
     private val model: PhoneModel,
     private val scope: CoroutineScope,
-    /** The headline of a project, for the Home Screen widget. */
-    private val onHeadline: (projectId: String, headline: String) -> Unit = { _, _ -> },
+    /** The headline of a project and the digest it was made from, for the Home Screen widget. */
+    private val onHeadline: (projectId: String, headline: String, digest: String) -> Unit = { _, _, _ -> },
     offerHidden: Boolean = false,
     private val saveOfferHidden: () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
@@ -90,7 +90,7 @@ class PhoneAssist(
 
     suspend fun workspace(projectId: String, digest: String): Result<PhoneBrief.Workspace> =
         ask({ PhoneBrief.workspacePrompt(digest, it) }) { PhoneBrief.workspace(it, digest) }
-            .onSuccess { onHeadline(projectId, it.headline) }
+            .onSuccess { onHeadline(projectId, it.headline, digest) }
 
     suspend fun catchUp(before: String, after: String, gap: String): Result<PhoneBrief.CatchUp> =
         ask({ PhoneBrief.catchUpPrompt(before, after, gap, it).orEmpty() }) { PhoneBrief.catchUp(it) }
@@ -129,8 +129,8 @@ class PhoneAssist(
     }
 
     companion object {
-        const val FAILED = "The model did not load. Check Wi-Fi, then try again."
-        const val NO_SPACE = "This phone has not enough free space for the model."
+        const val FAILED = "The download did not finish. Check Wi-Fi, then try again."
+        const val NO_SPACE = "Not enough free space for the model. Free some space, then try again."
         private const val HOUR_MS = 60 * 60_000L
         private const val KEPT = 40
     }

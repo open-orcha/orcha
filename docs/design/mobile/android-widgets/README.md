@@ -62,7 +62,10 @@ Tap on a widget
    agents of the project. With no agents, the block is absent.
 8. **Headline.** Without a saved headline the block is absent and there is no gap: this is the normal state on most
    phones. 4 × 2: only when nothing waits, 2 lines. 4 × 4: in every state that has a headline, 3 lines. A later
-   load without a headline keeps the saved one (`WidgetPublisher.swift:31`).
+   load with the same three numbers (to verify, plans, requests) keeps the saved one. When one of them changes, the
+   headline leaves until the phone makes the next one, 30 minutes after the last at the earliest: an old headline can say
+   the opposite of the numbers. In 4 × 4 the caption has the time of the headline, in the form of the footer:
+   "Headline · 9:02 AM".
 9. **Tap.** The whole widget is one target. It opens Home of the widget's project; a page that was open over Home closes. There are no other tap parts.
 10. **Project removed from the phone.** Its saved numbers go with it. The widget shows the project opened before it,
     or the state "no project".

@@ -210,8 +210,9 @@ fun RunBriefCard(feed: List<RunFeedRow>, modifier: Modifier = Modifier) {
     BriefCard(modifier) {
         BriefHeader("Decision assist · on this phone", reading = brief is Brief.Reading)
         val made = (brief as? Brief.Done)?.value ?: return@BriefCard
+        // First, because the space on the run page can end before the last point.
+        Text(made.outcome, style = ltype(LType.BodyEmph), color = p.text)
         made.points.forEach { BriefLine(lead = { Dot() }, text = AnnotatedString(it)) }
-        Text(made.outcome, style = ltype(LType.Meta).copy(fontWeight = FontWeight.SemiBold), color = p.text)
         BriefFootnote("Made on this phone. The log below is the record.")
     }
 }
@@ -242,12 +243,12 @@ internal fun PhoneModelLoad(assist: PhoneAssist, onLater: (() -> Unit)?) {
             val part = l.part
             if (part == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = p.accent, trackColor = p.surface2)
             else LinearProgressIndicator({ part }, Modifier.fillMaxWidth(), color = p.accent, trackColor = p.surface2)
-            Text(if (part == null) "Loading the model…" else "Loading the model… ${(part * 100).toInt()}%", style = ltype(LType.Meta), color = p.muted)
+            Text(if (part == null) "Downloading the model…" else "Downloading the model… ${(part * 100).toInt()}%", style = ltype(LType.Meta), color = p.muted)
         }
         else -> {
             when (assist.status) {
                 PhoneModel.Status.Available -> Text("The model is on this phone.", style = ltype(LType.Meta), color = p.muted)
-                PhoneModel.Status.Downloading -> Text("The phone loads the model now.", style = ltype(LType.Meta), color = p.muted)
+                PhoneModel.Status.Downloading -> Text("The phone is downloading the model now.", style = ltype(LType.Meta), color = p.muted)
                 else -> Unit
             }
             if (l is PhoneAssist.Loading.Failed) Banner(BannerKind.Warn, l.text)
@@ -255,7 +256,7 @@ internal fun PhoneModelLoad(assist: PhoneAssist, onLater: (() -> Unit)?) {
             if (assist.status == PhoneModel.Status.Downloadable) FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(LSpace.s), verticalArrangement = Arrangement.spacedBy(LSpace.s),
             ) {
-                LButton(if (l == null) "Load the model" else "Try again", assist::load)
+                LButton(if (l == null) "Download the model" else "Try again", assist::load)
                 if (onLater != null) LButton("Not now", onLater, kind = LButtonKind.Ghost)
             }
         }
@@ -263,8 +264,8 @@ internal fun PhoneModelLoad(assist: PhoneAssist, onLater: (() -> Unit)?) {
 }
 
 internal const val PHONE_MODEL_NOTICE =
-    "Gemini Nano makes short summaries of plans, runs and your project on this phone. Your texts and the summaries stay on the phone. " +
-        "Google gets usage figures, such as speed and errors. For people aged 18 or over."
+    "Google's Gemini Nano makes short summaries of plans, runs and your project on this phone. Your texts and the summaries stay on the phone. " +
+        "Google gets usage data: speed, errors, phone and app details, and identifiers. For people aged 18 or over."
 private const val PHONE_MODEL_SIZE = "The model is a large download: use Wi-Fi."
 
 @Composable
