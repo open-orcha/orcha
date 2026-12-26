@@ -141,9 +141,9 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     /// True when the newest proof is not the one that the person said Go to. Then the sheet says so, and a
     /// second tap cannot send a Go for a proof that nobody read.
     @discardableResult private func stopsGo() -> Bool {
-        guard let seen = goSeen, proofIsNew, let proof else { return false }
+        // The same proof does not end the compare: the Go can still be on its way, and the server can refuse it.
+        guard let seen = goSeen, proofIsNew, let proof, proof.digest != seen.digest else { return false }
         goSeen = nil
-        guard proof.digest != seen.digest else { return false }
         var same = seen
         same.digest = proof.digest
         stopLine = same == proof ? Self.movedOnLine : Self.changedLine
