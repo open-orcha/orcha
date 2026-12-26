@@ -13,6 +13,7 @@ import UIKit   // UIResponder keyboard notifications (Issue 2 — scroll compose
 struct AgentDetailScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let agentId: String
 
     @State private var personaOpen = false
@@ -152,8 +153,9 @@ struct AgentDetailScreen: View {
     // agents only, and the model / last-active card is drawn only when it has something.
     private func header(_ agent: AgentDto) -> some View {
         let status = dead ? "retired" : (agent.status ?? agent.kind)
+        let big = typeSize.isAccessibilitySize
         return LCard(padding: LSpace.l) {
-            HStack(spacing: LSpace.m) {
+            HStack(alignment: big ? .top : .center, spacing: LSpace.m) {
                 Group {
                     if agent.kind == "human" {
                         AgentAvatar(alias: agent.alias, human: true, githubLogin: agent.githubLogin, size: 44)
@@ -168,17 +170,19 @@ struct AgentDetailScreen: View {
                     Text(agent.alias).ltype(.title).foregroundStyle(p.text)
                         .accessibilityAddTraits(.isHeader)
                     // GH #378: the role is free text and this is the only place it's shown in full.
-                    ExpandableText(collapsedLines: 2) {
+                    ExpandableText(collapsedLines: big ? 4 : 2) {
                         Text(Self.subtitle(agent)).ltype(.meta).foregroundStyle(p.muted)
                     }
+                    if big, Self.showsStatus(agent) { AgentStatusCapsule(status: status) }
                 }
-                Spacer(minLength: LSpace.xs)
-                if Self.showsStatus(agent) { AgentStatusCapsule(status: status) }
+                Spacer(minLength: big ? 0 : LSpace.xs)
+                if !big, Self.showsStatus(agent) { AgentStatusCapsule(status: status) }
             }
             if Self.showsMeta(agent) {
-                HStack(spacing: LSpace.s) {
+                let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
+                layout {
                     if let m = agent.model { LTag(m, markModel: m) }
-                    Spacer()
+                    if !big { Spacer() }
                     if let ago = MobileUx.agoLabel(agent.lastActive) {
                         Text("Active \(ago)").ltype(.micro).foregroundStyle(p.faint)
                     }
@@ -233,7 +237,7 @@ struct AgentDetailScreen: View {
                         Text(title ?? tid)
                             .ltype(.bodyEmph)
                             .foregroundStyle(p.text)
-                            .lineLimit(2)
+                            .lineLimit(typeSize.isAccessibilitySize ? 8 : 2)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")

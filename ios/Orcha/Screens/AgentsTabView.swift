@@ -105,6 +105,7 @@ private struct RosterList<Content: View>: View {
 /// status glyph, or the role), status capsule.
 struct AgentRosterRow: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let agent: AgentDto
     var budget: AgentBudgetDto?
 
@@ -121,30 +122,19 @@ struct AgentRosterRow: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        HStack(spacing: LSpace.m) {
+        let big = typeSize.isAccessibilitySize
+        HStack(alignment: big ? .top : .center, spacing: LSpace.m) {
             LAvatar(name: agent.alias, isAI: true, size: 32, status: status)
             VStack(alignment: .leading, spacing: 2) {
                 Text(agent.alias)
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                    .lineLimit(1)
+                    .lineLimit(big ? 4 : 1)
                 metaLine
+                if big { state(.leading) }
             }
-            Spacer(minLength: LSpace.s)
-            VStack(alignment: .trailing, spacing: 4) {
-                if budget?.paused == true {
-                    BudgetPausedCapsule()
-                } else {
-                    AgentStatusCapsule(status: status)
-                }
-                if let budget, let line = AgentBudgetUx.rosterLine(budget) {
-                    Text(line)
-                        .ltype(.micro)
-                        .monospacedDigit()
-                        .foregroundStyle(spendTint(budget))
-                        .lineLimit(1)
-                }
-            }
+            Spacer(minLength: big ? 0 : LSpace.s)
+            if !big { state(.trailing) }
         }
         .padding(.horizontal, LSpace.m)
         .padding(.vertical, LSpace.m)
@@ -156,23 +146,42 @@ struct AgentRosterRow: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// At the end of the row; at the largest text sizes under the name, so no word breaks.
+    private func state(_ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 4) {
+            if budget?.paused == true {
+                BudgetPausedCapsule()
+            } else {
+                AgentStatusCapsule(status: status)
+            }
+            if let budget, let line = AgentBudgetUx.rosterLine(budget) {
+                Text(line)
+                    .ltype(.micro)
+                    .monospacedDigit()
+                    .foregroundStyle(spendTint(budget))
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            }
+        }
+    }
+
     @ViewBuilder
     private var metaLine: some View {
+        let big = typeSize.isAccessibilitySize
         if agent.status == "working", let title = currentTitle {
-            HStack(spacing: 5) {
+            HStack(alignment: big ? .firstTextBaseline : .center, spacing: 5) {
                 LStatusGlyph(status: "in_progress", size: 11)
                 Text(title)
                     .ltype(.meta)
                     .foregroundStyle(p.text2)
-                    .lineLimit(1)
+                    .lineLimit(big ? 4 : 1)
             }
         } else {
-            HStack(spacing: 5) {
+            HStack(alignment: big ? .firstTextBaseline : .center, spacing: 5) {
                 ModelProviderMark(model: agent.model, size: 12)
                 Text([agent.role ?? "agent", MobileUx.agoLabel(agent.lastActive)].compactMap { $0 }.joined(separator: " · "))
                     .ltype(.meta)
                     .foregroundStyle(p.muted)
-                    .lineLimit(1)
+                    .lineLimit(big ? 4 : 1)
             }
         }
     }
@@ -199,10 +208,12 @@ struct AgentRosterRow: View {
 /// Human member row — GitHub identity leads, role tag on the right.
 private struct HumanRosterRow: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let human: AgentDto
 
     var body: some View {
-        HStack(spacing: LSpace.m) {
+        let big = typeSize.isAccessibilitySize
+        HStack(alignment: big ? .top : .center, spacing: LSpace.m) {
             Group {
                 if human.githubLogin != nil {
                     // Collab v1: GitHub members render their real avatar.
@@ -217,22 +228,27 @@ private struct HumanRosterRow: View {
                 Text(human.githubLogin ?? human.alias)
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                    .lineLimit(1)
+                    .lineLimit(big ? 4 : 1)
                 Text(subtitle)
                     .ltype(.meta)
                     .foregroundStyle(p.muted)
-                    .lineLimit(1)
+                    .lineLimit(big ? 4 : 1)
+                if big { role }
             }
-            Spacer(minLength: LSpace.s)
-            if let role = human.memberRole {
-                LTag(role.capitalized, tint: role == "owner" ? p.violet : nil)
-            }
+            Spacer(minLength: big ? 0 : LSpace.s)
+            if !big { role }
         }
         .padding(.horizontal, LSpace.m)
         .padding(.vertical, LSpace.m)
         .frame(minHeight: 60)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var role: some View {
+        if let role = human.memberRole {
+            LTag(role.capitalized, tint: role == "owner" ? p.violet : nil)
+        }
     }
 
     /// Collab v1 — a mapped member reads "alias · Human authority"; the GitHub

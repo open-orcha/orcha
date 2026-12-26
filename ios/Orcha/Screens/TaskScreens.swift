@@ -285,6 +285,7 @@ enum DetailPane: Hashable { case activity, runs }
 /// morphs (scale + fade) when the status changes; a completed status lands with a haptic.
 private struct TaskDetailHeader: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let task: TaskDto
     let projectName: String?
@@ -299,10 +300,11 @@ private struct TaskDetailHeader: View {
 
     @ViewBuilder
     private var rowBody: some View {
+        let big = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: LSpace.s) {
-            HStack(spacing: 6) {
+            (big ? AnyLayout(WrapLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))) {
                 Text(projectName ?? "Project")
-                    .lineLimit(1)
+                    .lineLimit(big ? 4 : 1)
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .accessibilityHidden(true)
@@ -608,21 +610,27 @@ private struct TaskPropertiesSection: View {
     }
 }
 
-private struct PropertyRow<Value: View>: View {
+struct PropertyRow<Value: View>: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let label: String
     @ViewBuilder let value: Value
 
     var body: some View {
-        HStack(spacing: LSpace.s) {
+        // At the largest text sizes the value goes under its label, so no word breaks.
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: LSpace.s))
+        layout {
             Text(label)
                 .foregroundStyle(p.faint)
-                .frame(width: 96, alignment: .leading)
+                .frame(width: big ? nil : 96, alignment: .leading)
             HStack(spacing: 6) { value }
-            Spacer(minLength: 0)
+            if !big { Spacer(minLength: 0) }
         }
+        .frame(maxWidth: big ? .infinity : nil, alignment: .leading)
         .ltype(.meta)
         .padding(.horizontal, LSpace.m)
+        .padding(.vertical, big ? LSpace.s : 0)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -838,6 +846,7 @@ private struct RunsTimeline: View {
 /// AgentDetailScreen can reuse it.
 struct RunRowCard: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let run: RunDto
 
     private var glyphStatus: String {
@@ -858,10 +867,11 @@ struct RunRowCard: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        HStack(spacing: 10) {
+        let big = typeSize.isAccessibilitySize
+        HStack(alignment: big ? .firstTextBaseline : .center, spacing: 10) {
             LStatusGlyph(status: glyphStatus, size: 14)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                (big ? AnyLayout(WrapLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))) {
                     Text(run.runId.prefix(6))
                         .ltype(.mono)
                         .foregroundStyle(p.text)
@@ -871,24 +881,30 @@ struct RunRowCard: View {
                         .foregroundStyle(run.status == "running" ? p.warn : p.text2)
                 }
                 // GH #378: the task title or wake event isn't shown in full on the run page, so it opens here.
-                ExpandableText(collapsedLines: 1) {
+                ExpandableText(collapsedLines: big ? 4 : 1) {
                     Text(run.taskTitle ?? run.wakeEvent.map(ActivityCopy.humanize) ?? "Worker run")
                         .ltype(.meta)
                         .foregroundStyle(p.faint)
                 }
+                if big { HStack(spacing: 6) { end } }
             }
-            Spacer(minLength: LSpace.s)
-            if let alias = run.agentAlias {
-                LAvatar(name: alias, isAI: true, size: 18)
-            }
-            Text(MobileUx.agoLabel(run.startedAt) ?? "")
-                .ltype(.micro)
-                .foregroundStyle(p.faint)
+            Spacer(minLength: big ? 0 : LSpace.s)
+            if !big { end }
         }
         .padding(.vertical, 10)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// Whose run it is and its age: at the end of the row, at the largest text sizes under the title.
+    @ViewBuilder private var end: some View {
+        if let alias = run.agentAlias {
+            LAvatar(name: alias, isAI: true, size: 18)
+        }
+        Text(MobileUx.agoLabel(run.startedAt) ?? "")
+            .ltype(.micro)
+            .foregroundStyle(p.faint)
     }
 }
 
@@ -899,6 +915,7 @@ struct RunRowCard: View {
 private struct TaskCommentComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let taskId: String
     let assignee: String?
 
@@ -929,8 +946,11 @@ private struct TaskCommentComposer: View {
                         .frame(maxWidth: .infinity, minHeight: 32, alignment: .trailing)
                         .padding(.horizontal, LSpace.l)
                 }
-                HStack(alignment: .bottom, spacing: LSpace.s) {
-                    TextField("Leave a comment…", text: $draft, axis: .vertical)
+                // At the largest text sizes the buttons go under the field, and the hint is one word, so it is not cut.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: LSpace.xs))
+                    : AnyLayout(HStackLayout(alignment: .bottom, spacing: LSpace.s))
+                layout {
+                    TextField(typeSize.isAccessibilitySize ? "Comment…" : "Leave a comment…", text: $draft, axis: .vertical)
                         .lineLimit(1...5)
                         .ltype(.body)
                         .focused($focused)
@@ -939,19 +959,21 @@ private struct TaskCommentComposer: View {
                         .background(p.surface2, in: RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(focused ? p.accentLine : p.border, lineWidth: 1))
                         .accessibilityLabel("Comment to \(assignee ?? "the thread")")
-                    DictationMicButton(text: $draft)
-                    Button(action: sendDraft) {
-                        Image(systemName: "arrow.up")
-                            .font(.callout.weight(.bold))
-                            .foregroundStyle(canSend ? p.lPrimaryText : p.faint)
-                            .frame(width: 36, height: 36)
-                            .background(canSend ? p.lPrimaryFill : p.surface2, in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                    HStack(alignment: .bottom, spacing: LSpace.s) {
+                        DictationMicButton(text: $draft)
+                        Button(action: sendDraft) {
+                            Image(systemName: "arrow.up")
+                                .font(.callout.weight(.bold))
+                                .foregroundStyle(canSend ? p.lPrimaryText : p.faint)
+                                .frame(width: 36, height: 36)
+                                .background(canSend ? p.lPrimaryFill : p.surface2, in: Circle())
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canSend)
+                        .accessibilityLabel("Send comment")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!canSend)
-                    .accessibilityLabel("Send comment")
                 }
                 .padding(.horizontal, LSpace.m)
                 .padding(.vertical, LSpace.xs)

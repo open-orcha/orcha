@@ -82,6 +82,30 @@ import Testing
         #expect(size(ended, .xxxLarge).height > size(plain, .xxxLarge).height + 10)
     }
 
+    /// Row 482: the rows of the Tasks list, the Agents tab, the agent page and the task page show their whole
+    /// text at the largest sizes. At the usual size a long text does not make the row taller.
+    @Test func theRowsOfTheMainScreensAreNotCutAtTheLargestSizes() throws {
+        func read<T: Decodable>(_ json: String) throws -> T { try JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+        func task(_ title: String) throws -> AnyView {
+            AnyView(TaskListRow(task: try read(#"{"id":"98d8ce11","title":"\#(title)","status":"blocked","priority":30}"#)))
+        }
+        func agent(_ role: String) throws -> AnyView {
+            AnyView(AgentRosterRow(agent: try read(#"{"id":"a1","alias":"Rosa","kind":"ai","role":"\#(role)","status":"idle"}"#)))
+        }
+        func run(_ title: String) throws -> AnyView {
+            AnyView(RunRowCard(run: try read(#"{"run_id":"3afea7b2","status":"exited","agent_alias":"Rosa","task_title":"\#(title)"}"#)))
+        }
+        let long = "Write the weekly report about the plants on the balcony"
+        for (short, whole, usual) in [(try task("Report"), try task(long), try task("Write the weekly report about the plants")),
+                                      (try agent("Tester"), try agent(long), try agent("Tester")), (try run("Report"), try run(long), try run("Report"))] {
+            #expect(size(whole, .accessibility5).height > size(short, .accessibility5).height + 120)
+            #expect(size(whole, .large, width: 300).height <= size(usual, .large, width: 300).height + 24)
+        }
+        // The end of a row has its own line under the text, so a short word does not break.
+        let property = PropertyRow(label: "Assignee") { Text("Rosa") }, empty = PropertyRow(label: "Assignee") { EmptyView() }
+        #expect(size(property, .large).height == 44 && size(property, .accessibility5).height > size(empty, .accessibility5).height + 40)
+    }
+
     @Test func voiceOverSaysTheCaptionOfAScreenshot() {
         #expect(QaThumbnailStrip.label(0, of: 6, caption: "The cart is empty") == "Screenshot 1 of 6. The cart is empty")
         #expect(QaThumbnailStrip.label(1, of: 6, caption: "") == "Screenshot 2 of 6" && QaThumbnailStrip.label(1, of: 6, caption: nil) == "Screenshot 2 of 6")
