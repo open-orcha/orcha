@@ -346,6 +346,7 @@ private struct LensBanner: View {
 /// Linear list row: priority · id · status glyph · title · chips … avatar · time.
 struct TaskListRow: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let task: TaskDto
     var agents: [AgentDto] = []
 
@@ -358,16 +359,17 @@ struct TaskListRow: View {
 
     @ViewBuilder
     private var rowBody: some View {
-        HStack(alignment: .center, spacing: 10) {
+        let big = typeSize.isAccessibilitySize
+        HStack(alignment: big ? .firstTextBaseline : .center, spacing: 10) {
             LPriorityGlyph(priority: task.priority, size: 14)
             LStatusGlyph(status: task.displayStatus, size: 15)
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
                     .ltype(.body)
                     .foregroundStyle(p.text)
-                    .lineLimit(2)
+                    .lineLimit(big ? 8 : 2)
                     .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
+                (big ? AnyLayout(WrapLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))) {
                     Text(task.shortId)
                         .ltype(.mono)
                         .foregroundStyle(p.faint)
@@ -378,27 +380,31 @@ struct TaskListRow: View {
                     if !task.dependsOn.isEmpty { LTag("Waits on \(task.dependsOn.count)", tint: p.warn) }
                     if task.isRoot { LTag("Root") }
                 }
-                .lineLimit(1)
+                .lineLimit(big ? nil : 1)
+                if big { HStack(spacing: 6) { end } }
             }
-            Spacer(minLength: LSpace.s)
-            VStack(alignment: .trailing, spacing: 4) {
-                if let assignee {
-                    LAvatar(name: assignee, isAI: !MobileUx.isHumanAlias(assignee, in: agents), size: 20)
-                } else {
-                    Image(systemName: "person.crop.circle.badge.questionmark")
-                        .foregroundStyle(p.faint)
-                        .accessibilityHidden(true)
-                }
-                Text(MobileUx.agoLabel(task.startedAt ?? task.createdAt)?.replacingOccurrences(of: " ago", with: "") ?? "")
-                    .ltype(.micro)
-                    .foregroundStyle(p.faint)
-            }
+            Spacer(minLength: big ? 0 : LSpace.s)
+            if !big { VStack(alignment: .trailing, spacing: 4) { end } }
         }
         .padding(.vertical, 10)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.spoken(task))
+    }
+
+    /// Who has the task and its age: at the end of the row, at the largest text sizes under the title.
+    @ViewBuilder private var end: some View {
+        if let assignee {
+            LAvatar(name: assignee, isAI: !MobileUx.isHumanAlias(assignee, in: agents), size: 20)
+        } else {
+            Image(systemName: "person.crop.circle.badge.questionmark")
+                .foregroundStyle(p.faint)
+                .accessibilityHidden(true)
+        }
+        Text(MobileUx.agoLabel(task.startedAt ?? task.createdAt)?.replacingOccurrences(of: " ago", with: "") ?? "")
+            .ltype(.micro)
+            .foregroundStyle(p.faint)
     }
 
     static func spoken(_ task: TaskDto) -> String {
