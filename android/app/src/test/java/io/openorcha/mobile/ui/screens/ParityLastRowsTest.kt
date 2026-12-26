@@ -25,9 +25,11 @@ import io.openorcha.mobile.SmallServer
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.ContainerDto
 import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.RunChangedFileDto
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.TaskDto
+import io.openorcha.mobile.data.getRunChangeRaw
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.WorkspaceTab
 import io.openorcha.mobile.ui.theme.OrchaTheme
@@ -96,6 +98,14 @@ class ParityLastRowsTest {
         assertEquals(bounds("Cancel").top, bounds("Send back with changes").top)
     }
 
+    /** A larger display size makes a usual phone this narrow. The buttons then do not fit beside each other long before text size 2.0. */
+    @Test @Config(qualifiers = "w320dp-h640dp") fun onANarrowScreenThePlanButtonsAreWholeToo() {
+        planSheet(1.3f)
+        listOf("Request changes…", "Approve plan").forEach(::assertWholeWords)
+        rule.onNodeWithText("Request changes…").performScrollTo().performClick()
+        listOf("Cancel", "Send back with changes").forEach(::assertWholeWords)
+    }
+
     // row 456: a changed image of a live run
 
     private fun picture(width: Int, height: Int) = ByteArrayOutputStream().also {
@@ -122,6 +132,26 @@ class ParityLastRowsTest {
         second.complete(picture(8, 4))
         rule.waitUntil(5_000) { heights().zip(first).all { (now, before) -> now > before } }
         assertEquals(0, loadings())
+    }
+
+    /** The run deleted or renamed the open image: the server answers 404 to the next version. */
+    @Test fun aDeletedImageDoesNotStayOnThePage() = SmallServer().use { server ->
+        server.refusal = "404 Not Found"
+        var version by mutableStateOf("1")
+        rule.setContent {
+            OrchaTheme {
+                Column {
+                    ImageSides("run-1", RunChangedFileDto(path = "a.png", status = "M"), version) { side ->
+                        if (version == "1" || side == "old") picture(8, 2)
+                        else OrchaApiClient().getRunChangeRaw(server.base, "a1", "run-1", "a.png", side)
+                    }
+                }
+            }
+        }
+        rule.waitUntil(5_000) { shown("a.png after the run") && shown("a.png before the run") }
+        version = "2"
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Couldn't load this version of the image.").fetchSemanticsNodes().size == 1 }
+        assertTrue(shown("a.png before the run"))
     }
 
     @Test fun anotherFileOrAnotherRunNeverShowsTheOldImage() {
