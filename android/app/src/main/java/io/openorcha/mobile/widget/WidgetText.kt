@@ -91,15 +91,17 @@ internal object WidgetText {
     // ── footer ──
 
     /** "Updated 14:05"; from another day "Updated 22 Dec, 14:05". [clock] = the phone's 12 or 24 hour form. */
-    fun updated(readAt: Long, now: Long, locale: Locale, clock: (Date) -> String): String {
-        val at = Date(readAt)
+    fun updated(readAt: Long, now: Long, locale: Locale, clock: (Date) -> String): String = "Updated " + time(readAt, now, locale, clock)
+
+    fun time(time: Long, now: Long, locale: Locale, clock: (Date) -> String): String {
+        val at = Date(time)
         val sameDay = Calendar.getInstance().run {
-            timeInMillis = readAt
+            timeInMillis = time
             val then = get(Calendar.YEAR) to get(Calendar.DAY_OF_YEAR)
             timeInMillis = now
             then == (get(Calendar.YEAR) to get(Calendar.DAY_OF_YEAR))
         }
-        return "Updated " + (if (sameDay) "" else SimpleDateFormat("d MMM", locale).format(at) + ", ") + clock(at)
+        return (if (sameDay) "" else SimpleDateFormat("d MMM", locale).format(at) + ", ") + clock(at)
     }
 
     /** The widest footer that fits: "+N elsewhere" leaves first, then the time. "Signed out" never leaves. */

@@ -56,7 +56,7 @@ class PhoneAssistTest {
     @Test fun theSameTextIsAskedOneTime() = runBlocking {
         val model = FakePhoneModel()
         val lines = mutableListOf<String>()
-        val assist = PhoneAssist(model, scope, onHeadline = { id, h -> lines += "$id $h" }).also { it.refresh() }
+        val assist = PhoneAssist(model, scope, onHeadline = { id, h, _ -> lines += "$id $h" }).also { it.refresh() }
         repeat(3) { assertEquals("Ada works on the price list.", assist.workspace("p", digest).getOrThrow().headline) }
         assertEquals(1, model.prompts.size)
         assertEquals("p Ada works on the price list.", lines.first())
@@ -66,7 +66,7 @@ class PhoneAssistTest {
 
     @Test fun anAnswerThatCannotBeReadHidesTheCard() = runBlocking {
         val lines = mutableListOf<String>()
-        val assist = PhoneAssist(FakePhoneModel(reply = { "Sorry." }), scope, onHeadline = { _, h -> lines += h }).also { it.refresh() }
+        val assist = PhoneAssist(FakePhoneModel(reply = { "Sorry." }), scope, onHeadline = { _, h, _ -> lines += h }).also { it.refresh() }
         assertTrue(assist.workspace("p", digest).isFailure)
         assertEquals(emptyList(), lines)
     }

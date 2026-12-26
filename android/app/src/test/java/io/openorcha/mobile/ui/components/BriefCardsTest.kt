@@ -100,10 +100,10 @@ class BriefCardsTest {
     @Test fun aPhoneThatHasTheModelShowsTheNoticeOneTime() {
         val model = FakePhoneModel()
         val assist = show(model) { PhoneModelOffer() }
-        rule.onNodeWithText("Google gets usage figures", substring = true).assertExists()
-        gone("Load the model", "large download")
+        rule.onNodeWithText("Google gets usage data", substring = true).assertExists()
+        gone("Download the model", "large download")
         rule.onNodeWithText("OK").performClick()
-        gone("Google gets usage figures")
+        gone("Google gets usage data")
         assertEquals(true, assist.offerHidden)
         assertEquals(0, model.downloads)
     }
@@ -111,13 +111,13 @@ class BriefCardsTest {
     @Test fun theOfferStartsTheDownloadOnATapAndCanGoAway() {
         val model = FakePhoneModel(PhoneModel.Status.Downloadable)
         val assist = show(model) { PhoneModelOffer(); WorkspaceBriefCard(shop) }
-        rule.onNodeWithText("Google gets usage figures", substring = true).assertExists()
+        rule.onNodeWithText("Google gets usage data", substring = true).assertExists()
         gone("Workspace brief")
         assertEquals(0, model.downloads)
-        rule.onNodeWithText("Load the model").performClick()
+        rule.onNodeWithText("Download the model").performClick()
         assertEquals(1, model.downloads)
         rule.runOnIdle { assist.hideOffer() }
         rule.waitForIdle()
-        gone("Load the model")
+        gone("Download the model")
     }
 }

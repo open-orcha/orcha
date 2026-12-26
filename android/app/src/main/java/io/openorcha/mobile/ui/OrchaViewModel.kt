@@ -22,6 +22,7 @@ import io.openorcha.mobile.data.TurnDto
 import io.openorcha.mobile.domain.Paging
 import io.openorcha.mobile.domain.RunFeed
 import io.openorcha.mobile.domain.RunFeedRow
+import io.openorcha.mobile.domain.WorkspaceDigest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -30,7 +31,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -92,7 +95,14 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
     /** Summaries that the phone makes itself (Gemini Nano). No text for them goes to a server. */
     val assist = PhoneAssist(
         io.openorcha.mobile.data.GeminiNano(), viewModelScope,
-        onHeadline = { id, headline -> widgets.headline(id, headline) },
+        onHeadline = { id, headline, digest ->
+            // The model needs seconds: a plan can be approved in that time, and then the headline is already old.
+            viewModelScope.launch {
+                val now = _uiState.value.snapshot?.takeIf { it.container.id == id } ?: return@launch
+                val same = withContext(Dispatchers.Default) { WorkspaceDigest.waiting(WorkspaceDigest.make(now)) == WorkspaceDigest.waiting(digest) }
+                if (same) widgets.headline(id, headline)
+            }
+        },
         offerHidden = seen.offerHidden(), saveOfferHidden = seen::hideOffer,
     )
     private val alerts = NeedsYouAlerts(application, store, widgets)

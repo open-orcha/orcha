@@ -147,6 +147,16 @@ class WidgetFitTest {
         assertEquals(1_000, WidgetRules.record(snap(), me, r, 90_000).headlineAt)
     }
 
+    /** Made with one plan. The plan is approved: the headline would say that it still waits. */
+    @Test
+    fun aHeadlineLeavesWhenTheNumbersChange() {
+        val r = WidgetRecord(plans = 1, headline = "The spring window waits for a plan decision.", headlineAt = 1_000, readAt = 1_000)
+        val after = WidgetRules.record(snap(), me, r, 2_000)
+        assertEquals(0, after.plans)
+        assertEquals(null, after.headline)
+        assertEquals(0, after.headlineAt)
+    }
+
     @Test
     fun theProjectOpenedLastWithNumbersShows() {
         val b = me.copy(id = "b", displayName = "Beta")

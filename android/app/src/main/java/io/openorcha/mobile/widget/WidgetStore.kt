@@ -68,13 +68,18 @@ internal object WidgetRules {
 
     /** What counts: tasks to verify, plans to approve and open requests for [stored]'s person or for nobody. */
     fun record(snap: ContainerSnapshot, stored: StoredContainer, previous: WidgetRecord?, now: Long): WidgetRecord {
+        val verify = snap.tasks.count { it.needsVerify }
+        val plans = snap.tasks.count { it.needsPlanDecision }
+        val requests = snap.requests.count { it.status == "open" && (it.targetId == null || it.targetId == stored.humanAgentId) }
+        // A headline that was made for other numbers can say the opposite of these.
+        val same = previous?.takeIf { it.verify == verify && it.plans == plans && it.requests == requests }
         val next = WidgetRecord(
-            verify = snap.tasks.count { it.needsVerify },
-            plans = snap.tasks.count { it.needsPlanDecision },
-            requests = snap.requests.count { it.status == "open" && (it.targetId == null || it.targetId == stored.humanAgentId) },
+            verify = verify,
+            plans = plans,
+            requests = requests,
             agents = snap.agents.filter { it.kind == "ai" }.map { WidgetAgent(it.alias, it.status ?: "idle") },
-            headline = previous?.headline,
-            headlineAt = previous?.headlineAt ?: 0,
+            headline = same?.headline,
+            headlineAt = same?.headlineAt ?: 0,
             readAt = now,
         )
         val sameNumbers = previous != null && next.copy(readAt = previous.readAt) == previous

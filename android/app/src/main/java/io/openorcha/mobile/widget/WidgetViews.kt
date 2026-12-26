@@ -44,6 +44,8 @@ internal class WidgetViews(private val context: Context, private val now: Long =
         }
         val f = fitGlance(r, width, height, scale, ruler)
         val outInHeader = r.signedOut && !f.footer
+        val clock = android.text.format.DateFormat.getTimeFormat(context)
+        val locale = context.resources.configuration.locales[0]
         return views(R.layout.widget_glance).apply {
             pad(R.id.widget_body, f.padding, f.padding)
             dot(r)
@@ -68,7 +70,7 @@ internal class WidgetViews(private val context: Context, private val now: Long =
                 if (f.headlineLines == 2) {
                     add(views(R.layout.widget_headline_plain).apply { text(R.id.widget_title, r.headline.orEmpty(), 12f) })
                 } else {
-                    add(caption("Headline", 0, f.blocks.headlineTop, f.blocks.captionBottom))
+                    add(caption("Headline · " + WidgetText.time(r.headlineAt, now, locale, clock::format), 0, f.blocks.headlineTop, f.blocks.captionBottom))
                     add(views(R.layout.widget_headline).apply {
                         pad(R.id.widget_row, f.blocks.boxX, f.blocks.boxY)
                         glyph(R.drawable.widget_glyph_sparkles, 11f)
@@ -78,8 +80,7 @@ internal class WidgetViews(private val context: Context, private val now: Long =
             }
             show(R.id.widget_footer, f.footer)
             if (f.footer) {
-                val clock = android.text.format.DateFormat.getTimeFormat(context)
-                val updated = WidgetText.updated(r.readAt, now, context.resources.configuration.locales[0], clock::format)
+                val updated = WidgetText.updated(r.readAt, now, locale, clock::format)
                 val inner = width - 2 * f.padding
                 text(R.id.widget_footer, WidgetText.footer(s.others, r.signedOut, updated) { ruler.width(it, 11 * scale) <= inner }, 11f)
             }
