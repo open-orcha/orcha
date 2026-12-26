@@ -48,7 +48,7 @@ override fun openTask(taskId: String) {
             ?.extra?.firstOrNull { it.id == taskId }
     // A task of "Depends on" can be in neither list: its page opens with what the server said about it.
     val need = if (task == null) now.taskNeeds?.tasks?.firstOrNull { it.taskId == taskId } else null
-    val open = task ?: need?.let { TaskDto(id = it.taskId, title = it.title, status = it.status) } ?: return
+    val open = task ?: need?.let { TaskDto(id = it.taskId, title = it.title, status = it.status, partial = true) } ?: return
     cancelRunStream()
     _uiState.update {
         it.copy(

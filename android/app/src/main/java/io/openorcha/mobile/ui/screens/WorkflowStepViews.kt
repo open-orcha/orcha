@@ -174,7 +174,7 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
     fun over(now: WorkflowTaskDto?, goUnsent: Boolean) {
         if (left) return
         left = true
-        if (!sent) controller.notify(WorkflowStepUx.closedLine(now, goUnsent, nameOf))
+        if (!sent) controller.notify(WorkflowStepUx.closedLine(now, goUnsent, controller.actorId, nameOf))
         onClose()
     }
     if (t == null || !WorkflowStepUx.asks(t)) {
