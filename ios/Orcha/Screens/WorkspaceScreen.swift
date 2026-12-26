@@ -275,7 +275,7 @@ struct SwitcherLabel<Icon: View>: View {
             .minimumScaleFactor(0.7)
             .truncationMode(.tail)
         Image(systemName: "chevron.down")
-            .font(.caption2.weight(.semibold))
+            .font(.system(size: 11, weight: .semibold)) // the room goes to the name, not to the arrow
             .foregroundStyle(p.muted)
             .fixedSize()
     }

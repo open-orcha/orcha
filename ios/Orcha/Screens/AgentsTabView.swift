@@ -167,21 +167,22 @@ struct AgentRosterRow: View {
     @ViewBuilder
     private var metaLine: some View {
         let big = typeSize.isAccessibilitySize
+        let grown = typeSize > .large // above the usual size one line cuts the role
         if agent.status == "working", let title = currentTitle {
-            HStack(alignment: big ? .firstTextBaseline : .center, spacing: 5) {
+            HStack(alignment: grown ? .firstTextBaseline : .center, spacing: 5) {
                 LStatusGlyph(status: "in_progress", size: 11)
                 Text(title)
                     .ltype(.meta)
                     .foregroundStyle(p.text2)
-                    .lineLimit(big ? 4 : 1)
+                    .lineLimit(big ? 4 : grown ? 2 : 1)
             }
         } else {
-            HStack(alignment: big ? .firstTextBaseline : .center, spacing: 5) {
+            HStack(alignment: grown ? .firstTextBaseline : .center, spacing: 5) {
                 ModelProviderMark(model: agent.model, size: 12)
                 Text([agent.role ?? "agent", MobileUx.agoLabel(agent.lastActive)].compactMap { $0 }.joined(separator: " · "))
                     .ltype(.meta)
                     .foregroundStyle(p.muted)
-                    .lineLimit(big ? 4 : 1)
+                    .lineLimit(big ? 4 : grown ? 2 : 1)
             }
         }
     }

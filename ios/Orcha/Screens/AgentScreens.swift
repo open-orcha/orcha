@@ -179,14 +179,14 @@ struct AgentDetailScreen: View {
                 if !big, Self.showsStatus(agent) { AgentStatusCapsule(status: status) }
             }
             if Self.showsMeta(agent) {
-                let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: LSpace.s)) : AnyLayout(HStackLayout(spacing: LSpace.s))
-                layout {
-                    if let m = agent.model { LTag(m, markModel: m) }
-                    if !big { Spacer() }
-                    if let ago = MobileUx.agoLabel(agent.lastActive) {
-                        Text("Active \(ago)").ltype(.micro).foregroundStyle(p.faint)
-                    }
+                let tag = agent.model.map { LTag($0, markModel: $0) }
+                let active = MobileUx.agoLabel(agent.lastActive).map { Text("Active \($0)").ltype(.micro).foregroundStyle(p.faint) }
+                // Side by side when both fit, else one under the other.
+                ViewThatFits(in: .horizontal) {
+                    if !big { HStack(spacing: LSpace.s) { tag; Spacer(minLength: 0); active } }
+                    VStack(alignment: .leading, spacing: LSpace.s) { tag; active }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, LSpace.s)
             }
         }
@@ -335,14 +335,7 @@ struct AgentDetailScreen: View {
                     tag: MetaTag(text: agent.autoWakeIntervalSecs.map(cadence) ?? "Off"),
                     enabled: !dead && canAutonomy
                 ) { showWakePicker = true }
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Wake daemon").font(p.uiFont(15, .semibold)).foregroundStyle(p.text)
-                        Text("Managed from the laptop").font(p.uiFont(13)).foregroundStyle(p.muted)
-                    }
-                    Spacer()
-                    MetaTag(text: agent.wakeEnabled == false ? "off" : "on")
-                }
+                controlLayout(title: "Wake daemon", sub: "Managed from the laptop", tag: MetaTag(text: agent.wakeEnabled == false ? "off" : "on"))
             }
             .opacity(dead ? 0.55 : 1)
         }
@@ -351,17 +344,25 @@ struct AgentDetailScreen: View {
     @ViewBuilder
     private func controlRow(title: String, sub: String, tag: MetaTag, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: enabled ? action : {}) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(p.uiFont(15, .semibold)).foregroundStyle(p.text)
-                    Text(sub).font(p.uiFont(13)).foregroundStyle(p.muted)
-                }
-                Spacer()
-                tag
-            }
+            controlLayout(title: title, sub: sub, tag: tag)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+    }
+
+    /// The tag is at the end of the row; at the largest text sizes under the text, so no word breaks.
+    private func controlLayout(title: String, sub: String, tag: MetaTag) -> some View {
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: LSpace.xs)) : AnyLayout(HStackLayout())
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(p.uiFont(15, .semibold)).foregroundStyle(p.text)
+                Text(sub).font(p.uiFont(13)).foregroundStyle(p.muted)
+            }
+            if !big { Spacer() }
+            tag
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Persona (flow 09 §6 — collapsed preview, expand to full system prompt)
