@@ -1216,6 +1216,27 @@ struct TaskThreadScreen: View {
 
 /* ---------- flow 06 R2 — run detail: mono log, pin-to-bottom, stop-run ---------- */
 
+/// The status, the wake word and the agent of a run, with "Stop run" at the end. When they do not all
+/// fit on one line, the tags wrap as whole tags and the button goes under them.
+struct RunHeaderRow<Stop: View>: View {
+    let run: RunDto
+    @ViewBuilder let stop: Stop
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { tags; Spacer(minLength: 0); stop }
+            VStack(alignment: .leading, spacing: 8) { WrapLayout(spacing: 8) { tags }; stop }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var tags: some View {
+        StatusPill(status: run.status, domain: .run)
+        if let wakeKind = run.wakeKind { MetaTag(text: ActivityCopy.humanize(wakeKind)) }
+        if let alias = run.agentAlias { MetaTag(text: alias) }
+    }
+}
+
 /// Flow 06 R2 — run detail: header + stop-run, terminal banner, and the streaming
 /// mono log filling the remaining space with pragmatic pin-to-bottom tracking.
 struct RunDetailScreen: View {
@@ -1303,11 +1324,7 @@ struct RunDetailScreen: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            StatusPill(status: run.status, domain: .run)
-            if let wakeKind = run.wakeKind { MetaTag(text: ActivityCopy.humanize(wakeKind)) }
-            if let alias = run.agentAlias { MetaTag(text: alias) }
-            Spacer()
+        RunHeaderRow(run: run) {
             if run.status == "running" {
                 KitButton(title: "Stop run", role: .dangerTonal, small: true, enabled: !model.actionInFlight) {
                     confirmStop = true
