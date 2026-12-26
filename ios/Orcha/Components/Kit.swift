@@ -26,33 +26,52 @@ struct OrchaCard<Content: View>: View {
 /// quiet count. Swiss keeps its mono-uppercase kicker.
 struct SectionH: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var count: String?
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(p.pillMono ? title.uppercased() : title)
-                .font(p.pillMono ? p.uiFont(11, .bold) : p.uiFont(13, .medium))
-                .tracking(p.pillMono ? 0.8 : -0.05)
-                .foregroundStyle(p.text2)
-            if let count {
-                Text(count)
-                    .font(p.uiFont(13))
-                    .monospacedDigit()
-                    .foregroundStyle(p.muted)
+        Group {
+            if typeSize > .large {
+                // A number stays beside the title; a longer text goes under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { heading; quiet }
+                    VStack(alignment: .leading, spacing: 2) { heading; quiet }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 6) { heading; quiet; Spacer() }
             }
-            Spacer()
         }
         .padding(.top, 8)
         .padding(.horizontal, 2)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
+
+    private var heading: some View {
+        Text(p.pillMono ? title.uppercased() : title)
+            .font(p.pillMono ? p.uiFont(11, .bold) : p.uiFont(13, .medium))
+            .tracking(p.pillMono ? 0.8 : -0.05)
+            .foregroundStyle(p.text2)
+    }
+
+    @ViewBuilder private var quiet: some View {
+        if let count {
+            Text(count)
+                .font(p.uiFont(13))
+                .monospacedDigit()
+                .foregroundStyle(p.muted)
+        }
+    }
 }
 
 /// `.tag` — compact neutral tag (Linear): faint fill, hairline, radius 5; mono for model ids.
 struct MetaTag: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// A system font with a number does not grow with the text size; this one does.
+    @ScaledMetric private var monoSize = 11.0
     let text: String
     var mono = false
     var tint: Color?
@@ -67,14 +86,14 @@ struct MetaTag: View {
             }
             ModelProviderMark(model: markModel, size: 11)
             Text(text)
-                .font(mono ? .system(size: 11, design: .monospaced) : p.uiFont(11, .medium))
+                .font(mono ? .system(size: monoSize, design: .monospaced) : p.uiFont(11, .medium))
                 .foregroundStyle(p.text2)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(p.surface2, in: shape)
         .overlay(shape.strokeBorder(p.border, lineWidth: 1))
-        .lineLimit(1)
+        .lineLimit(typeSize > .large ? nil : 1) // above the usual size a long text takes more lines
     }
 }
 

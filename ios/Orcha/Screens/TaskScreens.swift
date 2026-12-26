@@ -963,7 +963,7 @@ private struct TaskCommentComposer: View {
                         DictationMicButton(text: $draft)
                         Button(action: sendDraft) {
                             Image(systemName: "arrow.up")
-                                .font(.callout.weight(.bold))
+                                .font(.system(size: 16, weight: .bold)) // the circle does not grow, so the arrow does not
                                 .foregroundStyle(canSend ? p.lPrimaryText : p.faint)
                                 .frame(width: 36, height: 36)
                                 .background(canSend ? p.lPrimaryFill : p.surface2, in: Circle())

@@ -106,6 +106,24 @@ import Testing
         #expect(size(property, .large).height == 44 && size(property, .accessibility5).height > size(empty, .accessibility5).height + 40)
     }
 
+    /// Row 482, design check: a text beside a section title goes under it when it has no room, a number stays
+    /// beside it, and a model name in a tag grows and is not cut.
+    @Test func theTextBesideASectionTitleGoesUnderItAndAModelTagIsWhole() {
+        let alone = SectionH(title: "Budget"), number = SectionH(title: "Budget", count: "40")
+        let month = SectionH(title: "Budget", count: "December 2026 · resets Jan 1 (UTC)")
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility3] {
+            #expect(size(number, type).height == size(alone, type).height)
+        }
+        #expect(size(month, .large).height == size(alone, .large).height)
+        #expect(size(month, .xxxLarge, width: 300).height > size(alone, .xxxLarge, width: 300).height + 10)
+        #expect(size(month, .accessibility5).height > size(alone, .accessibility5).height * 1.8)
+
+        let model = MetaTag(text: "claude-sonnet-5-6", mono: true), short = MetaTag(text: "claude", mono: true)
+        #expect(size(short, .accessibility5).height > size(short, .large).height * 1.5)
+        #expect(size(model, .large, width: 90).height == size(short, .large, width: 90).height)
+        #expect(size(model, .xxxLarge, width: 110).height > size(short, .xxxLarge, width: 110).height + 10)
+    }
+
     @Test func voiceOverSaysTheCaptionOfAScreenshot() {
         #expect(QaThumbnailStrip.label(0, of: 6, caption: "The cart is empty") == "Screenshot 1 of 6. The cart is empty")
         #expect(QaThumbnailStrip.label(1, of: 6, caption: "") == "Screenshot 2 of 6" && QaThumbnailStrip.label(1, of: 6, caption: nil) == "Screenshot 2 of 6")
