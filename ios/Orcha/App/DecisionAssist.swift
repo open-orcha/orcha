@@ -104,7 +104,8 @@ enum DecisionAssist {
     struct RunDigest: Equatable {
         @Guide(description: "What the worker actually did, as 2 to 4 short past-tense bullet phrases of at most 12 words.")
         var didPoints: [String]
-        @Guide(description: "One short sentence on how the run ended (completed what, blocked on what, or failed how).")
+        // No examples in brackets: the model copied them as the result ("Completed what").
+        @Guide(description: "The result of the run in one full sentence of 5 to 14 words, in the words of the log: what the worker found or made, or what stopped the work.")
         var outcome: String
     }
 
@@ -208,15 +209,20 @@ enum DecisionAssist {
         )
     }
 
-    @MainActor
-    static func runDigest(for feed: [RunFeedRow]) async throws -> RunDigest {
-        // The log is already classified — feed only the meaningful rows
-        // (narration, decisions, errors, completion), which keeps a small
-        // model on the rails far better than raw log text would.
-        let meaningful = feed
-            .filter { ["narrate", "decision", "error", "done"].contains($0.type) }
+    /// The log is already classified — feed only the meaningful rows
+    /// (narration, decisions, errors, completion), which keeps a small
+    /// model on the rails far better than raw log text would. A last row that
+    /// says only "exited" is no result: the model repeated it as one.
+    static func digestText(_ feed: [RunFeedRow]) -> String {
+        feed
+            .filter { ["narrate", "decision", "error", "done"].contains($0.type) && !($0.type == "done" && $0.text == "exited") }
             .map { row in row.type == "narrate" ? row.text : "[\(row.type)] \(row.text)" }
             .joined(separator: "\n")
+    }
+
+    @MainActor
+    static func runDigest(for feed: [RunFeedRow]) async throws -> RunDigest {
+        let meaningful = digestText(feed)
         let key = meaningful.hashValue
         if let hit = runCache[key] { return hit }
         let session = LanguageModelSession(instructions: """

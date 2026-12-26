@@ -82,6 +82,26 @@ struct TaskPagingTests {
         #expect(TaskPaging.remaining(taskTotal: 1000, loaded: rows.count) == 0)
     }
 
+    /// Row 500: the Search tab reads the same kept pages. Before the page is read, it says that not all tasks are loaded.
+    @Test func searchFindsTask1001AfterThePageIsRead() async {
+        let rows = Self.rows(1000)
+        func words(_ loaded: [TaskDto], _ total: Int?) -> String {
+            SearchTabView.nothing("balcony", more: TaskPaging.remaining(taskTotal: total, loaded: loaded.count) > 0)
+        }
+        let late = Self.task(1000, title: "Water the balcony")
+        #expect(SearchTabView.matches(rows, "balcony").isEmpty)
+        #expect(words(rows, 1001) == "Nothing matches in the loaded tasks. Load more to search the rest.")
+        for total in [1000, nil] { #expect(words(rows, total) == "Nothing matches “balcony”. Try a title, an agent, or a status.") }
+
+        let server = Server { _ in [Self.task(999), late] }
+        let pages = Self.pages(server)
+        pages.loadMore(Self.project, snapshot: rows)
+        await pages.settle()
+        let all = TaskPaging.merge(rows, pages.extra)
+        #expect(SearchTabView.matches(all, "BALCONY").map(\.id) == ["t1000"])
+        #expect(words(all, 1001) == words(rows, 1000))
+    }
+
     @Test func task1001ShowsAll1001AndLoadMoreOneMore() async {
         let rows = Self.rows(1000)
         let counts = TaskPaging.scopeCounts(rows, serverCounts: ["completed": 1000])
@@ -200,6 +220,7 @@ struct TaskPagingTests {
     @Test func theSpinnerHasItsVoiceOverWords() {
         #expect(TaskPaging.loadingLabel == "Loading more tasks")
         #expect(TaskPaging.loadMoreLabel(58) == "Load more (58 more)")
+        #expect(TaskPaging.searchLoadMoreLabel(58) == "Load more tasks (58 more)")
     }
 
     // MARK: kept pages after the person's own write (Code Reviewer round 1)

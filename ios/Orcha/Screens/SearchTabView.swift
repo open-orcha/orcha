@@ -86,7 +86,10 @@ struct SearchTabView: View {
     @ViewBuilder
     private var results: some View {
         // The parts (lag fix): the Search tab stays alive behind the others.
-        let tasks = matchTasks(model.wsTasks)
+        // With the rows read past the snapshot's 1000-row cap, as in the Tasks tab.
+        let loaded = TaskPaging.merge(model.wsTasks, model.taskPages.extra)
+        let remaining = TaskPaging.remaining(taskTotal: model.wsTaskTotal, loaded: loaded.count)
+        let tasks = Self.matches(loaded, trimmed)
         let agents = matchAgents(model.wsAgents)
         let requests = matchRequests(model.wsRequests)
 
@@ -94,7 +97,7 @@ struct SearchTabView: View {
             LEmptyState(
                 icon: "text.magnifyingglass",
                 title: "No matches",
-                message: "Nothing matches “\(trimmed)”. Try a title, an agent, or a status."
+                message: Self.nothing(trimmed, more: remaining > 0)
             )
             .padding(.top, 24)
         }
@@ -120,6 +123,10 @@ struct SearchTabView: View {
                     }
                 }
             }
+        }
+        if remaining > 0 {
+            ServerLoadMoreRow(remaining: remaining, loading: model.taskPages.loading, failed: model.taskPages.failed,
+                              label: TaskPaging.searchLoadMoreLabel) { model.loadMoreTasks() }
         }
         if !agents.isEmpty {
             LSection("Agents", count: agents.count) {
@@ -172,17 +179,22 @@ struct SearchTabView: View {
         recentsRaw = next.prefix(6).joined(separator: "\n")
     }
 
+    /// `more`: the server has tasks that are not loaded.
+    static func nothing(_ words: String, more: Bool) -> String {
+        more ? "Nothing matches in the loaded tasks. Load more to search the rest."
+            : "Nothing matches “\(words)”. Try a title, an agent, or a status."
+    }
+
     // Case-insensitive contains over the fields a human would scan for.
-    private func hit(_ hay: String?...) -> Bool {
-        let needle = trimmed.lowercased()
+    private static func hit(_ words: String, _ hay: [String?]) -> Bool {
+        let needle = words.lowercased()
         return hay.contains { ($0 ?? "").lowercased().contains(needle) }
     }
 
-    private func matchTasks(_ tasks: [TaskDto]) -> [TaskDto] {
-        tasks.filter { task in
-            hit(task.title, task.description, task.status, task.ownerAlias) ||
-                task.assignees.contains { $0.lowercased().contains(trimmed.lowercased()) }
-        }
+    private func hit(_ hay: String?...) -> Bool { Self.hit(trimmed, hay) }
+
+    static func matches(_ tasks: [TaskDto], _ words: String) -> [TaskDto] {
+        tasks.filter { hit(words, [$0.title, $0.description, $0.status, $0.ownerAlias] + $0.assignees) }
     }
 
     private func matchAgents(_ agents: [AgentDto]) -> [AgentDto] {

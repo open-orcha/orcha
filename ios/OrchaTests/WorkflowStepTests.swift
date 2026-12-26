@@ -572,7 +572,23 @@ import Testing
         let names = { (id: String) -> String? in ["h2": "Sam"][id] }
         #expect(WorkflowUx.closedLine(task, unsent: "Go", nameOf: names) == "Sam already answered No-go. Your Go was not sent.")
         #expect(WorkflowUx.closedLine(task, unsent: nil, nameOf: names) == "Sam already answered No-go.")
+        #expect(WorkflowUx.closedLine(task, unsent: "Go", me: "h1", nameOf: names) == "Sam already answered No-go. Your Go was not sent.")
         #expect(WorkflowUx.closedLine(nil, unsent: "Go", nameOf: names) == "This step does not wait for an answer any more. Your Go was not sent.")
+    }
+
+    /// The same person answered on the web, and this phone still shows the step.
+    @Test func theSheetSaysYouWhenThePersonAnsweredOnTheWeb() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.task = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
+            + #","reported_outcome":{"outcome":"no_go","reporter_id":"h1","reporter_kind":"human"}"#
+        sheet.confirm()
+        try await wait { !sheet.readsAgain }
+        #expect(laptop.calls("POST").isEmpty && page.saves.notice?.text == "You already answered No-go. Your Go was not sent.")
     }
 
     @Test func anAnswerThatWentShowsNoOtherNotice() async throws {

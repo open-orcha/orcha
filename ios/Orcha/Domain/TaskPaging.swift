@@ -11,6 +11,8 @@ enum TaskPaging {
     static let loadingLabel = "Loading more tasks"
 
     static func loadMoreLabel(_ remaining: Int) -> String { "Load more (\(remaining) more)" }
+    /// The Search tab names the tasks: its row can stand directly above "Agents" or "Requests".
+    static func searchLoadMoreLabel(_ remaining: Int) -> String { "Load more tasks (\(remaining) more)" }
 
     /// Snapshot rows first, then the extra page rows the snapshot does not hold. The snapshot
     /// row wins for a task in both, because the 30-second poll is newer than an older page.

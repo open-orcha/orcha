@@ -241,7 +241,7 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     override func closedNotice(in fresh: WorkflowDto) -> WorkflowSaves.Message? {
         guard !sent else { return nil }
         let unsent = isGate && choice == "go" && readsAgain ? "Go" : nil
-        return .init(WorkflowUx.closedLine(fresh.tasks.first { $0.id == opened.id }, unsent: unsent, nameOf: page.nameOf))
+        return .init(WorkflowUx.closedLine(fresh.tasks.first { $0.id == opened.id }, unsent: unsent, me: page.project?.humanAgentId, nameOf: page.nameOf))
     }
 
     override func refused(_ error: WorkflowApiError) {

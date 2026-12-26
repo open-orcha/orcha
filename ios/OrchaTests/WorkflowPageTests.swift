@@ -101,6 +101,14 @@ import Testing
         held.status = "ready"
         held.blockers = [.init(code: "task_not_waiting", message: "The task does not wait."), .init(code: "reservation_live", message: "A worker has it."), .init()]
         #expect(WorkflowUx.statusLine(held, nameOf: name) == "Waiting for Build")
+        // Row 498: the task sheet and the task page list the same blockers.
+        #expect(WorkflowUx.heldBy(held).map(\.code) == [""])
+        held.blockers += [.init(code: "human_hold", message: "Kedar holds this task.")]
+        #expect(WorkflowUx.heldBy(held).map(\.code) == ["", "human_hold"])
+        for status in ["completed", "cancelled"] {
+            held.status = status
+            #expect(WorkflowUx.heldBy(held).isEmpty)
+        }
         var t = w.tasks[1]
         t.displayState.releaseAvailableAt = "2026-12-23T14:05:09.123456+00:00"
         t.withdrawnAt = "2026-12-23T14:05:09+00:00"

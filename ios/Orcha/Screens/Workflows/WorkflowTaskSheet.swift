@@ -123,6 +123,19 @@ struct WorkflowTaskLine: View {
     }
 }
 
+/// What holds a task: one line for each blocker, nothing when no blocker holds it.
+struct WorkflowTaskBlockers: View {
+    @Environment(\.palette) private var p
+    let task: WorkflowTaskDto
+    var type: LType = .meta
+
+    var body: some View {
+        ForEach(Array(WorkflowUx.heldBy(task).enumerated()), id: \.offset) { _, blocker in
+            WorkflowTaskLine(text: "• \(blocker.message)", type: type, color: p.text2)
+        }
+    }
+}
+
 private struct WorkflowTaskHeader: View {
     @Environment(\.palette) private var p
     @ScaledMetric(relativeTo: .title3) private var glyph: CGFloat = 14
@@ -170,9 +183,7 @@ private struct WorkflowTaskState: View {
     var body: some View {
         WorkflowTaskPart("State") {
             WorkflowTaskLine(text: task.displayState.label, type: .bodyEmph, color: p.text)
-            ForEach(Array(task.blockers.enumerated()), id: \.offset) { _, blocker in
-                WorkflowTaskLine(text: "• \(blocker.message)", type: .body, color: p.text2)
-            }
+            WorkflowTaskBlockers(task: task, type: .body)
             if let warning = task.displayState.warning { Banner(kind: .warn, text: warning) }
             if let line = WorkflowUx.releaseLine(task) { WorkflowTaskLine(text: line, color: p.text2) }
             if let line = WorkflowUx.holdLine(task, nameOf: nameOf) { WorkflowTaskLine(text: line, color: p.text2) }
