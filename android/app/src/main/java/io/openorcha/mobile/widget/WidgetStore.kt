@@ -23,6 +23,8 @@ data class WidgetRecord(
     val agents: List<WidgetAgent> = emptyList(),
     /** Made on the phone while the app is open. Null on most phones: the block is absent. */
     val headline: String? = null,
+    /** When the phone made [headline]. An old one says nothing about today. */
+    val headlineAt: Long = 0,
     /** The time of the last read that worked. */
     val readAt: Long = 0,
     val signedOut: Boolean = false,
@@ -60,6 +62,10 @@ internal object WidgetRules {
     /** The open project loads every few seconds: the time alone is saved one time each minute. */
     const val TIME_STEP_MS = 60_000L
 
+    /** A new headline is made after this time, and an older one than [HEADLINE_LIFE_MS] is not shown. */
+    const val HEADLINE_STEP_MS = 30 * 60_000L
+    const val HEADLINE_LIFE_MS = 24 * 60 * 60_000L
+
     /** What counts: tasks to verify, plans to approve and open requests for [stored]'s person or for nobody. */
     fun record(snap: ContainerSnapshot, stored: StoredContainer, previous: WidgetRecord?, now: Long): WidgetRecord {
         val next = WidgetRecord(
@@ -68,6 +74,7 @@ internal object WidgetRules {
             requests = snap.requests.count { it.status == "open" && (it.targetId == null || it.targetId == stored.humanAgentId) },
             agents = snap.agents.filter { it.kind == "ai" }.map { WidgetAgent(it.alias, it.status ?: "idle") },
             headline = previous?.headline,
+            headlineAt = previous?.headlineAt ?: 0,
             readAt = now,
         )
         val sameNumbers = previous != null && next.copy(readAt = previous.readAt) == previous
@@ -75,10 +82,10 @@ internal object WidgetRules {
     }
 
     /** The project opened last that has saved numbers, and what waits in the other ones of the 8 opened last. */
-    fun shown(projects: List<StoredContainer>, records: Map<String, WidgetRecord>): WidgetState {
+    fun shown(projects: List<StoredContainer>, records: Map<String, WidgetRecord>, now: Long = System.currentTimeMillis()): WidgetState {
         val main = projects.firstOrNull { it.id in records } ?: return WidgetState()
         val others = projects.take(8).filter { it.id != main.id }.sumOf { records[it.id]?.needsYou ?: 0 }
-        return WidgetState(main.id, main.displayName, records.getValue(main.id), others)
+        return WidgetState(main.id, main.displayName, records.getValue(main.id).let { if (now - it.headlineAt < HEADLINE_LIFE_MS) it else it.copy(headline = null) }, others)
     }
 }
 

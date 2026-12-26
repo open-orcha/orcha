@@ -2,5 +2,6 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="orcha_containers.xml" />
     <exclude domain="sharedpref" path="orcha_widgets.xml" />
+    <exclude domain="sharedpref" path="orcha_seen.xml" />
 </full-backup-content>
 

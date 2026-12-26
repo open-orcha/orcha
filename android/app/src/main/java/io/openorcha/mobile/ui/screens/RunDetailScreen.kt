@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -129,6 +130,13 @@ fun RunDetailScreen(
                 RunChangesBar(changesBase, changesAgent, run.runId, running = run.status == "running")
             }
             state.runStreamNote?.let { Text(it, style = ltype(LType.Meta), color = p.faint) }
+            // The summary scrolls in its own space, so the log always has most of the page.
+            if (run != null && run.status != "running") {
+                val third = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).dp
+                Box(Modifier.heightIn(max = third).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    io.openorcha.mobile.ui.components.RunBriefCard(state.runFeed)
+                }
+            }
             LCard(Modifier.weight(1f)) {
                 if (state.runFeed.isEmpty()) {
                     // Scrollable so a pull on the empty log still refreshes.

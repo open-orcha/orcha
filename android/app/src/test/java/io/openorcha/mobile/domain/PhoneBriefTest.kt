@@ -1,0 +1,111 @@
+package io.openorcha.mobile.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The answers of the phone's model: good, bad and empty ones. */
+class PhoneBriefTest {
+    private val plan = "Ada proposes a new price list. Rosa adds the table. Milo compares the prices. Juno agrees before the switch. The export is deleted."
+
+    @Test fun aPlanAnswerIsRead() {
+        val b = assertNotNull(PhoneBrief.plan(
+            """
+            SUMMARY: Ada proposes to read the prices from the new database.
+            STEP: Rosa | Rosa adds a prices table and fills it from the spreadsheet
+            STEP: - | change the price list page so that it reads the table
+            GATE: Juno agrees on the comparison before the switch
+            RISK: The spreadsheet export is deleted for good
+            """.trimIndent(), plan,
+        ))
+        assertEquals("Ada proposes to read the prices from the new database.", b.summary)
+        assertEquals(listOf(
+            PhoneBrief.Step("Rosa", "adds a prices table and fills it from the spreadsheet"),
+            PhoneBrief.Step("", "change the price list page so that it reads the table"),
+        ), b.steps)
+        assertEquals(listOf("Juno agrees on the comparison before the switch"), b.gates)
+        assertEquals(listOf("The spreadsheet export is deleted for good"), b.risks)
+    }
+
+    @Test fun marksThatTheModelAddsAreIgnored() {
+        val b = assertNotNull(PhoneBrief.plan("Here is the brief:\n\n**SUMMARY:** Ada proposes a new price list.\n1. **Step**: **Milo** | compares all prices\n* RISK : deletes the export\nI hope this helps!", plan))
+        assertEquals("Ada proposes a new price list.", b.summary)
+        assertEquals(listOf(PhoneBrief.Step("Milo", "compares all prices")), b.steps)
+        assertEquals(listOf("deletes the export"), b.risks)
+    }
+
+    @Test fun anEmptyOrStrangeAnswerGivesNoCard() {
+        listOf("", "   \n", "I cannot help with that.", "SUMMARY:", "SUMMARY: none", "STEP: Rosa | adds a table", "{\"summary\":\"x\"}").forEach {
+            assertNull(PhoneBrief.plan(it, plan), "plan: $it")
+            assertNull(PhoneBrief.workspace(it, "AGENT Ada (Dev) status=idle"), "workspace: $it")
+            assertNull(PhoneBrief.catchUp(it), "away: $it")
+            assertNull(PhoneBrief.run(it), "run: $it")
+        }
+        assertNull(PhoneBrief.run("OUTCOME: The run ended well."), "a run card needs its points")
+    }
+
+    @Test fun wordsForNothingAreNoFact() {
+        val b = assertNotNull(PhoneBrief.plan("SUMMARY: Ada proposes a list.\nGATE: None\nGATE: none stated.\nRISK: N/A\nRISK: (none)\nRISK: -", plan))
+        assertEquals(emptyList(), b.gates)
+        assertEquals(emptyList(), b.risks)
+        assertEquals("", PhoneBrief.catchUp("HEADLINE: Two tasks finished.\nNEEDS YOU: Nothing.")!!.needsYou)
+    }
+
+    @Test fun aPlanCardNeverSaysHowToDecide() {
+        assertNull(PhoneBrief.plan("SUMMARY: You should approve this plan.", plan))
+        val b = assertNotNull(PhoneBrief.plan("SUMMARY: Ada proposes a list.\nGATE: I recommend to reject it\nGATE: Approve it now\nGATE: The plan is safe to approve\nGATE: Kedar approves the design before the merge", plan))
+        assertEquals(listOf("Kedar approves the design before the merge"), b.gates)
+    }
+
+    @Test fun anInventedNameIsLeftOut() {
+        assertEquals(listOf(PhoneBrief.Step("", "writes the tests")), PhoneBrief.plan("SUMMARY: Ada proposes a list.\nSTEP: Bob | writes the tests", plan)!!.steps)
+        val w = PhoneBrief.workspace("HEADLINE: Two agents work.\nAGENT: ada | moves the price list\nAGENT: Bob | sleeps\nAGENT: Ada | something else", "AGENT Ada (Dev) status=working\nAGENT Milo (Tester) status=idle")!!
+        assertEquals(listOf(PhoneBrief.AgentLine("Ada", "moves the price list")), w.agents)
+    }
+
+    @Test fun aFactInOtherWordsShowsOnce() {
+        val b = PhoneBrief.catchUp("HEADLINE: Rosa finished the spring window.\nCHANGE: Rosa has finished the spring window\nCHANGE: Milo reports 14 phones done\nCHANGE: 14 phones done, Milo reports\nNEEDS YOU: Check the window.")!!
+        assertEquals(listOf("Milo reports 14 phones done"), b.changes)
+        assertTrue(PhoneBrief.similar("the blue paint is late", "Blue paint late"))
+        assertFalse(PhoneBrief.similar("the blue paint is late", "the red door is open"))
+        assertFalse(PhoneBrief.similar("", "red"))
+    }
+
+    @Test fun longAnswersAreCut() {
+        val many = "HEADLINE: Much changed.\n" + listOf("paint", "door", "window", "price", "photo", "floor", "roof").joinToString("\n") { "CHANGE: $it finished" }
+        assertEquals(5, PhoneBrief.catchUp(many)!!.changes.size)
+        val long = PhoneBrief.catchUp("HEADLINE: " + "word ".repeat(200))!!.headline
+        assertTrue(long.length <= 241 && long.endsWith("word…"), long)
+    }
+
+    @Test fun aLongTextKeepsItsStartAndItsEnd() {
+        assertEquals("abc", PhoneBrief.clip("abc", 3))
+        val c = PhoneBrief.clip("a".repeat(500) + "b".repeat(500), 300)
+        assertEquals("a".repeat(200) + "\n[…]\n" + "b".repeat(100), c)
+        assertTrue(PhoneBrief.planPrompt("x".repeat(50_000), 900).length < 2600)
+    }
+
+    @Test fun aShortTextGetsNoSummary() {
+        assertFalse(PhoneBrief.isSubstantial("Work saved on branch main."))
+        assertTrue(PhoneBrief.isSubstantial("x".repeat(240)))
+        assertTrue(PhoneBrief.isSubstantial("a\nb\n\nc\nd"))
+        assertFalse(PhoneBrief.isSubstantial("a\nb\n\n \nc"))
+    }
+
+    @Test fun onlyWhatChangedGoesToTheModel() {
+        val before = "AGENT Ada (Dev) status=idle\nIN PROGRESS: Paint (Ada)\nCOMPLETED: Door"
+        val now = "AGENT Ada (Dev) status=idle\nCOMPLETED: Paint\nCOMPLETED: Door"
+        val p = assertNotNull(PhoneBrief.catchUpPrompt(before, now, "3 hours"))
+        assertTrue("IN PROGRESS: Paint (Ada)" in p && "COMPLETED: Paint" in p && "3 hours" in p)
+        assertFalse("Door" in p || "status=idle" in p)
+        assertNull(PhoneBrief.catchUpPrompt(now, now, "3 hours"))
+    }
+
+    @Test fun theRunLogKeepsWhatSaysSomething() {
+        assertEquals("I start\n[error] It broke\n[done] Fixed", PhoneBrief.runLog(listOf("narrate" to "I start", "tool" to "ls", "error" to "It broke", "done" to "Fixed")))
+        assertEquals(PhoneBrief.Run(listOf("moved the button"), "The run ended with all tests green."), PhoneBrief.run("DID: moved the button\nOUTCOME: The run ended with all tests green."))
+    }
+}

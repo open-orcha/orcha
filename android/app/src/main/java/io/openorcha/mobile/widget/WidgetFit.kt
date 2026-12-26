@@ -111,7 +111,8 @@ internal fun fitGlance(r: WidgetRecord, width: Float, height: Float, scale: Floa
             GlanceFit(16, 22, if (large) 4 else 8, 6, 8, tagsFit(16), true, headline, 3, agents.coerceAtMost(all), blocks)
         val order = listOf(4, 3, 2)
         val steps = if (clear) order.map { tall(it, true) } + tall(2, false)
-        else listOf(tall(4, true)) + order.map { tall(it, false) }
+        // At the largest text sizes the headline shows only when nothing waits. Below them it stays, and agents 4 and 3 leave first.
+        else (if (large) listOf(tall(4, true)) else order.map { tall(it, true) }) + order.map { tall(it, false) }
         steps.map { if (hasHeadline) it else it.copy(headline = false) }.firstOrNull { used(it) <= height }?.let { return it }
     }
     val wide = GlanceFit(

@@ -86,6 +86,7 @@ fun WorkspaceScreen(
     /** Tasks read past the snapshot cap; the view model owns it, so the pages outlive a task opened from the list. */
     taskPages: io.openorcha.mobile.ui.TaskPagesController? = null,
     onOpenQuality: (QualityHomeOpen) -> Unit = {},
+    onDismissCatchUp: () -> Unit = {},
 ) {
     val snapshot = state.snapshot
     val selected = state.selectedContainer
@@ -239,6 +240,7 @@ fun WorkspaceScreen(
                         needsRows = needsRows,
                         quality = quality,
                         onOpenQuality = onOpenQuality,
+                        onDismissCatchUp = onDismissCatchUp,
                         onOpenWorkflow = { id ->
                             workflows?.selectSegment(io.openorcha.mobile.ui.WorkflowsSegment.Workflows)
                             workflows?.openWorkflow(id)

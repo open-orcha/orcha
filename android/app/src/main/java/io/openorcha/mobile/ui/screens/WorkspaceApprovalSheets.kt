@@ -106,6 +106,7 @@ fun PlanApprovalSheet(
                     Text("${pm.authorAlias ?: "The agent"} proposes a plan", style = ltype(LType.Meta), color = p.text2)
                 }
             }
+            task.planMessage?.body?.let { io.openorcha.mobile.ui.components.PlanBriefCard(it) }
             SheetCaption("Proposed plan")
             LCard {
                 MarkdownText(

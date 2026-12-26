@@ -118,6 +118,8 @@ data class OrchaUiState(
     val containers: List<StoredContainer> = emptyList(),
     val selectedContainer: StoredContainer? = null,
     val snapshot: ContainerSnapshot? = null,
+    /** What changed in the open project while the person was away. Null = nothing, or they closed the card. */
+    val catchUp: io.openorcha.mobile.domain.CatchUpSeen? = null,
     val selectedTab: WorkspaceTab = WorkspaceTab.Home,
     /** The Quality screens above Home, oldest first. Empty = no Quality screen shows. Back pops one. */
     val qaStack: List<io.openorcha.mobile.domain.QaScreen> = emptyList(),

@@ -30,6 +30,19 @@ internal class Widgets(private val context: Context, private val projects: Conta
         if (store.update { it + (stored.id to WidgetRules.record(snap, stored, it[stored.id], now)) }) redraw()
     }
 
+    /** The phone made a summary of the project: its headline shows until the next one, for one day at most. */
+    fun headline(projectId: String, headline: String, now: Long = System.currentTimeMillis()) {
+        if (store.update { all -> all[projectId]?.let { all + (projectId to it.copy(headline = headline, headlineAt = now)) } ?: all }) redraw()
+    }
+
+    /** A widget with a headline is on the Home Screen, and the headline of this project is not a new one. */
+    fun wantsHeadline(projectId: String, now: Long = System.currentTimeMillis()): Boolean {
+        val at = store.load()[projectId]?.takeIf { !it.headline.isNullOrBlank() }?.headlineAt ?: 0
+        if (now - at < WidgetRules.HEADLINE_STEP_MS) return false
+        val manager = AppWidgetManager.getInstance(context) ?: return false
+        return manager.getAppWidgetIds(ComponentName(context, GlanceWidget::class.java)).isNotEmpty()
+    }
+
     /** The server asks to sign in: the old numbers stay, in grey. */
     fun signedOut(projectId: String) {
         if (store.update { all -> all[projectId]?.let { all + (projectId to it.copy(signedOut = true)) } ?: all }) redraw()

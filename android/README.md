@@ -126,6 +126,10 @@ You can also enter the same text and images by hand in Play Console
 
 The QR-code scanner uses Google ML Kit, which sends Google diagnostic and usage
 data (see the [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure)).
+Summaries made on the phone use Gemini Nano through the ML Kit Prompt API. The texts and the summaries stay
+on the phone; Google gets the same kind of usage data. The
+[ML Kit GenAI terms](https://developers.google.com/ml-kit/genai-terms) also bar apps for people under 18 and
+ask you to tell people about this data: the app says so one time on Home, before a model is loaded, and always in Settings.
 Keep the store description, the privacy policy and the Play Console **Data
 safety** form consistent with that disclosure.
 

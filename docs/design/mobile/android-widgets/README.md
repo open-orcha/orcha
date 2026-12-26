@@ -74,7 +74,7 @@ cell sizes. Measure the real size and take lines out in this order, never cut a 
 |---|---|---|
 | 2 × 2 | "+N in other workspaces" → padding 16 to 12 dp and count 48 to 36 dp (30 dp at the largest text) → "Needs you" | 130 × 130 dp |
 | 4 × 2 | Padding 16 to 12 dp and count 22 to 18 sp → tags at the right → footer (then "Signed out" takes the place of "need you" in the header) | 276 × 130 dp |
-| 4 × 4 | Headline (when something waits) → agents 4 and 3 → headline (when nothing waits) → the rest as 4 × 2 | the 4 × 2 layout |
+| 4 × 4 | Agents 4 and 3 → headline → the rest as 4 × 2. At the largest text, when something waits: headline → agents 4 and 3 | the 4 × 2 layout |
 
 Inside the footer, "+N elsewhere" leaves first, then the time. "Signed out" never leaves.
 

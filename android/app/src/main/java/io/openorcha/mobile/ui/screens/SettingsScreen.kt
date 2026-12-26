@@ -76,6 +76,7 @@ import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.OrchaField
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.icons.OrchaIcons
+import io.openorcha.mobile.ui.LocalPhoneAssist
 import io.openorcha.mobile.ui.theme.Orcha
 import io.openorcha.mobile.ui.theme.SkinMode
 import io.openorcha.mobile.ui.theme.ThemeMode
@@ -218,6 +219,7 @@ internal fun SettingsScreen(
             }
         },
     ) { padding ->
+        val assist = LocalPhoneAssist.current
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(horizontal = LSpace.l, vertical = LSpace.l),
@@ -436,6 +438,13 @@ internal fun SettingsScreen(
                             leading = { RowIcon(OrchaIcons.Settings) },
                             trailing = { Icon(OrchaIcons.OpenInNew, null, tint = p.faint, modifier = Modifier.size(16.dp)) },
                         )
+                    }
+                }
+            }
+            if (assist != null && (assist.status != io.openorcha.mobile.data.PhoneModel.Status.Unavailable || assist.loading != null)) item {
+                LSection("Summaries on this phone") {
+                    LCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(LSpace.m)) { io.openorcha.mobile.ui.components.PhoneModelLoad(assist, onLater = null) }
                     }
                 }
             }
