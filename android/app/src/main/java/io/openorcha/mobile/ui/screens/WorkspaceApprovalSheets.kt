@@ -38,6 +38,7 @@ import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.MarkdownText
 import io.openorcha.mobile.ui.components.OrchaField
+import io.openorcha.mobile.ui.components.isLargeText
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
@@ -68,6 +69,16 @@ private fun SheetCaption(text: String) {
 @Composable
 internal fun WriteDenialNote() {
     LocalAccess.current.writeDenialReason?.let { Banner(BannerKind.Info, it) }
+}
+
+/** The buttons at the end of a sheet: one row, and at a large text size one button per line, so no word breaks (row 412). */
+@Composable
+private fun SheetButtons(buttons: @Composable () -> Unit) {
+    if (isLargeText()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LSpace.s), horizontalAlignment = Alignment.End) { buttons() }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) { buttons() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,12 +132,12 @@ fun PlanApprovalSheet(
                     reason, { reason = it }, label = "What should change?", minLines = 3,
                     supporting = "${task.planMessage?.authorAlias ?: "The agent"} sees this on the next wake — required.",
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
+                SheetButtons {
                     LButton("Cancel", { rejecting = false }, kind = LButtonKind.Ghost, enabled = !busy)
                     LButton("Send back with changes", { onDecide(false, reason.trim()) }, kind = LButtonKind.Danger, enabled = canWrite && reason.isNotBlank() && !busy)
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) {
+                SheetButtons {
                     LButton("Request changes…", { rejecting = true }, kind = LButtonKind.Secondary, enabled = canWrite && !busy)
                     LButton("Approve plan", { onDecide(true, null) }, icon = OrchaIcons.Check, kind = LButtonKind.Primary, enabled = canWrite && !busy)
                 }

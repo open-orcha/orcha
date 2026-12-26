@@ -229,7 +229,7 @@ private fun ChangedFileDetail(baseUrl: String, agentId: String, runId: String, f
         verticalArrangement = Arrangement.spacedBy(LSpace.m),
     ) {
         if (image) {
-            ImageSides(file, versionKey) { side -> api.getRunChangeRaw(baseUrl, agentId, runId, file.path, side) }
+            ImageSides(runId, file, versionKey) { side -> api.getRunChangeRaw(baseUrl, agentId, runId, file.path, side) }
             return@Column
         }
         // A live run changes the file again and again: the last version stays until the new one is read, so
@@ -262,16 +262,21 @@ private fun ChangedFileDetail(baseUrl: String, agentId: String, runId: String, f
     }
 }
 
-/** Before / after for a changed image; an added file has no "before", a deleted one no "after". */
+/**
+ * Before / after for a changed image; an added file has no "before", a deleted one no "after". Each side keeps
+ * its last picture until the new version is read (row 456).
+ */
 @Composable
-private fun ImageSides(file: RunChangedFileDto, versionKey: String?, load: suspend (side: String) -> ByteArray) {
+internal fun ImageSides(runId: String, file: RunChangedFileDto, versionKey: String?, load: suspend (side: String) -> ByteArray) {
     val p = Orcha.palette
+    val old = "$runId:${file.path}:old"
+    val new = "$runId:${file.path}:new"
     val hasOld = file.status !in setOf("A", "??")
     val hasNew = file.status != "D"
     if (hasOld && hasNew) Text("Before", style = ltype(LType.Micro), color = p.muted)
-    if (hasOld) RawImagePreview(key = "${file.path}:old:$versionKey", description = "${file.path} before the run") { load("old") }
+    if (hasOld) RawImagePreview(key = "$old:$versionKey", holdFor = old, description = "${file.path} before the run") { load("old") }
     if (hasOld && hasNew) Text("After", style = ltype(LType.Micro), color = p.muted)
-    if (hasNew) RawImagePreview(key = "${file.path}:new:$versionKey", description = "${file.path} after the run") { load("new") }
+    if (hasNew) RawImagePreview(key = "$new:$versionKey", holdFor = new, description = "${file.path} after the run") { load("new") }
 }
 
 /** Why the changes bar has no files, or null when it has files (or is still loading). */
