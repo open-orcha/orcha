@@ -124,6 +124,25 @@ import Testing
         #expect(size(model, .xxxLarge, width: 110).height > size(short, .xxxLarge, width: 110).height + 10)
     }
 
+    /// The header of a run: one line when all of it fits, else whole tags with "Stop run" under them.
+    @Test func theTagsOfARunWrapAsWholeTagsAndStopRunGoesUnderThem() throws {
+        func header(_ alias: String, _ wake: String) throws -> AnyView {
+            let json = #"{"run_id":"3afea7b2","status":"running","wake_kind":"\#(wake)","agent_alias":"\#(alias)"}"#
+            let run = try JSONDecoder().decode(RunDto.self, from: Data(json.utf8))
+            return AnyView(RunHeaderRow(run: run) { KitButton(title: "Stop run", role: .dangerTonal, small: true) {}.fixedSize() })
+        }
+        let short = try header("Rosa", "task"), long = try header("CodeCleanupAgent", "ephemeral")
+        for type in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility1, .accessibility5] {
+            let button = size(KitButton(title: "Stop run", role: .dangerTonal, small: true) {}.fixedSize(), type)
+            let tag = size(MetaTag(text: "Rosa"), type).height, pill = size(StatusPill(status: "running", domain: .run), type).height
+            let line = max(tag, pill)
+            // Not more than two lines of whole tags, one gap between them, and the button.
+            #expect(size(long, type).height > button.height + line)
+            #expect(size(long, type).height <= button.height + line * 2 + 16.5)
+            if type <= .xxxLarge { #expect(size(short, type).height <= max(button.height, line) + 0.5) }
+        }
+    }
+
     @Test func voiceOverSaysTheCaptionOfAScreenshot() {
         #expect(QaThumbnailStrip.label(0, of: 6, caption: "The cart is empty") == "Screenshot 1 of 6. The cart is empty")
         #expect(QaThumbnailStrip.label(1, of: 6, caption: "") == "Screenshot 2 of 6" && QaThumbnailStrip.label(1, of: 6, caption: nil) == "Screenshot 2 of 6")
