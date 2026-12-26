@@ -240,7 +240,7 @@ private fun BudgetCard(b: AgentBudgetDto, alias: String, editable: Boolean = fal
                     "This month: " + (if (unknownSpend) "cost not metered" else AgentInsights.fmtUsd(u.spendUsd)) +
                         " · ${AgentInsights.fmtTok(u.tokens)} tokens."
                 } else "No runs this month."
-                Text("$alias can start runs without a spending limit. $usage", style = ltype(LType.Meta), color = p.muted)
+                Text("${AgentInsights.noLimitLine(b, alias)} $usage", style = ltype(LType.Meta), color = p.muted)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
                     Text("Monthly spend", style = ltype(LType.BodyEmph), color = p.text, modifier = Modifier.weight(1f))

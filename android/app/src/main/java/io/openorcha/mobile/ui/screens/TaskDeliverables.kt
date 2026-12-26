@@ -76,7 +76,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -122,6 +121,7 @@ import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LChip
 import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LSection
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSize
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
@@ -356,7 +356,7 @@ internal fun DeliverableSheet(
     val older = DeliverablesUx.compareCandidates(versions, selected)
 
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.surface,

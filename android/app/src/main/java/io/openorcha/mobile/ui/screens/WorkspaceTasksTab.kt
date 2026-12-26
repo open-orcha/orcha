@@ -348,7 +348,7 @@ internal fun TasksTab(
 
 /** "Load more (N more)" past the snapshot cap: a spinner while it loads, the retry words after a failure. */
 @Composable
-private fun ServerLoadMoreRow(remaining: Int, loading: Boolean, failed: Boolean, onLoad: () -> Unit) {
+internal fun ServerLoadMoreRow(remaining: Int, loading: Boolean, failed: Boolean, named: Boolean = false, onLoad: () -> Unit) {
     val p = Orcha.palette
     Box(
         Modifier
@@ -363,7 +363,7 @@ private fun ServerLoadMoreRow(remaining: Int, loading: Boolean, failed: Boolean,
             CircularProgressIndicator(Modifier.size(20.dp), color = p.accent, strokeWidth = 2.dp)
         } else {
             Text(
-                if (failed) TaskPaging.RETRY_LABEL else TaskPaging.loadMoreLabel(remaining),
+                if (failed) TaskPaging.RETRY_LABEL else TaskPaging.loadMoreLabel(remaining, named),
                 style = ltype(LType.BodyEmph),
                 color = if (failed) p.danger else p.accent,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

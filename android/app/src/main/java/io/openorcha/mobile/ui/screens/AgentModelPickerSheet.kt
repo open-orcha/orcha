@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
@@ -65,6 +64,7 @@ import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.Bubble
 import io.openorcha.mobile.ui.components.BubbleKind
 import io.openorcha.mobile.ui.components.KVRow
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.MetaTag
 import io.openorcha.mobile.ui.components.OrchaCard
 import io.openorcha.mobile.ui.components.OrchaField
@@ -116,7 +116,7 @@ fun ModelPickerSheet(
     val p = Orcha.palette
     var picked by remember { mutableStateOf(current) }
     KeepInList()
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+    LSheet(onDismissRequest = onDismiss, modifier = Modifier.statusBarsPadding(), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(LSpace.m),

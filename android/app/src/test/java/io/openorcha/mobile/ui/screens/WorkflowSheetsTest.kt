@@ -45,7 +45,7 @@ class WorkflowSheetsTest {
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val server = ServerSocket(0)
-    private val snapshot: ContainerSnapshot = json.decodeFromString("""{"container":{"id":"p","name":"P","status":"active"}}""")
+    private val snapshot: ContainerSnapshot = json.decodeFromString("""{"container":{"id":"p","name":"P","status":"active"},"agents":[{"id":"bea","alias":"Bea","kind":"human"}]}""")
     /** The answer per path, made from the query. */
     private val answers = ConcurrentHashMap<String, (String) -> String>()
     private val sent = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
@@ -544,6 +544,41 @@ class WorkflowSheetsTest {
         settle { closed.isNotEmpty() }
         assertEquals(listOf<WorkflowSheet?>(null), closed.distinct())
         assertEquals(0, sent.size)
+        assertEquals("This step was already answered. Your Go was not sent.", controller.state.value.notice)
+    }
+
+    /** Row 491: the person who tapped Go reads who was first, and with which answer. */
+    @Test fun aGoThatCameTooLateNamesTheFirstAnswer() {
+        goAfter { gate -> answers["/api/workflows/w"] = { gate(8, ""","reported_outcome":{"outcome":"no_go","reporter_id":"bea"}""").replace(""""status":"ready"""", """"status":"completed"""") } }
+        settle { closed.isNotEmpty() }
+        assertEquals("Bea already answered No-go. Your Go was not sent.", controller.state.value.notice)
+        assertEquals(0, sent.size)
+    }
+
+    @Test fun aGoThatIsSentShowsNoSuchNotice() {
+        goAfter { gate -> answers["/api/workflows/w/steps/t/decide"] = { gate(9, "").replace(""""status":"ready"""", """"status":"completed"""") } }
+        settle { closed.isNotEmpty() }
+        assertEquals(1, sent.size)
+        assertEquals(true, controller.state.value.notice.orEmpty().startsWith("Go. "), controller.state.value.notice)
+    }
+
+    /** The person chose Go while the first read of a newer proof was still on its way: that proof is compared too. */
+    @Test fun aGoChosenWhileANewerProofIsOnItsWayIsCompared() {
+        fun gate(revision: Int) = waiting(""""step":{"kind":"gate"}""").replace(""""revision":7""", """"revision":$revision""")
+        val slow = java.util.concurrent.CountDownLatch(1)
+        answers["/api/workflows/w/proof"] = { """{"digest":"d1"}""" }
+        open(gate(7), WorkflowSheet.StepAnswer("t"))
+        rule.runOnUiThread { controller.openWorkflow("w") }
+        settle { shows("d1") && controller.state.value.detail != null }
+        answers["/api/workflows/w/proof"] = { slow.await(); """{"digest":"d2","warnings":["iOS has no QA step in this release."]}""" }
+        answers["/api/workflows/w"] = { gate(8) }
+        rule.runOnUiThread { controller.refreshDetail() }
+        settle { controller.state.value.detail?.revision == 8 }
+        rule.onAllNodesWithText("Go")[0].press()
+        slow.countDown()
+        settle { shows(changed) }
+        rule.onNodeWithText(changed).assertExists()
+        rule.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun noGoIsSentWithoutANewRead() {

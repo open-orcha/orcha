@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +23,7 @@ import io.openorcha.mobile.domain.AgentOrgUx
 import io.openorcha.mobile.domain.ConnectionErrorCopy
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSize
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -166,7 +166,7 @@ private fun ManagerPickerSheet(
     // A tap picks; the button at the bottom saves (iPhone ReportsToPickerSheet "Report to X").
     var picked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(currentManagerId) }
     KeepInList()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+    LSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = LSpace.s)) {
             Text(
                 "Who does $alias report to?",

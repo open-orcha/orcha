@@ -5,7 +5,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -238,7 +236,15 @@ internal fun DetailTopRow(title: String, onBack: () -> Unit, onRefresh: (() -> U
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GlyphAndText(modifier: Modifier, text: String, glyph: @Composable () -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        glyph()
+        Text(text, style = ltype(LType.Meta), color = Orcha.palette.text2)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun WorkflowHeader(
     d: WorkflowDetailDto,
@@ -252,20 +258,21 @@ private fun WorkflowHeader(
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(d.title, style = ltype(LType.Title), color = p.text)
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LStatusGlyph(WorkflowLogic.glyphStatus(d))
-            Text(WorkflowLogic.workflowLabel(d), style = ltype(LType.Meta), color = p.text2)
-            ownerName?.let { LAvatar(it, size = 18.dp); Text(it, style = ltype(LType.Meta), color = p.text2) }
-            LTag(WorkflowLogic.modeLabel(d.executionMode))
-            if (d.dryRun) LTag("Dry run")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val middle = Modifier.align(Alignment.CenterVertically)
+            // A glyph and a face stay beside their words when the line wraps.
+            GlyphAndText(middle, WorkflowLogic.workflowLabel(d)) { LStatusGlyph(WorkflowLogic.glyphStatus(d)) }
+            ownerName?.let { GlyphAndText(middle, it) { LAvatar(it, size = 18.dp) } }
+            LTag(WorkflowLogic.modeLabel(d.executionMode), middle)
+            if (d.dryRun) LTag("Dry run", middle)
             Text(
                 "${d.progress.accepted}/${d.progress.total} tasks · ${d.progress.objectivesAccepted}/${d.progress.objectivesTotal} objectives",
-                style = ltype(LType.Meta), color = p.text2,
+                style = ltype(LType.Meta), color = p.text2, modifier = middle,
             )
-            if (WorkflowFinish.goalAccepted(d)) LTag("Goal accepted", tint = p.ok)
+            if (WorkflowFinish.goalAccepted(d)) LTag("Goal accepted", middle, tint = p.ok)
             // The chip opens the W13 Finish checklist, where the goal is accepted.
-            else LTag("Goal needs acceptance", Modifier.clickable(enabled = !frozen) { onAction(WorkflowLogic.MenuAction.Finish) }, tint = p.warn)
-            if (d.semanticsVersion >= 2) Text("Agent turns ${d.turnsUsed} of ${d.turnAllowance}", style = ltype(LType.Meta), color = p.text2)
+            else LTag("Goal needs acceptance", middle.clickable(enabled = !frozen) { onAction(WorkflowLogic.MenuAction.Finish) }, tint = p.warn)
+            if (d.semanticsVersion >= 2) Text("Agent turns ${d.turnsUsed} of ${d.turnAllowance}", style = ltype(LType.Meta), color = p.text2, modifier = middle)
         }
         if (d.goal.isNotBlank()) {
             // GH #378: measured, so a short goal with line breaks gets Show more too (the old "More"

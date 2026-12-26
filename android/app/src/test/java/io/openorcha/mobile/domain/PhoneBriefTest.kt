@@ -142,4 +142,15 @@ class PhoneBriefTest {
         assertEquals("I start\n[error] It broke\n[done] Fixed", PhoneBrief.runLog(listOf("narrate" to "I start", "tool" to "ls", "error" to "It broke", "done" to "Fixed")))
         assertEquals(PhoneBrief.Run(listOf("moved the button"), "The run ended with all tests green."), PhoneBrief.run("DID: moved the button\nOUTCOME: The run ended with all tests green."))
     }
+
+    /** Row 502: "exited" says nothing about the result, and the model repeats it as the result. */
+    @Test fun aPlainExitDoesNotGoToTheModel() {
+        val log = PhoneBrief.runLog(listOf("narrate" to "I painted the door", "done" to "exited"))
+        assertEquals("I painted the door", log)
+        val prompt = PhoneBrief.runPrompt(log)
+        assertFalse("[done]" in prompt)
+        assertTrue("OUTCOME: the result of the run in one full sentence of 5 to 14 words, in the words of the log" in prompt)
+        assertTrue("[done] exited with code 1" in PhoneBrief.runPrompt(PhoneBrief.runLog(listOf("done" to "exited with code 1"))))
+        assertEquals("", PhoneBrief.runLog(listOf("done" to " Exited ")))
+    }
 }

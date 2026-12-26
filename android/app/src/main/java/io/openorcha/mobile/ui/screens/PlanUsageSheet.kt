@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import io.openorcha.mobile.domain.PlanUsageProviders
 import io.openorcha.mobile.ui.components.LSegmented
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.lPrimaryFill
 import io.openorcha.mobile.ui.components.lPrimaryText
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -64,7 +64,7 @@ fun PlanUsageSheet(usage: PlanUsageState, baseUrls: List<String>, onDismiss: () 
     val view = usage.view
     val now = usage.now
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

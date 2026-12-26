@@ -126,6 +126,11 @@ object AgentInsights {
         return ym.month.getDisplayName(TextStyle.FULL, Locale.US) + " " + ym.year
     }
 
+    /** The line of an agent with no limit of its own. The project budget can still stop its runs (row 493). */
+    fun noLimitLine(b: AgentBudgetDto, alias: String): String =
+        if (b.blockedBy == "project") "$alias has no separate limit. The project budget applies."
+        else "$alias can start runs without a spending limit."
+
     /** Verdict chip copy from the real state, never a default "On track". */
     fun healthLabel(b: AgentBudgetDto): String? = when (b.state) {
         "ok" -> "Within budget"

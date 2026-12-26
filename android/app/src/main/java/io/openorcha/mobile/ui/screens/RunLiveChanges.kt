@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -55,6 +54,7 @@ import io.openorcha.mobile.domain.AgentInsights
 import io.openorcha.mobile.ui.AgentSliceStore
 import io.openorcha.mobile.ui.components.DiffViewer
 import io.openorcha.mobile.ui.components.LDivider
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.RawImagePreview
@@ -140,7 +140,7 @@ private fun RunChangesSheet(
     val p = Orcha.palette
     var selected by remember { mutableStateOf<RunChangedFileDto?>(null) }
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.bg,

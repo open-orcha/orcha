@@ -32,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +57,7 @@ import io.openorcha.mobile.ui.components.AvatarSize
 import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import io.openorcha.mobile.ui.components.DangerTonalButton
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LinkifiedText
 import io.openorcha.mobile.ui.components.MetaTag
 import io.openorcha.mobile.ui.components.NeutralButton
@@ -97,7 +97,7 @@ internal fun ConvertSheet(
     var dod by remember { mutableStateOf("") }
     var assignee by remember { mutableStateOf<String?>(null) }
     KeepInList()
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberSubmitSheetState(busy), containerColor = p.surface) {
+    LSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberSubmitSheetState(busy), containerColor = p.surface) {
         // A1: same scroll guard as TextSheet — field + button stay reachable with keyboard open
         Column(
             Modifier

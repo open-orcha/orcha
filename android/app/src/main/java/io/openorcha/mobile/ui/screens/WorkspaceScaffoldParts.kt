@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openorcha.mobile.ui.components.isLargeText
+import io.openorcha.mobile.ui.components.wrapLines
 import kotlin.math.min
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.ui.OrchaUiState
@@ -112,72 +114,77 @@ internal fun WorkspaceTopBar(
     val p = Orcha.palette
     var switcherOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    val large = isLargeText()
+    // Project switcher: presence dot + name + chevron; lists every paired project.
+    val switcher: @Composable (Modifier) -> Unit = { place ->
+        Box(place) {
+            Row(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Switch project") { switcherOpen = true }
+                    .padding(horizontal = LSpace.s)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "$projectName, $dotState"
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusDot(dotColorFor(dotState))
+                io.openorcha.mobile.ui.components.ProjectIconMark(selectedId?.let { icons[it] }, size = 18.dp)
+                Text(
+                    projectName,
+                    style = ltype(LType.Headline),
+                    color = p.text,
+                    maxLines = wrapLines(1),
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(OrchaIcons.ExpandMore, null, tint = p.muted, modifier = Modifier.size(16.dp))
+            }
+            DropdownMenu(
+                expanded = switcherOpen,
+                onDismissRequest = { switcherOpen = false },
+                containerColor = p.raised,
+            ) {
+                if (onSwitchProject != null && containers.size > 1) {
+                    Text(
+                        "Switch project",
+                        style = ltype(LType.Micro),
+                        color = p.muted,
+                        modifier = Modifier.padding(horizontal = LSpace.l, vertical = LSpace.xs),
+                    )
+                    containers.forEach { c ->
+                        DropdownMenuItem(
+                            text = { Text(c.displayName, style = ltype(LType.Body), color = p.text) },
+                            leadingIcon = { io.openorcha.mobile.ui.components.ProjectIconMark(icons[c.id], size = 18.dp) },
+                            trailingIcon = if (c.id == selectedId) {
+                                { Icon(OrchaIcons.Check, "Current", tint = p.accent, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                switcherOpen = false
+                                if (c.id != selectedId) onSwitchProject(c.id)
+                            },
+                        )
+                    }
+                }
+                DropdownMenuItem(
+                    text = { Text("All projects", style = ltype(LType.Body), color = p.text) },
+                    leadingIcon = { Icon(OrchaIcons.Home, null, tint = p.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { switcherOpen = false; onAllProjects() },
+                )
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth().background(p.bg).statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = LSpace.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) { Icon(OrchaIcons.ArrowBack, "All projects", tint = p.text2) }
-            // Project switcher: presence dot + name + chevron; lists every paired project.
             // Takes all the free width (no spacer splitting it in half), so the
             // name only truncates when the trailing actions genuinely need the room.
-            Box(Modifier.weight(1f)) {
-                Row(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClickLabel = "Switch project") { switcherOpen = true }
-                        .padding(horizontal = LSpace.s)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = "$projectName, $dotState"
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    StatusDot(dotColorFor(dotState))
-                    io.openorcha.mobile.ui.components.ProjectIconMark(selectedId?.let { icons[it] }, size = 18.dp)
-                    Text(
-                        projectName,
-                        style = ltype(LType.Headline),
-                        color = p.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(OrchaIcons.ExpandMore, null, tint = p.muted, modifier = Modifier.size(16.dp))
-                }
-                DropdownMenu(
-                    expanded = switcherOpen,
-                    onDismissRequest = { switcherOpen = false },
-                    containerColor = p.raised,
-                ) {
-                    if (onSwitchProject != null && containers.size > 1) {
-                        Text(
-                            "Switch project",
-                            style = ltype(LType.Micro),
-                            color = p.muted,
-                            modifier = Modifier.padding(horizontal = LSpace.l, vertical = LSpace.xs),
-                        )
-                        containers.forEach { c ->
-                            DropdownMenuItem(
-                                text = { Text(c.displayName, style = ltype(LType.Body), color = p.text) },
-                                leadingIcon = { io.openorcha.mobile.ui.components.ProjectIconMark(icons[c.id], size = 18.dp) },
-                                trailingIcon = if (c.id == selectedId) {
-                                    { Icon(OrchaIcons.Check, "Current", tint = p.accent, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                onClick = {
-                                    switcherOpen = false
-                                    if (c.id != selectedId) onSwitchProject(c.id)
-                                },
-                            )
-                        }
-                    }
-                    DropdownMenuItem(
-                        text = { Text("All projects", style = ltype(LType.Body), color = p.text) },
-                        leadingIcon = { Icon(OrchaIcons.Home, null, tint = p.muted, modifier = Modifier.size(16.dp)) },
-                        onClick = { switcherOpen = false; onAllProjects() },
-                    )
-                }
-            }
+            // At a large text size the name has a line of its own below (row 486).
+            if (large) Spacer(Modifier.weight(1f)) else switcher(Modifier.weight(1f))
             if (showExecution) ExecutionChip(running, onControls)
             // The + slot is always reserved (an empty 48dp box off Home/Tasks) so the
             // Running capsule doesn't jump sideways when switching tabs.
@@ -214,6 +221,7 @@ internal fun WorkspaceTopBar(
                 }
             }
         }
+        if (large) switcher(Modifier.fillMaxWidth().padding(horizontal = LSpace.s))
         LDivider()
     }
 }

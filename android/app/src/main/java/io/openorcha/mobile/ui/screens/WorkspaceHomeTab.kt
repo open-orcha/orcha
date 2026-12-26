@@ -1,5 +1,6 @@
 package io.openorcha.mobile.ui.screens
 
+import androidx.compose.foundation.layout.FlowRow
 import io.openorcha.mobile.domain.inQa
 import io.openorcha.mobile.domain.needsVerify
 import io.openorcha.mobile.domain.qaStoppedReason
@@ -81,7 +82,9 @@ import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LTag
 import io.openorcha.mobile.ui.components.LType
+import io.openorcha.mobile.ui.components.isLargeText
 import io.openorcha.mobile.ui.components.ltype
+import io.openorcha.mobile.ui.components.wrapLines
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.launch
@@ -232,18 +235,19 @@ internal fun homeActiveWork(tasks: List<TaskDto>): List<TaskDto> = tasks
     .take(8)
 
 /** "5 in progress · 2 to verify · 0 blocked · 2 done" — the header's one-line tally.
- *  "done" counts the same set as the Tasks tab's Done pill ([TaskScope.Done]). */
-internal fun homeTally(tasks: List<TaskDto>): String {
+ *  "done" is the number of the Tasks tab's Done pill: with [serverCounts] it has the tasks that are not loaded too (row 490). */
+internal fun homeTally(tasks: List<TaskDto>, serverCounts: Map<String, Int>? = null): String {
     // A task that waits for a person counts as blocked, as in the task list.
     fun n(s: String) = tasks.count { it.shownStatus == s }
     val inQa = tasks.count { it.inQa }
     return "${n("in_progress")} in progress · ${tasks.count { it.needsVerify && it.waitsForPerson == null }} to verify · " +
         (if (inQa > 0) "$inQa in QA · " else "") +
-        "${n("blocked")} blocked · ${tasks.count { TaskScope.of(it.status) == TaskScope.Done }} done"
+        "${n("blocked")} blocked · ${taskScopeCounts(tasks, serverCounts)[TaskScope.Done] ?: 0} done"
 }
 
 // ---------------------------------------------------------------------------- header
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun HomeHeader(
     snapshot: ContainerSnapshot,
@@ -263,12 +267,9 @@ private fun HomeHeader(
         snapshot.container.description?.takeIf { it.isNotBlank() }?.let {
             ExpandableText(it, style = ltype(LType.Body), color = p.text2, collapsedLines = 3)
         }
-        Text(homeTally(snapshot.tasks), style = ltype(LType.Meta), color = p.muted)
-        Row(
-            Modifier.padding(top = LSpace.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(LSpace.s),
-        ) {
+        Text(homeTally(snapshot.tasks, snapshot.taskStatusCounts), style = ltype(LType.Meta), color = p.muted)
+        // Both are 48 dp high, so they stand on one line, or the chip goes under the faces.
+        FlowRow(Modifier.padding(top = LSpace.xs), horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
             if (aiAgents.isNotEmpty()) {
                 AgentStack(aiAgents, onClick = if (aiAgents.size == 1) ({ onOpenAgent(aiAgents.first().id) }) else onAgents)
             }
@@ -343,7 +344,7 @@ private fun RepoChip(repo: String?, onClick: () -> Unit) {
                 repo ?: "Connect repo",
                 style = ltype(if (bound) LType.Mono else LType.Meta),
                 color = if (bound) p.text2 else p.accent,
-                maxLines = 1,
+                maxLines = wrapLines(1),
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -413,7 +414,7 @@ private fun NeedsYouQaRow(title: String, line: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(LSpace.s),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = ltype(LType.BodyEmph), color = p.text, maxLines = wrapLines(2), overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LTag("QA", tint = p.violet)
                 if (line.isNotBlank()) Text(line, style = ltype(LType.Meta), color = p.text2)
@@ -432,6 +433,7 @@ private fun NeedsYouRequestRow(req: RequestDto, agents: List<AgentDto>, onClick:
         title = req.payload,
         subtitle = "$from → you",
         onClick = onClick,
+        largeTitleLines = 4,
         leading = { LAvatar(from, isAI = !isHuman, size = 20.dp) },
         trailing = { TrailingMeta("Request", Orcha.palette.danger, req.createdAt) },
     )
@@ -440,13 +442,16 @@ private fun NeedsYouRequestRow(req: RequestDto, agents: List<AgentDto>, onClick:
 @Composable
 private fun ActiveTaskRow(task: TaskDto, onClick: () -> Unit) {
     val p = Orcha.palette
+    val large = isLargeText()
     LRow(
         title = task.title,
+        // Beside the title a large short id leaves no room for its words.
+        subtitle = if (large) task.shortId else null,
         onClick = onClick,
         leading = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
                 LPriorityGlyph(task.priority)
-                Text(task.shortId, style = ltype(LType.Mono), color = p.muted)
+                if (!large) Text(task.shortId, style = ltype(LType.Mono), color = p.muted)
                 LStatusGlyph(task.shownStatus)
             }
         },
@@ -526,10 +531,11 @@ internal val UPDATE_TASK_TITLE_MIN = 64.sp
 @Composable
 internal fun UpdateHeader(actor: String, taskTitle: String, ago: String) {
     val p = Orcha.palette
+    val large = isLargeText()
     Layout(
         content = {
-            Text(actor, style = ltype(LType.BodyEmph), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("on $taskTitle", style = ltype(LType.Body), color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(actor, style = ltype(LType.BodyEmph), color = p.text, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
+            Text("on $taskTitle", style = ltype(LType.Body), color = p.text2, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis)
             Text(ago, style = ltype(LType.Meta), color = p.muted, maxLines = 1)
         },
     ) { measurables, constraints ->
@@ -540,7 +546,7 @@ internal fun UpdateHeader(actor: String, taskTitle: String, ago: String) {
         val time = timeM.measure(Constraints(maxWidth = maxW))
         val name = nameM.measure(Constraints(maxWidth = if (bounded) (maxW - gap - time.width).coerceAtLeast(0) else maxW))
         val titleRoom = if (bounded) maxW - name.width - time.width - 2 * gap else Constraints.Infinity
-        if (titleRoom >= UPDATE_TASK_TITLE_MIN.roundToPx()) {
+        if (!large && titleRoom >= UPDATE_TASK_TITLE_MIN.roundToPx()) {
             val title = titleM.measure(Constraints(maxWidth = titleRoom))
             val w = constraints.constrainWidth(if (bounded) maxW else name.width + title.width + time.width + 2 * gap)
             val h = constraints.constrainHeight(maxOf(name.height, title.height, time.height))

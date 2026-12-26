@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -72,6 +71,7 @@ import io.openorcha.mobile.ui.components.LChip
 import io.openorcha.mobile.ui.components.LDivider
 import io.openorcha.mobile.ui.components.LSection
 import io.openorcha.mobile.ui.components.LSegmented
+import io.openorcha.mobile.ui.components.LSheet
 import io.openorcha.mobile.ui.components.LSpace
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.OrchaField
@@ -88,7 +88,7 @@ import java.util.TimeZone
 internal fun InsightSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = Orcha.palette
     KeepInList()
-    ModalBottomSheet(
+    LSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.surface,

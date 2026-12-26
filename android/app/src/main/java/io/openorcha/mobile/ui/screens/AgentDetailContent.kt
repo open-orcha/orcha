@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,8 +40,10 @@ import io.openorcha.mobile.ui.components.PrimaryButton
 import io.openorcha.mobile.ui.components.SectionH
 import io.openorcha.mobile.ui.components.StatusDomain
 import io.openorcha.mobile.ui.components.StatusPill
+import io.openorcha.mobile.ui.components.isLargeText
 import io.openorcha.mobile.ui.components.pulseAlpha
 import io.openorcha.mobile.ui.components.pulsing
+import io.openorcha.mobile.ui.components.wrapLines
 import io.openorcha.mobile.ui.theme.MonoSmStyle
 import io.openorcha.mobile.ui.theme.MonoStyle
 import io.openorcha.mobile.ui.theme.Orcha
@@ -101,11 +105,12 @@ internal fun LazyListScope.AgentDetailContent(
             onAction = { onOpenTask(t.id) },
         )
     }
-    // header card — avatar (✦ + presence), name, role, status capsule
+    // One head card (row 501): avatar (✦ + presence), name, role and status; then the model and the last active time.
     item(key = "agent-head") {
-        val status = if (dead) "retired" else agent.status ?: if (agent.kind == "human") "idle" else "idle"
-        LCard(Modifier.alpha(if (dead) 0.55f else 1f), padding = LSpace.l) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
+        val status = if (dead) "retired" else agent.status ?: "idle"
+        val large = isLargeText()
+        LCard(Modifier.alpha(if (dead) 0.55f else 1f).testTag("agent-head"), padding = LSpace.l) {
+            Row(verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.m)) {
                 if (agent.kind == "human") {
                     io.openorcha.mobile.ui.components.GitHubAvatar(agent.githubLogin, agent.alias, size = 44.dp)
                 } else {
@@ -113,26 +118,34 @@ internal fun LazyListScope.AgentDetailContent(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        agent.alias, style = ltype(LType.Title), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        agent.alias, style = ltype(LType.Title), color = p.text, maxLines = wrapLines(1), overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() },
                     )
                     // GH #378: the role is free text and this is the only place it's shown in full.
                     ExpandableText(
                         agent.role ?: if (agent.kind == "human") "Human authority" else "agent",
-                        style = ltype(LType.Meta), color = p.muted, collapsedLines = 2,
+                        style = ltype(LType.Meta), color = p.muted, collapsedLines = wrapLines(2, 6),
                     )
+                    if (large && agent.kind == "ai") AgentStatusCapsule(status)
                 }
-                if (agent.kind == "ai") AgentStatusCapsule(status)
+                if (!large && agent.kind == "ai") AgentStatusCapsule(status)
             }
-        }
-    }
-    if (agent.model != null || agent.lastActive != null) {
-        item(key = "agent-meta") {
-            LCard(padding = LSpace.l) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                    agent.model?.let { io.openorcha.mobile.ui.components.ModelTag(it) }
-                    Spacer(Modifier.weight(1f))
-                    MobileUx.agoLabel(agent.lastActive)?.let { Text("Active $it", style = ltype(LType.Meta), color = p.faint) }
+            val seen = MobileUx.agoLabel(agent.lastActive)
+            if (agent.model != null || seen != null) {
+                Spacer(Modifier.height(LSpace.l))
+                val model: @Composable () -> Unit = { agent.model?.let { io.openorcha.mobile.ui.components.ModelTag(it) } }
+                val active: @Composable () -> Unit = { seen?.let { Text("Active $it", style = ltype(LType.Meta), color = p.faint) } }
+                if (large) {
+                    Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) { model(); active() }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LSpace.s),
+                    ) {
+                        model()
+                        Spacer(Modifier.weight(1f))
+                        active()
+                    }
                 }
             }
         }

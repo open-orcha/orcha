@@ -35,5 +35,6 @@ object TaskPaging {
     /** Tasks the phone has not loaded yet; 0 on an older server without `task_total`. */
     fun remaining(taskTotal: Int?, loaded: Int): Int = taskTotal?.let { (it - loaded).coerceAtLeast(0) } ?: 0
 
-    fun loadMoreLabel(remaining: Int): String = "Load more ($remaining more)"
+    /** [named]: the row can stand above rows of another kind (Search), so it says what it loads. */
+    fun loadMoreLabel(remaining: Int, named: Boolean = false): String = "Load more ${if (named) "tasks " else ""}($remaining more)"
 }

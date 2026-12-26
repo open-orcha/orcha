@@ -95,6 +95,15 @@ object WorkflowStepUx {
         return listOfNotNull("Answer: ${sentence(last.outcome)}", last.note?.takeIf { it.isNotBlank() })
     }
 
+    /** Why the sheet of an answer closed by itself (row 491). [t]: the step now, or null when the workflow has it no more. */
+    fun closedLine(t: WorkflowTaskDto?, goUnsent: Boolean, nameOf: (String?) -> String?): String {
+        val end = if (goUnsent) " Your Go was not sent." else ""
+        val answer = t?.reportedOutcome
+        if (t?.status != "completed" && answer == null) return "This step does not wait for an answer any more.$end"
+        val name = answer?.takeIf { it.outcome.isNotBlank() }?.let { nameOf(it.reporterId) } ?: return "This step was already answered.$end"
+        return "$name already answered ${sentence(answer.outcome)}.$end"
+    }
+
     fun outcomeWord(name: String): String = when (name) {
         "resubmit" -> "Fix and resubmit"
         "live" -> "It's live"

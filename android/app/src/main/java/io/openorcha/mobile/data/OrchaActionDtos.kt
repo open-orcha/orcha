@@ -196,6 +196,15 @@ data class AgentUpdateBody(
     @SerialName("system_prompt") val systemPrompt: String? = null,
 )
 
+/** One of the `upstream_tasks` of `GET /api/tasks/{tid}/close-implications`: a task that must end first. */
+@Serializable
+data class UpstreamTaskDto(
+    @SerialName("task_id") val taskId: String,
+    val title: String = "",
+    val status: String = "unknown",
+    val satisfied: Boolean = false,
+)
+
 /** The `summary` block of `GET /api/tasks/{tid}/close-implications`
  *  (`task_impact_routes.py`) — the blast radius of closing a task, as counts. */
 @Serializable
@@ -224,6 +233,8 @@ data class CloseImplicationsResponse(
     @SerialName("is_root") val isRoot: Boolean = false,
     val summary: CloseImplicationsSummary? = null,
     val implications: List<String> = emptyList(),
+    /** The tasks that this one waits for, in the order of the server; not there on an older server. */
+    @SerialName("upstream_tasks") val upstreamTasks: List<UpstreamTaskDto> = emptyList(),
     val detail: JsonElement? = null,
 )
 

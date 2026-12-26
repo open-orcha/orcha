@@ -22,6 +22,15 @@ class ShellHomeHelpersTest {
         assertEquals(3, donePill)
     }
 
+    /** Row 490: the phone holds the first 1000 rows, the server counts every task. */
+    @Test fun tallyDoneCountsTheTasksThatAreNotLoaded() {
+        val loaded = (1..1000).map { t("t$it", if (it <= 823) "completed" else "ready") }
+        val counts = mapOf("completed" to 749, "cancelled" to 134, "ready" to 177)
+        assertEquals("0 in progress · 0 to verify · 0 blocked · 883 done", homeTally(loaded, counts))
+        assertEquals(883, taskScopeCounts(loaded, counts)[TaskScope.Done])
+        assertEquals("0 in progress · 0 to verify · 0 blocked · 823 done", homeTally(loaded, null))
+    }
+
     @Test fun taskCountPluralises() {
         assertEquals("1 task", taskCountLabel(1))
         assertEquals("0 tasks", taskCountLabel(0))

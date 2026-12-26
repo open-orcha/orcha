@@ -348,6 +348,17 @@ class WorkflowRulesTest {
         assertNull(line("completed", "human_hold" to "This task is on hold."))
     }
 
+    /** Row 498: the task sheet and the task page list only what holds the task. */
+    @Test fun aNoteThatDoesNotHoldTheTaskIsNotListed() {
+        fun held(status: String, vararg codes: String) = WorkflowLogic.heldBy(
+            wf("""{"id":"t","status":"$status","blockers":[${codes.joinToString { """{"code":"$it","message":"$it"}""" }}]}""").tasks.single(),
+        ).map { it.code }
+        assertEquals(emptyList(), held("in_progress", "task_not_waiting", "reservation_live"))
+        assertEquals(listOf("human_hold"), held("in_progress", "task_not_waiting", "human_hold", "reservation_live"))
+        assertEquals(emptyList(), held("completed", "human_hold"))
+        assertEquals(emptyList(), held("cancelled", "human_hold"))
+    }
+
     @Test fun oneStepNeedsAndMoreStepsNeed() {
         assertEquals("1 needs your input", WorkflowLogic.inputTitle(1))
         assertEquals("2 need your input", WorkflowLogic.inputTitle(2))

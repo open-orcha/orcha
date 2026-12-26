@@ -427,7 +427,7 @@ fun TaskDetailScreen(
                                     t.displayState.label + if (workflowStale) " (last loaded)" else "",
                                     style = ltype(LType.Meta), color = p.text2,
                                 )
-                                t.blockers.forEach { b -> Text("• ${b.message}", style = ltype(LType.Meta), color = p.text2) }
+                                io.openorcha.mobile.domain.WorkflowLogic.heldBy(t).forEach { b -> Text("• ${b.message}", style = ltype(LType.Meta), color = p.text2) }
                                 t.displayState.warning?.let { b -> Text(b, style = ltype(LType.Meta), color = p.warn) }
                                 t.displayState.releaseAvailableAt?.let { at ->
                                     val local = runCatching {
@@ -519,8 +519,8 @@ fun TaskDetailScreen(
                     onPickReviewer = if (canAssignReviewer) ({ insights.clearError(); sheet = InsightSheetKind.Reviewer }) else null,
                 )
             }
-            if (task.dependsOn.isNotEmpty()) {
-                item(key = "deps") { DependenciesSection(task.dependsOn, state.snapshot?.tasks.orEmpty(), onOpenTask) }
+            state.taskNeeds?.takeIf { it.taskId == task.id && it.tasks.isNotEmpty() }?.let { needs ->
+                item(key = "deps") { DependenciesSection(needs.tasks, state.snapshot?.tasks.orEmpty(), onOpenTask) }
             }
             if (dlv.available && !task.isRoot) {
                 item(key = "deliverables") {
@@ -1009,21 +1009,21 @@ private fun PropertyRow(label: String, modifier: Modifier = Modifier, value: @Co
 }
 
 @Composable
-private fun DependenciesSection(dependsOn: List<String>, tasks: List<TaskDto>, onOpenTask: (String) -> Unit) {
+private fun DependenciesSection(dependsOn: List<io.openorcha.mobile.data.UpstreamTaskDto>, tasks: List<TaskDto>, onOpenTask: (String) -> Unit) {
     val p = Orcha.palette
     LSection("Depends on", count = dependsOn.size) {
         LCard(padding = 0.dp) {
-            dependsOn.forEachIndexed { index, depId ->
-                val dep = tasks.firstOrNull { it.id == depId }
+            dependsOn.forEachIndexed { index, need ->
+                val dep = tasks.firstOrNull { it.id == need.taskId }
                 if (index > 0) LDivider()
                 Row(
-                    Modifier.fillMaxWidth().clickable { onOpenTask(depId) }.heightIn(min = 48.dp).padding(horizontal = LSpace.m, vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable { onOpenTask(need.taskId) }.heightIn(min = 48.dp).padding(horizontal = LSpace.m, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LStatusGlyph(dep?.shownStatus ?: "pending", size = 14.dp)
-                    Text(dep?.title ?: depId, style = ltype(LType.Body), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(dep?.shortId ?: "", style = ltype(LType.Mono), color = p.faint)
+                    LStatusGlyph(dep?.shownStatus ?: need.status, size = 14.dp)
+                    Text(dep?.title ?: need.title, style = ltype(LType.Body), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(need.taskId.removePrefix("task-").take(6), style = ltype(LType.Mono), color = p.faint)
                 }
             }
         }

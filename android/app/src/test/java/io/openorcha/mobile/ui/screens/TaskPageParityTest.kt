@@ -58,10 +58,11 @@ class TaskPageParityTest {
         loading: () -> Boolean = { false },
         onRefresh: () -> Unit = {},
         onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
+        needs: io.openorcha.mobile.ui.TaskNeeds? = null,
     ) = rule.setContent {
         OrchaTheme {
             TaskDetailScreen(
-                state = OrchaUiState(selectedTask = task, selectedContainer = project, snapshot = snapshot(task, linked), loading = loading()),
+                state = OrchaUiState(selectedTask = task, selectedContainer = project, snapshot = snapshot(task, linked), loading = loading(), taskNeeds = needs),
                 onBack = {}, onRefresh = onRefresh, onOpenThread = {}, onOpenTask = { opened += it }, onPrepareClose = {}, onCancelTask = {},
                 onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {},
                 onLoadPage = onLoadPage,
@@ -84,6 +85,24 @@ class TaskPageParityTest {
         SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate),
         useUnmergedTree = true,
     ).fetchSemanticsNodes().size
+
+    // row 499: "Depends on" comes from the server's close check
+
+    private fun need(id: String, title: String, status: String) = io.openorcha.mobile.data.UpstreamTaskDto(id, title, status)
+
+    @Test fun dependsOnShowsEachTaskAlsoOneThatIsNotLoaded() {
+        page(open, needs = io.openorcha.mobile.ui.TaskNeeds(open.id, listOf(need("task-77aa88bb", "Buy the soil", "completed"), need(linked.id, "an old title", "ready"))))
+        rule.onNodeWithText("Depends on").assertExists()
+        rule.onNodeWithText("Order the pots").assertExists() // the loaded row is newer than the answer
+        rule.onNodeWithText("an old title").assertDoesNotExist()
+        rule.onNodeWithText("Buy the soil").performClick()
+        assertEquals(listOf("task-77aa88bb"), opened)
+    }
+
+    @Test fun noDependencyAndAnAnswerForAnotherTaskShowNoSection() {
+        page(open, needs = io.openorcha.mobile.ui.TaskNeeds(finished.id, listOf(need(linked.id, "Order the pots", "ready"))))
+        rule.onNodeWithText("Depends on").assertDoesNotExist()
+    }
 
     // row 142: the trailing swipe, also as a TalkBack action
 

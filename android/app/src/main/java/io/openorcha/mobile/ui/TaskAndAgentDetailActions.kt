@@ -46,11 +46,13 @@ override fun openTask(taskId: String) {
     val task = now.snapshot?.tasks?.firstOrNull { it.id == taskId }
         ?: taskPages?.state?.value?.takeIf { it.containerId == now.selectedContainer?.id }
             ?.extra?.firstOrNull { it.id == taskId }
-        ?: return
+    // A task of "Depends on" can be in neither list: its page opens with what the server said about it.
+    val need = if (task == null) now.taskNeeds?.tasks?.firstOrNull { it.taskId == taskId } else null
+    val open = task ?: need?.let { TaskDto(id = it.taskId, title = it.title, status = it.status) } ?: return
     cancelRunStream()
     _uiState.update {
         it.copy(
-            route = AppRoute.TaskDetail, selectedTask = task, taskMessages = emptyList(),
+            route = AppRoute.TaskDetail, selectedTask = open, taskMessages = emptyList(),
             threadHasMore = false, threadNextBefore = null, threadNextBeforeId = null,
             taskRuns = emptyList(), error = null,
             taskReturnRoute = now.route.takeIf { r -> r in GITHUB_ROUTES },
@@ -59,6 +61,8 @@ override fun openTask(taskId: String) {
         )
     }
     refreshSelectedTask()
+    // Reads the project and looks for the whole task on the pages after the first 1000.
+    if (need != null) refreshSelected()
 }
 
 override fun refreshSelectedTask() { loadSelectedTask() }
@@ -67,6 +71,7 @@ override fun refreshSelectedTask() { loadSelectedTask() }
 fun loadSelectedTask(): Job? {
     val selected = _uiState.value.selectedContainer ?: return null
     val task = _uiState.value.selectedTask ?: return null
+    loadTaskNeeds(selected, task.id)
     return scope.launch {
         _uiState.update { it.copy(loading = true, error = null) }
         runCatching {
@@ -87,6 +92,19 @@ fun loadSelectedTask(): Job? {
             }
         }.onFailure { err ->
             _uiState.update { it.copy(loading = false, error = friendlyConnectionError(err)) }
+        }
+    }
+}
+
+/**
+ * "Depends on" (row 499): the task list has no dependencies, this route has. The page does not wait for it.
+ * A failed read changes nothing, so the last list stays; an answer for another task is dropped.
+ */
+private fun loadTaskNeeds(selected: StoredContainer, taskId: String) {
+    scope.launch {
+        val answer = runCatching { api.getCloseImplications(selected.baseUrl, taskId) }.getOrNull() ?: return@launch
+        _uiState.update {
+            if (it.selectedTask?.id == taskId && it.selectedContainer?.id == selected.id) it.copy(taskNeeds = TaskNeeds(taskId, answer.upstreamTasks)) else it
         }
     }
 }
