@@ -41,6 +41,9 @@ enum class WorkflowDetailSegment(val label: String) {
 enum class WorkflowSupport { Checking, Supported, Unsupported, Forbidden, Unreachable }
 
 /** The detail-level operation notice (W03): one unresolved write blocks every other action. */
+/** The label of the write that reads a watch step now. */
+internal const val CHECK_NOW = "Check now"
+
 sealed interface WorkflowOperation {
     val label: String
 
@@ -470,24 +473,26 @@ class WorkflowsController(
      * Sends [write]; on success applies the returned detail and calls [onSaved]. Refusals keep
      * the sheet's drafts (the caller clears its preview). Uncertain replies stay on the notice.
      */
-    fun send(label: String, write: WorkflowWrite, success: String? = null, onSaved: (WorkflowDetailDto) -> Unit = {}) {
+    fun send(label: String, write: WorkflowWrite, success: String? = null, onRefused: () -> Unit = {}, onSaved: (WorkflowDetailDto) -> Unit = {}) {
         val repo = repository ?: return
         if (busy) return
         _state.update { it.copy(operation = WorkflowOperation.Sending(label)) }
         scope.launch {
             when (val outcome = repo.send(write)) {
                 is WorkflowWriteOutcome.Saved -> saved(outcome.detail, success, onSaved)
-                is WorkflowWriteOutcome.Refused ->
+                is WorkflowWriteOutcome.Refused -> {
                     _state.update { it.copy(operation = WorkflowOperation.Refused(label, outcome.message)) }
+                    onRefused()
+                }
                 is WorkflowWriteOutcome.Uncertain ->
                     _state.update { it.copy(operation = WorkflowOperation.Uncertain(label, outcome.message, outcome.write)) }
             }
         }
     }
 
-    /** Reads the outside status of a watch step now; the notice says what it read. */
+    /** Reads the outside status of a watch step now; the notice says what it read. Refused = the step moved on: read it again. */
     fun checkWatch(w: WorkflowDetailDto, t: io.openorcha.mobile.data.WorkflowTaskDto) =
-        send("Check now", io.openorcha.mobile.data.WorkflowWrites.checkNow(w, t, WorkflowsRepository.newIdempotencyKey())) { fresh ->
+        send(CHECK_NOW, io.openorcha.mobile.data.WorkflowWrites.checkNow(w, t, WorkflowsRepository.newIdempotencyKey()), onRefused = ::refreshDetail) { fresh ->
             val state = fresh.tasks.firstOrNull { it.id == t.id }?.watch?.latest?.state.orEmpty()
             notify("Status: " + if (state.isEmpty()) "Not read yet" else io.openorcha.mobile.domain.WorkflowStepUx.sentence(state))
         }
@@ -519,7 +524,7 @@ class WorkflowsController(
     fun retrySame(onSaved: (WorkflowDetailDto) -> Unit = {}) {
         val op = _state.value.operation as? WorkflowOperation.Uncertain ?: return
         _state.update { it.copy(operation = null) }
-        send(op.label, op.write, "Saved", onSaved)
+        send(op.label, op.write, "Saved", onSaved = onSaved)
     }
 
     fun dismissOperation() {

@@ -331,11 +331,14 @@ class WorkflowSheetsTest {
         rule.runOnUiThread { controller.openWorkflow("w") }
         settle { shows("d1") && controller.state.value.detail != null }
         rule.onAllNodesWithText("Go")[0].press()
-        // Another step changed: the proof is read again, and Go waits for the new one.
+        // Another step changed: the proof is read again, and the chosen Go was for the old one.
         answers["/api/workflows/w/proof"] = { """{"digest":"d2"}""" }
         change(gate(8, 1))
         settle { shows("d2") }
         rule.onNodeWithText("d1").assertDoesNotExist()
+        rule.onNodeWithText("Another step of this workflow moved on. The proof here is the same. Choose again.").assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onAllNodesWithText("Go")[0].press()
         rule.onAllNodesWithText("Go")[1].performScrollTo().assertIsEnabled()
         // A new round whose proof cannot be read: the old proof goes, and there is no Go.
         answers.remove("/api/workflows/w/proof")
@@ -439,6 +442,85 @@ class WorkflowSheetsTest {
         repeat(20) { settle { true } }
         assertEquals(0, sent.size)
         assertEquals(null, controller.state.value.detail)
+    }
+
+    /** The work changed and the read of the Go fails one time. Then the sheet reads the new proof by itself. */
+    @Test fun aFailedReadDoesNotHideAChangedProof() {
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        goAfter { gate ->
+            answers["/api/workflows/w"] = { gate(8, "") }
+            answers["/api/workflows/w/proof"] = { if (reads.incrementAndGet() == 1) error("no reply") else """{"digest":"d2","warnings":["Payment fails on iOS."]}""" }
+        }
+        settle { shows("d2") && shows(changed) }
+        rule.onNodeWithText(changed).assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals(0, sent.size)
+    }
+
+    /** The same with "Retry", also when the person chose another answer and Go again before it. */
+    @Test fun retryAfterAFailedReadComparesTheProofToo() {
+        goAfter { answers.remove("/api/workflows/w/proof") }
+        settle { shows("Retry") }
+        rule.onNodeWithText("No-go").performScrollTo().press()
+        rule.onAllNodesWithText("Go")[0].performScrollTo().press()
+        answers["/api/workflows/w/proof"] = { """{"digest":"d2","warnings":["Payment fails on iOS."]}""" }
+        tap("Retry")
+        settle { shows("d2") && shows(changed) }
+        rule.onNodeWithText(changed).assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals(0, sent.size)
+    }
+
+    /** Close stops the Go. The person keeps editing, and the next read brings another proof. */
+    @Test fun keepEditingAfterCloseComparesTheProofToo() {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        lateinit var newer: String
+        goAfter { gate ->
+            newer = gate(8, "")
+            answers["/api/workflows/w"] = { slow.await(); newer }
+        }
+        settle { shows("Reading the proof again…") }
+        rule.onNodeWithText("Close").performScrollTo().press()
+        slow.countDown()
+        settle { shows("Discard your changes?") }
+        rule.onNodeWithText("Keep editing").press()
+        answers["/api/workflows/w/proof"] = { """{"digest":"d2","warnings":["Payment fails on iOS."]}""" }
+        answers["/api/workflows/w"] = { newer }
+        rule.runOnUiThread { controller.refreshDetail() }
+        settle { shows("d2") && shows(changed) }
+        rule.onNodeWithText(changed).assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        assertEquals(0, sent.size)
+    }
+
+    /** The server refuses the Go, then the page brings a newer workflow with another proof. */
+    @Test fun aRefusedGoIsNotKeptForAnotherProof() {
+        lateinit var newer: String
+        goAfter { gate ->
+            newer = gate(8, "")
+            answers["/api/workflows/w"] = { gate(7, "") }
+            answers.remove("/api/workflows/w/steps/t/decide")
+        }
+        settle { shows("no answer for /api/workflows/w/steps/t/decide") }
+        answers["/api/workflows/w/proof"] = { """{"digest":"d2","warnings":["Payment fails on iOS."]}""" }
+        answers["/api/workflows/w"] = { newer }
+        rule.runOnUiThread { controller.refreshDetail() }
+        settle { shows("d2") && shows(changed) }
+        rule.onNodeWithText(changed).assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    /** The sheet of the task covers the page, so a refused "Check now" must show on the sheet. */
+    @Test fun aRefusedCheckNowSaysSoOnTheSheetAndReadsTheStepAgain() {
+        fun watch(status: String) = waiting(""""step":{"kind":"watch"},"watch":{"target":"play"}""").replace(""""status":"ready"""", """"status":"$status"""")
+        open(watch("ready"), WorkflowSheet.Task("t"))
+        rule.runOnUiThread { controller.openWorkflow("w") }
+        settle { controller.state.value.detail != null && shows("Check now") }
+        answers["/api/workflows/w"] = { watch("completed") }
+        rule.onNodeWithText("Check now").performScrollTo().press()
+        settle { shows("no answer for /api/workflows/w/steps/t/check-now") && !shows("Check now") }
+        rule.onNodeWithText("no answer for /api/workflows/w/steps/t/check-now").assertExists()
+        rule.onNodeWithText("Check now").assertDoesNotExist()
     }
 
     @Test fun goIsNotSentWhenTheProofCannotBeReadAgain() {
