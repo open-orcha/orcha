@@ -115,8 +115,11 @@ import Testing
             #expect(size(number, type).height == size(alone, type).height)
         }
         #expect(size(month, .large).height == size(alone, .large).height)
-        #expect(size(month, .xxxLarge, width: 300).height > size(alone, .xxxLarge, width: 300).height + 10)
-        #expect(size(month, .accessibility5).height > size(alone, .accessibility5).height * 1.8)
+        // Under the title, with the whole width for itself: as high as the two texts and the gap of 2.
+        for (type, width) in [(DynamicTypeSize.xxxLarge, CGFloat(300)), (.accessibility5, 360)] {
+            let text = size(QuietText(text: "December 2026 · resets Jan 1 (UTC)"), type, width: width).height
+            #expect(abs(size(month, type, width: width).height - size(alone, type, width: width).height - 2 - text) < 1)
+        }
 
         let model = MetaTag(text: "claude-sonnet-5-6", mono: true), short = MetaTag(text: "claude", mono: true)
         #expect(size(short, .accessibility5).height > size(short, .large).height * 1.5)
@@ -152,4 +155,12 @@ import Testing
         #expect(GitHubHubUx.numberLabel(1201) == "#1201")
         #expect(GitHubHubUx.numberLabel(7) == "#7")
     }
+}
+
+/// The text beside a section title, alone and in the same font and width.
+private struct QuietText: View {
+    @Environment(\.palette) private var p
+    let text: String
+
+    var body: some View { Text(text).font(p.uiFont(13)).monospacedDigit().padding(.horizontal, 2) }
 }
