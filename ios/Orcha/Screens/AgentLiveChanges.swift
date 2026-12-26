@@ -157,7 +157,7 @@ private struct RunChangedFileRow: View {
         if let a = file.additions, let d = file.deletions {
             DiffCounts(adds: a, dels: d, compact: true)
         } else if let word = AgentChangesUx.countsWord(file) {
-            Text(word).ltype(.micro).foregroundStyle(p.faint)
+            Text(word).ltype(.micro).foregroundStyle(p.muted)
         }
     }
 }

@@ -1310,7 +1310,7 @@ struct RunDetailScreen: View {
                     if let subtitle = Self.subtitle(run) {
                         Text(subtitle)
                             .ltype(.micro)
-                            .foregroundStyle(p.faint)
+                            .foregroundStyle(p.muted)
                             .lineLimit(1)
                             // The run number above keeps one size (15 pt). The line under it
                             // grows with the text size only up to 13 pt, so it stays smaller.

@@ -1221,10 +1221,13 @@ private struct TurnFooter: View {
         if workedFor != nil || runRoute != nil {
             HStack(spacing: LSpace.s) {
                 if let workedFor {
-                    Label(workedFor, systemImage: "clock")
-                        .labelStyle(CompactLabelStyle())
-                        .ltype(.micro)
-                        .foregroundStyle(p.faint)
+                    Label {
+                        Text(workedFor).foregroundStyle(p.muted)
+                    } icon: {
+                        Image(systemName: "clock").foregroundStyle(p.faint)
+                    }
+                    .labelStyle(CompactLabelStyle())
+                    .ltype(.micro)
                 }
                 if let runRoute {
                     WorkLogRow(route: runRoute)
