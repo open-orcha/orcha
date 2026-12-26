@@ -591,6 +591,45 @@ import Testing
         #expect(laptop.calls("POST").isEmpty && page.saves.notice?.text == "You already answered No-go. Your Go was not sent.")
     }
 
+    /// Another person was first, and the server refuses this answer: it did not go.
+    @Test func aRefusedAnswerSaysWhoWasFirst() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        sheet.choice = "no_go"
+        sheet.reason = "The price is wrong."
+        laptop.task = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
+            + #","reported_outcome":{"outcome":"go","reporter_id":"h1","reporter_kind":"human"}"#
+        laptop.reply = .outdated
+        sheet.confirm()
+        try await WorkflowSaveTests().wait { page.sheet == nil }
+        #expect(laptop.calls("POST").count == 1 && page.saves.notice?.text == "You already answered Go.")
+    }
+
+    /// The Go got no reply, and the server refuses the retry because another person was first. The next Go is a new one.
+    @Test func aGoAfterARefusedRetrySaysWhoWasFirst() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.reply = .fault
+        sheet.confirm()
+        try await wait { if case .unclear? = page.saves.operation { true } else { false } }
+        laptop.task = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
+            + #","reported_outcome":{"outcome":"no_go","reporter_id":"h2","reporter_kind":"human"}"#
+        laptop.reply = .outdated
+        page.saves.retrySame()
+        try await wait { if case .refused? = page.saves.operation { true } else { false } }
+        #expect(page.sheet != nil && sheet.canConfirm && page.saves.notice == nil)
+        let posts = laptop.calls("POST").count
+        sheet.confirm()
+        try await wait { !sheet.readsAgain }
+        #expect(laptop.calls("POST").count == posts && page.sheet == nil)
+        #expect(page.saves.notice?.text == "This step was already answered. Your Go was not sent.")
+    }
+
     @Test func anAnswerThatWentShowsNoOtherNotice() async throws {
         let laptop = try await Laptop()
         laptop.task = gate

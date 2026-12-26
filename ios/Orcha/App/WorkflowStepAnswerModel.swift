@@ -114,6 +114,8 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         guard isGate, choice == "go" else { return send(leave) }
         guard canConfirm, let proof else { return }
         goSeen = proof
+        // No save is open now. An answer from before was refused, also when "Retry same request" sent it.
+        sent = false
         let session = page.saves.session
         reading = Task {
             do {
