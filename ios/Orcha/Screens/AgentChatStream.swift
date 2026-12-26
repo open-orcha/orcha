@@ -290,7 +290,7 @@ struct ChatLiveReplyBlock<Reply: View>: View {
                 .accessibilityHidden(true)
             Text(headline)
                 .ltype(.meta)
-                .foregroundStyle(stream.live ? p.accent : p.faint)
+                .foregroundStyle(stream.live ? p.accent : p.muted)
                 .opacity(stream.live && !reduceMotion && pulse ? 0.45 : 1)
                 .onAppear {
                     guard !reduceMotion else { return }
