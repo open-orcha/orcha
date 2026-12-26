@@ -100,6 +100,66 @@ class PhoneBriefTest {
         assertEquals(listOf(PhoneBrief.AgentLine("Ada", "moves the price list")), w.agents)
     }
 
+    /** GH #556: Gemini Nano on a real phone writes a colon (or dash, or role) after the agent name instead of `|`. */
+    @Test fun workspaceAgentLinesAcceptColonDashAndRole() {
+        val digest = "AGENT Ada (Developer) status=working\nAGENT Juno (Tester) status=idle\nAGENT Front-End (Developer) status=working"
+        val realPhone = PhoneBrief.workspace(
+            """
+            HEADLINE: One agent works on the price list and one rests.
+            AGENT: Ada: working · actively running: Move the price list to the new database
+            AGENT: Juno: idle
+            """.trimIndent(),
+            digest,
+        )!!
+        assertEquals(
+            listOf(
+                PhoneBrief.AgentLine("Ada", "working · actively running: Move the price list to the new database"),
+                PhoneBrief.AgentLine("Juno", "idle"),
+            ),
+            realPhone.agents,
+        )
+
+        val variants = PhoneBrief.workspace(
+            """
+            HEADLINE: Team status update.
+            AGENT: Ada - moving the price list
+            AGENT: Juno (Developer): waiting for review
+            AGENT: Front-End - updating the header: part two
+            AGENT: Bob: sleeps
+            AGENT: Bob (Developer): sleeps
+            AGENT: Bob: Ada | sleeps
+            AGENT: Ada is working
+            """.trimIndent(),
+            digest,
+        )!!
+        assertEquals(
+            listOf(
+                PhoneBrief.AgentLine("Ada", "moving the price list"),
+                PhoneBrief.AgentLine("Juno", "waiting for review"),
+                PhoneBrief.AgentLine("Front-End", "updating the header: part two"),
+            ),
+            variants.agents,
+        )
+
+        val more = PhoneBrief.workspace(
+            """
+            HEADLINE: Team status update.
+            AGENT: Ada (Developer) | moving the price list
+            AGENT: Juno: idle | queue empty
+            AGENT: Front-End — building navigation
+            """.trimIndent(),
+            digest,
+        )!!
+        assertEquals(
+            listOf(
+                PhoneBrief.AgentLine("Ada", "moving the price list"),
+                PhoneBrief.AgentLine("Juno", "idle | queue empty"),
+                PhoneBrief.AgentLine("Front-End", "building navigation"),
+            ),
+            more.agents,
+        )
+    }
+
     @Test fun aFactInOtherWordsShowsOnce() {
         val b = PhoneBrief.catchUp("HEADLINE: Rosa finished the spring window.\nCHANGE: Rosa has finished the spring window\nCHANGE: Milo reports 14 phones done\nCHANGE: 14 phones done, Milo reports\nNEEDS YOU: Check the window.")!!
         assertEquals(listOf("Milo reports 14 phones done"), b.changes)
