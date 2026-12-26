@@ -87,6 +87,14 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
     }
 
     private val widgets = io.openorcha.mobile.widget.Widgets(application, store)
+    private val seen = io.openorcha.mobile.data.SeenStore(application)
+
+    /** Summaries that the phone makes itself (Gemini Nano). No text for them goes to a server. */
+    val assist = PhoneAssist(
+        io.openorcha.mobile.data.GeminiNano(), viewModelScope,
+        onHeadline = { id, headline -> widgets.headline(id, headline) },
+        offerHidden = seen.offerHidden(), saveOfferHidden = seen::hideOffer,
+    )
     private val alerts = NeedsYouAlerts(application, store, widgets)
 
     override fun signedOut(projectId: String) = widgets.signedOut(projectId)
@@ -109,6 +117,7 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
         if (first != null) openContainer(first.id) else probeContainers()
         scope.launch { followAlerts(alerts) }
         scope.launch { followWidgets(widgets) }
+        scope.launch { followLooks(seen, assist, widgets) }
     }
 
     override val scope get() = viewModelScope

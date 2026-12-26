@@ -107,4 +107,30 @@ suspend fun followWidgets(widgets: Widgets): Unit = coroutineScope {
     }
 }
 
+/** Notes what the person sees of the open project, and shows what changed when they were away (iPhone `noteSeen`). */
+suspend fun followLooks(seen: io.openorcha.mobile.data.SeenStore, assist: PhoneAssist, widgets: Widgets): Unit = coroutineScope {
+    launch {
+        _uiState.map { it.containers.map { c -> c.id }.toSet() }.distinctUntilChanged().collect(seen::forgetAllExcept)
+    }
+    launch {
+        // The last project whose headline was asked for, and when: a question that failed waits as long as one that worked.
+        var asked = "" to 0L
+        _uiState.map { it.snapshot }.distinctUntilChanged { a, b -> a === b }.collect { snapshot ->
+            if (snapshot == null || !AppScreen.open || snapshot.container.id != _uiState.value.selectedContainer?.id) return@collect
+            val id = snapshot.container.id
+            val digest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.openorcha.mobile.domain.WorkspaceDigest.make(snapshot) }
+            seen.look(id, digest)?.let { away ->
+                _uiState.update { if (it.selectedContainer?.id == id && it.catchUp == null) it.copy(catchUp = away) else it }
+            }
+            val now = System.currentTimeMillis()
+            if ((asked.first != id || now - asked.second > 30 * 60_000L) && assist.ready && widgets.wantsHeadline(id)) {
+                asked = id to now
+                launch { assist.workspace(id, digest) }
+            }
+        }
+    }
+}
+
+fun dismissCatchUp() = _uiState.update { it.copy(catchUp = null) }
+
 }

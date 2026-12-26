@@ -69,7 +69,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import io.openorcha.mobile.ui.components.ExpandableCommentText
+import io.openorcha.mobile.ui.components.CatchUpCard
 import io.openorcha.mobile.ui.components.ExpandableText
+import io.openorcha.mobile.ui.components.PhoneModelOffer
+import io.openorcha.mobile.ui.components.WorkspaceBriefCard
 import io.openorcha.mobile.ui.components.LAvatar
 import io.openorcha.mobile.ui.components.LPriorityGlyph
 import io.openorcha.mobile.ui.components.LRow
@@ -112,6 +115,7 @@ internal fun HomeTab(
     needsRows: List<io.openorcha.mobile.domain.NeedsYouRow>? = null,
     /** GH #378: a task's newest comment in full (Home's Updates only carry its first 140 characters); null on failure. */
     loadNewestComment: suspend (taskId: String) -> TaskMessageDto? = { null },
+    onDismissCatchUp: () -> Unit = {},
 ) {
     val snapshot = state.snapshot ?: return
     val rows = needsRows ?: io.openorcha.mobile.domain.NeedsYouRows.build(
@@ -149,6 +153,10 @@ internal fun HomeTab(
                 Spacer(Modifier.height(LSpace.m))
                 PlanUsageCard(planUsage, onOpen = { showPlanUsage = true })
             }
+            // Summaries that the phone makes (iPhone order): what changed, then the project now, then Quality.
+            state.catchUp?.let { CatchUpCard(it, onDismissCatchUp, Modifier.padding(top = LSpace.m)) }
+            WorkspaceBriefCard(snapshot, Modifier.padding(top = LSpace.m))
+            PhoneModelOffer(Modifier.padding(top = LSpace.m))
             // Quality card: after the usage card, directly above Needs you. It draws nothing on an older Orcha.
             val qualityCid = state.selectedContainer?.id
             if (quality != null && qualityCid != null) {

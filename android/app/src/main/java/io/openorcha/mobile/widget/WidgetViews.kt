@@ -172,10 +172,11 @@ internal class WidgetViews(private val context: Context, private val now: Long =
 }
 
 /** Measures with the medium weight: the regular one is never wider. */
-private class PaintRuler(private val density: Float) : TextRuler {
+internal class PaintRuler(private val density: Float) : TextRuler {
     private val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
 
-    private fun at(size: Float) = paint.apply { textSize = size * density }
+    /** `density` alone is the field of [TextPaint], which is 1. */
+    private fun at(size: Float) = paint.apply { textSize = size * this@PaintRuler.density }
     override fun width(text: String, size: Float): Float = ceil(at(size).measureText(text)) / density
     override fun lineHeight(size: Float): Float = at(size).fontMetricsInt.let { it.descent - it.ascent } / density
     override fun lines(text: String, size: Float, width: Float): Int =

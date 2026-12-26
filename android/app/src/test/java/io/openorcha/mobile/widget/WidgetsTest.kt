@@ -92,4 +92,42 @@ class WidgetsTest {
         assertNull(Widgets.projectOf(Widgets.openIntent(app, null)))
         for (other in listOf("orcha://qa/s", "orcha://needs", "https://needs/s")) assertNull(Widgets.projectOf(Intent(Intent.ACTION_VIEW, Uri.parse(other))))
     }
+
+    private fun cut(v: View, root: View): List<String> = when {
+        v.visibility != View.VISIBLE -> emptyList()
+        v is TextView -> {
+            val place = android.graphics.Rect(0, 0, v.width, v.height).also { (root as ViewGroup).offsetDescendantRectToMyCoords(v, it) }
+            val whole = v.layout != null && v.height >= v.layout.height && place.bottom <= root.height - root.paddingBottom
+            if (whole || v.text.isEmpty()) emptyList() else listOf("${v.text} (${v.height} of ${v.layout?.height}, ends at ${place.bottom} of ${root.height})")
+        }
+        v is ViewGroup -> (0 until v.childCount).flatMap { cut(v.getChildAt(it), root) }
+        else -> emptyList()
+    }
+
+    /** A phone has 2 to 4 pixels for each dp: the sizes that decide what fits must be the drawn ones. */
+    @Config(qualifiers = "xxhdpi")
+    @Test fun noTextIsCutAtTheRealSizeOfAWidget() {
+        val asks = WidgetRecord(
+            verify = 1, plans = 1, requests = 4, headline = "The spring window waits for a plan decision, and the checkout test waits for you.",
+            agents = listOf("Ada", "Rosa", "Milo", "Juno").map { WidgetAgent(it, "idle") }, readAt = 1,
+        )
+        for (font in listOf(1f, 1.3f, 2f)) {
+            val context = app.createConfigurationContext(android.content.res.Configuration(app.resources.configuration).apply { fontScale = font })
+            val density = context.resources.displayMetrics.density
+            assertEquals(3f, density)
+            val views = WidgetViews(context)
+            fun check(what: String, w: Int, h: Int, made: android.widget.RemoteViews) {
+                val v = made.apply(context, FrameLayout(context))
+                fun px(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
+                v.measure(px(w), px(h))
+                v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+                assertEquals(emptyList(), cut(v, v), "$what $w x $h, text size $font")
+            }
+            for (r in listOf(asks, asks.copy(verify = 0, plans = 0, requests = 0), asks.copy(headline = null))) {
+                val s = WidgetState("s", "Shop", r, 2)
+                for (h in listOf(184, 200, 343, 376, 420, 500)) check("glance", 368, h, views.glance(s, 368f, h.toFloat()))
+                for (side in listOf(160, 184, 200)) check("needs", side, side, views.needs(s, side.toFloat(), side.toFloat()))
+            }
+        }
+    }
 }

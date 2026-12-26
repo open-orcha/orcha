@@ -33,12 +33,17 @@ import io.openorcha.mobile.ui.theme.Orcha
 import io.openorcha.mobile.domain.GitHubHubKind
 import io.openorcha.mobile.domain.GitHubIssueDetailPhase
 import io.openorcha.mobile.domain.GitHubPullDetailPhase
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
 import io.openorcha.mobile.domain.Access
 import io.openorcha.mobile.ui.AgentSliceStore
 import io.openorcha.mobile.ui.AppRoute
 import io.openorcha.mobile.ui.LocalAccess
+import io.openorcha.mobile.ui.LocalPhoneAssist
 import io.openorcha.mobile.ui.OrchaViewModel
 import io.openorcha.mobile.ui.screens.AgentDetailScreen
 import io.openorcha.mobile.ui.screens.ContainersHomeScreen
@@ -83,6 +88,8 @@ class MainActivity : ComponentActivity() {
                 routeWidget(intent)
             }
         }
+        // The phone can get or lose its model while the app is away.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.assist.refresh() } }
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -143,7 +150,7 @@ class MainActivity : ComponentActivity() {
                     me = state.selectedContainer?.let { meByProject[it.id] },
                     pairedRole = state.snapshot?.agents?.firstOrNull { it.id == state.selectedContainer?.humanAgentId }?.memberRole,
                 )
-                CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks, LocalAccess provides access) {
+                CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks, LocalAccess provides access, LocalPhoneAssist provides viewModel.assist) {
                 Box(Modifier.fillMaxSize().paletteChromeBackground()) {
                 when (state.route) {
                     AppRoute.Containers -> ContainersHomeScreen(
@@ -233,6 +240,7 @@ class MainActivity : ComponentActivity() {
                             quality = viewModel.quality,
                             taskPages = viewModel.taskPages,
                             onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
+                            onDismissCatchUp = viewModel::dismissCatchUp,
                         ) }
                     }
 

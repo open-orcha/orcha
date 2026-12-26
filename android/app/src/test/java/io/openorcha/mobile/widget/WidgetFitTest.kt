@@ -95,9 +95,11 @@ class WidgetFitTest {
     }
 
     @Test
-    fun theTallWidgetKeepsAgentsBeforeTheHeadlineWhenItemsWait() {
+    fun theTallWidgetKeepsTheHeadlineUpToTheLargestText() {
         val r = waiting.copy(headline = "Andrew works on the widget build. Ethan has the Workflows tab in review.")
         assertEquals(listOf(4, true), glance(r, 380f, 388f, 1f).let { listOf(it.agents, it.headline) })
+        // A 4 × 4 place of a real phone is lower: agents leave, the headline stays.
+        assertEquals(listOf(3, true), glance(r, 368f, 343f, 1f).let { listOf(it.agents, it.headline) })
         assertEquals(listOf(4, false), glance(r, 380f, 388f, 1.5f).let { listOf(it.agents, it.headline) })
         val clear = r.copy(verify = 0, plans = 0)
         assertTrue(glance(clear, 380f, 340f, 1.5f).headline)
@@ -134,6 +136,15 @@ class WidgetFitTest {
         assertEquals("H", WidgetRules.record(snap(RequestDto(id = "1")), me, first, 2_000).headline)
         val back = WidgetRules.record(snap(), me, first.copy(signedOut = true), 2_000)
         assertFalse(back.signedOut)
+    }
+
+    @Test
+    fun aHeadlineShowsForOneDay() {
+        val r = WidgetRecord(headline = "H", headlineAt = 1_000, readAt = 1_000)
+        fun shown(now: Long) = WidgetRules.shown(listOf(me), mapOf("p" to r), now).record?.headline
+        assertEquals("H", shown(WidgetRules.HEADLINE_LIFE_MS))
+        assertEquals(null, shown(WidgetRules.HEADLINE_LIFE_MS + 1_000))
+        assertEquals(1_000, WidgetRules.record(snap(), me, r, 90_000).headlineAt)
     }
 
     @Test
