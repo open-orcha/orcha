@@ -118,6 +118,8 @@ internal fun WorkflowActionSheet(
     /** Runs after the tap on the confirm button, while the sheet stays; false = nothing is sent (row 481). */
     beforeSend: (suspend () -> Boolean)? = null,
     beforeSendHint: String? = null,
+    /** The server refused the write; the sheet stays, with the refusal. */
+    onRefused: () -> Unit = {},
     write: (key: String) -> WorkflowWrite?,
     onSaved: (WorkflowDetailDto) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit = {},
@@ -164,7 +166,7 @@ internal fun WorkflowActionSheet(
 
     fun send() {
         val w = write(key) ?: return
-        controller.send(title, w, successNotice ?: "$title saved") { d ->
+        controller.send(title, w, successNotice ?: "$title saved", onRefused) { d ->
             onSaved(d)
             onClose()
         }

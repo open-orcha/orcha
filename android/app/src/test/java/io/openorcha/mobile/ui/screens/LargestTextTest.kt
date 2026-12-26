@@ -3,6 +3,9 @@ package io.openorcha.mobile.ui.screens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -99,6 +102,32 @@ class LargestTextTest {
         assertTrue(texts(), "Every required task must be accepted" in texts())
         assertEquals(emptyList<String>(), cut())
     }
+
+    /** Below the large text size too: the tag does not scroll, so a cut warning cannot be read at all. */
+    private fun warningsAreWhole(vararg scales: Float) {
+        val warnings = listOf("Every required task must have its current work accepted.", "Decide what happens next for the waiting loop or outcome.")
+        var scale by mutableStateOf(1f)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                OrchaTheme {
+                    Column {
+                        warnings.forEach { w ->
+                            WorkflowCard(json.decodeFromString("""{"id":"w","title":"Release","status":"active","completion":{"blockers":[{"code":"x","message":"$w"}]}}"""), "Rosa") {}
+                        }
+                    }
+                }
+            }
+        }
+        for (s in scales) {
+            rule.runOnIdle { scale = s }
+            rule.waitForIdle()
+            warnings.forEach { assertTrue(texts(), it in texts()) }
+            assertEquals("text size $s", emptyList<String>(), cut())
+        }
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w360dp-h800dp") fun theWarningIsWholeOnASmallPhone() = warningsAreWhole(1f, 1.15f, 1.3f)
+    @Test fun theWarningIsWholeBelowTheLargeTextSize() = warningsAreWhole(1f, 1.15f, 1.3f)
 
     private fun agentPage(scale: Float, agent: AgentDto) {
         show(scale) {

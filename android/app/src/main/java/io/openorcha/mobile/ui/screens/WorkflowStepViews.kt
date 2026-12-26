@@ -252,6 +252,8 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         dirty = reason.isNotBlank() || target != null || choice != choices.singleOrNull()?.id,
         beforeSend = if (gate && choice == "go") ::goIsForThisProof else null,
         beforeSendHint = "Reading the proof again…",
+        // Refused = perhaps another person was first: the new read closes the sheet and says who (row 491).
+        onRefused = controller::refreshDetail,
         write = { key ->
             val picked = choice
             sent = picked != null
