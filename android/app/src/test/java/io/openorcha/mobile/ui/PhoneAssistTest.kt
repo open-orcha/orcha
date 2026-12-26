@@ -1,10 +1,16 @@
 package io.openorcha.mobile.ui
 
+import com.google.mlkit.genai.common.GenAiException
 import io.openorcha.mobile.data.PhoneModel
 import io.openorcha.mobile.data.PhoneModelException
 import io.openorcha.mobile.data.PhoneModelException.Why
+import io.openorcha.mobile.data.forTheApp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -87,6 +93,42 @@ class PhoneAssistTest {
         assertFalse(assist.ready, "one hour when the phone names no time")
         time += 60_000L
         assertTrue(assist.ready)
+    }
+
+    @Test fun thePhoneGetsOneQuestionAtATime() = runBlocking {
+        var open = 0
+        var most = 0
+        val model = object : PhoneModel by FakePhoneModel() {
+            override suspend fun answer(prompt: (budget: Int) -> String): String {
+                most = maxOf(most, ++open)
+                delay(20)
+                open--
+                return "DID: painted the wall\nOUTCOME: The run finished."
+            }
+        }
+        val assist = PhoneAssist(model, scope).also { it.refresh() }
+        val answers = listOf("log 1", "log 2", "log 3").map { async { assist.run(it) } }.awaitAll()
+        assertTrue(answers.all { it.isSuccess })
+        assertEquals(1, most)
+    }
+
+    @Test fun aSecondTapDoesNotStartASecondDownload() = runBlocking {
+        val end = CompletableDeferred<Unit>()
+        val model = FakePhoneModel(PhoneModel.Status.Downloadable, steps = flow { end.await(); emit(PhoneModel.Download.Done) })
+        val assist = PhoneAssist(model, scope).also { it.refresh() }
+        assist.load()
+        assist.load()
+        assertEquals(1, model.downloads)
+        end.complete(Unit)
+        assertNull(assist.loading)
+    }
+
+    @Test fun zeroFromTheLibraryMeansNoTime() {
+        val quota = GenAiException("quota", null, GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED).forTheApp()
+        assertEquals(Why.Quota, quota.why)
+        assertNull(quota.retryMs, "the pause is then one hour")
+        assertEquals(Why.Busy, GenAiException("busy", null, GenAiException.ErrorCode.BUSY).forTheApp().why)
+        assertEquals(Why.Background, GenAiException("back", null, GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED).forTheApp().why)
     }
 
     @Test fun aBusyPhoneOrAnAppInTheBackgroundPausesNothing() = runBlocking {

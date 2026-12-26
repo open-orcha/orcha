@@ -86,20 +86,24 @@ private fun <T : Any> rememberBrief(assist: PhoneAssist, vararg key: Any?, ask: 
             val value = answer?.getOrNull()
             when {
                 value != null -> brief = Brief.Done(value)
-                // Asked while the app went away: the next look asks again.
-                (answer?.exceptionOrNull() as? PhoneModelException)?.why == PhoneModelException.Why.Background -> Unit
+                // Asked while the app went away: that ends this wait, and the next look asks again. Still here = no answer.
+                (answer?.exceptionOrNull() as? PhoneModelException)?.why == PhoneModelException.Why.Background -> {
+                    delay(2_000)
+                    brief = Brief.Hidden
+                }
                 else -> brief = Brief.Hidden
             }
         }
     }
-    return brief
+    // Paused after the phone's limit: a summary that is made already stays.
+    return if (brief is Brief.Reading && !assist.ready) Brief.Hidden else brief
 }
 
 /** Above a plan that waits for a decision. It never says how to decide. */
 @Composable
 fun PlanBriefCard(text: String, modifier: Modifier = Modifier) {
     val assist = LocalPhoneAssist.current ?: return
-    if (!assist.ready || !PhoneBrief.isSubstantial(text)) return
+    if (assist.status != PhoneModel.Status.Available || !PhoneBrief.isSubstantial(text)) return
     val brief = rememberBrief(assist, text) { plan(text) }
     if (brief is Brief.Hidden) return
     val p = Orcha.palette
@@ -128,9 +132,10 @@ fun PlanBriefCard(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun WorkspaceBriefCard(snapshot: ContainerSnapshot, modifier: Modifier = Modifier) {
     val assist = LocalPhoneAssist.current ?: return
-    if (!assist.ready || (snapshot.tasks.isEmpty() && snapshot.agents.none { it.kind == "ai" })) return
+    if (assist.status != PhoneModel.Status.Available || (snapshot.tasks.isEmpty() && snapshot.agents.none { it.kind == "ai" })) return
     val p = Orcha.palette
     var open by rememberSaveable(snapshot.container.id) { mutableStateOf(false) }
+    if (!open && !assist.ready) return
     var failed by remember(snapshot.container.id) { mutableStateOf(false) }
     if (failed) return
     // The row at the top is 48 dp high for the finger: no more space around it.
@@ -175,7 +180,7 @@ fun WorkspaceBriefCard(snapshot: ContainerSnapshot, modifier: Modifier = Modifie
 @Composable
 fun CatchUpCard(seen: CatchUpSeen, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val assist = LocalPhoneAssist.current ?: return
-    if (!assist.ready) return
+    if (assist.status != PhoneModel.Status.Available) return
     val brief = rememberBrief(assist, seen) { catchUp(seen.before, seen.now, seen.gap) }
     if (brief is Brief.Hidden) return
     val p = Orcha.palette
@@ -196,7 +201,7 @@ fun CatchUpCard(seen: CatchUpSeen, onDismiss: () -> Unit, modifier: Modifier = M
 @Composable
 fun RunBriefCard(feed: List<RunFeedRow>, modifier: Modifier = Modifier) {
     val assist = LocalPhoneAssist.current ?: return
-    if (!assist.ready) return
+    if (assist.status != PhoneModel.Status.Available) return
     // The log arrives in parts: ask when no new line came for a moment.
     var log by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(feed.size) {

@@ -13,7 +13,7 @@ import io.openorcha.mobile.domain.PhoneBrief
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-/** Why the model gave no answer. [retryMs]: when the phone lets this app ask again. */
+/** Why the model gave no answer. [retryMs]: when the phone lets this app ask again, null when it names no time. */
 class PhoneModelException(val why: Why, val retryMs: Long? = null, cause: Throwable? = null) : Exception(why.name, cause) {
     enum class Why { Busy, Quota, Background, Other }
 }
@@ -36,6 +36,17 @@ interface PhoneModel {
 
     /** [prompt] makes the prompt for at most this many characters of text. Throws [PhoneModelException] when the model gives no answer. */
     suspend fun answer(prompt: (budget: Int) -> String): String
+}
+
+internal fun GenAiException.forTheApp(): PhoneModelException {
+    val why = when (errorCode) {
+        GenAiException.ErrorCode.BUSY -> PhoneModelException.Why.Busy
+        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> PhoneModelException.Why.Quota
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> PhoneModelException.Why.Background
+        else -> PhoneModelException.Why.Other
+    }
+    // The library sends zero, not null, when the phone names no time.
+    return PhoneModelException(why, retryDelay?.toMillis()?.takeIf { it > 0 }, this)
 }
 
 /** Gemini Nano through Google's ML Kit Prompt API. */
@@ -64,13 +75,7 @@ class GeminiNano : PhoneModel {
     override suspend fun answer(prompt: (budget: Int) -> String): String = try {
         read(prompt)
     } catch (e: GenAiException) {
-        val why = when (e.errorCode) {
-            GenAiException.ErrorCode.BUSY -> PhoneModelException.Why.Busy
-            GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> PhoneModelException.Why.Quota
-            GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> PhoneModelException.Why.Background
-            else -> PhoneModelException.Why.Other
-        }
-        throw PhoneModelException(why, e.retryDelay?.toMillis(), e)
+        throw e.forTheApp()
     }
 
     private suspend fun read(prompt: (budget: Int) -> String): String {

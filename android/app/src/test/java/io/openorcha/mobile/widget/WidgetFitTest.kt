@@ -133,14 +133,15 @@ class WidgetFitTest {
         val first = WidgetRules.record(snap(), me, null, 1_000).copy(headline = "H")
         assertSame(first, WidgetRules.record(snap(), me, first, 30_000))
         assertEquals(first.copy(readAt = 61_000), WidgetRules.record(snap(), me, first, 61_000))
-        assertEquals("H", WidgetRules.record(snap(RequestDto(id = "1")), me, first, 2_000).headline)
+        val later = snap().copy(agents = listOf(AgentDto("1", "Ada", status = "idle")))
+        assertEquals("the numbers are the same", "H", WidgetRules.record(later, me, first, 2_000).headline)
         val back = WidgetRules.record(snap(), me, first.copy(signedOut = true), 2_000)
         assertFalse(back.signedOut)
     }
 
     @Test
     fun aHeadlineShowsForOneDay() {
-        val r = WidgetRecord(headline = "H", headlineAt = 1_000, readAt = 1_000)
+        val r = WidgetRecord(verify = 1, headline = "H", headlineAt = 1_000, readAt = 1_000)
         fun shown(now: Long) = WidgetRules.shown(listOf(me), mapOf("p" to r), now).record?.headline
         assertEquals("H", shown(WidgetRules.HEADLINE_LIFE_MS))
         assertEquals(null, shown(WidgetRules.HEADLINE_LIFE_MS + 1_000))

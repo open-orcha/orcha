@@ -4,7 +4,9 @@ import android.os.SystemClock
 import io.openorcha.mobile.alerts.AlertTarget
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.alerts.NeedsYouAlerts
+import io.openorcha.mobile.alerts.ScreenRead
 import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.domain.AwayRule
 import io.openorcha.mobile.widget.Widgets
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
@@ -115,14 +117,16 @@ suspend fun followLooks(seen: io.openorcha.mobile.data.SeenStore, assist: PhoneA
     launch {
         // The last project whose headline was asked for, and when: a question that failed waits as long as one that worked.
         var asked = "" to 0L
-        _uiState.map { it.snapshot }.distinctUntilChanged { a, b -> a === b }.collect { snapshot ->
-            if (snapshot == null || !AppScreen.open || snapshot.container.id != _uiState.value.selectedContainer?.id) return@collect
-            val id = snapshot.container.id
-            val digest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.openorcha.mobile.domain.WorkspaceDigest.make(snapshot) }
-            seen.look(id, digest)?.let { away ->
-                _uiState.update { if (it.selectedContainer?.id == id && it.catchUp == null) it.copy(catchUp = away) else it }
-            }
+        var looked: ScreenRead? = null
+        // Each answer is a look, also one without a change: the time on a quiet project is not time away.
+        combine(AppScreen.read, _uiState.map { it.selectedContainer?.id }.distinctUntilChanged(), ::Pair).collect { (read, id) ->
+            if (read == null || read === looked || read.snapshot.container.id != id) return@collect
+            looked = read
+            val digest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.openorcha.mobile.domain.WorkspaceDigest.make(read.snapshot) }
             val now = System.currentTimeMillis()
+            seen.look(id, digest, now)?.let { away ->
+                _uiState.update { if (it.selectedContainer?.id == id) it.copy(catchUp = AwayRule.together(it.catchUp, away, now)) else it }
+            }
             if ((asked.first != id || now - asked.second > 30 * 60_000L) && assist.ready && widgets.wantsHeadline(id)) {
                 asked = id to now
                 launch { assist.workspace(id, digest) }

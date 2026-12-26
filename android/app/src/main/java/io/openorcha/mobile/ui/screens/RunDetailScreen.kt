@@ -133,9 +133,9 @@ fun RunDetailScreen(
             // The summary scrolls in its own space, so the log always has most of the page.
             if (run != null && run.status != "running") {
                 val third = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).dp
-                Box(Modifier.heightIn(max = third).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    io.openorcha.mobile.ui.components.RunBriefCard(state.runFeed)
-                }
+                io.openorcha.mobile.ui.components.RunBriefCard(
+                    state.runFeed, Modifier.heightIn(max = third).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                )
             }
             LCard(Modifier.weight(1f)) {
                 if (state.runFeed.isEmpty()) {
