@@ -4,7 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.openorcha.mobile.data.ContainerDto
@@ -47,22 +51,44 @@ class TaskPagesProjectSwitchTest {
     )
     private val snapB = ContainerSnapshot(ContainerDto("b", "Blog", status = "active"), tasks = listOf(task(9)), taskTotal = 1)
 
+    private fun show(state: () -> OrchaUiState, pages: TaskPagesController? = null) = rule.setContent {
+        OrchaTheme {
+            WorkspaceScreen(
+                state = state(),
+                onBack = {}, onRefresh = {}, onForget = {}, onSettings = {}, onTab = {}, onOpenTask = {}, onOpenRequest = {},
+                onOpenAgent = {}, onCreateTask = {},
+                onDecidePlanFor = { _, _, _, _ -> }, onVerifyFor = { _, _, _, _ -> }, onSetWakes = {},
+                taskPages = pages,
+            )
+        }
+    }
+
+    /** Row 490: Home counts the finished tasks of the whole project, not only of the loaded rows. */
+    @Test fun homeCountsTheDoneTasksThatAreNotLoaded() {
+        val snap = snapA.copy(taskTotal = 903, taskStatusCounts = mapOf("ready" to 3, "completed" to 900))
+        show({ OrchaUiState(selectedContainer = a, snapshot = snap, selectedTab = WorkspaceTab.Home) })
+        rule.onNodeWithText("900 done", substring = true).assertExists()
+    }
+
+    /** Row 500: Search finds a task that the Tasks tab read with "Load more". */
+    @Test fun searchFindsATaskOfTheLoadedPages() {
+        val pages = TaskPagesController(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { _, _ ->
+            ContainerTaskPage(listOf(task(4)), total = 4, hasMore = false)
+        }
+        show({ OrchaUiState(selectedContainer = a, snapshot = snapA, selectedTab = WorkspaceTab.Search, searchQuery = "Task 4") }, pages)
+        rule.onNodeWithText("Load more tasks (1 more)").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Load more tasks", substring = true).assertCountEquals(0)
+        assertEquals(listOf("t4"), pages.state.value.extra.map { it.id })
+        rule.onNode(hasText("Task 4") and !hasSetTextAction()).assertExists()
+    }
+
     @Test fun pagesOfOneProjectDoNotComeBackAfterAnotherProjectWasOpen() {
         val pages = TaskPagesController(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { _, _ ->
             ContainerTaskPage(listOf(task(4)), total = 4, hasMore = false)
         }
         var state by mutableStateOf(OrchaUiState(selectedContainer = a, snapshot = snapA, selectedTab = WorkspaceTab.Workflows))
-        rule.setContent {
-            OrchaTheme {
-                WorkspaceScreen(
-                    state = state,
-                    onBack = {}, onRefresh = {}, onForget = {}, onSettings = {}, onTab = {}, onOpenTask = {}, onOpenRequest = {},
-                    onOpenAgent = {}, onCreateTask = {},
-                    onDecidePlanFor = { _, _, _, _ -> }, onVerifyFor = { _, _, _, _ -> }, onSetWakes = {},
-                    taskPages = pages,
-                )
-            }
-        }
+        show({ state }, pages)
         rule.onNodeWithText("Load more (1 more)").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Task 4").assertExists()

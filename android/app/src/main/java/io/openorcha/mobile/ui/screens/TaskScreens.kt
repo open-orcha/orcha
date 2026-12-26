@@ -314,7 +314,7 @@ fun TaskDetailScreen(
                         )
                         if (task != null && closable) {
                             // Same rule as iOS and the server: no reassign while it awaits review.
-                            val canReassign = access.canWrite && TaskInsightsUx.canReassign(task.isRoot, task.status)
+                            val canReassign = access.canWrite && !task.partial && TaskInsightsUx.canReassign(task.isRoot, task.status)
                             DropdownMenuItem(
                                 enabled = canReassign,
                                 text = { Text("Reassign…", style = ltype(LType.Body), color = if (canReassign) p.text else p.faint) },
@@ -323,7 +323,8 @@ fun TaskDetailScreen(
                         }
                         if (task != null && !task.isRoot) {
                             // A routine needs "manage agents", as on the Routines screen (iOS: off, not hidden).
-                            val canRepeat = access.canManage(Grant.MANAGE_AGENTS)
+                            // It copies the task, so the phone must have read the whole task.
+                            val canRepeat = access.canManage(Grant.MANAGE_AGENTS) && !task.partial
                             DropdownMenuItem(
                                 enabled = canRepeat,
                                 text = { Text("Make recurring…", style = ltype(LType.Body), color = if (canRepeat) p.text else p.faint) },
@@ -458,7 +459,7 @@ fun TaskDetailScreen(
             }
             taskAuthority?.let { section -> item(key = "authority") {
                 section {
-                    if (container != null) {
+                    if (container != null && !task.partial) {
                         TaskRunSwitches(
                             task = task,
                             onDone = qaRes.value?.onDone,
@@ -477,7 +478,8 @@ fun TaskDetailScreen(
                     }
                 }
             } }
-            if ((task.needsVerify || task.inQa) && !member) {
+            // Nobody accepts a task whose "Done when" and result the phone has not read.
+            if ((task.needsVerify || task.inQa) && !member && !task.partial) {
                 item(key = if (task.inQa) "in-qa" else "verify") {
                     VerificationCard(
                         task = task,

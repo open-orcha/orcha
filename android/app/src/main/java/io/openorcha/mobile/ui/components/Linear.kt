@@ -961,7 +961,7 @@ fun LTag(
     modifier: Modifier = Modifier,
     tint: Color? = null,
     dot: Boolean = false,
-    /** The text is a sentence: at a large text size it wraps, for a tag that has the whole line. */
+    /** The text is a sentence: it wraps, for a tag that has the whole line. */
     wraps: Boolean = false,
 ) {
     val p = Orcha.palette
@@ -982,7 +982,7 @@ fun LTag(
             text,
             style = ltype(LType.Micro).copy(fontWeight = FontWeight.Medium),
             color = p.text2,
-            maxLines = if (wraps) wrapLines(1) else 1,
+            maxLines = if (wraps) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
     }

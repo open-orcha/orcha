@@ -8,11 +8,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -59,7 +62,8 @@ class TaskPageParityTest {
         onRefresh: () -> Unit = {},
         onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
         needs: io.openorcha.mobile.ui.TaskNeeds? = null,
-    ) = page({ task }, loading, onRefresh, onLoadPage, needs)
+        membership: io.openorcha.mobile.ui.TaskMembership? = null,
+    ) = page({ task }, loading, onRefresh, onLoadPage, needs, membership)
 
     private fun page(
         task: () -> TaskDto,
@@ -67,13 +71,14 @@ class TaskPageParityTest {
         onRefresh: () -> Unit = {},
         onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
         needs: io.openorcha.mobile.ui.TaskNeeds? = null,
+        membership: io.openorcha.mobile.ui.TaskMembership? = null,
     ) = rule.setContent {
         OrchaTheme {
             TaskDetailScreen(
                 state = OrchaUiState(selectedTask = task(), selectedContainer = project, snapshot = snapshot(task(), linked), loading = loading(), taskNeeds = needs),
                 onBack = {}, onRefresh = onRefresh, onOpenThread = {}, onOpenTask = { opened += it }, onPrepareClose = {}, onCancelTask = {},
                 onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {},
-                onLoadPage = onLoadPage,
+                onLoadPage = onLoadPage, membership = membership, taskAuthority = { switches -> switches() },
             )
         }
     }
@@ -117,6 +122,61 @@ class TaskPageParityTest {
         rule.waitForIdle()
         rule.onNodeWithText("Other details not read yet").assertDoesNotExist()
         rule.onNodeWithText("Properties").assertExists()
+    }
+
+    /** A routine copies the task and a new assignee replaces the old one, so both wait for the whole task. */
+    @Test fun aTaskThatIsNotReadYetIsNotCopiedOrReassigned() {
+        val state = mutableStateOf(open.copy(partial = true))
+        page({ state.value })
+        rule.onNodeWithContentDescription("More actions").performClick()
+        rule.onNodeWithText("Make recurring…").assertIsNotEnabled()
+        rule.onNodeWithText("Reassign…").assertIsNotEnabled()
+        rule.onNodeWithText("Close task…").assertIsEnabled()
+        rule.runOnIdle { state.value = open }
+        rule.waitForIdle()
+        rule.onNodeWithText("Make recurring…").assertIsEnabled()
+        rule.onNodeWithText("Reassign…").assertIsEnabled()
+    }
+
+    /** Nobody accepts work before the phone knows its result and its "Done when". */
+    @Test fun aTaskThatIsNotReadYetIsNotAccepted() {
+        val state = mutableStateOf(finished.copy(partial = true))
+        page({ state.value })
+        rule.onNodeWithText("Accept").assertDoesNotExist()
+        rule.onNodeWithText("No definition of done", substring = true).assertDoesNotExist()
+        rule.runOnIdle { state.value = finished }
+        rule.waitForIdle()
+        rule.onNodeWithText("Accept").assertExists()
+    }
+
+    /** The run switches show what the task says, so they wait for the whole task too. */
+    @Test fun aTaskThatIsNotReadYetHasNoRunSwitches() {
+        val state = mutableStateOf(open.copy(autonomy = "on", partial = true))
+        page({ state.value })
+        rule.onNodeWithText("Autonomy").assertDoesNotExist()
+        rule.runOnIdle { state.value = open.copy(autonomy = "on") }
+        rule.waitForIdle()
+        rule.onNodeWithText("Autonomy").assertExists()
+    }
+
+    // row 498: a finished task of a workflow is held by nothing
+
+    private fun memberPage(status: String) = page(
+        open.copy(status = status),
+        membership = io.openorcha.mobile.ui.TaskMembership.Member(
+            kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(
+                """{"id":"w","title":"Release","tasks":[{"id":"${open.id}","title":"Plant the ferns","status":"$status","blockers":[{"code":"dependency","message":"Waits for the soil."}]}]}""",
+            ),
+        ),
+    )
+    @Test fun aHeldTaskOfAWorkflowSaysWhatHoldsIt() {
+        memberPage("not_ready")
+        rule.onNodeWithText("• Waits for the soil.").assertExists()
+    }
+    @Test fun aFinishedTaskOfAWorkflowSaysNothingHoldsIt() {
+        memberPage("completed")
+        rule.onNodeWithText("Not accepted yet").assertExists()
+        rule.onNodeWithText("• Waits for the soil.").assertDoesNotExist()
     }
 
     @Test fun noDependencyAndAnAnswerForAnotherTaskShowNoSection() {

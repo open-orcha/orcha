@@ -469,6 +469,9 @@ class WorkflowsController(
     /** True while a write is sending or uncertain: every action is disabled meanwhile. */
     val busy: Boolean get() = _state.value.operation.let { it is WorkflowOperation.Sending || it is WorkflowOperation.Uncertain }
 
+    /** What the last [send] does when it is refused: "Retry same request" does the same. */
+    private var ifRefused: () -> Unit = {}
+
     /**
      * Sends [write]; on success applies the returned detail and calls [onSaved]. Refusals keep
      * the sheet's drafts (the caller clears its preview). Uncertain replies stay on the notice.
@@ -476,6 +479,7 @@ class WorkflowsController(
     fun send(label: String, write: WorkflowWrite, success: String? = null, onRefused: () -> Unit = {}, onSaved: (WorkflowDetailDto) -> Unit = {}) {
         val repo = repository ?: return
         if (busy) return
+        ifRefused = onRefused
         _state.update { it.copy(operation = WorkflowOperation.Sending(label)) }
         scope.launch {
             when (val outcome = repo.send(write)) {
@@ -524,7 +528,7 @@ class WorkflowsController(
     fun retrySame(onSaved: (WorkflowDetailDto) -> Unit = {}) {
         val op = _state.value.operation as? WorkflowOperation.Uncertain ?: return
         _state.update { it.copy(operation = null) }
-        send(op.label, op.write, "Saved", onSaved = onSaved)
+        send(op.label, op.write, "Saved", ifRefused, onSaved)
     }
 
     fun dismissOperation() {

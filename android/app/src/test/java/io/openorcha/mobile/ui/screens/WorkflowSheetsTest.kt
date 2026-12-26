@@ -588,6 +588,83 @@ class WorkflowSheetsTest {
         assertEquals(2, sent.size)
     }
 
+    /** A gate that is open for a No-go with its reason typed; the server has no answer for it, so it refuses. */
+    private fun readyToSayNoGo() {
+        answers["/api/workflows/w/proof"] = { """{"digest":"d1"}""" }
+        open(waiting(""""step":{"kind":"gate"}"""), WorkflowSheet.StepAnswer("t"))
+        rule.runOnUiThread { controller.openWorkflow("w") }
+        settle { shows("d1") && controller.state.value.detail != null }
+        tap("No-go")
+        rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("Not ready")
+    }
+    private fun answeredBy(reporter: String, outcome: String, step: String = """"step":{"kind":"gate"}""") =
+        waiting("""$step,"reported_outcome":{"outcome":"$outcome","reporter_id":"$reporter"}""").replace(""""revision":7""", """"revision":8""").replace(""""status":"ready"""", """"status":"completed"""")
+
+    /** Only a Go reads the workflow first. A late No-go is refused by the server, and then the sheet says who was first. */
+    @Test fun aRefusedNoGoNamesTheFirstAnswer() {
+        readyToSayNoGo()
+        answers["/api/workflows/w"] = { answeredBy("bea", "go") }
+        tap("Say No-go")
+        settle { closed.isNotEmpty() }
+        assertEquals(listOf<WorkflowSheet?>(null), closed.distinct())
+        assertEquals("Bea already answered Go.", controller.state.value.notice)
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun aRefusedRetryOfANoGoNamesTheFirstAnswer() {
+        val decide = "/api/workflows/w/steps/t/decide"
+        readyToSayNoGo()
+        broken += decide
+        tap("Say No-go")
+        settle { shows("Retry same request") }
+        broken -= decide
+        answers["/api/workflows/w"] = { answeredBy("bea", "go") }
+        tap("Retry same request")
+        settle { closed.isNotEmpty() }
+        assertEquals("Bea already answered Go.", controller.state.value.notice)
+        assertEquals(2, sent.size)
+    }
+
+    @Test fun aRefusedAnswerOfAPersonStepNamesTheFirstAnswer() {
+        val step = """"step":{"kind":"person"},"outcomes":[{"name":"done"}]"""
+        open(waiting(step), WorkflowSheet.StepAnswer("t"))
+        rule.runOnUiThread { controller.openWorkflow("w") }
+        settle { controller.state.value.detail != null }
+        answers["/api/workflows/w"] = { answeredBy("bea", "done", step) }
+        rule.onAllNodesWithText("Done")[1].performScrollTo().assertIsEnabled().press()
+        settle { closed.isNotEmpty() }
+        assertEquals("Bea already answered Done.", controller.state.value.notice)
+    }
+
+    /** Refused for another reason: the step still asks, so the sheet keeps the answer, its reason and the refusal. */
+    @Test fun aRefusedNoGoStaysWhileTheStepAsks() {
+        readyToSayNoGo()
+        answers["/api/workflows/w"] = { waiting(""""step":{"kind":"gate"}""").replace(""""revision":7""", """"revision":8""") }
+        tap("Say No-go")
+        settle { controller.state.value.detail?.revision == 8 && shows("no answer for /api/workflows/w/steps/t/decide") }
+        assertEquals(8, controller.state.value.detail?.revision)
+        assertEquals(0, closed.size)
+        rule.onNodeWithText("Not ready").assertExists()
+        rule.onNodeWithText("no answer for /api/workflows/w/steps/t/decide").assertExists()
+        rule.onNodeWithText("Say No-go").performScrollTo().assertIsEnabled()
+    }
+
+    // ---- the lines of a task that is held ----
+
+    private fun held(status: String) =
+        """{"id":"w","title":"W","revision":7,"tasks":[{"id":"t","title":"Release","status":"$status","blockers":[{"code":"dependency","message":"Waits for Build it."}]}]}"""
+
+    /** Row 498: a finished task is held by nothing. */
+    @Test fun anOpenTaskSaysWhatHoldsIt() {
+        open(held("not_ready"), WorkflowSheet.Task("t"))
+        rule.onNodeWithText("• Waits for Build it.").assertExists()
+    }
+    @Test fun aFinishedTaskSaysNothingHoldsIt() {
+        open(held("completed"), WorkflowSheet.Task("t"))
+        rule.onNodeWithText("Release").assertExists()
+        rule.onNodeWithText("• Waits for Build it.").assertDoesNotExist()
+    }
+
     @Test fun aGoThatIsSentShowsNoSuchNotice() {
         goAfter { gate -> answers["/api/workflows/w/steps/t/decide"] = { gate(9, "").replace(""""status":"ready"""", """"status":"completed"""") } }
         settle { closed.isNotEmpty() }
