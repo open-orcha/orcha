@@ -19,7 +19,10 @@ import androidx.compose.ui.test.onNodeWithText
 import io.openorcha.mobile.data.AgentDto
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.RunDto
+import io.openorcha.mobile.data.TaskDto
+import io.openorcha.mobile.data.UpstreamTaskDto
 import io.openorcha.mobile.ui.OrchaUiState
+import io.openorcha.mobile.ui.TaskNeeds
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -134,6 +137,31 @@ class LargestTextTest {
             .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString() }
         assertTrue("$inside", inside.any { it.startsWith("Active ") })
         assertEquals(emptyList<String>(), cut().filter { it in inside })
+    }
+
+    private val need = UpstreamTaskDto("task-77aa88bb", "Order forty clay pots, ten bags of soil and the blue paint for the front door of the shop", "completed")
+
+    private fun taskPage(scale: Float) = show(scale) {
+        TaskDetailScreen(
+            state = OrchaUiState(selectedTask = TaskDto("t", "Plant", status = "in_progress"), selectedContainer = StoredContainer("p", "Shop", "http://127.0.0.1:1"), taskNeeds = TaskNeeds("t", listOf(need))),
+            onBack = {}, onRefresh = {}, onOpenThread = {}, onOpenTask = {}, onPrepareClose = {}, onCancelTask = {},
+            onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {},
+        )
+    }
+    private fun title() = rule.onNodeWithText(need.title, useUnmergedTree = true).getBoundsInRoot()
+    private fun shortId() = rule.onNodeWithText("77aa88", useUnmergedTree = true).getBoundsInRoot()
+
+    /** Row 499: the title of a "Depends on" task wraps and the id goes under it. */
+    @Test fun aLongTitleOfDependsOnIsWhole() {
+        taskPage(2f)
+        assertEquals(emptyList<String>(), cut().filter { it == need.title })
+        assertTrue("${shortId()} ${title()}", shortId().top >= title().bottom && shortId().left == title().left)
+    }
+
+    @Test fun atTheUsualSizeTheIdOfDependsOnStaysBesideTheTitle() {
+        taskPage(1f)
+        assertEquals(listOf(need.title), cut().filter { it == need.title })
+        assertTrue("${shortId()} ${title()}", shortId().left >= title().right)
     }
 
     /** Row 496: with an error on the page the log keeps its space, and the tags of the run are whole. */

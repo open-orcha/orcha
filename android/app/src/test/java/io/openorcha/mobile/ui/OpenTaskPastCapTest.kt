@@ -86,9 +86,11 @@ class OpenTaskPastCapTest {
         flow._uiState.value = flow.state.copy(taskNeeds = TaskNeeds("t1", listOf(need, need.copy(taskId = "t2", title = "old"))))
         flow.openTask("t2000")
         assertEquals("Order the pots" to "completed", flow.state.selectedTask?.let { it.title to it.status })
+        assertEquals(true, flow.state.selectedTask?.partial, "the page knows that the rest is missing")
         assertEquals(1, flow.reads, "the whole task is read")
         flow.openTask("t2")
         assertEquals("Task 2", flow.state.selectedTask?.title, "the loaded row is the better one")
+        assertEquals(false, flow.state.selectedTask?.partial)
         assertEquals(1, flow.reads)
     }
 

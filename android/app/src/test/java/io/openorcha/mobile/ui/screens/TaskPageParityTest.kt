@@ -59,10 +59,18 @@ class TaskPageParityTest {
         onRefresh: () -> Unit = {},
         onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
         needs: io.openorcha.mobile.ui.TaskNeeds? = null,
+    ) = page({ task }, loading, onRefresh, onLoadPage, needs)
+
+    private fun page(
+        task: () -> TaskDto,
+        loading: () -> Boolean = { false },
+        onRefresh: () -> Unit = {},
+        onLoadPage: (() -> List<kotlinx.coroutines.Job>)? = null,
+        needs: io.openorcha.mobile.ui.TaskNeeds? = null,
     ) = rule.setContent {
         OrchaTheme {
             TaskDetailScreen(
-                state = OrchaUiState(selectedTask = task, selectedContainer = project, snapshot = snapshot(task, linked), loading = loading(), taskNeeds = needs),
+                state = OrchaUiState(selectedTask = task(), selectedContainer = project, snapshot = snapshot(task(), linked), loading = loading(), taskNeeds = needs),
                 onBack = {}, onRefresh = onRefresh, onOpenThread = {}, onOpenTask = { opened += it }, onPrepareClose = {}, onCancelTask = {},
                 onVerify = { _, _, _ -> }, onDecidePlan = { _, _, _ -> }, onOpenRun = {},
                 onLoadPage = onLoadPage,
@@ -97,6 +105,18 @@ class TaskPageParityTest {
         rule.onNodeWithText("an old title").assertDoesNotExist()
         rule.onNodeWithText("Buy the soil").performClick()
         assertEquals(listOf("task-77aa88bb"), opened)
+    }
+
+    /** Before the whole task is read, or when that fails, the page does not say "Unassigned" or "Anyone". */
+    @Test fun aTaskThatIsNotReadYetSaysSo() {
+        val state = androidx.compose.runtime.mutableStateOf(TaskDto(id = "task-77aa88bb", title = "Buy the soil", status = "completed", partial = true))
+        page({ state.value })
+        rule.onNodeWithText("Other details not read yet").assertExists()
+        listOf("Unassigned", "Anyone", "Properties", "Done when").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        state.value = state.value.copy(partial = false, assignees = listOf("Ada"))
+        rule.waitForIdle()
+        rule.onNodeWithText("Other details not read yet").assertDoesNotExist()
+        rule.onNodeWithText("Properties").assertExists()
     }
 
     @Test fun noDependencyAndAnAnswerForAnotherTaskShowNoSection() {

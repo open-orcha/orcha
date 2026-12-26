@@ -73,13 +73,17 @@ class WorkflowSheetsTest {
         val body = CharArray(size).also { var n = 0; while (n < size) n += input.read(it, n, size - n) }.concatToString()
         val path = target.substringBefore("?")
         if (method != "GET") sent += path to body
-        val out = answers[path]?.invoke(URLDecoder.decode(target.substringAfter("?", ""), "UTF-8"))
+        val out = if (path in broken) null else answers[path]?.invoke(URLDecoder.decode(target.substringAfter("?", ""), "UTF-8"))
+        val status = if (path in broken) "500 Error" else if (out == null) "404 Not Found" else "200 OK"
         val bytes = (out ?: """{"detail":"no answer for $path"}""").toByteArray()
         call.getOutputStream().apply {
-            write("HTTP/1.1 ${if (out == null) "404 Not Found" else "200 OK"}\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
             write(bytes); flush()
         }
     }
+
+    /** These paths answer with a 500: the phone cannot know if the change was saved. */
+    private val broken: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     @After fun close() = server.close()
 
@@ -553,6 +557,35 @@ class WorkflowSheetsTest {
         settle { closed.isNotEmpty() }
         assertEquals("Bea already answered No-go. Your Go was not sent.", controller.state.value.notice)
         assertEquals(0, sent.size)
+    }
+
+    /** The person answered on the web first, so the phone does not tell them their own name. */
+    @Test fun aGoAfterTheirOwnAnswerSaysYou() {
+        goAfter { gate -> answers["/api/workflows/w"] = { gate(8, ""","reported_outcome":{"outcome":"no_go","reporter_id":"me"}""").replace(""""status":"ready"""", """"status":"completed"""") } }
+        settle { closed.isNotEmpty() }
+        assertEquals("You already answered No-go. Your Go was not sent.", controller.state.value.notice)
+        assertEquals(0, sent.size)
+    }
+
+    /** A Go gets no reply, the retry is refused, and the next Go finds the answer of another person. */
+    @Test fun aGoAfterALostReplyAndARefusedRetryNamesTheFirstAnswer() {
+        val decide = "/api/workflows/w/steps/t/decide"
+        lateinit var first: String
+        goAfter { gate ->
+            first = gate(8, ""","reported_outcome":{"outcome":"no_go","reporter_id":"bea"}""").replace(""""status":"ready"""", """"status":"completed"""")
+            broken += decide
+        }
+        settle { shows("Retry same request") }
+        answers.remove(decide)
+        broken -= decide
+        tap("Retry same request")
+        settle { shows("no answer for $decide") }
+        assertEquals(0, closed.size)
+        answers["/api/workflows/w"] = { first }
+        rule.onAllNodesWithText("Go")[1].performScrollTo().assertIsEnabled().press()
+        settle { closed.isNotEmpty() }
+        assertEquals("Bea already answered No-go. Your Go was not sent.", controller.state.value.notice)
+        assertEquals(2, sent.size)
     }
 
     @Test fun aGoThatIsSentShowsNoSuchNotice() {

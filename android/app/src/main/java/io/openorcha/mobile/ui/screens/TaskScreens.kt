@@ -2,6 +2,8 @@ package io.openorcha.mobile.ui.screens
 
 /** Owns task detail presentation and its approval and close entry points. */
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalDensity
 import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.QaHoldUx
 import io.openorcha.mobile.domain.inQa
@@ -56,6 +58,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.repeatOnLifecycle
+import io.openorcha.mobile.ui.components.isLargeText
+import io.openorcha.mobile.ui.components.wrapLines
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import io.openorcha.mobile.domain.TaskInsightsUx
@@ -507,10 +511,10 @@ fun TaskDetailScreen(
                 item(key = "desc") { MarkdownText(it, tasks = state.snapshot?.tasks.orEmpty(), onOpenTask = onOpenTask) }
             }
             // Finished work (also In QA) shows Done when in its card above (iPhone).
-            if (!task.needsVerify && !task.inQa) {
+            if (!task.needsVerify && !task.inQa && !task.partial) {
                 item(key = "dod") { DoneWhenBlock(task.definitionOfDone) }
             }
-            item(key = "props") {
+            if (!task.partial) item(key = "props") {
                 TaskPropertiesSection(
                     task, agents,
                     routineText = ins.routines.firstOrNull()?.let { r ->
@@ -700,6 +704,17 @@ private fun TaskMetaRow(task: TaskDto, agents: List<AgentDto>) {
     val assignee = task.assignees.firstOrNull() ?: task.ownerAlias
     val ago = MobileUx.agoLabel(task.completedAt ?: task.startedAt ?: task.createdAt)
     val meta = ltype(LType.Meta)
+    if (task.partial) {
+        // No "Unassigned" and no usual priority here: the phone does not know them yet.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LStatusGlyph(task.shownStatus, size = 15.dp)
+                Text(MobileUx.statusCopy(task.shownStatus).capitalizedFirst(), style = meta, color = p.text2)
+            }
+            Text("Other details not read yet", style = meta, color = p.faint)
+        }
+        return
+    }
     val dot: @Composable () -> Unit = { Text("·", style = meta, color = p.faint, modifier = Modifier.semantics { contentDescription = "" }) }
     Layout(
         content = {
@@ -1016,14 +1031,23 @@ private fun DependenciesSection(dependsOn: List<io.openorcha.mobile.data.Upstrea
             dependsOn.forEachIndexed { index, need ->
                 val dep = tasks.firstOrNull { it.id == need.taskId }
                 if (index > 0) LDivider()
+                val large = isLargeText()
+                val id: @Composable () -> Unit = { Text(need.taskId.removePrefix("task-").take(6), style = ltype(LType.Mono), color = p.faint) }
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpenTask(need.taskId) }.heightIn(min = 48.dp).padding(horizontal = LSpace.m, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LStatusGlyph(dep?.shownStatus ?: need.status, size = 14.dp)
-                    Text(dep?.title ?: need.title, style = ltype(LType.Body), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(need.taskId.removePrefix("task-").take(6), style = ltype(LType.Mono), color = p.faint)
+                    // At a large text size the symbol stays in the middle of the first line of the title.
+                    val line = with(LocalDensity.current) { ltype(LType.Body).lineHeight.toDp() }
+                    Box(if (large) Modifier.height(line) else Modifier, contentAlignment = Alignment.Center) {
+                        LStatusGlyph(dep?.shownStatus ?: need.status, size = 14.dp)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(dep?.title ?: need.title, style = ltype(LType.Body), color = p.text, maxLines = wrapLines(1, 8), overflow = TextOverflow.Ellipsis)
+                        if (large) id()
+                    }
+                    if (!large) id()
                 }
             }
         }

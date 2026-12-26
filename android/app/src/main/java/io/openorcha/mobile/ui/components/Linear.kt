@@ -577,7 +577,7 @@ fun LSearchField(
         Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
             val style = ltype(LType.Body).copy(color = p.text)
             if (value.isEmpty()) {
-                Text(placeholder, style = style, color = p.faint, maxLines = 1)
+                Text(placeholder, style = style, color = p.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BasicTextField(
                 value = value,

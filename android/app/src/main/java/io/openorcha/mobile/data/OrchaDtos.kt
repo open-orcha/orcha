@@ -5,6 +5,7 @@ package io.openorcha.mobile.data
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -158,6 +159,8 @@ data class TaskDto(
     @SerialName("workflow_id") val workflowId: String? = null,
     @SerialName("helper_parent_task_id") val helperParentTaskId: String? = null,
     @SerialName("helper_level") val helperLevel: Int? = null,
+    /** Only id, title and status are known: a task of "Depends on" that no list on the phone has yet. */
+    @Transient val partial: Boolean = false,
 )
 
 @Serializable
