@@ -96,6 +96,10 @@ private enum Fixture {
         #expect(parts.homeActivity.map(\.task.id) == activity.map(\.0.id))
         #expect(parts.homeActivity.map(\.message.createdAt) == activity.map(\.1.createdAt))
         #expect(parts.homeTally == "2 in progress · 1 to verify · 1 blocked · 2 done")
+        // Row 490: the server also counts the done tasks that are not loaded; the other numbers stay.
+        let counts = ["in_progress": 2, "completed": 749, "cancelled": 134]
+        #expect(WorkspaceParts.homeTally(parts.tasks, serverCounts: counts) == "2 in progress · 1 to verify · 1 blocked · 883 done")
+        #expect(TaskPaging.scopeCounts(parts.tasks, serverCounts: counts)[.done] == 883)
         #expect(parts.digest == WorkspaceDigest.make(snap))
     }
 

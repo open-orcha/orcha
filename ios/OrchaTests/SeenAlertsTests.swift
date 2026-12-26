@@ -119,6 +119,25 @@ import Testing
         #expect(new.updatedAt == now && new.signedOut == nil && new.verify == 0 && new.name == "Mine" && new.agents.map(\.status) == ["working"])
     }
 
+    /// Row 494: a headline is about the numbers that it was made with.
+    @Test func aHeadlineLeavesWhenItsNumbersChange() throws {
+        let stored = StoredContainer(id: "p", displayName: "P", baseUrl: "http://x", humanAgentId: "h1", humanAlias: nil, pairingToken: nil, remoteBaseUrl: nil)
+        func made(verify: Int, requests: Int = 0, headline: String? = nil, after old: WidgetWorkspace?) throws -> WidgetWorkspace {
+            let tasks = (0..<verify).map { #"{"id":"t\#($0)","title":"T","status":"needs_verification"}"# }.joined(separator: ",")
+            let asks = (0..<requests).map { #"{"id":"r\#($0)","type":"info","status":"open","target_id":"h1"}"# }.joined(separator: ",")
+            let json = #"{"container":{"id":"p","name":"P","status":"active"},"agents":[],"tasks":[\#(tasks)],"requests":[\#(asks)]}"#
+            let snap = try JSONDecoder().decode(ContainerSnapshot.self, from: Data(json.utf8))
+            return WidgetPublisher.row(snap, container: stored, headline: headline, previous: old)
+        }
+        let first = try made(verify: 2, headline: "Two results wait.", after: nil)
+        #expect(first.verify == 2 && first.headline == "Two results wait.")
+        let same = try made(verify: 2, after: first)
+        #expect(same.headline == "Two results wait.")
+        #expect(try made(verify: 1, after: same).headline == nil)
+        #expect(try made(verify: 2, requests: 1, after: same).headline == nil)
+        #expect(try made(verify: 1, headline: "One result waits.", after: same).headline == "One result waits.")
+    }
+
     @Test func numbersOfAnOlderAppStillLoad() throws {
         let saved = #"[{"id":"p","name":"P","verify":1,"plans":0,"escalations":0,"agents":[],"updatedAt":0}]"#
         let rows = try JSONDecoder().decode([WidgetWorkspace].self, from: Data(saved.utf8))

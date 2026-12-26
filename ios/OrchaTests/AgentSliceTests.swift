@@ -45,6 +45,19 @@ struct AgentSliceTests {
         #expect(AgentBudgetUx.tone(AgentBudgetUx.worstRatio(b)) == .over)
     }
 
+    /// Row 493: an agent with no limit of its own that the project budget paused.
+    @Test func theLineOfNoLimitTellsOfTheProjectBudgetThatPausedTheAgent() throws {
+        func line(_ more: String, runs: Int = 0) throws -> String {
+            let json = #"{"limits":{},"usage":{"spend_usd":1.5,"metered_runs":\#(runs),"tokens":4000,"runs":\#(runs)},"state":"ok","override":{"active":false}\#(more)}"#
+            return AgentBudgetUx.noLimitLine(try decode(AgentBudgetDto.self, json), alias: "Rosa")
+        }
+        let project = #","paused":true,"blocked_by":"project""#
+        #expect(try line(project) == "Rosa has no separate limit. The project budget applies. No runs this month.")
+        #expect(try line(project, runs: 2) == "Rosa has no separate limit. The project budget applies. This month: $1.50 · 4k tokens.")
+        #expect(try line("") == "Rosa can start runs without a spending limit. No runs this month.")
+        #expect(try line("", runs: 2) == "Rosa can start runs without a spending limit. This month: $1.50 · 4k tokens.")
+    }
+
     @Test func unmeteredSpendIsNeverZeroDollars() throws {
         let b = try decode(AgentBudgetDto.self, """
         {"limits":{"usd":20,"tokens":1000000},"usage":{"spend_usd":0,"metered_runs":0,"unmetered_runs":3,"unmetered_tokens":4000,"tokens":4000,"runs":3},

@@ -550,6 +550,42 @@ import Testing
         sheet.confirm()
         try await wait { !sheet.readsAgain }
         #expect(laptop.calls("POST").isEmpty && page.sheet == nil && !sheet.proofChanged)
+        #expect(page.saves.notice?.text == "This step was already answered. Your Go was not sent.")
+    }
+
+    /// Row 491: the person hears who was first, and that their Go did not go. A Go that went shows its own words.
+    @Test func theSheetSaysWhoAnsweredFirst() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        sheet.choice = "go"
+        await sheet.readProof()
+        let over = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
+        laptop.task = over + #","reported_outcome":{"outcome":"no_go","reporter_id":"h2","reporter_kind":"human"}"#
+        sheet.confirm()
+        try await wait { !sheet.readsAgain }
+        // The page knows no names here.
+        #expect(page.saves.notice?.text == "This step was already answered. Your Go was not sent.")
+
+        let task = try #require(page.detail?.tasks.first)
+        let names = { (id: String) -> String? in ["h2": "Sam"][id] }
+        #expect(WorkflowUx.closedLine(task, unsent: "Go", nameOf: names) == "Sam already answered No-go. Your Go was not sent.")
+        #expect(WorkflowUx.closedLine(task, unsent: nil, nameOf: names) == "Sam already answered No-go.")
+        #expect(WorkflowUx.closedLine(nil, unsent: "Go", nameOf: names) == "This step does not wait for an answer any more. Your Go was not sent.")
+    }
+
+    @Test func anAnswerThatWentShowsNoOtherNotice() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        sheet.choice = "no_go"
+        sheet.reason = "The price is wrong."
+        laptop.task = gate.replacingOccurrences(of: #""status":"ready""#, with: #""status":"completed""#)
+            + #","reported_outcome":{"outcome":"no_go","reporter_id":"h1"}"#
+        sheet.confirm()
+        try await WorkflowSaveTests().wait { page.sheet == nil && page.saves.operation == nil }
+        #expect(page.saves.notice?.text == "No-go. The release stops here; nothing reaches a store.")
     }
 
     @Test func aDryRunSaysSoAtItsGate() async throws {

@@ -70,6 +70,7 @@ final class WorkflowPageModel {
     var sheet: Sheet?
 
     var saves: WorkflowSaves { flows.saves }
+    func nameOf(_ id: String) -> String? { flows.nameOf(id) }
     /// The loaded workflows that take tasks.
     var openWorkflows: [WorkflowDto] { flows.openWorkflows }
     var hasHuman: Bool { project?.humanAgentId != nil }
@@ -312,11 +313,17 @@ final class WorkflowPageModel {
         error = nil
         stale = false
         if !showsTask { openTask = nil }
-        if case let .action(open)? = sheet, open.isOver(in: fresh) { close(open) }
-        if taskAction?.isOver(in: fresh) == true { taskAction = nil }
+        if case let .action(open)? = sheet, open.isOver(in: fresh) { over(open, in: fresh) }
+        if let open = taskAction, open.isOver(in: fresh) { over(open, in: fresh) }
         openReview()
         reviewed = nil
         openImport()
+    }
+
+    private func over(_ action: WorkflowActionModel, in fresh: WorkflowDto) {
+        let notice = action.closedNotice(in: fresh)
+        close(action)
+        if let notice { saves.say(notice) }
     }
 
     private func readActivity(from next: (at: String, id: String?)?) async {

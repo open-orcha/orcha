@@ -152,8 +152,12 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
         return true
     }
 
+    /// An answer of this sheet is on its way, saved, or it got no reply.
+    private var sent = false
+
     private func send(_ leave: @escaping @MainActor () -> Void) {
         guard canConfirm else { return }
+        sent = true
         stops = 0
         goSeen = choice == "go" ? proof : nil
         super.confirm(leave: leave)
@@ -233,7 +237,17 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
 
     override func isOver(in fresh: WorkflowDto) -> Bool { fresh.tasks.first { $0.id == opened.id }.map { !WorkflowUx.asks($0) } ?? true }
 
-    override func refused(_ error: WorkflowApiError) { Task { await page.refresh() } }
+    /// Another person was first: the sheet closes, and the person hears that their answer did not count.
+    override func closedNotice(in fresh: WorkflowDto) -> WorkflowSaves.Message? {
+        guard !sent else { return nil }
+        let unsent = isGate && choice == "go" && readsAgain ? "Go" : nil
+        return .init(WorkflowUx.closedLine(fresh.tasks.first { $0.id == opened.id }, unsent: unsent, nameOf: page.nameOf))
+    }
+
+    override func refused(_ error: WorkflowApiError) {
+        sent = false
+        Task { await page.refresh() }
+    }
 
     override func write(revision: Int, key: String) -> WorkflowWrite? {
         guard let choice else { return nil }

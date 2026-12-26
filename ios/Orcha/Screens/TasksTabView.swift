@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Flow 05 T1/T2 — Tasks list, Linear style: All / Active / Backlog / Done pills with
-/// counts, an assignee lens (All / Needs me / per-agent) in the toolbar, search, and
+/// counts, search with an assignee lens (All / Needs me / per-agent) beside it, and
 /// collapsible status groups (terminal groups start collapsed). Rows carry the
 /// priority bars, mono id, status glyph, title, chips, assignee and relative time.
 struct TasksTabView: View {
@@ -34,9 +34,6 @@ struct TasksTabView: View {
         }
         .background(p.bg)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                lensMenu
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Create task", systemImage: "plus") { showCreateTask = true }
             }
@@ -80,7 +77,12 @@ struct TasksTabView: View {
             Image(systemName: filter == "All"
                   ? "line.3.horizontal.decrease.circle"
                   : "line.3.horizontal.decrease.circle.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(filter == "All" ? p.muted : p.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Filter by assignee")
         .accessibilityValue(filter == "All" ? "Everyone" : filter)
     }
@@ -112,7 +114,10 @@ struct TasksTabView: View {
                 ConnectionBanners()
                 if let answerError { Banner(kind: .danger, text: answerError, action: "Dismiss") { self.answerError = nil } }
                 WorkflowsPartPills()
-                LSearchField("Search tasks", text: $query)
+                HStack(spacing: LSpace.xs) {
+                    LSearchField("Search tasks", text: $query)
+                    lensMenu
+                }
                 LSegmented(options, selection: $scope)
                     .padding(.bottom, LSpace.xs)
                 if filter != "All" {

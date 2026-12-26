@@ -5,7 +5,7 @@ import WidgetKit
 /// refresh (the open workspace) and the background notification sweep (all
 /// workspaces). The Decision Assist headline is only ever GENERATED elsewhere
 /// (sweep / Home card, iOS 26); here we thread through whatever is provided,
-/// falling back to the previously published headline so it never flickers away.
+/// falling back to the previously published headline while its numbers are still true.
 enum WidgetPublisher {
     /// The numbers of a workspace that answered. `opened`: the person has it open now.
     static func publish(_ snap: ContainerSnapshot, container: StoredContainer, headline: String? = nil, opened: Bool) {
@@ -20,16 +20,21 @@ enum WidgetPublisher {
 
     static func row(_ snap: ContainerSnapshot, container: StoredContainer, headline: String?, previous: WidgetWorkspace?,
                     now: Date = .now) -> WidgetWorkspace {
-        WidgetWorkspace(
+        let verify = snap.tasks.filter(\.waitsForVerification).count
+        let plans = snap.tasks.filter(\.waitsForPlanApproval).count
+        let escalations = snap.requests.filter {
+            $0.status == "open" && ($0.targetId == container.humanAgentId || $0.targetId == nil)
+        }.count
+        // A headline speaks about the numbers that it was made with. With other numbers it leaves.
+        let kept = previous.flatMap { ($0.verify, $0.plans, $0.escalations) == (verify, plans, escalations) ? $0.headline : nil }
+        return WidgetWorkspace(
             id: container.id,
             name: container.displayName,
-            verify: snap.tasks.filter(\.waitsForVerification).count,
-            plans: snap.tasks.filter(\.waitsForPlanApproval).count,
-            escalations: snap.requests.filter {
-                $0.status == "open" && ($0.targetId == container.humanAgentId || $0.targetId == nil)
-            }.count,
+            verify: verify,
+            plans: plans,
+            escalations: escalations,
             agents: snap.agents.filter { $0.kind == "ai" }.map { WidgetAgent(alias: $0.alias, status: $0.status ?? "idle") },
-            headline: headline ?? previous?.headline,
+            headline: headline ?? kept,
             updatedAt: now
         )
     }
