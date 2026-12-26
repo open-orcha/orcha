@@ -8,7 +8,7 @@ import UIKit
 /// where `muted` is blue, `faint` is red, `accent` is green and all other colours are white.
 @MainActor @Suite(.serialized) struct SmallGreyTextTests {
     /// The person asked, and the reply came 47 seconds later.
-    private static let asked = "2026-12-25T10:00:00Z", replied = "2026-12-25T10:00:47Z"
+    nonisolated private static let asked = "2026-12-25T10:00:00Z", replied = "2026-12-25T10:00:47Z"
 
     @Test func theLineUnderTheRunNumberIsMuted() async throws {
         let run = RunDto(runId: "3afea7b2", taskTitle: "Water the plants", status: "exited")
@@ -72,7 +72,8 @@ import UIKit
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         var picture = Picture(window)
-        for _ in 0..<60 where !ready(picture) {
+        for _ in 0..<60 {
+            if ready(picture) { break }
             try await Task.sleep(for: .milliseconds(100))
             picture = Picture(window)
         }
