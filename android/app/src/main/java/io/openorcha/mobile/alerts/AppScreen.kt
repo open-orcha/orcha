@@ -35,6 +35,8 @@ internal object AppScreen {
     fun left() {
         inUse.value = null
         visit.value = null
+        // An answer from this stay is no look in the next one: a new view model would count it as one.
+        read.value = null
     }
 
     /** Loads project data for the screen. An answer to a question from before this visit can be old, so it does not count. */

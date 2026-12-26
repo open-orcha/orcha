@@ -47,19 +47,27 @@ class FollowLooksTest {
     private val seen = SeenStore(app)
     private val model = FakePhoneModel()
     private val assist = PhoneAssist(model, CoroutineScope(Dispatchers.Unconfined)).also { runBlocking { it.refresh() } }
-    private val vm = EqualRefreshAlertActions(
+    private var vm = newVm()
+    private lateinit var answer: ContainerSnapshot
+    private lateinit var looks: kotlinx.coroutines.Job
+    private val card get() = vm._uiState.value.catchUp
+
+    private fun newVm() = EqualRefreshAlertActions(
         OrchaUiState(route = AppRoute.Workspace, containers = listOf(a, b), selectedContainer = a, selectedTab = WorkspaceTab.Home),
     ) { answer.copy() }
-    private lateinit var answer: ContainerSnapshot
-    private val card get() = vm._uiState.value.catchUp
 
     init { ContainerStore(app).save(listOf(a, b)) }
 
-    @After fun tearDown() { AppScreen.left(); AppScreen.read.value = null }
+    @After fun tearDown() {
+        AppScreen.left()
+        // Compose sends a change of its state through the main looper. Robolectric clears the looper after a test: with a
+        // message still in it, no later Compose test in this process hears of a change (AppNotIdleException).
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
 
     private fun follow(body: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) {
         vm.testScope = this
-        backgroundScope.launch { vm.followLooks(seen, assist, Widgets(app)) }
+        looks = backgroundScope.launch { vm.followLooks(seen, assist, Widgets(app)) }
         AppScreen.shown()
         AppScreen.ready()
         body()
@@ -107,6 +115,23 @@ class FollowLooksTest {
         assertNull(card)
         AppScreen.shown()
         read("Paint") { card != null }
+    }
+
+    /** Back closed the screen and the process stayed: the last answer of the old screen is no look on the new one. */
+    @Test fun aNewScreenInTheSameProcessStillShowsTheCard() = follow {
+        read { "IN PROGRESS: Paint" in digest() }
+        AppScreen.left()
+        looks.cancel()
+        awayFor(8)
+        vm = newVm()
+        vm.testScope = this
+        AppScreen.shown()
+        backgroundScope.launch { vm.followLooks(seen, assist, Widgets(app)) }
+        AppScreen.ready()
+        Thread.sleep(200)
+        advanceUntilIdle()
+        read("Paint") { card != null }
+        assertEquals("8 hours", card?.gap)
     }
 
     /** The person watches a project where nothing happens, and then something does: they were not away. */
