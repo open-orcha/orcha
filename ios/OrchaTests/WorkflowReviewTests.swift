@@ -35,7 +35,7 @@ import Testing
         #expect(items.map(\.taskId) == ["done", "unknown", "plan"])
         #expect(items.map(\.from) == ["from Milo · 12m", "", "from Rosa · 1h"])
         #expect(items.map(\.kind.label) == ["Finished work", "Finished work", "Plan approval"])
-        #expect(WorkflowUx.inputTitle(1) == "1 need your input")
+        #expect(WorkflowUx.inputTitle(1) == "1 needs your input" && WorkflowUx.inputTitle(2) == "2 need your input")
     }
 
     @Test func aStepHasItsOutcomesWithWhereTheyLead() throws {

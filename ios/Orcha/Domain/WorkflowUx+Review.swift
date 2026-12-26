@@ -42,7 +42,7 @@ extension WorkflowUx {
         return decisions + finished.map { item(.finished, $0) { $0.completedAt ?? $0.startedAt } } + plans.map { item(.plan, $0, since: \.startedAt) }
     }
 
-    static func inputTitle(_ count: Int) -> String { "\(count) need your input" }
+    static func inputTitle(_ count: Int) -> String { "\(count) \(count == 1 ? "needs" : "need") your input" }
     static let inputNote = "Workflow questions are not available on this server. Questions stay in the Requests tab."
 
     // MARK: review of finished work
