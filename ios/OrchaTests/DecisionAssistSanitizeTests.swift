@@ -74,4 +74,15 @@ extension DecisionAssistSanitizeTests {
         let real = Array(repeating: "1. Muse delivers the design spec with tokens and nav redesign.", count: 5).joined(separator: "\n")
         #expect(DecisionAssist.isSubstantial(real))
     }
+
+    /// Row 495, design check: "exited" is no result, and the model repeated it as one.
+    @available(iOS 26, *)
+    @Test func theLastRowThatSaysOnlyExitedIsNotInTheRunSummary() {
+        func row(_ type: String, _ text: String) -> RunFeedRow { RunFeedRow(type: type, label: "x", text: text) }
+        let log = [row("narrate", "Checked bed 6."), row("tool", "Bash"), row("done", "Bed 6 needs water."), row("done", "exited")]
+        #expect(DecisionAssist.digestText(log) == "Checked bed 6.\n[done] Bed 6 needs water.")
+        #expect(DecisionAssist.digestText([row("done", "failed"), row("narrate", "exited")]) == "[done] failed\nexited")
+        // Nothing to say: no card.
+        #expect(DecisionAssist.digestText([row("tool", "Bash"), row("done", "exited")]).isEmpty)
+    }
 }

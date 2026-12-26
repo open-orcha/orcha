@@ -119,7 +119,7 @@ import Testing
         func properties(_ name: String, _ reviewer: String) throws -> TaskPropertiesSection {
             TaskPropertiesSection(task: try task(name, reviewer), agents: [], canAssignReviewer: true, routine: nil) {}
         }
-        func depends(_ title: String) throws -> DependencyRow { DependencyRow(id: "98d8ce11", task: try task("Rosa", "Kim", title)) }
+        func depends(_ title: String) throws -> DependencyRow { DependencyRow(.init(id: "98d8ce11", title: title, status: "ready"), loaded: nil) }
         let name = "TheReleaseAgentOfTheMacApp", title = "Write the weekly report about the plants on the balcony"
         for (short, long) in [(AnyView(try header("Rosa")), AnyView(try header(name))),
                               (AnyView(try properties("Rosa", "Kim")), AnyView(try properties(name, "Kim"))),
@@ -134,6 +134,18 @@ import Testing
         // The id has its own line under the title.
         #expect(size(try depends("Report"), .accessibility5).height > size(Text("Report"), .accessibility5).height * 1.6)
         #expect(size(try depends("Report"), .large).height == 44)
+    }
+
+    /// Row 498: the task sheet and the task page have a line only for what holds the task.
+    @Test func aTaskHasALineOnlyForWhatHoldsIt() throws {
+        func lines(_ codes: [String], _ status: String = "in_progress") throws -> CGFloat {
+            var task = try JSONDecoder().decode(WorkflowTaskDto.self, from: Data(#"{"id":"t1","title":"Build","status":"\#(status)"}"#.utf8))
+            task.blockers = codes.map { .init(code: $0, message: "Says \($0).") }
+            return size(VStack(spacing: 0) { Text("State"); WorkflowTaskBlockers(task: task) }, .large).height
+        }
+        let none = try lines([]), own = ["task_not_waiting", "reservation_live"]
+        #expect(try lines(own) == none && lines(["human_hold"], "completed") == none && lines(["human_hold"], "cancelled") == none)
+        #expect(try lines(own + ["human_hold"]) == lines(["human_hold"]) && lines(["human_hold"]) > none + 10)
     }
 
     /// Row 482, design check: a text beside a section title goes under it when it has no room, a number stays
@@ -173,6 +185,32 @@ import Testing
             #expect(size(long, type).height > button.height + line)
             #expect(size(long, type).height <= button.height + line * 2 + 16.5)
             if type <= .xxxLarge { #expect(size(short, type).height <= max(button.height, line) + 0.5) }
+        }
+    }
+
+    /// Row 497: a card with more than one part stays one card in a page. As separate cards, each part
+    /// has its own border and padding, so the page is higher by one padding for each part.
+    @Test func aCardWithMoreThanOnePartIsOneCard() {
+        func page(_ card: some View) -> some View { VStack(spacing: 10) { card } }
+        let steps = ["Checked the log for bed 6.", "Bed 6 needs water: it was last watered on Sunday."]
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
+            let word = size(Text("Rejected"), type).height
+            let two = page(LCard { Text("Rejected"); Text("Rejected") })
+            #expect(abs(size(two, type).height - (word * 2 + 8 + 24)) < 1)
+            // The state while it reads, or closed: only the first part.
+            for ready in [false, true] {
+                let parts = LCard {
+                    Text("Rejected")
+                    if ready { ForEach(steps, id: \.self) { Text($0) } }
+                }
+                let one = LCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Rejected")
+                        if ready { ForEach(steps, id: \.self) { Text($0) } }
+                    }
+                }
+                #expect(size(page(parts), type).height == size(page(one), type).height)
+            }
         }
     }
 

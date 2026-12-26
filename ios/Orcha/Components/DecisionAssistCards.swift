@@ -214,6 +214,10 @@ private struct CatchUpCore: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // The touch area does not make the row higher than its words, and the X stands in
+                    // line with the arrows of the cards below.
+                    .padding(.vertical, -12)
+                    .padding(.trailing, -16)
                     .accessibilityLabel("Dismiss catch-up")
                 }
                 if let brief {
@@ -273,7 +277,7 @@ private struct RunDigestCore: View {
     @State private var failed = false
 
     var body: some View {
-        if DecisionAssist.isAvailable, !failed, !feed.isEmpty {
+        if DecisionAssist.isAvailable, !failed, !DecisionAssist.digestText(feed).isEmpty {
             LCard {
                 AssistHeader(loading: digest == nil)
                 if let digest {

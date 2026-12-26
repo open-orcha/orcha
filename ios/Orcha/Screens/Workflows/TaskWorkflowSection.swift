@@ -67,9 +67,7 @@ struct TaskWorkflowSection: View {
             if stale { Banner(kind: .warn, text: WorkflowUx.taskPageStale) }
             if let task = workflow.tasks.first(where: { $0.id == taskId }) {
                 line(task.displayState.label + (stale ? " (last loaded)" : ""), p.text2)
-                ForEach(Array(task.blockers.enumerated()), id: \.offset) { _, blocker in
-                    line("• \(blocker.message)", p.text2)
-                }
+                WorkflowTaskBlockers(task: task)
                 if let warning = task.displayState.warning { line(warning, p.warn) }
                 if let release = WorkflowUx.releaseFrom(task) { line(release, p.text2) }
                 line(WorkflowUx.acceptanceStatus(task), p.text2)

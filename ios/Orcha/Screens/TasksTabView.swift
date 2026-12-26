@@ -228,11 +228,12 @@ struct TasksTabView: View {
 }
 
 /// "Load more (N more)" past the snapshot cap: a spinner while it loads, the retry words after a failure.
-private struct ServerLoadMoreRow: View {
+struct ServerLoadMoreRow: View {
     @Environment(\.palette) private var p
     let remaining: Int
     let loading: Bool
     let failed: Bool
+    var label: (Int) -> String = TaskPaging.loadMoreLabel
     let onLoad: () -> Void
 
     var body: some View {
@@ -245,7 +246,7 @@ private struct ServerLoadMoreRow: View {
                     .accessibilityLabel(TaskPaging.loadingLabel)
             } else {
                 Button(action: onLoad) {
-                    Text(failed ? TaskPaging.retryLabel : TaskPaging.loadMoreLabel(remaining))
+                    Text(failed ? TaskPaging.retryLabel : label(remaining))
                         .ltype(.bodyEmph)
                         .foregroundStyle(failed ? p.danger : p.accent)
                         .multilineTextAlignment(.center)
@@ -424,7 +425,8 @@ struct TaskListRow: View {
 
 extension TaskDto {
     /// Short, mono-friendly id like the web list ("a1b2c3").
-    var shortId: String { String(id.replacingOccurrences(of: "task-", with: "").prefix(6)).lowercased() }
+    var shortId: String { Self.shortId(id) }
+    static func shortId(_ id: String) -> String { String(id.replacingOccurrences(of: "task-", with: "").prefix(6)).lowercased() }
 }
 
 extension String {

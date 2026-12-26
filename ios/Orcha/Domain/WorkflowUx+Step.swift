@@ -159,12 +159,13 @@ extension WorkflowUx {
     }
 
     /// Why the sheet of an answer closed by itself. `task`: the step now, or nil when the workflow has it no more.
-    static func closedLine(_ task: WorkflowTaskDto?, unsent: String?, nameOf: (String) -> String?) -> String {
+    /// `me`: the person on this phone, who can be first on the web.
+    static func closedLine(_ task: WorkflowTaskDto?, unsent: String?, me: String? = nil, nameOf: (String) -> String?) -> String {
         let end = unsent.map { " Your \($0) was not sent." } ?? ""
         guard let task, task.status == "completed" || task.reportedOutcome != nil else {
             return "This step does not wait for an answer any more." + end
         }
-        if let answer = task.reportedOutcome, !answer.outcome.isEmpty, let name = answer.reporterId.flatMap(nameOf) {
+        if let answer = task.reportedOutcome, !answer.outcome.isEmpty, let name = answer.reporterId.flatMap({ $0 == me ? "You" : nameOf($0) }) {
             return "\(name) already answered \(sentence(answer.outcome))." + end
         }
         return "This step was already answered." + end

@@ -497,6 +497,18 @@ struct CloseImplicationsSummaryDto: Decodable, Equatable {
     }
 }
 
+/// A task that this task waits for: one row of `upstream_tasks`.
+struct UpstreamTaskDto: Decodable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var status: String
+
+    enum CodingKeys: String, CodingKey {
+        case title, status
+        case id = "task_id"
+    }
+}
+
 /// `GET /api/tasks/{tid}/close-implications` — the blast radius of closing a task.
 /// `implications` (free-text lines) is a tolerant extra for servers that offer copy.
 struct CloseImplicationsDto: Decodable, Equatable {
@@ -504,9 +516,12 @@ struct CloseImplicationsDto: Decodable, Equatable {
     var isRoot = false
     var summary: CloseImplicationsSummaryDto?
     var implications: [String] = []
+    /// The tasks that this task waits for, oldest first. An older server does not send them.
+    var upstreamTasks: [UpstreamTaskDto] = []
 
     enum CodingKeys: String, CodingKey {
         case summary, implications
+        case upstreamTasks = "upstream_tasks"
         case taskId = "task_id"
         case isRoot = "is_root"
     }
@@ -522,6 +537,7 @@ struct CloseImplicationsDto: Decodable, Equatable {
         isRoot = (try? c.decodeIfPresent(Bool.self, forKey: .isRoot)) ?? false
         summary = try? c.decodeIfPresent(CloseImplicationsSummaryDto.self, forKey: .summary)
         implications = (try? c.decodeIfPresent([String].self, forKey: .implications)) ?? []
+        upstreamTasks = (try? c.decodeIfPresent([UpstreamTaskDto].self, forKey: .upstreamTasks)) ?? []
     }
 }
 

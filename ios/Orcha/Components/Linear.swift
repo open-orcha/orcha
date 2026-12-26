@@ -188,7 +188,8 @@ extension Palette {
 
 // MARK: Surfaces & structure
 
-/// Panel surface, 1px hairline border, Linear radius (10 on the Linear skin).
+/// Panel surface, 1px hairline border, Linear radius (10 on the Linear skin). Always ONE card: more than
+/// one part stands in it from top to bottom.
 struct LCard<Content: View>: View {
     @Environment(\.palette) private var p
     var padding: CGFloat = 12
@@ -200,7 +201,7 @@ struct LCard<Content: View>: View {
     }
 
     var body: some View {
-        content
+        VStack(alignment: .leading, spacing: LSpace.s) { content }
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(p.surface, in: RoundedRectangle(cornerRadius: p.radiusCard, style: .continuous))

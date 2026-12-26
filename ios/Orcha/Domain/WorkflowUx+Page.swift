@@ -95,17 +95,20 @@ extension WorkflowUx {
         }
     }
 
-    /// The first blocker that says more than the state of the task, as on the web. A task that is over,
-    /// or whose own turn it is, waits for nothing.
+    /// What holds a task, as on the web. A task that is over, or whose own turn it is, waits for nothing.
+    static func heldBy(_ t: WorkflowTaskDto) -> [WorkflowBlockerDto] {
+        guard !["completed", "cancelled"].contains(t.status) else { return [] }
+        return t.blockers.filter { !["task_not_waiting", "reservation_live"].contains($0.code) }
+    }
+
+    /// The first blocker that says more than the state of the task.
     static func blockerUnlessRepeated(_ t: WorkflowTaskDto) -> String? {
-        guard !["completed", "cancelled"].contains(t.status) else { return nil }
         func bare(_ text: String) -> String {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.hasSuffix(".") ? String(text.dropLast()) : text
         }
         let label = bare(t.displayState.label).lowercased()
-        return t.blockers.filter { !["task_not_waiting", "reservation_live"].contains($0.code) }
-            .map { bare($0.message) }.first { !$0.isEmpty && $0.lowercased() != label }
+        return heldBy(t).map { bare($0.message) }.first { !$0.isEmpty && $0.lowercased() != label }
     }
 
     /// The line under the title of a task: the server's state, the round, the first blocker, the

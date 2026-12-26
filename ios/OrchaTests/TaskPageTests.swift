@@ -64,6 +64,16 @@ private let approval = """
         #expect(TaskRoutineLinkUx.line(nil) == nil)
     }
 
+    /// Row 499: the loaded list has the newest words of a task; a task past the loaded rows has the words of the read.
+    @Test func aTaskItWaitsForSaysItsNewestState() throws {
+        let read = UpstreamTaskDto(id: "98d8ce11-7a", title: "Buy wood", status: "ready")
+        let past = DependencyRow(read, loaded: nil)
+        #expect(past.title == "Buy wood" && past.status == "ready" && past.id == read.id)
+        let inQa = try task(#""qa_hold":{"state":"waiting","failed":0}"#, status: "needs_verification")
+        let row = DependencyRow(read, loaded: inQa)
+        #expect(row.title == "Build the shelf" && row.status == "in_qa" && row.id == read.id)
+    }
+
     @Test func aRiskFlagListsItsFiles() throws {
         func files(_ json: String) throws -> String? { RiskFlagUx.files(try decode(RiskFlagDto.self, json)) }
         #expect(try files(#"{"kind":"m","label":"M","files":["a.sql","b.sql"],"count":7}"#) == "a.sql, b.sql +5 more")
@@ -130,6 +140,47 @@ private let approval = """
         #expect(server.requests.last?.path == "/api/containers/c1/routines?origin_task_id=t1")
         await page.readRoutine(OrchaApiClient(), base: server.base, cid: "c1", taskId: "t1")
         #expect(page.routine?.scheduleText == "Every day at 09:00")
+    }
+
+    /// Row 499: the tasks that this task waits for, in the order of the server.
+    @Test func theTasksItWaitsForAreReadAndAFailureKeepsThem() async throws {
+        let counter = Counter()
+        let two = #"{"task_id":"t1","upstream_tasks":[{"task_id":"b","title":"Buy wood","status":"completed","satisfied":true},{"task_id":"a","title":"Draw it","status":"ready","satisfied":false}],"summary":{}}"#
+        let server = try await StubServer { _ in
+            switch counter.next() {
+            case 1: .init(json: two)
+            case 2: .init(status: 500)
+            default: .init(json: #"{"task_id":"t1","summary":{}}"#)
+            }
+        }
+        let page = TaskPageModel(), api = OrchaApiClient()
+        #expect(page.dependsOn.isEmpty)
+        await page.readDependsOn(api, base: server.base, taskId: "t1")
+        #expect(server.requests.last?.path == "/api/tasks/t1/close-implications")
+        let read = [UpstreamTaskDto(id: "b", title: "Buy wood", status: "completed"), .init(id: "a", title: "Draw it", status: "ready")]
+        #expect(page.dependsOn == read)
+        await page.readDependsOn(api, base: server.base, taskId: "t1")
+        #expect(server.requests.count == 2 && page.dependsOn == read)
+        // An older server does not send them.
+        await page.readDependsOn(api, base: server.base, taskId: "t1")
+        #expect(page.dependsOn.isEmpty)
+    }
+
+    @Test func theTasksOfAnotherTaskAreDropped() async throws {
+        let server = try await StubServer { request in
+            if request.path.contains("old") { Thread.sleep(forTimeInterval: 0.6) }
+            return .init(json: #"{"upstream_tasks":[{"task_id":"b","title":"\#(request.path.contains("old") ? "Old" : "New")","status":"ready"}]}"#)
+        }
+        let page = TaskPageModel(), api = OrchaApiClient()
+        page.open(as: ["old", server.base, "kedar"])
+        async let slow: Void = page.readDependsOn(api, base: server.base, taskId: "old")
+        while server.requests.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        page.open(as: ["new", server.base, "kedar"])
+        await page.readDependsOn(api, base: server.base, taskId: "new")
+        await slow
+        #expect(page.dependsOn.map(\.title) == ["New"])
+        page.open(as: ["third", server.base, "kedar"])
+        #expect(page.dependsOn.isEmpty)
     }
 
     @Test func aLateAnswerNeverWins() async throws {

@@ -140,13 +140,15 @@ struct TaskDetailScreen: View {
         .task(id: [model.selectedContainer?.baseUrl, model.humanId]) {
             await model.workflows.check(taskId, in: model.selectedContainer)
         }
-        .task(id: [model.selectedContainer?.baseUrl, model.humanId]) {
-            page.open(as: [model.selectedContainer?.baseUrl, model.humanId])
+        .task(id: [taskId, model.selectedContainer?.baseUrl, model.humanId]) {
+            page.open(as: [taskId, model.selectedContainer?.baseUrl, model.humanId])
+            readDependsOn()
             await readRoutine()
         }
         // An open history follows the decision that the person makes on this page.
         .onChange(of: [task?.status, task?.planDecision]) { if page.approvals != nil { readApprovals() } }
         .refreshable {
+            readDependsOn()
             await model.refresh()
             await model.loadTaskDetail(taskId)
             await model.workflows.check(taskId, in: model.selectedContainer)
@@ -158,6 +160,12 @@ struct TaskDetailScreen: View {
     private func readRoutine() async {
         guard let sel = model.selectedContainer else { return }
         await page.readRoutine(model.api, base: sel.baseUrl, cid: sel.id, taskId: taskId)
+    }
+
+    /// The page does not wait for it.
+    private func readDependsOn() {
+        guard let sel = model.selectedContainer else { return }
+        Task { await page.readDependsOn(model.api, base: sel.baseUrl, taskId: taskId) }
     }
 
     private func readApprovals() {
@@ -225,8 +233,8 @@ struct TaskDetailScreen: View {
             onPickReviewer: { reviewerPickerTask = task }
         )
         TaskAutonomySection(task: task, page: page, readApprovals: readApprovals)
-        if !task.dependsOn.isEmpty {
-            DependenciesSection(dependsOn: task.dependsOn, tasks: model.snapshot?.tasks ?? [])
+        if !page.dependsOn.isEmpty {
+            DependenciesSection(dependsOn: page.dependsOn, loaded: model.task)
         }
         TaskDeliverablesSection(task: task)
         // Quality: own section after Deliverables; none when the task has no QA.
@@ -638,19 +646,19 @@ struct PropertyRow<Value: View>: View {
     }
 }
 
-private struct DependenciesSection: View {
-    let dependsOn: [String]
-    let tasks: [TaskDto]
+struct DependenciesSection: View {
+    let dependsOn: [UpstreamTaskDto]
+    /// The row of a task in the loaded list.
+    let loaded: (String) -> TaskDto?
 
     var body: some View {
         LSection("Depends on", count: dependsOn.count) {
             LCard(padding: 0) {
                 VStack(spacing: 0) {
-                    ForEach(Array(dependsOn.enumerated()), id: \.element) { index, depId in
-                        let dep = tasks.first { $0.id == depId }
+                    ForEach(Array(dependsOn.enumerated()), id: \.element.id) { index, dep in
                         if index > 0 { LDivider() }
-                        NavigationLink(value: WorkspaceRoute.task(depId)) {
-                            DependencyRow(id: depId, task: dep)
+                        NavigationLink(value: WorkspaceRoute.task(dep.id)) {
+                            DependencyRow(dep, loaded: loaded(dep.id))
                         }
                         .buttonStyle(.plain)
                     }
@@ -665,24 +673,31 @@ struct DependencyRow: View {
     @Environment(\.palette) private var p
     @Environment(\.dynamicTypeSize) private var typeSize
     let id: String
-    let task: TaskDto?
+    let title: String
+    let status: String
+
+    /// The loaded list is newer than the read of the page, and it knows that a task is in QA. A task past
+    /// the loaded rows keeps the words of the read.
+    init(_ task: UpstreamTaskDto, loaded: TaskDto?) {
+        id = task.id
+        title = loaded?.title ?? task.title
+        status = loaded?.displayStatus ?? task.status
+    }
 
     var body: some View {
         let big = typeSize.isAccessibilitySize
         let words = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
         HStack(alignment: big ? .firstTextBaseline : .center, spacing: 10) {
-            LStatusGlyph(status: task?.displayStatus ?? "pending", size: 14)
+            LStatusGlyph(status: status, size: 14)
             words {
-                Text(task?.title ?? id)
+                Text(title)
                     .ltype(.body)
                     .foregroundStyle(p.text)
                     .lineLimit(big ? 8 : 1)
                 if !big { Spacer() }
-                if let short = task?.shortId {
-                    Text(short)
-                        .ltype(.mono)
-                        .foregroundStyle(p.faint)
-                }
+                Text(TaskDto.shortId(id))
+                    .ltype(.mono)
+                    .foregroundStyle(p.faint)
             }
             if big { Spacer(minLength: 0) }
         }
