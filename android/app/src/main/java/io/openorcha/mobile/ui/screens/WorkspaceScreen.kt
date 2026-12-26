@@ -219,6 +219,10 @@ fun WorkspaceScreen(
                     }
                     // Home reads its workflows again too: a loop that stopped, or a decision made on the web.
                     if (state.selectedTab == WorkspaceTab.Home) workflows?.refreshForHome()
+                    // The spend lines of the Agents tab are not part of the main poll either (row 262).
+                    if (state.selectedTab == WorkspaceTab.Agents && selected != null) {
+                        refreshScope.launch { io.openorcha.mobile.ui.AgentSliceStore.refreshContainer(selected.baseUrl, selected.id) }
+                    }
                     // Pull-to-refresh on the Workflows segment resets the list cursor (W01) or re-reads the open detail.
                     if (state.selectedTab == WorkspaceTab.Workflows) workflows?.let { w ->
                         if (w.state.value.openWorkflowId != null) w.refreshDetail() else w.refreshList()

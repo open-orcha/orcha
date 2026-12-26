@@ -374,7 +374,10 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
                 } else {
                     assigneeName?.let { "Started · assigned to $it" } ?: "Started — parked as a task"
                 }
-                _uiState.update { it.copy(actionInFlight = false, toast = toast, githubStarted = response) }
+                _uiState.update {
+                    it.copy(actionInFlight = false, toast = toast, githubStarted = response)
+                        .withTrackedTask(selected.id, kind, number, response.taskId)
+                }
                 refreshSelected()
             }.onFailure { err ->
                 // The GitHub screens show no error banner, so a failed Start says so in the
@@ -396,6 +399,23 @@ internal interface GitHubHubActions : OrchaViewModelAccess {
     fun githubPullsFailure(err: Throwable) =
         if (statusOfGithubError(err) == 404) GitHubPullsPhase.Unavailable(reason = "repo_not_connected", detail = null)
         else GitHubPullsPhase.Failed(friendlyConnectionError(err))
+}
+
+/** Puts the task of a Start in the open page of that same item, so Back shows "Open task" without a pull (row 256). */
+private fun OrchaUiState.withTrackedTask(containerId: String, kind: GitHubHubKind, number: Int, taskId: String): OrchaUiState {
+    if (selectedContainer?.id != containerId) return this
+    return when (kind) {
+        GitHubHubKind.Issues -> {
+            val page = githubIssueDetailPhase as? GitHubIssueDetailPhase.Loaded
+            if (page?.issue?.number != number) this
+            else copy(githubIssueDetailPhase = page.copy(issue = page.issue.copy(trackedTaskId = taskId)))
+        }
+        GitHubHubKind.Pulls -> {
+            val page = githubPullDetailPhase as? GitHubPullDetailPhase.Loaded
+            if (page?.pull?.number != number) this
+            else copy(githubPullDetailPhase = page.copy(pull = page.pull.copy(trackedTaskId = taskId)))
+        }
+    }
 }
 
 /** The HTTP status of a Ktor client error, or null when [err] isn't one — lets a 404
