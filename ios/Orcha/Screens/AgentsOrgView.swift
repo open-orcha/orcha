@@ -12,6 +12,7 @@ enum AgentsRosterMode: Hashable {
 struct AgentsOrgView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let agents: [AgentDto]
     let budgets: [String: AgentBudgetDto]
 
@@ -98,7 +99,8 @@ struct AgentsOrgView: View {
             AgentAvatar(alias: agent.alias, human: true, githubLogin: agent.githubLogin, size: 32)
                 .accessibilityHidden(true) // the name follows as text: read it once
             VStack(alignment: .leading, spacing: 2) {
-                Text(agent.githubLogin ?? agent.alias).ltype(.bodyEmph).foregroundStyle(p.text).lineLimit(1)
+                Text(agent.githubLogin ?? agent.alias).ltype(.bodyEmph).foregroundStyle(p.text)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                 Text(agent.memberRole?.capitalized ?? "Human authority").ltype(.meta).foregroundStyle(p.muted)
             }
             Spacer(minLength: 0)

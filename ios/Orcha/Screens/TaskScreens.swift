@@ -283,7 +283,7 @@ enum DetailPane: Hashable { case activity, runs }
 
 /// Breadcrumb (project › id), large title, and the meta row. The status glyph
 /// morphs (scale + fade) when the status changes; a completed status lands with a haptic.
-private struct TaskDetailHeader: View {
+struct TaskDetailHeader: View {
     @Environment(\.palette) private var p
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -361,7 +361,7 @@ private struct TaskDetailHeader: View {
         HStack(spacing: 6) {
             if let assignee {
                 LAvatar(name: assignee, isAI: !MobileUx.isHumanAlias(assignee, in: agents), size: 18)
-                Text(assignee).foregroundStyle(p.text2).lineLimit(1)
+                Text(assignee).foregroundStyle(p.text2).lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
             } else {
                 Text("Unassigned").foregroundStyle(p.faint)
             }
@@ -519,8 +519,9 @@ private struct PlanWaitingCard: View {
 
 // MARK: - properties
 
-private struct TaskPropertiesSection: View {
+struct TaskPropertiesSection: View {
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     let task: TaskDto
     let agents: [AgentDto]
     let canAssignReviewer: Bool
@@ -551,7 +552,7 @@ private struct TaskPropertiesSection: View {
                     PropertyRow(label: "Assignee") {
                         if let a = task.assignees.first ?? task.ownerAlias {
                             LAvatar(name: a, isAI: !MobileUx.isHumanAlias(a, in: agents), size: 18)
-                            Text(a).foregroundStyle(p.text).lineLimit(1)
+                            Text(a).foregroundStyle(p.text).lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                         } else {
                             Text("Unassigned").foregroundStyle(p.faint)
                         }
@@ -588,7 +589,7 @@ private struct TaskPropertiesSection: View {
                 LAvatar(name: reviewer.githubLogin ?? reviewer.alias ?? "?", size: 18)
                 Text(reviewer.githubLogin ?? reviewer.alias ?? "member")
                     .foregroundStyle(p.text)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
             } else {
                 Text("Anyone").foregroundStyle(p.faint)
             }
@@ -638,7 +639,6 @@ struct PropertyRow<Value: View>: View {
 }
 
 private struct DependenciesSection: View {
-    @Environment(\.palette) private var p
     let dependsOn: [String]
     let tasks: [TaskDto]
 
@@ -650,26 +650,47 @@ private struct DependenciesSection: View {
                         let dep = tasks.first { $0.id == depId }
                         if index > 0 { LDivider() }
                         NavigationLink(value: WorkspaceRoute.task(depId)) {
-                            HStack(spacing: 10) {
-                                LStatusGlyph(status: dep?.displayStatus ?? "pending", size: 14)
-                                Text(dep?.title ?? depId)
-                                    .ltype(.body)
-                                    .foregroundStyle(p.text)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(dep?.shortId ?? "")
-                                    .ltype(.mono)
-                                    .foregroundStyle(p.faint)
-                            }
-                            .padding(.horizontal, LSpace.m)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                            DependencyRow(id: depId, task: dep)
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
         }
+    }
+}
+
+/// One task that this task waits for. At the largest text sizes the id goes under the whole title.
+struct DependencyRow: View {
+    @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let id: String
+    let task: TaskDto?
+
+    var body: some View {
+        let big = typeSize.isAccessibilitySize
+        let words = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
+        HStack(alignment: big ? .firstTextBaseline : .center, spacing: 10) {
+            LStatusGlyph(status: task?.displayStatus ?? "pending", size: 14)
+            words {
+                Text(task?.title ?? id)
+                    .ltype(.body)
+                    .foregroundStyle(p.text)
+                    .lineLimit(big ? 8 : 1)
+                if !big { Spacer() }
+                if let short = task?.shortId {
+                    Text(short)
+                        .ltype(.mono)
+                        .foregroundStyle(p.faint)
+                }
+            }
+            if big { Spacer(minLength: 0) }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, LSpace.m)
+        .padding(.vertical, big ? LSpace.s : 0)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 

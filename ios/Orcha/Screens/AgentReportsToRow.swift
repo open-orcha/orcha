@@ -124,7 +124,7 @@ struct AgentReportsToRow: View {
                 Text(name)
                     .ltype(.bodyEmph)
                     .foregroundStyle(p.text)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                 Text(Self.chainSubtitle(m, depth: depth))
                     .ltype(.meta)
                     .foregroundStyle(p.muted)

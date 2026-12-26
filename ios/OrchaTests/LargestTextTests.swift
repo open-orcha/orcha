@@ -106,6 +106,36 @@ import Testing
         #expect(size(property, .large).height == 44 && size(property, .accessibility5).height > size(empty, .accessibility5).height + 40)
     }
 
+    /// Row 482, review: a long name (an assignee, a reviewer) and the title of a "Depends on" task are whole
+    /// at the largest sizes. At the usual size they keep their one line.
+    @Test func theNamesAndTheDependsOnTasksOfATaskPageAreWhole() throws {
+        func task(_ name: String, _ reviewer: String, _ title: String = "Report") throws -> TaskDto {
+            let json = #"{"id":"98d8ce11","title":"\#(title)","status":"in_progress","assignees":["\#(name)"],"reviewer":{"agent_id":"h1","alias":"\#(reviewer)"}}"#
+            return try JSONDecoder().decode(TaskDto.self, from: Data(json.utf8))
+        }
+        func header(_ name: String) throws -> TaskDetailHeader {
+            TaskDetailHeader(task: try task(name, "Kim"), projectName: "Garden", agents: [])
+        }
+        func properties(_ name: String, _ reviewer: String) throws -> TaskPropertiesSection {
+            TaskPropertiesSection(task: try task(name, reviewer), agents: [], canAssignReviewer: true, routine: nil) {}
+        }
+        func depends(_ title: String) throws -> DependencyRow { DependencyRow(id: "98d8ce11", task: try task("Rosa", "Kim", title)) }
+        let name = "TheReleaseAgentOfTheMacApp", title = "Write the weekly report about the plants on the balcony"
+        for (short, long) in [(AnyView(try header("Rosa")), AnyView(try header(name))),
+                              (AnyView(try properties("Rosa", "Kim")), AnyView(try properties(name, "Kim"))),
+                              (AnyView(try properties("Rosa", "Kim")), AnyView(try properties("Rosa", name))),
+                              (AnyView(try depends("Report")), AnyView(try depends(title)))] {
+            #expect(size(long, .accessibility5).height > size(short, .accessibility5).height + 30)
+        }
+        for (short, long) in [(AnyView(try properties("Rosa", "Kim")), AnyView(try properties(name, name))),
+                              (AnyView(try depends("Report")), AnyView(try depends(title)))] {
+            #expect(size(long, .large, width: 300).height == size(short, .large, width: 300).height)
+        }
+        // The id has its own line under the title.
+        #expect(size(try depends("Report"), .accessibility5).height > size(Text("Report"), .accessibility5).height * 1.6)
+        #expect(size(try depends("Report"), .large).height == 44)
+    }
+
     /// Row 482, design check: a text beside a section title goes under it when it has no room, a number stays
     /// beside it, and a model name in a tag grows and is not cut.
     @Test func theTextBesideASectionTitleGoesUnderItAndAModelTagIsWhole() {
