@@ -8,6 +8,8 @@ import io.openorcha.mobile.ui.components.Banner
 import io.openorcha.mobile.ui.components.BannerKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,7 +40,6 @@ import io.openorcha.mobile.ui.components.LStatusGlyph
 import io.openorcha.mobile.ui.components.LType
 import io.openorcha.mobile.ui.components.MarkdownText
 import io.openorcha.mobile.ui.components.OrchaField
-import io.openorcha.mobile.ui.components.isLargeText
 import io.openorcha.mobile.ui.components.ltype
 import io.openorcha.mobile.ui.icons.OrchaIcons
 import io.openorcha.mobile.ui.theme.Orcha
@@ -71,14 +72,15 @@ internal fun WriteDenialNote() {
     LocalAccess.current.writeDenialReason?.let { Banner(BannerKind.Info, it) }
 }
 
-/** The buttons at the end of a sheet: one row, and at a large text size one button per line, so no word breaks (row 412). */
+/** The buttons at the end of a sheet: one row, and one button per line where they do not fit, so no word breaks (row 412). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SheetButtons(buttons: @Composable () -> Unit) {
-    if (isLargeText()) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LSpace.s), horizontalAlignment = Alignment.End) { buttons() }
-    } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End)) { buttons() }
-    }
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(LSpace.s, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(LSpace.s),
+    ) { buttons() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

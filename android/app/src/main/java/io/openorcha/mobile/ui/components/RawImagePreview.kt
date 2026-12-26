@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.ktor.client.plugins.ClientRequestException
 import io.openorcha.mobile.ui.theme.Orcha
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,14 +56,18 @@ fun RawImagePreview(
     maxHeight: Dp = 420.dp,
     failedText: String = "Couldn't load this version of the image.",
     failedContent: (@Composable (message: String) -> Unit)? = null,
-    /** Which picture this is, without its version: a new version then takes the place of the old one when it is read. */
+    /**
+     * Which picture this is, without its version: a new version then takes the place of the old one when it is read.
+     * A lost connection keeps the old one. A 404 takes it away: that picture is no longer there.
+     */
     holdFor: Any = key,
     load: suspend () -> ByteArray,
 ) {
     val p = Orcha.palette
     var state by remember(holdFor) { mutableStateOf<PreviewState>(PreviewState.Loading) }
     LaunchedEffect(key) {
-        val next = runCatching { load() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.fold(
+        val read = runCatching { load() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        val next = read.fold(
             onSuccess = { bytes ->
                 withContext(Dispatchers.Default) { decodeSampled(bytes) }
                     ?.let { PreviewState.Ready(it) }
@@ -70,7 +75,8 @@ fun RawImagePreview(
             },
             onFailure = { PreviewState.Failed(failedText) },
         )
-        if (next is PreviewState.Ready || state !is PreviewState.Ready) state = next
+        val gone = (read.exceptionOrNull() as? ClientRequestException)?.response?.status?.value == 404
+        if (next is PreviewState.Ready || gone || state !is PreviewState.Ready) state = next
     }
     val shape = RoundedCornerShape(8.dp)
     Box(
