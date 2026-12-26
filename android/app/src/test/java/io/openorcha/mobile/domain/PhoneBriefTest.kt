@@ -60,6 +60,40 @@ class PhoneBriefTest {
         assertEquals(listOf("Kedar approves the design before the merge"), b.gates)
     }
 
+    @Test fun aGateOrARiskWithTheWordApproveIsAFact() {
+        listOf(
+            "GATE: A human must approve the migration before the deploy", "GATE: The plan must be approved before work starts",
+            "GATE: The supervisor must approve step 3 before the merge", "RISK: Reject path deletes the old rows",
+            "RISK: Accept button starts a production deploy", "STEP: Rosa | adds tests for the suggested acceptance criteria",
+        ).forEach { line ->
+            val b = assertNotNull(PhoneBrief.plan("SUMMARY: Ada proposes a list.\n$line", plan))
+            assertEquals(1, b.steps.size + b.gates.size + b.risks.size, line)
+        }
+        assertNotNull(PhoneBrief.plan("SUMMARY: Ada proposes a migration that a human must approve before the deploy.", plan))
+        listOf(
+            "This plan looks good and should be approved.", "Ada proposes a list; approval is recommended.", "Ada proposes a list. Approving it is safe.",
+            "We recommend that you approve the list.", "I suggest accepting it.", "You can accept the list.",
+        ).forEach { assertNull(PhoneBrief.plan("SUMMARY: $it", plan), it) }
+    }
+
+    @Test fun aNumberAfterTheWordIsIgnored() {
+        val b = PhoneBrief.plan("SUMMARY: Ada proposes a list.\nSTEP 1: Rosa | adds the table\n**STEP 2**: Milo | compares the prices\nRISK #1: The export is deleted", plan)!!
+        assertEquals(listOf(PhoneBrief.Step("Rosa", "adds the table"), PhoneBrief.Step("Milo", "compares the prices")), b.steps)
+        assertEquals(listOf("The export is deleted"), b.risks)
+        assertEquals(listOf("painted the wall", "cleaned the brush"), PhoneBrief.run("DID 1: painted the wall\nDID 2: cleaned the brush\nOUTCOME: The run finished.")!!.points)
+    }
+
+    @Test fun aSentenceForNothingWaitsForNobody() {
+        fun needs(text: String) = PhoneBrief.catchUp("HEADLINE: Two tasks finished.\nNEEDS YOU: $text")!!.needsYou
+        listOf(
+            "Nothing waits for you.", "Nothing waits for the person right now.", "None at this time.", "No items wait for you.", "Nothing.",
+            "No requests are pending.", "There is nothing waiting for your approval at the moment.", "Nothing needs your attention.",
+        ).forEach { assertEquals("", needs(it), it) }
+        listOf("Nothing waits except the plan for the door.", "No agent can continue until you answer Ada.", "No plan is approved yet: open the door plan.", "One plan waits for you.")
+            .forEach { assertEquals(it, needs(it)) }
+        assertEquals("No tasks are waiting.", PhoneBrief.workspace("HEADLINE: No tasks are waiting.", "AGENT Ada (Dev) status=idle")!!.headline)
+    }
+
     @Test fun anInventedNameIsLeftOut() {
         assertEquals(listOf(PhoneBrief.Step("", "writes the tests")), PhoneBrief.plan("SUMMARY: Ada proposes a list.\nSTEP: Bob | writes the tests", plan)!!.steps)
         val w = PhoneBrief.workspace("HEADLINE: Two agents work.\nAGENT: ada | moves the price list\nAGENT: Bob | sleeps\nAGENT: Ada | something else", "AGENT Ada (Dev) status=working\nAGENT Milo (Tester) status=idle")!!

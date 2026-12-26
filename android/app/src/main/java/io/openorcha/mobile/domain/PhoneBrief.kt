@@ -143,22 +143,34 @@ ${clip(log, budget)}
 
     /** "WORD: text" on each line. Bullets, numbers and bold marks that the model adds are ignored, and so is every other line. */
     private fun facts(answer: String, vararg keys: String): List<Pair<String, String>> {
-        val line = Regex("""^[\s>#*•\-\d.)]*(${keys.joinToString("|")})[*\s]*:[*\s]*(.*)$""", RegexOption.IGNORE_CASE)
+        val line = Regex("""^[\s>#*•\-\d.)]*(${keys.joinToString("|")})[*#\s\d]*:[*\s]*(.*)$""", RegexOption.IGNORE_CASE)
         return answer.lines().mapNotNull { line.find(it) }.mapNotNull { m ->
             val text = m.groupValues[2].replace("**", "").trim().trim('"').trim()
-            if (text.isEmpty() || NOTHING.matches(text)) null else m.groupValues[1].uppercase() to short(text)
+            val key = m.groupValues[1].uppercase()
+            if (text.isEmpty() || NOTHING.matches(text) || (key in MAY_BE_NOTHING && NOTHING_NOW.matches(text))) null else key to short(text)
         }
     }
 
     private val NOTHING = Regex("""[-–—(\[]*\s*(none|n/a|nothing|empty|null|not stated)?( (is |was )?(stated|mentioned|named|given|waits?|waiting|reported))?\s*[)\].]*""", RegexOption.IGNORE_CASE)
+
+    /** "Nothing waits for you.", "None at this time.": a whole sentence for nothing. A headline may say this, so it stays there. */
+    private val MAY_BE_NOTHING = setOf("GATE", "RISK", "CHANGE", "NEEDS YOU")
+    private val NOTHING_NOW = Regex(
+        "(there (is|are) )?(none|nothing|no (items?|tasks?|plans?|requests?|decisions?|actions?|changes?|gates?|risks?))" +
+            "( (is|are|currently))*( (waits?|waiting|pending|open|needs?|needed|required|stated|mentioned|reported))?" +
+            "( (for|on|from))?( (you|the person|your (attention|decision|approval|input|answer)))?" +
+            "( (right now|now|at this time|at the moment|currently|at present))?[.! ]*",
+        RegexOption.IGNORE_CASE,
+    )
     private const val LONGEST = 240
     private fun short(s: String) = if (s.length <= LONGEST) s else s.take(LONGEST).substringBeforeLast(' ').trimEnd(',', ';', ' ') + "…"
 
-    /** The summary of a plan never tells the person how to decide. */
+    /** The summary of a plan never tells the person how to decide. A gate ("A human must approve the migration") is a fact and stays. */
     private val ADVICE = listOf(
-        Regex("""^(please )?(approve|reject|accept)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(recommend|advis|suggest)\w*\b.*\b(approv|reject|accept)""", RegexOption.IGNORE_CASE),
-        Regex("""\b(you|supervisor|human|person|plan) (should|can|must|could) (be )?(approve|reject|accept)""", RegexOption.IGNORE_CASE),
+        Regex("""^(please )?(approve|reject|accept) (it|this|that|the plan|now)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(recommend|advise|suggest)(s|ed|ing)?( to| that you| you to| you)? (approv|reject|accept)(e|al|ing|ion)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(approval|rejection|(approving|rejecting|accepting) (it|this|the plan)) is (recommended|advised|advisable|safe)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(you (should|can|must|could) |should be )(approve|reject|accept)""", RegexOption.IGNORE_CASE),
         Regex("""\b(safe|ready|fine|ok|good) to (approve|accept)\b""", RegexOption.IGNORE_CASE),
     )
     private fun advises(text: String) = ADVICE.any { it.containsMatchIn(text) }

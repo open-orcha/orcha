@@ -38,8 +38,8 @@ object WorkspaceDigest {
     private fun one(text: String, longest: Int): String = text.trim().replace(Regex("""\s+"""), " ").take(longest)
 }
 
-/** What the person saw at the last look, and since when they were away. */
-data class CatchUpSeen(val before: String, val now: String, val gap: String)
+/** What the person saw at the last look ([since]), and how long ago that was. */
+data class CatchUpSeen(val before: String, val now: String, val gap: String, val since: Long = 0)
 
 /** "While you were away" (iPhone: `AppModel.noteSeen`). */
 object AwayRule {
@@ -47,7 +47,14 @@ object AwayRule {
 
     /** Away = the last look is more than 30 minutes ago and the project changed since then. */
     fun catchUp(seen: String?, seenAt: Long, digest: String, now: Long): CatchUpSeen? =
-        if (seen == null || seen == digest || now - seenAt <= AWAY_MS) null else CatchUpSeen(seen, digest, gap(now - seenAt))
+        if (seen == null || seen == digest || now - seenAt <= AWAY_MS) null else CatchUpSeen(seen, digest, gap(now - seenAt), seenAt)
+
+    /** Away again while the card of the first time is still open: one card for all that changed since the first look. Null = it is as it was. */
+    fun together(open: CatchUpSeen?, away: CatchUpSeen, now: Long): CatchUpSeen? = when {
+        open == null -> away
+        open.before == away.now -> null
+        else -> open.copy(now = away.now, gap = gap(now - open.since))
+    }
 
     fun gap(ms: Long): String {
         val minutes = ms / 60_000

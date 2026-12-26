@@ -1,6 +1,9 @@
 package io.openorcha.mobile.ui.components
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -94,6 +97,43 @@ class BriefCardsTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         gone("on this phone", "away", "Reading")
+    }
+
+    /** Another question used up the phone's limit: what the person reads now does not go away. */
+    @Test fun aMadeSummaryStaysInAPause() {
+        val model = FakePhoneModel(reply = { "SUMMARY: Ada proposes a price list." })
+        val assist = show(model) { PlanBriefCard(plan) }
+        model.reply = { throw PhoneModelException(PhoneModelException.Why.Quota) }
+        runBlocking { assist.run("a log") }
+        rule.waitForIdle()
+        assertEquals(false, assist.ready)
+        rule.onNodeWithText("Ada proposes a price list.").assertExists()
+    }
+
+    /** The phone says "background" while the app is in front: the card does not wait without an end. */
+    @Test fun aBackgroundErrorInFrontEndsTheWait() {
+        val model = FakePhoneModel(reply = { throw PhoneModelException(PhoneModelException.Why.Background) })
+        show(model) { CatchUpCard(CatchUpSeen("A", "B", "3 hours"), {}) }
+        rule.mainClock.advanceTimeBy(3_000)
+        rule.waitForIdle()
+        gone("away", "Reading")
+        assertEquals(1, model.prompts.size)
+    }
+
+    /** Without a model a finished run has the same space above its log as a run that goes on. */
+    @Test fun noGapOnTheRunPageWithoutTheModel() {
+        var status by androidx.compose.runtime.mutableStateOf("exited")
+        show(FakePhoneModel(PhoneModel.Status.Unavailable)) {
+            io.openorcha.mobile.ui.screens.RunDetailScreen(
+                io.openorcha.mobile.ui.OrchaUiState(selectedRun = io.openorcha.mobile.data.RunDto("run123", status = status), runStreamNote = "Note above", loading = true),
+                onBack = {}, onRefresh = {}, onStop = {},
+            )
+        }
+        fun space() = rule.onNodeWithText("Loading stream…").getBoundsInRoot().top - rule.onNodeWithText("Note above").getBoundsInRoot().bottom
+        val finished = space()
+        status = "running"
+        rule.waitForIdle()
+        assertEquals(space(), finished)
     }
 
     /** The model came with another app: the person still reads one time what Google gets. */

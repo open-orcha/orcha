@@ -47,7 +47,16 @@ class WorkspaceDigestTest {
         assertNull(AwayRule.catchUp(null, 0, "B", half * 9), "the first look")
         assertNull(AwayRule.catchUp("A", 0, "A", half * 9), "nothing changed")
         assertNull(AwayRule.catchUp("A", 0, "B", half), "not away")
-        assertEquals(CatchUpSeen("A", "B", "31 minutes"), AwayRule.catchUp("A", 0, "B", half + 60_000))
+        assertEquals(CatchUpSeen("A", "B", "31 minutes", 0), AwayRule.catchUp("A", 0, "B", half + 60_000))
+    }
+
+    @Test fun twoTimesAwayMakeOneCard() {
+        val hour = 60 * 60_000L
+        val first = AwayRule.catchUp("A", 0, "B", 8 * hour)!!
+        assertEquals(first, AwayRule.together(null, first, 8 * hour))
+        val second = AwayRule.catchUp("B", 9 * hour, "C", 13 * hour)!!
+        assertEquals(CatchUpSeen("A", "C", "13 hours", 0), AwayRule.together(first, second, 13 * hour))
+        assertNull(AwayRule.together(first, second.copy(now = "A"), 13 * hour), "all is as it was at the first look")
     }
 
     @Test fun theTimeAwayInWords() {
