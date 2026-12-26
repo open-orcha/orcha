@@ -19,6 +19,9 @@ import io.openorcha.mobile.data.WorkflowTaskDto
  */
 object WorkflowLogic {
 
+    /** The strip of the steps that wait for this person. */
+    fun inputTitle(count: Int): String = if (count == 1) "1 needs your input" else "$count need your input"
+
     /** W01 filter chips. The server receives status=active|paused|completed|cancelled; the finer chips filter loaded pages. */
     enum class Filter(val key: String, val label: String) {
         Open("open", "Open"),

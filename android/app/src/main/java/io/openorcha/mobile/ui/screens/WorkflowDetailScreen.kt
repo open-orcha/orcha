@@ -176,7 +176,7 @@ internal fun WorkflowDetailScreen(controller: WorkflowsController, snapshot: Con
         val inputs = workflowInputItems(d, s.detail?.let { snapshot } ?: snapshot, controller.actorId)
         if (inputs.isNotEmpty()) item(key = "strip") {
             Banner(
-                BannerKind.Info, "${inputs.size} need your input",
+                BannerKind.Info, WorkflowLogic.inputTitle(inputs.size),
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 action = if (s.inputOpen) "Close" else "View",
                 onAction = { controller.openInput(!s.inputOpen) },

@@ -47,6 +47,7 @@ import io.openorcha.mobile.data.WorkflowWatchDto
 import io.openorcha.mobile.data.WorkflowWrites
 import io.openorcha.mobile.domain.QaViewerFrame
 import io.openorcha.mobile.domain.WorkflowStepUx
+import io.openorcha.mobile.ui.CHECK_NOW
 import io.openorcha.mobile.ui.QaFrameStore
 import io.openorcha.mobile.ui.WorkflowsController
 import io.openorcha.mobile.ui.components.Banner
@@ -113,7 +114,12 @@ internal fun ColumnScope.StepPart(
             else Text("Only ${answerer ?: "the workflow owner"} can answer this.", style = ltype(LType.Meta), color = p.text2)
         }
         if (t.kind == WorkflowStepKind.Watch && t.status == "ready" && mine) {
-            LButton("Check now", { controller.checkWatch(w, t) }, kind = LButtonKind.Secondary, enabled = !frozen)
+            LButton(CHECK_NOW, { controller.checkWatch(w, t) }, kind = LButtonKind.Secondary, enabled = !frozen)
+        }
+        // This sheet covers the notice of the page.
+        if (t.kind == WorkflowStepKind.Watch) {
+            val s by controller.state.collectAsState()
+            s.operation?.takeIf { it.label == CHECK_NOW }?.let { OperationNotice(it, controller) }
         }
     }
     val history = t.history.orEmpty()
@@ -175,23 +181,30 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
     var proofError by remember(t.workRevision) { mutableStateOf<String?>(null) }
     var proofOf by remember(t.workRevision) { mutableStateOf<Int?>(null) }
     var reads by remember { mutableIntStateOf(0) }
+    /** Why the Go is not chosen any more: the proof is not the one that the person said Go to. */
+    var goStopped by remember { mutableStateOf<String?>(null) }
+    /** The last proof on the screen when the person chose an answer. */
+    var goFor by remember { mutableStateOf<WorkflowProofDto?>(null) }
+    /** Each read of the proof comes here, so a changed proof never stands next to a Go for the old one (row 481). */
+    fun arrived(now: WorkflowProofDto) {
+        if (choice != "go") return
+        val why = goFor?.let { WorkflowStepUx.goStopped(it, now) }
+        if (why == null) goFor = now else { goStopped = why; choice = null }
+    }
     // Another step can add a finding, so each change of the workflow reads the proof again, and Go waits for it.
     if (gate) LaunchedEffect(t.workRevision, d.revision, reads) {
         proofError = null
-        proofError = checkRead({ repo.proof(d.id, t.id) }) { proof = it; proofOf = d.revision }
+        proofError = checkRead({ repo.proof(d.id, t.id) }) { proof = it; proofOf = d.revision; arrived(it) }
         // An older proof never stays next to a Go that it does not belong to.
         if (proofError != null) { proof = null; proofOf = null }
     }
     val proofNow = proof?.takeIf { proofOf == d.revision }
-    /** The last Go was not sent: the proof was not the one that the person saw. */
-    var goStopped by remember { mutableStateOf<String?>(null) }
-
     /**
      * The page does not follow the work by itself, and a Go can release to a store. So a Go reads the workflow
      * and the proof again first, and it is sent only when the proof is still the one on the screen (row 481).
      */
     suspend fun goIsForThisProof(): Boolean {
-        val seen = proofNow ?: return false
+        if (proofNow == null) return false
         goStopped = null
         var fresh: WorkflowDetailDto? = null
         var again: WorkflowProofDto? = null
@@ -206,11 +219,10 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         proofOf = again?.let { (controller.state.value.detail ?: d).revision }
         proofError = error
         // The person chose another answer in the meantime: that one needs its own tap.
+        // After a failed read the next proof is compared too, in [arrived].
         if (error != null || choice != "go") return false
-        goStopped = again?.let { WorkflowStepUx.goStopped(seen, it) }
-        // The old answer was for the old proof: a second tap must not send it (row 481).
-        if (goStopped != null) choice = null
-        return goStopped == null
+        again?.let(::arrived)
+        return choice == "go"
     }
     val back = WorkflowStepUx.backTo(t, d)
     val sendTo = back.firstOrNull { it.id == target } ?: back.firstOrNull()
@@ -256,7 +268,7 @@ internal fun WorkflowStepAnswerSheet(controller: WorkflowsController, detail: Wo
         t.watch?.let { Text(WorkflowStepUx.readings(it, is24Hour()), style = ltype(LType.Body), color = p.text) }
         choices.forEach { c ->
             val goes = WorkflowStepUx.destination(t, d)?.takeIf { c.id == "go" }
-            AnswerRow(c.title, goes?.let { "Go sends this to $it" }, choice == c.id, danger = c.id == "no_go") { choice = c.id }
+            AnswerRow(c.title, goes?.let { "Go sends this to $it" }, choice == c.id, danger = c.id == "no_go") { choice = c.id; goFor = proofNow ?: goFor }
         }
         if (choice == "send_back" && gate) {
             Text("Send back to", style = ltype(LType.BodyEmph), color = p.text)

@@ -347,4 +347,9 @@ class WorkflowRulesTest {
         assertNull(line("not_ready", "task_not_waiting" to "The task runs.", "reservation_live" to "Wait for the turn."))
         assertNull(line("completed", "human_hold" to "This task is on hold."))
     }
+
+    @Test fun oneStepNeedsAndMoreStepsNeed() {
+        assertEquals("1 needs your input", WorkflowLogic.inputTitle(1))
+        assertEquals("2 need your input", WorkflowLogic.inputTitle(2))
+    }
 }

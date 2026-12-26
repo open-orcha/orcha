@@ -72,7 +72,7 @@ internal fun workflowInputList(
     scope.item(key = "input-head") {
         val p = Orcha.palette
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${items.size} need your input", style = ltype(LType.Headline), color = p.text)
+            Text(io.openorcha.mobile.domain.WorkflowLogic.inputTitle(items.size), style = ltype(LType.Headline), color = p.text)
             Text(
                 "Workflow questions are not available on this server. Questions stay in the Requests tab.",
                 style = ltype(LType.Meta), color = p.muted,
