@@ -122,8 +122,7 @@ ${clip(log, budget)}
         val names = Regex("""(?m)^AGENT (.+?) \(""").findAll(digest).map { it.groupValues[1] }.toList()
         val seen = mutableListOf(headline)
         val agents = f.all("AGENT").mapNotNull { line ->
-            val (name, what) = split(line)
-            names.firstOrNull { it.equals(name, ignoreCase = true) }?.let { AgentLine(it, withoutOwner(it, what)) }
+            splitAgent(line, names)?.let { (name, what) -> AgentLine(name, withoutOwner(name, what)) }
         }.distinctBy { it.name }.filter { it.line.isNotEmpty() && fresh("${it.name} ${it.line}", seen) }.take(6)
         return Workspace(headline, agents, f.first("NEEDS YOU").orEmpty())
     }
@@ -184,6 +183,17 @@ ${clip(log, budget)}
         if (at < 0) return "" to line.trim()
         val name = line.take(at).trim().trim('*', '[', ']').trim()
         return (if (NOTHING.matches(name)) "" else name) to line.drop(at + 1).trim()
+    }
+
+    /** Gemini Nano sometimes writes `name: text`, `name - text` or `name (Role): text` instead of `name | text`. */
+    private val AGENT_SEP = Regex("""^(.+?)(?:\s*\([^)]*\))?(?:\s*\|\s*|\s*:\s*|\s+[-–—]\s+)(.*)$""")
+
+    private fun splitAgent(line: String, names: List<String>): Pair<String, String>? {
+        val (barName, barWhat) = split(line)
+        names.firstOrNull { it.equals(barName, ignoreCase = true) }?.let { return it to barWhat }
+        val m = AGENT_SEP.find(line) ?: return null
+        val name = m.groupValues[1].trim().trim('*', '[', ']').trim()
+        return names.firstOrNull { it.equals(name, ignoreCase = true) }?.let { it to m.groupValues[2].trim() }
     }
 
     /** "Ada | Ada draws the page" says the name two times. */
