@@ -34,6 +34,9 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     private(set) var stopLine = ""
     static let changedLine = "The proof changed after you opened it. Read it again, then choose."
     static let movedOnLine = "Another step of this workflow moved on. The proof here is the same. Choose again."
+    /// The proof that the person said Go to. The next proof that arrives is compared with it, also when the
+    /// Go did not go out: the read failed, the person closed the sheet and came back, or the server refused.
+    private var goSeen: WorkflowProofDto?
     /// Go reads the proof one more time. Nothing is on its way to the server yet, so the sheet can close.
     private var reading: Task<Void, Never>?
     var readsAgain: Bool { reading != nil }
@@ -94,6 +97,8 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
             read = (fresh, asked)
             // Two reads can overlap: an error of the other one does not belong to this proof.
             proofError = nil
+            // A Go that still reads compares by itself, after its own read.
+            if !readsAgain { stopsGo() }
         } catch is CancellationError {
         } catch {
             guard asked == proofKey else { return }
@@ -107,7 +112,8 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
     /// workflow and the proof again first, and it goes only when the proof is the one that the person saw.
     override func confirm(leave: @escaping @MainActor () -> Void = {}) {
         guard isGate, choice == "go" else { return send(leave) }
-        guard canConfirm, let seen = proof else { return }
+        guard canConfirm, let proof else { return }
+        goSeen = proof
         let session = page.saves.session
         reading = Task {
             do {
@@ -127,30 +133,38 @@ final class WorkflowStepAnswerModel: WorkflowActionModel {
             // Another person answered the gate, or the sheet is closed.
             // An alert can open another project during the read: this Go is not for that one.
             guard isOpen, page.saves.session == session, proofError == nil, page.detail.map({ !isOver(in: $0) }) == true else { return }
-            guard proofIsNew, proof?.digest == seen.digest else {
-                var same = seen
-                same.digest = proof?.digest ?? ""
-                stopLine = same == proof ? Self.movedOnLine : Self.changedLine
-                // A second tap must not send a Go for a proof that nobody read.
-                choice = nil
-                stops += 1
-                return
-            }
             // The person chose another answer in the meantime: that one needs its own tap.
-            if choice == "go" { send(leave) }
+            if !stopsGo(), choice == "go" { send(leave) }
         }
+    }
+
+    /// True when the newest proof is not the one that the person said Go to. Then the sheet says so, and a
+    /// second tap cannot send a Go for a proof that nobody read.
+    @discardableResult private func stopsGo() -> Bool {
+        guard let seen = goSeen, proofIsNew, let proof else { return false }
+        goSeen = nil
+        guard proof.digest != seen.digest else { return false }
+        var same = seen
+        same.digest = proof.digest
+        stopLine = same == proof ? Self.movedOnLine : Self.changedLine
+        choice = nil
+        stops += 1
+        return true
     }
 
     private func send(_ leave: @escaping @MainActor () -> Void) {
         guard canConfirm else { return }
         stops = 0
+        goSeen = choice == "go" ? proof : nil
         super.confirm(leave: leave)
     }
 
     /// Close stops a Go that did not go out yet.
     override func willLeave() {
-        reading?.cancel()
-        reading = nil
+        guard let reading else { return }
+        reading.cancel()
+        self.reading = nil
+        stopsGo()
     }
 
     /// The counts in the proof are not real.

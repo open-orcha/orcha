@@ -342,6 +342,83 @@ import Testing
         #expect(laptop.calls("POST").map(\.body) == [#"{"choice":"go","proof_digest":"ef56"}"#])
     }
 
+    /// A Go that did not go out never stands next to a proof that nobody read: the read failed, the person
+    /// closed the sheet and came back, or the server refused.
+    @Test(arguments: ["read fails", "keep editing", "refused"]) func aGoThatDidNotGoIsComparedWithTheNextProof(way: String) async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        let wait = WorkflowSaveTests().wait
+        /// Go does not go out, and the workflow is newer after it.
+        func go(_ proof: String?) async throws {
+            sheet.choice = "go"
+            await sheet.readProof()
+            #expect(sheet.canConfirm)
+            let sent = laptop.calls("POST").count
+            switch way {
+            case "read fails":
+                laptop.title += "+"
+                laptop.proofDown = true
+                sheet.confirm()
+                try await wait { !sheet.readsAgain }
+                #expect(sheet.proofError != nil && laptop.calls("POST").count == sent)
+                laptop.proofDown = false
+            case "keep editing":
+                laptop.title += "+"
+                laptop.hold("GET /api/workflows/w1/proof")
+                sheet.confirm()
+                try await wait { page.detail?.title == laptop.title }
+                sheet.willLeave()
+                laptop.open("GET /api/workflows/w1/proof")
+                #expect(!sheet.readsAgain && laptop.calls("POST").count == sent)
+            default:
+                laptop.reply = .refuse
+                sheet.confirm()
+                try await wait { laptop.calls("POST").count == sent + 1 && !page.saves.busy }
+                laptop.reply = .normal
+                laptop.title += "+"
+                await page.refresh()
+            }
+            #expect(sheet.isOpen && sheet.choice == "go")
+            if let proof { laptop.proof = proof }
+            await sheet.readProof()
+        }
+        // The next proof is the same: the Go of the person still counts.
+        try await go(nil)
+        #expect(sheet.choice == "go" && sheet.canConfirm && !sheet.proofChanged)
+        try await go(#"cd34","unit_only":[{"title":"Sign in"}],"next":""#)
+        #expect(sheet.proof?.digest == "cd34" && sheet.stops == 1 && sheet.stopLine == WorkflowStepAnswerModel.changedLine)
+        #expect(sheet.choice == nil && !sheet.canConfirm)
+        let sent = laptop.calls("POST").count
+        sheet.confirm()
+        #expect(!sheet.readsAgain && laptop.calls("POST").count == sent)
+        // The person read the new proof: that Go goes.
+        sheet.choice = "go"
+        sheet.confirm()
+        try await wait { page.sheet == nil }
+        #expect(laptop.calls("POST").last?.body == #"{"choice":"go","proof_digest":"cd34"}"#)
+    }
+
+    /// The sheet reads the new proof while Go still reads it: Close, then "Keep editing", must not leave the Go on.
+    @Test func closeDuringAGoComparesTheProofThatIsThere() async throws {
+        let laptop = try await Laptop()
+        laptop.task = gate
+        let (page, sheet) = try await open(laptop)
+        sheet.choice = "go"
+        await sheet.readProof()
+        laptop.title += "+"
+        laptop.proof = #"cd34","unit_only":[{"title":"Sign in"}],"next":""#
+        laptop.hold("GET /api/workflows/w1/proof")
+        let reads = laptop.calls("GET").filter { $0.path.contains("/proof") }.count
+        sheet.confirm()
+        try await WorkflowSaveTests().wait { laptop.calls("GET").filter { $0.path.contains("/proof") }.count == reads + 1 }
+        await sheet.readProof()
+        #expect(sheet.readsAgain && sheet.proof?.digest == "cd34" && !sheet.proofChanged)
+        sheet.willLeave()
+        laptop.open("GET /api/workflows/w1/proof")
+        #expect(sheet.proofChanged && sheet.choice == nil && !sheet.canConfirm && page.sheet != nil && laptop.calls("POST").isEmpty)
+    }
+
     /// Close, a swipe down and another answer each stop a Go that still reads the proof.
     @Test func aGoThatStillReadsCanBeStopped() async throws {
         let laptop = try await Laptop()
