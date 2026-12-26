@@ -158,6 +158,18 @@ extension WorkflowUx {
         return ["Answer: \(sentence(last.outcome))"] + (last.note.isEmpty ? [] : [last.note])
     }
 
+    /// Why the sheet of an answer closed by itself. `task`: the step now, or nil when the workflow has it no more.
+    static func closedLine(_ task: WorkflowTaskDto?, unsent: String?, nameOf: (String) -> String?) -> String {
+        let end = unsent.map { " Your \($0) was not sent." } ?? ""
+        guard let task, task.status == "completed" || task.reportedOutcome != nil else {
+            return "This step does not wait for an answer any more." + end
+        }
+        if let answer = task.reportedOutcome, !answer.outcome.isEmpty, let name = answer.reporterId.flatMap(nameOf) {
+            return "\(name) already answered \(sentence(answer.outcome))." + end
+        }
+        return "This step was already answered." + end
+    }
+
     /// An outcome or a state as words. The server's code for a No-go is "no_go".
     static func sentence(_ code: String) -> String {
         if code == "no_go" { return "No-go" }

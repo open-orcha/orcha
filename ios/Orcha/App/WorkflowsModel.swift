@@ -48,6 +48,9 @@ final class WorkflowsModel {
     /// answer of another project or another chip never shows.
     @ObservationIgnored private var generation = 0
 
+    /// The name of a person or an agent of the open project.
+    @ObservationIgnored var nameOf: @MainActor (String) -> String? = { _ in nil }
+
     init(api: OrchaApiClient, store: ContainerStore) {
         self.api = api
         self.store = store

@@ -44,6 +44,8 @@ class WorkflowActionModel: Identifiable {
     /// The newest workflow has nothing left that the sheet is about.
     func isOver(in fresh: WorkflowDto) -> Bool { taskId.map { id in !fresh.tasks.contains { $0.id == id } } ?? false }
     var about: String { "" }
+    /// The text over the page when the sheet closes because of `fresh`, or nil.
+    func closedNotice(in fresh: WorkflowDto) -> WorkflowSaves.Message? { nil }
     /// The action that this one was opened from: Close goes back to it.
     var back: WorkflowActionModel? { nil }
     /// It asks a second time before it sends the change.

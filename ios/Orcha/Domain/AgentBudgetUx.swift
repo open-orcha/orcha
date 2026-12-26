@@ -23,6 +23,15 @@ enum AgentBudgetUx {
         return String(v)
     }
 
+    /// The line of an agent with no limit of its own. The project budget can still stop its runs.
+    static func noLimitLine(_ b: AgentBudgetDto, alias: String) -> String {
+        let u = b.usage
+        let rule = b.blockedBy == "project" ? "\(alias) has no separate limit. The project budget applies."
+            : "\(alias) can start runs without a spending limit."
+        guard u.runs > 0 || u.inFlightRuns > 0 else { return "\(rule) No runs this month." }
+        return "\(rule) This month: \(b.spendUnknown ? "cost not metered" : usd(u.spendUsd)) · \(tokens(u.tokens)) tokens."
+    }
+
     static func percent(_ ratio: Double?) -> String {
         guard let ratio else { return "" }
         if ratio >= 9.99 { return ">999%" }

@@ -108,7 +108,7 @@ struct AgentBudgetSection: View {
             }
             if !b.hasLimit {
                 Text("No monthly budget").ltype(.bodyEmph).foregroundStyle(p.text)
-                Text(noLimitCopy(b)).ltype(.meta).foregroundStyle(p.muted)
+                Text(AgentBudgetUx.noLimitLine(b, alias: alias)).ltype(.meta).foregroundStyle(p.muted)
                 if canEdit {
                     LButton("Set budget", icon: "plus", size: .small) { editing = true }
                         .disabled(busy)
@@ -176,13 +176,6 @@ struct AgentBudgetSection: View {
         }
         if b.spendUnknown { return "Not metered · limit \(AgentBudgetUx.usd(limit))" }
         return "\(AgentBudgetUx.usd(b.usage.spendUsd)) of \(AgentBudgetUx.usd(limit)) · \(AgentBudgetUx.percent(b.usdRatio))"
-    }
-
-    private func noLimitCopy(_ b: AgentBudgetDto) -> String {
-        let u = b.usage
-        guard u.runs > 0 || u.inFlightRuns > 0 else { return "\(alias) can start runs without a spending limit. No runs this month." }
-        let spend = b.spendUnknown ? "cost not metered" : AgentBudgetUx.usd(u.spendUsd)
-        return "\(alias) can start runs without a spending limit. This month: \(spend) · \(AgentBudgetUx.tokens(u.tokens)) tokens."
     }
 
     private func tint(for state: String) -> Color? {

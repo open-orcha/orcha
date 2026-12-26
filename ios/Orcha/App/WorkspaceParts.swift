@@ -64,7 +64,7 @@ struct WorkspaceParts: Equatable {
                 .sorted { ($0.message.createdAt ?? "") > ($1.message.createdAt ?? "") }
                 .prefix(8)
         )
-        p.homeTally = homeTally(snap.tasks)
+        p.homeTally = homeTally(snap.tasks, serverCounts: snap.taskStatusCounts)
         p.requestGroups = MobileUx.requestGroups(snap.requests, humanId: humanId)
         p.needsTasks = snap.tasks.filter { $0.waitsForPlanApproval || $0.waitsForVerification }
         p.needsRequests = snap.requests.filter { $0.status == "open" }
@@ -83,14 +83,14 @@ struct WorkspaceParts: Equatable {
     }
 
     /// "3 in progress · 1 to verify · 2 blocked · 40 done" (was `HomeHeader.tally`).
-    static func homeTally(_ t: [TaskDto]) -> String {
+    static func homeTally(_ t: [TaskDto], serverCounts: [String: Int]? = nil) -> String {
         let inProgress = t.filter { $0.displayStatus == "in_progress" }.count
         let verify = t.filter { $0.waitsForVerification && $0.waitsForPerson == nil }.count
         let inQa = t.filter(\.isInQa).count
         // A task that waits for a person counts as blocked, as in the task list.
         let blocked = t.filter { $0.displayStatus == "blocked" }.count
-        // Same set as the Tasks "Done" filter (completed + cancelled + failed).
-        let done = t.filter { TaskScope.of($0.status) == .done }.count
+        // The number of the Tasks "Done" filter: the server counts the tasks that are not loaded too.
+        let done = TaskPaging.scopeCounts(t, serverCounts: serverCounts)[.done] ?? 0
         return "\(inProgress) in progress · \(verify) to verify · \(inQa > 0 ? "\(inQa) in QA · " : "")\(blocked) blocked · \(done) done"
     }
 

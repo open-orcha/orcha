@@ -1263,6 +1263,7 @@ struct RunHeaderRow<Stop: View>: View {
 struct RunDetailScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The row this page was opened with.
     let opened: RunDto
 
@@ -1281,34 +1282,9 @@ struct RunDetailScreen: View {
     @State private var pane: RunPane = .log
 
     var body: some View {
-        VStack(spacing: 10) {
-            header
-            Picker("View", selection: $pane) {
-                ForEach(RunPane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            if run.status != "running" {
-                ClockTicking { terminalBanner }
-            }
-            if let note = model.runStreamNote {
-                Banner(kind: .info, text: note)
-            }
-            switch pane {
-            case .log:
-                if run.status != "running" {
-                    RunDigestCard(feed: model.runFeed)
-                }
-                logCard
-                if let error = model.error {
-                    Banner(kind: .danger, text: error, action: "Retry") {
-                        model.startRunLog(run)
-                    }
-                }
-            case .changes:
-                changesPane
-            }
+        Group {
+            if typeSize.isAccessibilitySize { onePage } else { fixedPage }
         }
-        .padding(16)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -1334,6 +1310,71 @@ struct RunDetailScreen: View {
         // The collector is cancelled when the screen goes away.
         .task { model.startRunLog(run) }
         .onDisappear { model.closeRunLog(opened) }
+    }
+
+    /// Only the log scrolls; everything else keeps its place around it.
+    private var fixedPage: some View {
+        VStack(spacing: 10) {
+            top
+            switch pane {
+            case .log:
+                digest
+                logCard
+                logError
+            case .changes:
+                changesPane
+            }
+        }
+        .padding(16)
+    }
+
+    /// At the largest text sizes the messages need more than the screen, so the page scrolls as one.
+    private var onePage: some View {
+        followed {
+            VStack(spacing: 10) {
+                top
+                switch pane {
+                case .log:
+                    digest
+                    OrchaCard {
+                        if model.runFeed.isEmpty { emptyLog } else { logRows }
+                    }
+                    logError
+                case .changes:
+                    changes
+                }
+                Color.clear.frame(height: 1).id(Self.logEnd)
+            }
+            .padding(16)
+        }
+    }
+
+    @ViewBuilder private var top: some View {
+        header
+        Picker("View", selection: $pane) {
+            ForEach(RunPane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        if run.status != "running" {
+            ClockTicking { terminalBanner }
+        }
+        if let note = model.runStreamNote {
+            Banner(kind: .info, text: note)
+        }
+    }
+
+    @ViewBuilder private var digest: some View {
+        if run.status != "running" {
+            RunDigestCard(feed: model.runFeed)
+        }
+    }
+
+    @ViewBuilder private var logError: some View {
+        if let error = model.error {
+            Banner(kind: .danger, text: error, action: "Retry") {
+                model.startRunLog(run)
+            }
+        }
     }
 
     /// The line under the run number, as on Android: the task's title, else the wake
@@ -1371,86 +1412,106 @@ struct RunDetailScreen: View {
     /// rendered per file with hunks, line numbers, and add/del row tints.
     @ViewBuilder
     private var changesPane: some View {
-        if let agentId = run.agentId {
-            // Live changes (web LiveChangesPanel): polls while running, one read once finished.
-            ScrollView {
-                AgentLiveChangesSection(agentId: agentId, runId: run.runId, live: run.status == "running")
-                    .padding(.bottom, 12)
-            }
-        } else if let diff = run.diff, !diff.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            ScrollView {
-                DiffViewer(diff: diff)
-                    .padding(.bottom, 12)
-            }
-        } else if run.status == "running" {
-            OrchaCard {
-                Text("The diff lands when the worker finishes — watch the log meanwhile.")
-                    .font(p.uiFont(13))
-                    .foregroundStyle(p.muted)
-            }
-            Spacer()
+        if run.agentId != nil || hasDiff {
+            ScrollView { changes }
         } else {
-            OrchaCard {
-                Text("No diff captured for this run.")
-                    .font(p.uiFont(13))
-                    .foregroundStyle(p.muted)
-            }
+            changes
             Spacer()
         }
     }
 
+    private var hasDiff: Bool { !(run.diff ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    @ViewBuilder
+    private var changes: some View {
+        if let agentId = run.agentId {
+            // Live changes (web LiveChangesPanel): polls while running, one read once finished.
+            AgentLiveChangesSection(agentId: agentId, runId: run.runId, live: run.status == "running")
+                .padding(.bottom, 12)
+        } else if hasDiff, let diff = run.diff {
+            DiffViewer(diff: diff)
+                .padding(.bottom, 12)
+        } else {
+            OrchaCard {
+                Text(run.status == "running" ? "The diff lands when the worker finishes — watch the log meanwhile."
+                     : "No diff captured for this run.")
+                    .font(p.uiFont(13))
+                    .foregroundStyle(p.muted)
+            }
+        }
+    }
+
+    private static let logEnd = "log-bottom"
+
     private var logCard: some View {
         OrchaCard {
             if model.runFeed.isEmpty {
-                ScrollView {
-                    Text(emptyLogText)
-                        .font(p.uiFont(13))
-                        .foregroundStyle(p.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .refreshable { model.startRunLog(run) }
+                ScrollView { emptyLog }
+                    .refreshable { model.startRunLog(run) }
             } else {
-                ScrollViewReader { proxy in
-                    ZStack(alignment: .bottom) {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 2) {
-                                ForEach(Array(model.runFeed.enumerated()), id: \.offset) { _, row in
-                                    FeedRow(row: row)
-                                }
-                                Color.clear.frame(height: 1).id("log-bottom")
-                            }
-                        }
-                        .refreshable { model.startRunLog(run) }
-                        // pragmatic pin tracking (flow 06 §auto-scroll): a downward
-                        // drag (scrolling back through history) pauses auto-scroll.
-                        .simultaneousGesture(
-                            DragGesture().onChanged { value in
-                                if value.translation.height > 12 { pinned = false }
-                            }
-                        )
-                        if !pinned {
-                            Button {
-                                pinned = true
-                                withAnimation { proxy.scrollTo("log-bottom", anchor: .bottom) }
-                            } label: {
-                                Text("Auto-scroll paused · Jump to latest")
-                                    .font(p.uiFont(11, .bold))
-                                    .foregroundStyle(p.accent)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(p.surface3, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(p.border2, lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.bottom, 6)
-                        }
+                followed {
+                    VStack(spacing: 2) {
+                        logRows
+                        Color.clear.frame(height: 1).id(Self.logEnd)
                     }
-                    // Last row's length too: joined Gemini text chunks grow it without a new row.
-                    .onChange(of: [model.runFeed.count, model.runFeed.last?.text.count ?? 0]) {
-                        if pinned {
-                            proxy.scrollTo("log-bottom", anchor: .bottom)
+                }
+            }
+        }
+    }
+
+    private var emptyLog: some View {
+        Text(emptyLogText)
+            .font(p.uiFont(13))
+            .foregroundStyle(p.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var logRows: some View {
+        LazyVStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(model.runFeed.enumerated()), id: \.offset) { _, row in
+                FeedRow(row: row)
+            }
+        }
+    }
+
+    /// On one page, a run that ended opens at the top and stays there: how it ended comes first.
+    private var follows: Bool { pane == .log && (!typeSize.isAccessibilitySize || run.status == "running") }
+
+    /// Scrolls to the newest line of the log until the person scrolls back.
+    private func followed(@ViewBuilder _ content: () -> some View) -> some View {
+        let content = content()
+        return ScrollViewReader { proxy in
+            ZStack(alignment: .bottom) {
+                ScrollView { content }
+                    .refreshable { model.startRunLog(run) }
+                    // pragmatic pin tracking (flow 06 §auto-scroll): a downward
+                    // drag (scrolling back through history) pauses auto-scroll.
+                    .simultaneousGesture(
+                        DragGesture().onChanged { value in
+                            if value.translation.height > 12 { pinned = false }
                         }
+                    )
+                if !pinned, follows, !model.runFeed.isEmpty {
+                    Button {
+                        pinned = true
+                        withAnimation { proxy.scrollTo(Self.logEnd, anchor: .bottom) }
+                    } label: {
+                        Text("Auto-scroll paused · Jump to latest")
+                            .font(p.uiFont(11, .bold))
+                            .foregroundStyle(p.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(p.surface3, in: Capsule())
+                            .overlay(Capsule().strokeBorder(p.border2, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 6)
+                }
+            }
+            // Last row's length too: joined Gemini text chunks grow it without a new row.
+            .onChange(of: [model.runFeed.count, model.runFeed.last?.text.count ?? 0]) {
+                if pinned, follows {
+                    proxy.scrollTo(Self.logEnd, anchor: .bottom)
                 }
             }
         }

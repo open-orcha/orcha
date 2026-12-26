@@ -277,6 +277,10 @@ private struct RunDigestCore: View {
             LCard {
                 AssistHeader(loading: digest == nil)
                 if let digest {
+                    // How it ended comes first, as on Android: at the largest text sizes the end can be below the screen.
+                    Text(digest.outcome)
+                        .ltype(.meta).fontWeight(.semibold)
+                        .foregroundStyle(p.text)
                     ForEach(digest.didPoints, id: \.self) { point in
                         HStack(alignment: .top, spacing: 8) {
                             Circle()
@@ -289,9 +293,6 @@ private struct RunDigestCore: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    Text(digest.outcome)
-                        .ltype(.meta).fontWeight(.semibold)
-                        .foregroundStyle(p.text)
                     AssistFootnote(text: "Made on this iPhone from the run log — the log below is the record.")
                 }
             }

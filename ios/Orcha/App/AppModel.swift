@@ -54,7 +54,11 @@ final class AppModel {
     /// Quality (QA) read state: loads only while a Quality view is on screen (README R4).
     @ObservationIgnored private(set) lazy var qa = QaModel(api: api)
     /// The Workflows tab: the list of the open project and its filters.
-    @ObservationIgnored private(set) lazy var workflows = WorkflowsModel(api: api, store: store)
+    @ObservationIgnored private(set) lazy var workflows = {
+        let flows = WorkflowsModel(api: api, store: store)
+        flows.nameOf = { [weak self] id in self?.wsAgents.first { $0.id == id }?.alias }
+        return flows
+    }()
     func workflowPage(_ place: WorkflowPlace) -> WorkflowPageModel { WorkflowPageModel(place, api: api, flows: workflows) }
     private let webAuth = WebAuthSession()
     /// Test seam: the browser round-trip of a GitHub sign-in. Nil in production.
