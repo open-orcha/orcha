@@ -6,6 +6,7 @@ paths in place of container mounts, with compose's precedence (shell > .orcha/.e
 """
 import json
 import pathlib
+import re
 import sys
 import types
 
@@ -209,11 +210,22 @@ def started(tmp_path, monkeypatch):
 
 
 def test_a_native_portal_opens_the_two_doors(started):
-    assert started({"runtime": "native"}) == ("doors", {"port": 8123, "phone_port": None, "phone_access": False})
-    assert started({"runtime": "native", "phone_access": True, "phone_port": 9010}, "--port", "9001") == (
+    def doors(*args):
+        name, options = started(*args)
+        # each project gets its own name for the Docker sandbox, one that no network can know
+        sandbox_host = options.pop("sandbox_host")
+        assert re.fullmatch(r"orcha-[0-9a-f]{20}\.internal", sandbox_host)
+        names.add(sandbox_host)
+        return name, options
+
+    names = set()
+    assert doors({"runtime": "native"}) == ("doors", {"port": 8123, "phone_port": None, "phone_access": False})
+    assert doors({"runtime": "native", "phone_access": True, "phone_port": 9010}, "--port", "9001") == (
         "doors", {"port": 9001, "phone_port": 9010, "phone_access": True})
-    assert started({"runtime": "native", "bind": "lan"}) == (
+    assert doors({"runtime": "native", "bind": "lan"}) == (
         "doors", {"port": 8123, "phone_port": 9004, "phone_access": True})
+    assert len(names) == 3
+    assert started({"runtime": "native", "sandbox_host": "kept.internal"})[1]["sandbox_host"] == "kept.internal"
 
 
 def test_no_flag_or_setting_opens_the_portal_to_the_network(started):
