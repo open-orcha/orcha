@@ -54,6 +54,9 @@ final class StubServer: @unchecked Sendable {
         }
     }
 
+    /// The computer goes off.
+    func stop() { listener.cancel() }
+
     deinit { listener.cancel() }
 
     /// Each connection has its own queue: an answer that waits does not hold back the others.

@@ -127,17 +127,17 @@ extension PairingFailure: LocalizedError {
 /// The words for pairing with a one-time code, in one place.
 enum PairingWords {
     static let newerCode = "This code is for a newer version of the app. Update Embodent on this phone, then scan again."
-    static let onlyWithCode = "This phone is already paired with this project by a one-time code. On the computer, choose Pair phone and use the new code."
+    static let onlyWithCode = "This project is paired with a code. On the computer, choose Pair a phone and use the new code."
 
     static func failure(_ failure: PairingFailure) -> String {
         switch failure {
         case .codeShape: "A pairing code has 8 letters and numbers, like ABCD-2345. Check the code on the computer."
-        case .codeTooOld, .ended: "This code has ended. Show a new code on the computer, then try again."
+        case .codeTooOld, .ended: "This code has ended. Show a new code on the computer."
         case .plainAddress: "A pairing code needs a secure address. Leave out http://, or use the address that the computer shows with the code."
         case .needsPort: "Add the port that the computer shows with the code, for example 192.168.1.20:9004."
-        case .notOpen: "The computer is not waiting for a phone. On the computer, choose Pair phone to show a new code."
+        case .notOpen: "The computer shows no code now. On the computer, choose Pair a phone."
         case let .wrongCode(left):
-            "The code is not right." + (left.map { " You have \($0) more \($0 == 1 ? "try" : "tries")." } ?? "")
+            "The code is not right." + (left.map { " You have \($0) \($0 == 1 ? "try" : "tries") left." } ?? "")
                 + " Check the code on the computer."
         case .sessionEnded, .tooSlow: "That took too long. The same code still works. Try again."
         case .busy: "Too many phones try to pair right now. Try again in a minute."
@@ -161,14 +161,18 @@ enum PairingWords {
         }
     }
 
+    /// Why. What to do is in `steps`.
     static func detail(_ reason: PairAgain, project: String) -> String {
         switch reason {
-        case .refused: "The computer no longer accepts this phone for \(project). Someone may have removed the phone there. On the computer, open Settings → Devices and pairing → Pair phone, then scan the new code."
-        case .noKey: "\(project) came to this phone from a backup, and a backup never holds the key. On the computer, open Settings → Devices and pairing → Pair phone, then scan the new code."
-        case .otherComputer: "A computer with a different certificate answered for \(project). This phone sent nothing to it. This is normal after Embodent was set up again on the computer. On the computer, open Settings → Devices and pairing → Pair phone, then scan the new code."
+        case .refused: "The computer no longer accepts this phone for \(project). Someone may have removed the phone there."
+        case .noKey: "This phone no longer has its key for \(project). This can happen after a restore from a backup."
+        case .otherComputer: "A different computer answered for \(project). This phone sent nothing to it. Was Embodent set up again on your computer? Then pair again. If not, check that the phone is on your own network."
         }
     }
 
+    static let wayToCode = "On the computer, open Settings → Devices and pairing → Pair a phone."
+    static let steps = [wayToCode, "Scan the new code, or type the address and code."]
+    static let noAnswerNow = "The computer did not answer."
     static let computerOff = "The computer did not answer. It is off or asleep, or phone access is turned off there. This phone stays paired and connects again by itself."
 }
 

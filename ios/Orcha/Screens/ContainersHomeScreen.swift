@@ -72,7 +72,7 @@ struct ContainersHomeScreen: View {
     private var emptyState: some View {
         StateLayout(
             title: "Add your Embodent",
-            sub: "Open your Embodent portal and choose Pair phone, then scan the QR here. Or type the address: with the pairing code for your own computer, or the portal domain, like embodent.yourteam.com. On your own computer, pair each project once."
+            sub: "Open Settings → Devices and pairing in your Embodent portal. Scan the code here, or type what it shows. On your own computer, pair each project once."
         ) {
             BrandMark(size: 44)
         } actions: {
@@ -111,7 +111,7 @@ struct ContainersHomeScreen: View {
                         }
                     }
                 }
-                Text("Every project on a paired Embodent appears here automatically. Long-press a project to rename or disconnect it.")
+                Text("A cloud Embodent brings in all its projects. On your own computer, pair each project once. Long-press a project to rename or disconnect it.")
                     .ltype(.meta)
                     .foregroundStyle(p.muted)
                     .padding(.horizontal, LSpace.xs)

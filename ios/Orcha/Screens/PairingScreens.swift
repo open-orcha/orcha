@@ -5,15 +5,26 @@ import VisionKit
 /// and for Settings (row 50). The caller owns both switches: "Enter address manually" also opens the form
 /// without the scanner.
 private struct PairingFlow: ViewModifier {
+    @Environment(AppModel.self) private var model
     @Binding var scanning: Bool
     @Binding var typing: Bool
     @State private var showTokenPrompt = false
+    @State private var fromScanner = false
+
+    /// The form opens without an older message, but with the one of the scan that opened it.
+    private func opened(_ form: Bool) {
+        if !form || !fromScanner { model.connectError = nil }
+        fromScanner = false
+    }
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: scanning) { _, open in if open { opened(false) } }
+            .onChange(of: typing) { _, open in if open { opened(true) } }
             .fullScreenCover(isPresented: $scanning) {
                 ScannerScreen(
                     onManualEntry: {
+                        fromScanner = true
                         scanning = false
                         typing = true
                     },
@@ -291,7 +302,7 @@ struct AuthOptionsSheet: View {
                     }
                 }
                 .disabled(busy || token.trimmingCharacters(in: .whitespaces).isEmpty)
-                if let error = model.error, !isFailed {
+                if let error = model.connectError, !isFailed {
                     Banner(kind: .danger, text: error)
                 }
             }
@@ -320,6 +331,11 @@ struct ManualConnectSheet: View {
 
     private enum Field { case address, code, token }
     private var hasCode: Bool { !model.pairingCode.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// "Type the address and code" on "Pair this phone again" fills in the address: only the code is missing.
+    private func isPaired(_ draft: String) -> Bool {
+        model.containers.contains { $0.isPaired && $0.shownAddress == draft }
+    }
 
     private var stepTransition: AnyTransition {
         reduceMotion ? .opacity : .asymmetric(
@@ -357,7 +373,7 @@ struct ManualConnectSheet: View {
             // address already captured — only the token is missing.
             if let draft = model.connectDraft, address.isEmpty {
                 address = draft
-                focus = model.connectNeedsToken ? .token : hasCode ? nil : .address
+                focus = model.connectNeedsToken ? .token : hasCode ? nil : isPaired(draft) ? .code : .address
             }
         }
         .replaceComputerAlert(when: true) {
@@ -378,7 +394,7 @@ struct ManualConnectSheet: View {
                 // needs-token: the form, with the danger banner and Sign in with GitHub. Row 18: also from the
                 // checklist, when Try again now gets the sign-in demand.
                 // A project that needs a code: the form too, with the reason.
-                failed = !model.connectNeedsToken && model.error != PairingWords.onlyWithCode
+                failed = !model.connectNeedsToken && model.connectError != PairingWords.onlyWithCode
             }
         }
     }
@@ -390,8 +406,8 @@ struct ManualConnectSheet: View {
                 PairingHero(subtitle: "Your agents, approvals and reviews — in your pocket.")
                 PairingStepper(current: model.connectNeedsToken ? .signIn : .address)
                 VStack(alignment: .leading, spacing: LSpace.m) {
-                    PairingStepCard(number: 1, title: "Scan the QR", detail: "Open your portal → Settings → Devices and pairing → Pair phone. Scanning fills this in for you.")
-                    PairingStepCard(number: 2, title: "Or enter the address", detail: "For your own computer, type the address and the code that it shows. For a cloud deployment that's the portal domain, like embodent.yourteam.com.")
+                    PairingStepCard(number: 1, title: "Scan the QR", detail: "\(PairingWords.wayToCode) Scanning fills this in for you.")
+                    PairingStepCard(number: 2, title: "Or enter the address and the code", detail: "Your computer shows both, like 192.168.1.20:9004 and ABCD-2345. For a cloud deployment enter only the portal domain, like embodent.yourteam.com.")
                     VStack(spacing: LSpace.s) {
                         TextField("Address or QR payload", text: $address, prompt: Text("embodent.yourteam.com"), axis: .vertical)
                             .lineLimit(1...5)
@@ -403,7 +419,7 @@ struct ManualConnectSheet: View {
                             .accessibilityLabel("Address")
                             .submitLabel(.next)
                             .onSubmit { focus = .code }
-                        TextField("Pairing code", text: Bindable(model).pairingCode, prompt: Text("Pairing code, like ABCD-2345"))
+                        TextField("Pairing code", text: Bindable(model).pairingCode, prompt: Text("Pairing code (example ABCD-2345)"))
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
                             .keyboardType(.asciiCapable)
@@ -432,7 +448,7 @@ struct ManualConnectSheet: View {
                     }
                     .disabled(model.connecting || address.trimmingCharacters(in: .whitespaces).isEmpty)
                     .frame(maxWidth: .infinity)
-                    if let error = model.error, !failed {
+                    if let error = model.connectError, !failed {
                         Banner(kind: .danger, text: error)
                     }
                     if model.connectNeedsToken {
@@ -477,7 +493,7 @@ struct ManualConnectSheet: View {
             if showSelfHostHelp {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("A cloud portal works from anywhere and none of this applies. Self-hosting on your own machine instead? Then the phone talks straight to that computer:")
-                    step(1, "On the computer, open Settings → Devices and pairing → Pair phone. On the same Wi-Fi, scan the code. Or type the address and the code that it shows, e.g. 192.168.1.24:9004 and ABCD-2345.")
+                    step(1, "\(PairingWords.wayToCode) On the same Wi-Fi, scan the code. Or type the address and the code that it shows, e.g. 192.168.1.24:9004 and ABCD-2345.")
                     step(2, "To check in from outside that Wi-Fi, install Tailscale (free for personal use) on this iPhone and on the computer, signed into the same account — an encrypted tunnel between your own devices.")
                     step(3, "After the pairing, add the computer's Tailscale address under Settings › Devices and pairing › Remote address, e.g. my-mac.tailnet.ts.net:9004. The app uses whichever address answers.")
                     Text("The only requirement while you're out: the computer must be awake.")
