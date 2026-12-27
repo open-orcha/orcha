@@ -11,7 +11,7 @@ from fastapi import HTTPException, Query, Request
 from portal_backend.application import app
 from portal_backend.database import db_cursor
 from portal_backend.guards import valid_uuid
-from portal_backend.identity_routes import trusted_actor
+from portal_backend.identity_routes import _proxy_trusted, trusted_actor
 
 PAIRING_TTL_SECONDS = 5 * 60
 PAIRING_TOKEN_EXCHANGE_FOLLOWUP = {
@@ -47,9 +47,10 @@ def pairing_warning(reason: str) -> dict:
 
 
 def native_portal() -> bool:
-    """A project that runs directly on this computer (`orcha portal`). Its phones pair with a
-    one-time code (pairing_routes.py); this route is for a portal behind a sign-in proxy."""
-    return bool((os.environ.get("ORCHA_BIND") or "").strip())
+    """A project that runs directly on this computer (`orcha portal`), without a sign-in proxy.
+    Its phones pair with a one-time code (pairing_routes.py). Behind a proxy there is no phone
+    door: phones sign in through the proxy, wherever the portal runs."""
+    return bool((os.environ.get("ORCHA_BIND") or "").strip()) and not _proxy_trusted()
 
 
 def _is_bare_ip(host: str) -> bool:
