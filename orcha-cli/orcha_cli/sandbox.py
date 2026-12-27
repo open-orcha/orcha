@@ -116,14 +116,9 @@ class SandboxConfig:
 
 # GH #258 X2 (plan X-D3): under the native runtime the portal is a HOST process, not the
 # compose service `portal:8000`. Linux runs the sandbox on the host network; Docker Desktop
-# (macOS/Windows) reaches the host through host.docker.internal, which only works when the
-# portal listens beyond loopback (`bind: "lan"`).
+# (macOS/Windows) reaches the host through host.docker.internal, which Docker Desktop forwards to
+# 127.0.0.1 on the host (tested with Docker 29.4), so the portal can stay on loopback.
 HOST_GATEWAY = "host.docker.internal:host-gateway"
-LOOPBACK_BIND_REASON = (
-    "the Docker sandbox on macOS/Windows needs the portal reachable from Docker Desktop, "
-    "but it only listens on localhost; set \"bind\": \"lan\" in .claude/orcha.json, "
-    "then `orcha down && orcha up`"
-)
 
 
 def _native(project_dir: str | pathlib.Path) -> bool:
@@ -355,9 +350,6 @@ def preflight(cfg: SandboxConfig, workspace: str,
     MUST fail the wake on a reason — de-sandboxing is never an error path."""
     if shutil.which("docker") is None:
         return "docker CLI not installed on this host"
-    if (_native(workspace) and not _linux(platform)
-            and cli_runtime_mode.read_config(workspace_root_for(workspace)).get("bind") != "lan"):
-        return LOOPBACK_BIND_REASON
     info = _docker(["info", "--format", "{{.ServerVersion}}"])
     if info.returncode != 0:
         return f"docker daemon unreachable: {(info.stderr or '').strip()[:200]}"

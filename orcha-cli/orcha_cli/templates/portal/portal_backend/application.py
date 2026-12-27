@@ -5,6 +5,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from portal_backend.door_guard import DoorGuard
 from portal_backend.static_pages import STATIC_DIR, serve_page
 
 app = FastAPI(title="Orcha API", version="0.6.0")
@@ -42,6 +43,9 @@ async def no_store_dynamic_responses(request: Request, call_next):
     ):
         response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+app.add_middleware(DoorGuard)
 
 
 # VD-12: paths that must keep FastAPI's JSON 404 (API, assets, generated docs).

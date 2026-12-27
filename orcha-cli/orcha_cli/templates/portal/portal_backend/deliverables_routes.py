@@ -60,6 +60,7 @@ from portal_backend.deliverables_storage import (
 from portal_backend.events import publish_event
 from portal_backend.guards import require_container_active, require_task, valid_uuid
 from portal_backend.identity_routes import (
+    phone_session,
     require_machine_lane_member,
     require_member_read,
     trusted_actor,
@@ -233,6 +234,8 @@ def get_task_deliverable(tid: str, did: str, request: Request):
 def _resolve_author(cur, request: Request, task: dict, run_id, author_agent_id):
     """Return (author_agent_id, source, run_id) under the attachment authority rules."""
     cid = str(task["container_id"])
+    if phone_session(request):  # a paired phone attaches files as its person, never as a run
+        return trusted_actor(cur, request, cid, None), "attached", None
     if run_id:
         _require_uuid(run_id, "run_id")
         require_machine_lane_member(cur, request, cid)  # PS-07 machine lane

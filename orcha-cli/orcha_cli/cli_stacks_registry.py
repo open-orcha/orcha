@@ -18,6 +18,7 @@ import json
 import os
 import pathlib
 import shutil
+import socket
 import sys
 import time
 from collections.abc import Callable
@@ -92,6 +93,32 @@ def register(name: str, *, path, api_port, bridge_port, cli_version: str) -> dic
         data[name] = entry
         _write(data)
     return entry
+
+
+PHONE_PORTS = range(9004, 9204)  # away from the portal (8000+) and terminal (8765+) ports
+
+
+def free_phone_port() -> int:
+    """A port for a project's phone door that no known project saved and no program uses."""
+    with _locked():
+        entries = [e for e in _read().values() if isinstance(e, dict)]
+    taken = set()
+    for entry in entries:
+        try:
+            cfg = json.loads((pathlib.Path(entry.get("path") or "") / ".claude" / "orcha.json").read_text())
+        except (OSError, ValueError):
+            continue
+        taken |= {cfg.get(k) for k in ("phone_port", "api_port", "bridge_port")}
+    for port in PHONE_PORTS:
+        if port in taken:
+            continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+        return port
+    raise OSError("no free port for the phone door")
 
 
 def unregister(name: str) -> bool:
