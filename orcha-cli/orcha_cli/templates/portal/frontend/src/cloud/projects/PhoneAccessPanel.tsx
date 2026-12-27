@@ -86,17 +86,20 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
   const epoch = useRef(0); // an answer that was asked for before the last change is dropped
   shown.current = code?.number ?? null;
 
-  // Every step replaces the button that was pressed. Keyboard focus goes to what comes next.
-  const focusNext = useRef<"code" | "address" | "pair" | "switch" | null>(null);
+  // Every step replaces the button that was pressed. Keyboard focus goes to what comes next, but
+  // never by itself to a button that turns access on or off: a second Enter would press it.
+  const focusNext = useRef<"code" | "address" | "pair" | "again" | "switch" | "list" | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
   const codeRef = useRef<HTMLDivElement | null>(null);
   const addressRef = useRef<HTMLSelectElement | null>(null);
   const pairRef = useRef<HTMLButtonElement | null>(null);
+  const againRef = useRef<HTMLButtonElement | null>(null);
   const switchRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (busy || !focusNext.current) return;
-    const target = { code: codeRef, address: addressRef, pair: pairRef, switch: switchRef }[focusNext.current].current;
-    (target ?? switchRef.current)?.focus();
+    const target = { code: codeRef, address: addressRef, pair: pairRef, again: againRef, switch: switchRef, list: listRef }[focusNext.current].current;
+    (target ?? listRef.current)?.focus();
     focusNext.current = null;
   });
 
@@ -106,6 +109,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
       const now = await call<PhoneAccess>("GET", base + "/phones");
       if (started !== epoch.current) return;
       setAccess(now); setOffline(false);
+      return now;
     } catch (e) {
       if (e instanceof Refusal && e.detail.message) setError(e.message); else setOffline(true);
     }
@@ -174,9 +178,13 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
     try {
       const now = await call<PhoneAccess>("PUT", base + "/access", { enabled });
       epoch.current += 1;
-      setAccess(now); focusNext.current = enabled ? "pair" : "switch";
+      setAccess(now); focusNext.current = enabled ? (now.open ? "pair" : "again") : "switch";
     } catch (e) {
-      setError((e as Error).message); focusNext.current = "switch"; void refresh();
+      setError((e as Error).message);
+      // "Try again" may exist only now, so read the state before the focus moves
+      const now = (await refresh()) ?? access;
+      const stuckNow = !!now && now.enabled && !now.open;
+      focusNext.current = !enabled ? "switch" : stuckNow ? "again" : now?.enabled ? "pair" : "switch";
     } finally { setBusy(null); }
   };
 
@@ -184,7 +192,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
     setBusy("remove"); setError(null);
     try { await call("DELETE", base + "/phones/" + encodeURIComponent(phone.id)); await refresh(); } catch (e) {
       setError((e as Error).message);
-    } finally { focusNext.current = "pair"; setBusy(null); setRemoving(null); }
+    } finally { focusNext.current = "list"; setBusy(null); setRemoving(null); }
   };
 
   if (!access) {
@@ -221,7 +229,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
           </p>
         </div>
         {stuck ? (
-          <Button size="sm" variant="secondary" icon="refresh" busy={busy === "access"} onClick={() => void change(true)}>Try again</Button>
+          <Button ref={againRef} size="sm" variant="secondary" icon="refresh" busy={busy === "access"} onClick={() => void change(true)}>Try again</Button>
         ) : null}
         {access.enabled ? (
           <Button ref={switchRef} size="sm" variant="secondary" busy={busy === "access" && access.open} disabled={busy === "access"} onClick={() => void change(false)} data-act="phone-access-off">
@@ -306,7 +314,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
       ) : null}
 
       <div className="phone-list">
-        <div className="pair-label">Paired phones</div>
+        <div className="pair-label" ref={listRef} tabIndex={-1}>Paired phones</div>
         {access.phones.length === 0 ? <p className="pair-foot">No phone is paired.</p> : (
           <ul>
             {access.phones.map((p) => (

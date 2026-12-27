@@ -196,6 +196,36 @@ describe("PhoneAccessPanel", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Pair a phone" })).toHaveFocus());
   });
 
+  it("when phone access does not start, focus stays on Try again and never goes to Turn off", async () => {
+    const reason = "Another program on this computer uses port 9004. Close it, then try again.";
+    state = { ...state, enabled: false, open: false };
+    refuseAccess = { status: 409, detail: { reason: "phone_door_closed", message: reason } };
+    render(<PhoneAccessPanel cid="c1" />);
+    const on = await screen.findByRole("button", { name: "Turn on phone access" });
+    state = { ...state, enabled: true, reason }; // the server keeps the wish, the door stays closed
+    fireEvent.click(on);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    fireEvent.click(document.activeElement!); // a second Enter
+    await waitFor(() => expect(of("PUT", "/access")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    expect(of("PUT", "/access").map((c) => c.body!.enabled)).toEqual([true, true]);
+  });
+
+  it("after a Remove, focus goes to the list title: with a code on the screen, and with access off", async () => {
+    state.phones = [phone("d1", "Old phone"), phone("d2", "Kept phone")];
+    render(<PhoneAccessPanel cid="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pair another phone" }));
+    await screen.findByText("ABCD-EFG1");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Old phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove phone" }));
+    await waitFor(() => expect(screen.getByText("Paired phones")).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Turn off phone access" }));
+    await screen.findByText("Phone access is off");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Kept phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove phone" }));
+    await waitFor(() => expect(screen.getByText("Paired phones")).toHaveFocus());
+  });
+
   it("a code from another window replaces this one, and closing this screen leaves the newer code alone", async () => {
     const { unmount } = render(<PhoneAccessPanel cid="c1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Pair a phone" }));
