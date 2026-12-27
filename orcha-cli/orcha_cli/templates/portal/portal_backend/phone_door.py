@@ -189,7 +189,7 @@ class PhoneDoor:
             pairs += [(name, me) for name in sorted(missing)]
             scope = {**scope, "query_string": urlencode(pairs).encode()}
         content_type = (header(scope, b"content-type") or "").lower()
-        if scope["method"] not in ("GET", "HEAD", "DELETE") and not content_type.startswith("multipart/form-data"):
+        if scope["method"] not in ("GET", "HEAD") and not content_type.startswith("multipart/form-data"):
             raw = await self._read(receive, MAX_JSON_BYTES)
             if raw.strip():
                 try:
@@ -205,7 +205,7 @@ class PhoneDoor:
                         if body.get(name) is None:
                             body[name] = me
                 raw = json.dumps(body).encode()  # one value for each field, as checked here
-            scope = _with_body_length(scope, len(raw))
+                scope = _with_body_length(scope, len(raw))
             receive = _replay(raw, receive)
         for value in actors:
             if value is None or value == "":
