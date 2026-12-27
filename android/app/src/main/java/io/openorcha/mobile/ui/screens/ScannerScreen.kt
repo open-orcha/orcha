@@ -7,11 +7,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -56,13 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import io.openorcha.mobile.ui.components.LButton
 import io.openorcha.mobile.ui.components.LButtonKind
 import io.openorcha.mobile.ui.components.LSpace
@@ -78,7 +67,6 @@ import io.openorcha.mobile.ui.theme.Orcha
    uses (`orcha-pair` JSON → baseUrl → probe). Torch + manual-entry fallback.
    ============================================================================= */
 
-@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 @Composable
 fun ScannerScreen(
     onBack: () -> Unit,
@@ -87,7 +75,6 @@ fun ScannerScreen(
 ) {
     val p = Orcha.palette
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
@@ -105,49 +92,12 @@ fun ScannerScreen(
     Box(Modifier.fillMaxSize().background(if (granted) Color.Black else p.bg)) {
         when {
             granted -> {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        val previewView = PreviewView(ctx)
-                        val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                        providerFuture.addListener({
-                            val provider = providerFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.surfaceProvider = previewView.surfaceProvider
-                            }
-                            val scanner = BarcodeScanning.getClient(
-                                BarcodeScannerOptions.Builder()
-                                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                                    .build(),
-                            )
-                            val analysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
-                            analysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { proxy ->
-                                val media = proxy.image
-                                if (media == null || scanned) {
-                                    proxy.close()
-                                    return@setAnalyzer
-                                }
-                                val image = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
-                                scanner.process(image)
-                                    .addOnSuccessListener { codes ->
-                                        val value = codes.firstOrNull()?.rawValue
-                                        if (!scanned && !value.isNullOrBlank()) {
-                                            scanned = true
-                                            onPayload(value)
-                                        }
-                                    }
-                                    .addOnCompleteListener { proxy.close() }
-                            }
-                            runCatching {
-                                provider.unbindAll()
-                                provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                            }
-                        }, ContextCompat.getMainExecutor(ctx))
-                        previewView
-                    },
-                )
+                PairingCamera(Modifier.fillMaxSize()) { value ->
+                    if (!scanned) {
+                        scanned = true
+                        onPayload(value)
+                    }
+                }
                 ScannerFrameOverlay(scanned = scanned, onManualEntry = onManualEntry)
             }
             denied -> StateLayout(

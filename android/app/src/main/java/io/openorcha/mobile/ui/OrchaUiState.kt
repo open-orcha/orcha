@@ -107,6 +107,9 @@ data class ConnectFailure(
     val accessToken: String?,
     /** The typed one-time code, if there was one. In memory only. */
     val code: String? = null,
+    /** What went wrong and what to check, when the app knows it. Else the screen shows its general list. */
+    val what: String? = null,
+    val steps: List<String> = emptyList(),
 )
 
 data class OrchaUiState(

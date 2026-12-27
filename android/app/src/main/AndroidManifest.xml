@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Tells a phone without a network, or without Wi-Fi, from a computer that does not answer. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Needs-you alerts (Settings, Notifications). Android 13+ asks the person for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

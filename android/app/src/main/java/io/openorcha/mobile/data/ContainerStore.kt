@@ -74,6 +74,10 @@ class ContainerStore internal constructor(context: Context, private val box: Sec
     constructor(context: Context) : this(context, SecretBox.phone)
 
     internal val resolver: ContentResolver = context.contentResolver
+    private val app: Context = context.applicationContext ?: context
+
+    internal fun network(): PhoneNetwork = PhoneNetwork.now(app)
+
     private val prefs = context.getSharedPreferences("orcha_containers", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
