@@ -53,6 +53,8 @@ struct QaResource<T: Sendable>: Sendable {
     var errorQuery: [String?] = []
 
     var isOffline: Bool { error == .offline }
+    /// The last load failed for a reason that ends when the project answers again.
+    var waitsForConnection: Bool { !loading && (error == .offline || error == .signIn) }
 
     /// Land one load's answer, asked for with the server chips `query`. An answer from an
     /// older generation changes nothing. A cancelled call (leaving the screen) only clears

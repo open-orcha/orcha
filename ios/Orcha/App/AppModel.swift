@@ -110,6 +110,9 @@ final class AppModel {
     /// Add-flow: the raw address/QR payload whose probe needed a token, kept so the
     /// auth-options and manual sheets can retry it without re-scanning.
     var connectDraft: String?
+    /// Add-flow: what its own connect or scan said. Not `error`: the 30-second refresh of the open project
+    /// writes and clears that one while the form is open.
+    var connectError: String?
     /// Add-flow: the one-time code that the person typed or scanned. In memory only, and at most five
     /// minutes after its first use (`AppModel+Pairing`).
     var pairingCode = ""
@@ -233,7 +236,9 @@ final class AppModel {
     var connecting = false
     var actionInFlight = false
     var error: String?
-    var toast: String?
+    var toast: String? { didSet { toastWarns = false } }
+    /// The toast on screen says that something did not work: no green tick.
+    private(set) var toastWarns = false
     var runLogStreaming = false      // Issue 3 — waiting on the live run stream
     var threadHasMore = false        // Issue 4 — an older task-thread page is available
     var threadLoadingEarlier = false
@@ -433,7 +438,7 @@ final class AppModel {
     func connect(_ raw: String, accessToken: String? = nil, code: String = "") async -> Bool {
         if let paired = await pairWithCode(raw, code: code) { return paired }
         connecting = true
-        error = nil
+        connectError = nil
         connectNeedsToken = false
         let trimmed = accessToken?.trimmingCharacters(in: .whitespacesAndNewlines)
         let token = (trimmed?.isEmpty ?? true) ? nil : trimmed
@@ -444,18 +449,18 @@ final class AppModel {
             // A project that was paired with a one-time code never goes back to an address without it.
             let needsCode = { (id: String?) in self.containers.contains { $0.id == id && $0.isPaired } }
             guard !needsCode(payload.containerId) else {
-                error = PairingWords.onlyWithCode
+                connectError = PairingWords.onlyWithCode
                 return false
             }
             let probeApi = token == nil ? api : OrchaApiClient(bearerToken: token)
             let listed = try await probeApi.listContainers(base).containers
             guard !listed.isEmpty else {
-                error = "No Embodent project was found at this address."
+                connectError = "No Embodent project was found at this address."
                 return false
             }
             let open = listed.filter { !needsCode($0.id) }
             guard let primary = open.first(where: { $0.id == payload.containerId }) ?? open.first else {
-                error = PairingWords.onlyWithCode
+                connectError = PairingWords.onlyWithCode
                 return false
             }
             let snap = try await probeApi.snapshot(base, primary.id)
@@ -494,11 +499,11 @@ final class AppModel {
                 // Item-1 UX: scan/enter → token prompt only when the perimeter asks.
                 connectNeedsToken = true
                 connectDraft = raw
-                self.error = token == nil
+                connectError = token == nil
                     ? "This Embodent is protected — enter its team access token to connect."
                     : "That access token wasn't accepted. Check it and try again."
             } else {
-                self.error = friendly(error)
+                connectError = connectWords(error)
             }
             return false
         }
@@ -545,7 +550,7 @@ final class AppModel {
     /// explainer, so any error that appears afterwards is a fresh one.
     func resetDeviceAuth() {
         deviceAuth = DeviceAuthFlow()
-        error = nil
+        connectError = nil
     }
 
     /// The primary way through the auth perimeter (QR → GitHub OAuth →
@@ -574,7 +579,7 @@ final class AppModel {
         }
         deviceAuth.handle(.retryFailed(connectNeedsToken
             ? "GitHub signed you in, but the minted device token wasn't accepted. Try again, or paste an access token instead."
-            : (error ?? "Signed in, but the connection then failed. Check the deployment and try again.")))
+            : (connectError ?? "Signed in, but the connection then failed. Check the deployment and try again.")))
         return false
     }
 
@@ -941,6 +946,7 @@ final class AppModel {
             // Only when set: Home and the chat read `error`, and a write redraws them.
             if error != nil { error = nil }
             let shown = selectedContainer ?? sel
+            reloadQualityCard(shown)
             // Every refresh, also an unchanged one (as before the lag fix): pairing, the
             // address swap and a rename set the data without these, and the next answer
             // is usually the same. Neither redraws a screen; publish returns early when
@@ -984,6 +990,7 @@ final class AppModel {
                 notePairing(sel.id, nil)
                 self.error = nil
                 toast = "Connected via \(PairedAddress.shown(remote))"
+                reloadQualityCard(swapped)
                 await waitForParts()
                 return
             }
@@ -991,6 +998,15 @@ final class AppModel {
             if error is OrchaAuthRequiredError { WidgetPublisher.signedOut(sel.id) }
             self.error = friendly(error)
         }
+    }
+
+    /// The project answered. Home's Quality card loads again if its last load found no computer or no
+    /// sign-in, so it does not keep "Can't reach this Embodent" until a tap. In every other case the
+    /// card stays out of the 30-second poll, and it loads only while Home is on screen.
+    private func reloadQualityCard(_ project: StoredContainer) {
+        guard qa.state(project.id).home.waitsForConnection,
+              QualityHomeCard.isOnScreen(tab: selectedTab, homePathIsEmpty: homePath.isEmpty) else { return }
+        Task { await qa.loadHome(base: project.baseUrl, cid: project.id) }
     }
 
     func setRemoteUrl(_ id: String, to url: String?) {
@@ -1701,19 +1717,23 @@ final class AppModel {
         return rows
     }
 
+    func warn(_ text: String) {
+        toast = text
+        toastWarns = true
+    }
+
     // `internal` (not `private`): the `AppModel+*` extension files map their own load
     // failures through the same error copy.
     func friendly(_ error: Error) -> String {
-        if let e = error as? OrchaServerAddress.AddressError {
-            return e.localizedDescription
-        }
-        if let e = error as? OrchaAuthRequiredError {
-            return e.localizedDescription
-        }
-        if let e = error as? OrchaApiError {
-            return e.localizedDescription
-        }
         if selectedContainer?.isPaired == true, error is URLError { return PairingWords.computerOff }
+        return connectWords(error)
+    }
+
+    /// For the add-flow: the address is a new one, so the open project says nothing about it.
+    private func connectWords(_ error: Error) -> String {
+        if error is OrchaServerAddress.AddressError || error is OrchaAuthRequiredError || error is OrchaApiError {
+            return error.localizedDescription
+        }
         return "Could not reach Embodent at this address. Check the address and that your Embodent is up."
     }
 }

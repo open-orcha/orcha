@@ -21,6 +21,14 @@ struct PairAgainScreen: View {
                     .foregroundStyle(p.danger)
             } actions: {
                 VStack(spacing: LSpace.s) {
+                    OrchaCard {
+                        ForEach(Array(PairingWords.steps.enumerated()), id: \.offset) { n, step in
+                            Text("\(n + 1)  \(step)").frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .font(p.uiFont(13))
+                    .foregroundStyle(p.text2)
+                    .padding(.bottom, LSpace.xs)
                     LButton("Scan the new code", icon: "qrcode.viewfinder", kind: .primary) { scanning = true }
                     LButton("Type the address and code", icon: "keyboard", kind: .secondary) {
                         if model.pairingCode.isEmpty { model.connectDraft = project.shownAddress }
