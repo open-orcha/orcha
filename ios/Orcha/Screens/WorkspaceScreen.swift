@@ -425,7 +425,7 @@ struct UnreachableState: View {
     var body: some View {
         StateLayout(
             title: "Can't reach this Embodent",
-            sub: "\(model.selectedContainer?.baseUrl ?? "The container") didn't answer. Your work is safe — the phone just can't see it right now.",
+            sub: "\(model.selectedContainer?.shownAddress ?? "The container") didn't answer. Your work is safe — the phone just can't see it right now.",
             danger: true
         ) {
             Image(systemName: "wifi.slash")
@@ -434,9 +434,15 @@ struct UnreachableState: View {
         } actions: {
             VStack(spacing: 12) {
                 OrchaCard {
-                    Text("1  Are you online? The portal needs an internet connection.")
-                    Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
-                    Text("3  Access token rotated? Update it in Settings → Devices and pairing.")
+                    if model.selectedContainer?.isPaired == true {
+                        Text("1  Is the computer on and awake, with Embodent running?")
+                        Text("2  Is phone access on there? See Settings → Devices and pairing on the computer.")
+                        Text("3  Are the phone and the computer on the same network? This phone stays paired: no new code needed.")
+                    } else {
+                        Text("1  Are you online? The portal needs an internet connection.")
+                        Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
+                        Text("3  Access token rotated? Update it in Settings → Devices and pairing.")
+                    }
                 }
                 .font(p.uiFont(13))
                 .foregroundStyle(p.text2)

@@ -133,7 +133,7 @@ private struct ProjectRow: View {
     private var dotColor: Color {
         switch health?.state {
         case "live", "polling", "active": p.ok
-        case "paused", "signin": p.warn
+        case "paused", "signin", "pairagain": p.warn
         case "unreachable": p.danger
         default: p.idle
         }

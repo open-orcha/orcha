@@ -103,12 +103,9 @@ extension OrchaApiClient {
     func uploadDeliverable(
         _ base: String, _ tid: String, actor: String, fileName: String, mimeType: String, data: Data
     ) async throws -> DeliverableUploadResultDto {
-        guard let url = URL(string: base + "/api/tasks/\(tid)/deliverables") else { throw URLError(.badURL) }
-        var request = URLRequest(url: url, timeoutInterval: 60)
+        var request = try ProjectConnection.request(base, "/api/tasks/\(tid)/deliverables")
+        request.timeoutInterval = 60
         request.httpMethod = "POST"
-        if let token = BearerTokens.token(for: base) {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         let boundary = "QuorateBoundary-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.httpBody = DeliverableMultipart.body(
@@ -118,15 +115,9 @@ extension OrchaApiClient {
             mimeType: mimeType,
             data: data
         )
-        let (body, response) = try await URLSession.shared.data(for: request)
+        let (body, response) = try await ProjectConnection.data(for: request, base: base, .long)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if Self.perimeterIntercepted(
-            status: http.statusCode,
-            contentType: http.value(forHTTPHeaderField: "Content-Type"),
-            body: body
-        ) {
-            throw OrchaAuthRequiredError()
-        }
+        try ProjectConnection.checkSignIn(base, http, body)
         guard (200..<300).contains(http.statusCode) else {
             throw OrchaApiError(status: http.statusCode, body: String(decoding: body.prefix(300), as: UTF8.self))
         }

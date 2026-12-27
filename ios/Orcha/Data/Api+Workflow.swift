@@ -155,8 +155,8 @@ extension OrchaApiClient {
         let data: Data, status: Int
         do {
             (data, status) = try await exchange(base, path, headers: headers, timeout: Self.workflowTimeout, json: json, method: method)
-        } catch is OrchaAuthRequiredError {
-            throw WorkflowApiError(message: WorkflowApiError.signIn, status: 401, code: "auth_required")
+        } catch let ended as OrchaAuthRequiredError {
+            throw WorkflowApiError(message: ended.pairAgain.map(PairingWords.short) ?? WorkflowApiError.signIn, status: 401, code: "auth_required")
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw WorkflowApiError(message: WorkflowApiError.connection, code: "connection", uncertain: change)

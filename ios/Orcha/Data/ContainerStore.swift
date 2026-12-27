@@ -15,29 +15,50 @@ struct StoredContainer: Codable, Identifiable, Equatable {
     /// held now so the exchange has it once that ships). Absent for manual entry.
     /// NOT the auth credential — that's `accessToken`.
     var pairingToken: String?
-    /// The deployment's team access token — sent as `Authorization: Bearer …` on
-    /// every request when set (the cloud auth perimeter's iOS/API lane). Pasted by
-    /// the user at add time or in Settings; nil for unprotected self-host servers.
-    /// One box = one token: kept identical across rows sharing `baseUrl`.
+    /// Sent as `Authorization: Bearer …` on every request when set. Saved in the Keychain, not with
+    /// the row. For a cloud deployment it is the team access token (one box = one token: identical
+    /// across rows sharing `baseUrl`); for a project paired with a one-time code it is this phone's
+    /// own key for that project. Nil for unprotected self-host servers.
     var accessToken: String? = nil
     /// Opt-in second address (typically the computer's Tailscale name/IP) tried
     /// when `baseUrl` doesn't answer; on success the two swap so the working
     /// path stays active. Nil = single-address, the default.
     var remoteBaseUrl: String?
     var lastOpenedAt: Date = .now
+    /// SHA-256 of the computer's certificate (base64url). Set = this project was paired with a
+    /// one-time code (docs/phone-pairing-protocol.md): every address is https and holds the project
+    /// (`PairedAddress`). The mark stays when the key is gone.
+    var certificate: String?
+    /// The id of this phone's key on the computer.
+    var deviceId: String?
 
     enum CodingKeys: String, CodingKey {
         case id, displayName, baseUrl, humanAgentId, humanAlias, pairingToken, accessToken, remoteBaseUrl, lastOpenedAt
+        case certificate, deviceId
     }
+
+    /// Paired with a one-time code.
+    var isPaired: Bool { certificate != nil }
+    var certificateData: Data? { certificate.flatMap { Data(base64url: $0) } }
+    /// The address for a screen.
+    var shownAddress: String { PairedAddress.shown(baseUrl) }
+    var shownRemoteAddress: String? { remoteBaseUrl.flatMap { $0.isEmpty ? nil : PairedAddress.shown($0) } }
 }
 
-/// UserDefaults-backed store for pairings + the theme setting. Every load/save
-/// rebuilds `BearerTokens` so the API client always resolves the credential for
-/// a base URL from persisted state. (`accessToken` is a secret in UserDefaults;
-/// moving it to the Keychain is a listed follow-up — the exposure matches the
-/// sandboxed app container either way.)
+/// The key stays out of every text that is made from a row.
+extension StoredContainer: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "StoredContainer(\(id), \(PairedAddress.plain(baseUrl)))" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: ["id": id, "address": PairedAddress.plain(baseUrl)]) }
+}
+
+/// UserDefaults-backed store for pairings + the theme setting; the keys are in the Keychain.
+/// Every load/save rebuilds `BearerTokens` and `PairedProjects`, so a request always gets the
+/// credential of its project from persisted state.
 struct ContainerStore {
     private let defaults: UserDefaults
+    private let secrets = SecretStore()
+    private static let scopeKey = "orcha_secret_scope"
     private static let key = "orcha_containers"
     private static let themeKey = "orcha_theme_mode"
     private static let skinKey = "orcha_skin_mode"
@@ -47,19 +68,66 @@ struct ContainerStore {
         self.defaults = defaults
     }
 
+    /// The Keychain keeps its items when the app is deleted. The random part in the name of an item
+    /// ties it to this installation, so a new installation never finds an old key.
+    private var scope: String {
+        if let scope = defaults.string(forKey: Self.scopeKey) { return scope }
+        if defaults === UserDefaults.standard { secrets.deleteAll() }
+        let scope = UUID().uuidString
+        defaults.set(scope, forKey: Self.scopeKey)
+        return scope
+    }
+
+    private func account(_ id: String) -> String { "\(scope)/\(id)" }
+
     func load() -> [StoredContainer] {
         guard let data = defaults.data(forKey: Self.key) else { return [] }
-        let containers = (try? JSONDecoder().decode([StoredContainer].self, from: data)) ?? []
-        BearerTokens.rebuild(from: containers)
+        var containers = (try? JSONDecoder().decode([StoredContainer].self, from: data)) ?? []
+        var moving = false
+        for i in containers.indices {
+            // An older version saved the token with the row. It moves to the Keychain now.
+            if !containers[i].isPaired, let old = containers[i].accessToken, !old.isEmpty {
+                moving = true
+            } else {
+                containers[i].accessToken = secrets.read(account(containers[i].id))
+            }
+        }
+        if moving { save(containers) } else { register(containers) }
         return containers
     }
 
+    /// A row without a key does not delete the saved key: the Keychain can be closed (before the first
+    /// unlock) when the row is read. Only `setAccessToken` and `removeConnection` delete one.
     func save(_ containers: [StoredContainer]) {
         let ordered = containers.sorted { $0.lastOpenedAt > $1.lastOpenedAt }
-        if let data = try? JSONEncoder().encode(ordered) {
+        let rows = ordered.map { row in
+            var row = row
+            if let token = row.accessToken, !token.isEmpty {
+                let account = account(row.id)
+                let saved = secrets.read(account) == token || secrets.write(token, for: account)
+                // A pasted cloud token that the Keychain does not take stays with the row, as before.
+                // The key of a paired project never does.
+                if saved || row.isPaired { row.accessToken = nil }
+            }
+            return row
+        }
+        if let data = try? JSONEncoder().encode(rows) {
             defaults.set(data, forKey: Self.key)
         }
-        BearerTokens.rebuild(from: ordered)
+        register(ordered)
+    }
+
+    private func register(_ containers: [StoredContainer]) {
+        BearerTokens.rebuild(from: containers)
+        PairedProjects.rebuild(from: containers, store: scope)
+    }
+
+    /// Saves a new pairing: address, certificate and key together. Nil when the Keychain did not take
+    /// the key; then nothing changed.
+    func savePaired(_ container: StoredContainer) -> [StoredContainer]? {
+        guard container.isPaired, let key = container.accessToken, !key.isEmpty,
+              secrets.write(key, for: account(container.id)) else { return nil }
+        return upsert(container)
     }
 
     func upsert(_ container: StoredContainer) -> [StoredContainer] {
@@ -76,6 +144,7 @@ struct ContainerStore {
         let all = load()
         guard let base = all.first(where: { $0.id == id })?.baseUrl else { return all }
         let next = all.filter { $0.baseUrl != base }
+        for gone in all where gone.baseUrl == base { secrets.delete(account(gone.id)) }
         save(next)
         return next
     }
@@ -93,10 +162,13 @@ struct ContainerStore {
     /// so the registry never sees two credentials for one base URL.
     func setAccessToken(_ id: String, to token: String?) -> [StoredContainer] {
         var next = load()
-        guard let base = next.first(where: { $0.id == id })?.baseUrl else { return next }
+        // A paired project gets its key from a pairing only.
+        guard let row = next.first(where: { $0.id == id }), !row.isPaired else { return next }
+        let base = row.baseUrl
         let cleaned = token?.trimmingCharacters(in: .whitespacesAndNewlines)
         for i in next.indices where next[i].baseUrl == base {
             next[i].accessToken = (cleaned?.isEmpty ?? true) ? nil : cleaned
+            if next[i].accessToken == nil { secrets.delete(account(next[i].id)) }
         }
         save(next)
         return next
