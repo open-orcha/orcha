@@ -37,7 +37,7 @@ extension AppModel {
             try keepCode(code, address: address, scanned: scanned)
             let found = try await PairingClient.pair(
                 address, code: code, certificate: scanned?.certificate, replaces: replacedKey(address, scanned) ?? "",
-                label: PhonePairing.label(UIDevice.current.name))
+                label: PhonePairing.label(UIDevice.current.name), opens: waitForNetwork)
             if let scanned, scanned.containerId != found.containerId {
                 await PairingClient.giveUp(key: found.key, certificate: found.certificate, addresses: [found.address])
                 throw PairingFailure.wrongProject
@@ -56,6 +56,22 @@ extension AppModel {
             connectError = error.localizedDescription
             return false
         }
+    }
+
+    /// iOS keeps the app away from the computer. The pairing waits for the person, and the screen says so.
+    private func waitForNetwork(_ address: String) async -> Bool {
+        let wait = Task { await LocalNetwork.opens(address) { self.networkBlocked = true } }
+        networkWait = wait
+        defer {
+            networkWait = nil
+            networkBlocked = false
+        }
+        return await wait.value
+    }
+
+    /// The person closed the screen of the pairing.
+    func stopWaitingForNetwork() {
+        networkWait?.cancel()
     }
 
     /// The id of the key that this phone has now for the project. A typed code does not say which
@@ -131,7 +147,7 @@ extension AppModel {
                 if !Task.isCancelled { self?.forgetCode() }
             }
         }
-        pairingCode = code
+        pairingCode = PhonePairing.shown(code)
         scannedPairing = scanned
         connectDraft = PairedAddress.shown(address).replacingOccurrences(of: "https://", with: "")
     }

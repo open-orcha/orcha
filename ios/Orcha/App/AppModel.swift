@@ -119,6 +119,9 @@ final class AppModel {
     @ObservationIgnored var scannedPairing: ScannedPairing?
     @ObservationIgnored var usedCode: (code: String, until: ContinuousClock.Instant)?
     @ObservationIgnored var codeLimit: Task<Void, Never>?
+    /// iOS keeps the app away from the local network, and the pairing waits for the person.
+    var networkBlocked = false
+    @ObservationIgnored var networkWait: Task<Bool, Never>?
     /// A finished pairing with a different computer than the saved one. It waits for the person's yes.
     var replacement: PairedComputer?
     /// Projects paired with a one-time code that cannot answer until the person does something.

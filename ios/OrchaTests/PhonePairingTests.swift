@@ -259,7 +259,7 @@ import Testing
         let s = try await setup(); defer { s.done() }
         #expect(await !s.model.connect(s.typed, code: "ZZZZ-9999"))
         #expect(s.model.connectError == PairingFailure.wrongCode(triesLeft: 4).localizedDescription)
-        #expect(s.model.containers.isEmpty && s.model.pairingCode == "ZZZZ9999")
+        #expect(s.model.containers.isEmpty && s.model.pairingCode == "ZZZZ-9999")   // with its dash
         s.model.usedCode?.until = .now
         #expect(await !s.model.connect(s.typed, code: "ZZZZ-9999"))   // five minutes later
         #expect(s.model.connectError == PairingFailure.codeTooOld.localizedDescription && s.model.pairingCode.isEmpty)
@@ -267,9 +267,9 @@ import Testing
 
     @Test func theTimeCanEndDuringTheCalculation() async throws {
         let s = try await setup(); defer { s.done() }
-        s.computer.iterations = 5_000_000   // seconds of work, much more than the limit
+        s.computer.iterations = 5_000_000   // about half a second of work on a fast Mac, more than the limit
         await #expect(throws: PairingFailure.tooSlow) {
-            try await PairingClient.pair("https://\(s.typed)", code: "ABCD2345", certificate: nil, replaces: "", label: "Phone", limit: .milliseconds(500))
+            try await PairingClient.pair("https://\(s.typed)", code: "ABCD2345", certificate: nil, replaces: "", label: "Phone", limit: .milliseconds(300))
         }
         #expect(s.server.requests.map(\.path) == ["/api/pair/start"])   // and no proof after the limit
     }
