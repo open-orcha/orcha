@@ -150,7 +150,8 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
     if not PHONE_ACCESS.open:
         raise HTTPException(409, {
             "reason": "phone_access_off" if not PHONE_ACCESS.enabled else "phone_door_closed",
-            "message": PHONE_ACCESS.reason or "Turn on phone access first.",
+            "message": PHONE_ACCESS.reason or (
+                "Phone access is starting. Try again." if PHONE_ACCESS.enabled else "Turn on phone access first."),
         })
     with db_cursor(readonly=True) as (_, cur):
         container = require_container(cur, cid)

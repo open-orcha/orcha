@@ -160,6 +160,15 @@ async def test_the_last_of_two_equal_json_fields_is_the_one_that_is_checked(aren
         assert (await phone.post(path, content=b"\xff{", headers=headers)).status_code == 400
 
 
+async def test_the_body_of_a_delete_is_checked_too(arena):
+    async with network(key=arena["key"]) as phone:
+        path = f"/api/containers/{arena['cid']}/notification-prefs"
+        for body, reason in (({"actor_agent_id": arena["bob"]}, "other_person"), ({"x": arena["b_task"]}, "other_project")):
+            answer = await phone.request("DELETE", path, json=body)
+            assert answer.status_code == 403 and answer.json()["detail"]["reason"] == reason
+        assert (await phone.request("DELETE", path)).status_code not in (400, 401)
+
+
 async def test_identity_headers_of_a_caller_are_dropped(arena, monkeypatch):
     seen = {}
 
