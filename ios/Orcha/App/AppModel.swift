@@ -45,7 +45,8 @@ enum MembersState: Equatable {
 @MainActor
 @Observable
 final class AppModel {
-    private let store: ContainerStore
+    // `internal` (not `private`): `AppModel+Pairing` saves a pairing.
+    let store: ContainerStore
     // `internal` (not `private`): the per-feature `AppModel+*` extensions live in their
     // own files and drive their loads through this same client (github hub).
     let api = OrchaApiClient()
@@ -109,6 +110,18 @@ final class AppModel {
     /// Add-flow: the raw address/QR payload whose probe needed a token, kept so the
     /// auth-options and manual sheets can retry it without re-scanning.
     var connectDraft: String?
+    /// Add-flow: the one-time code that the person typed or scanned. In memory only, and at most five
+    /// minutes after its first use (`AppModel+Pairing`).
+    var pairingCode = ""
+    @ObservationIgnored var scannedPairing: ScannedPairing?
+    @ObservationIgnored var usedCode: (code: String, until: ContinuousClock.Instant)?
+    @ObservationIgnored var codeLimit: Task<Void, Never>?
+    /// A finished pairing with a different computer than the saved one. It waits for the person's yes.
+    var replacement: PairedComputer?
+    /// Projects paired with a one-time code that cannot answer until the person does something.
+    var pairAgain: [String: PairAgain] = [:]
+    /// What to do after a project left this phone while its computer was off.
+    var pairingNotice: String?
     /// Perimeter-bounce sign-in state — drives AuthOptionsSheet's primary
     /// button and failure banner (the pure machine; see DeviceAuthFlow).
     var deviceAuth = DeviceAuthFlow()
@@ -398,6 +411,7 @@ final class AppModel {
     /// just one behind would only get re-added by the next discovery pass.)
     func forgetContainer(_ id: String) {
         let base = containers.first { $0.id == id }?.baseUrl
+        containers.filter { $0.id == id && $0.isPaired }.forEach(giveUpKey)
         containers = store.removeConnection(of: id)
         NotificationCoordinator.shared.keepOnly(containers)
         WidgetPublisher.keepOnly(containers)
@@ -414,7 +428,10 @@ final class AppModel {
     /// stored per container so `BearerTokens` serves every later request. One pairing
     /// stores EVERY project `/api/containers` lists on that box; the QR's container
     /// (or the first) opens immediately and the rest land on the containers home.
-    func connect(_ raw: String, accessToken: String? = nil) async -> Bool {
+    ///
+    /// A scanned one-time code, or an address with a typed `code`, goes to `pair` instead.
+    func connect(_ raw: String, accessToken: String? = nil, code: String = "") async -> Bool {
+        if let paired = await pairWithCode(raw, code: code) { return paired }
         connecting = true
         error = nil
         connectNeedsToken = false
@@ -430,7 +447,13 @@ final class AppModel {
                 error = "No Embodent project was found at this address."
                 return false
             }
-            let primary = listed.first { $0.id == payload.containerId } ?? listed[0]
+            // A project that was paired with a one-time code never goes back to an address without it.
+            let open = listed.filter { dto in !containers.contains { $0.id == dto.id && $0.isPaired } }
+            guard let primary = open.first(where: { $0.id == payload.containerId }) ?? open.first,
+                  !containers.contains(where: { $0.id == payload.containerId && $0.isPaired }) else {
+                error = PairingWords.onlyWithCode
+                return false
+            }
             let snap = try await probeApi.snapshot(base, primary.id)
             // Prefer the operator named in the QR (disambiguates multi-human containers);
             // fall back to the sole human in the snapshot for manual entry. Verify the
@@ -443,7 +466,7 @@ final class AppModel {
             let serverToken = containers.first {
                 ($0.baseUrl == base || $0.remoteBaseUrl == base) && !($0.accessToken ?? "").isEmpty
             }?.accessToken
-            for dto in listed {
+            for dto in open {
                 storeProject(
                     dto, base: base, token: token, serverToken: serverToken, payload: payload,
                     human: dto.id == primary.id ? human : nil,
@@ -719,7 +742,8 @@ final class AppModel {
     /// as siblings of the connection (same address + token). Removal stays manual —
     /// an unreachable box must not silently drop pairings.
     private func discoverProjects() {
-        for (base, group) in Dictionary(grouping: containers, by: \.baseUrl) {
+        // A project that was paired with a one-time code comes alone: each has its own code and key.
+        for (base, group) in Dictionary(grouping: containers.filter { !$0.isPaired }, by: \.baseUrl) {
             Task {
                 guard let listed = try? await api.listContainers(base).containers else { return }
                 let known = Set(containers.map(\.id))
@@ -748,6 +772,7 @@ final class AppModel {
         Task {
             do {
                 let snap = try await api.snapshot(stored.baseUrl, stored.id)
+                notePairing(stored.id, nil)
                 let plans = snap.tasks.filter(\.waitsForPlanApproval)
                 let verifs = snap.tasks.filter(\.waitsForVerification)
                 // A project that was never opened has no saved person yet.
@@ -760,6 +785,7 @@ final class AppModel {
                     icon: snap.container.icon
                 )
             } catch {
+                notePairing(stored.id, error)
                 containerHealth[stored.id] = .failed(error, icon: containerHealth[stored.id]?.icon)
             }
         }
@@ -907,6 +933,7 @@ final class AppModel {
             } else if upgradedHuman {
                 snapshotDidChange()
             }
+            notePairing(sel.id, nil)
             // Only when set: Home and the chat read `error`, and a write redraws them.
             if error != nil { error = nil }
             let shown = selectedContainer ?? sel
@@ -950,11 +977,13 @@ final class AppModel {
                 selectedContainer = swapped
                 keepOpenTasks()
                 snapshot = snap
+                notePairing(sel.id, nil)
                 self.error = nil
-                toast = "Connected via \(remote)"
+                toast = "Connected via \(PairedAddress.shown(remote))"
                 await waitForParts()
                 return
             }
+            notePairing(sel.id, error)
             if error is OrchaAuthRequiredError { WidgetPublisher.signedOut(sel.id) }
             self.error = friendly(error)
         }
@@ -1680,6 +1709,7 @@ final class AppModel {
         if let e = error as? OrchaApiError {
             return e.localizedDescription
         }
+        if selectedContainer?.isPaired == true, error is URLError { return PairingWords.computerOff }
         return "Could not reach Embodent at this address. Check the address and that your Embodent is up."
     }
 }

@@ -8,12 +8,9 @@ enum RunStreamEvent {
 }
 
 /// Thin async URLSession client over the Orcha REST surface — the same endpoints
-/// the Android client is proven against. All calls throw on non-2xx.
+/// the Android client is proven against. All calls throw on non-2xx. `ProjectConnection` makes and
+/// sends every request.
 struct OrchaApiClient {
-    private let session: URLSession
-    /// A separate, un-timed-out session for the run-log SSE stream: a running run never
-    /// closes, so the 20s `timeoutIntervalForResource` on `session` would kill it (Issue 3).
-    private let streamSession: URLSession
     private let decoder = JSONDecoder()
     /// Explicit credential override — used by the add-flow probe, where the token the
     /// user just pasted isn't persisted (and so isn't in `BearerTokens`) yet. Nil for
@@ -22,17 +19,6 @@ struct OrchaApiClient {
 
     init(bearerToken: String? = nil) {
         bearerOverride = bearerToken
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 20
-        session = URLSession(configuration: config)
-
-        let streamConfig = URLSessionConfiguration.ephemeral
-        // No caps: 1s heartbeat comments keep the socket live; the server itself caps each
-        // open at 30 min (`stream_timeout`), after which the collector reopens.
-        streamConfig.timeoutIntervalForRequest = .infinity
-        streamConfig.timeoutIntervalForResource = .infinity
-        streamSession = URLSession(configuration: streamConfig)
     }
 
     // MARK: reads
@@ -168,11 +154,9 @@ struct OrchaApiClient {
                     let path = "/api/agents/\(aid)/runs/\(runId)/stream" + (afterSeq > 0 ? "?after_seq=\(afterSeq)" : "")
                     var request = try makeRequest(base, path)
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    let (bytes, response) = try await streamSession.bytes(for: request)
+                    let (bytes, response) = try await ProjectConnection.bytes(for: request, base: base)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-                    if Self.perimeterIntercepted(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), body: Data()) {
-                        throw OrchaAuthRequiredError()
-                    }
+                    try ProjectConnection.checkSignIn(base, http, Data())
                     guard (200..<300).contains(http.statusCode) else {
                         throw OrchaApiError(status: http.statusCode, body: "")
                     }
@@ -346,12 +330,7 @@ struct OrchaApiClient {
     /// iOS/API lane) rides on ALL calls — reads, writes, and streams alike — whenever
     /// the target base URL has a token.
     private func makeRequest(_ base: String, _ path: String) throws -> URLRequest {
-        guard let url = URL(string: base + path) else { throw URLError(.badURL) }
-        var request = URLRequest(url: url)
-        if let token = bearerOverride ?? BearerTokens.token(for: base) {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        return request
+        try ProjectConnection.request(base, path, token: bearerOverride)
     }
 
     /// The auth perimeter never answers portal JSON when the bearer credential is
@@ -366,16 +345,6 @@ struct OrchaApiClient {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         return head.hasPrefix("<!doctype html") || head.hasPrefix("<html")
-    }
-
-    private static func checkPerimeter(_ http: HTTPURLResponse, _ data: Data) throws {
-        if perimeterIntercepted(
-            status: http.statusCode,
-            contentType: http.value(forHTTPHeaderField: "Content-Type"),
-            body: data
-        ) {
-            throw OrchaAuthRequiredError()
-        }
     }
 
     /// Build a `?a=1&b=2` suffix, dropping nil values and percent-encoding each value
@@ -394,9 +363,9 @@ struct OrchaApiClient {
     }
 
     func raw(_ base: String, _ path: String) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: makeRequest(base, path))
+        let (data, response) = try await ProjectConnection.data(for: makeRequest(base, path), base: base)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        try Self.checkPerimeter(http, data)
+        try ProjectConnection.checkSignIn(base, http, data)
         guard (200..<300).contains(http.statusCode) else {
             throw OrchaApiError(status: http.statusCode, body: String(decoding: data.prefix(300), as: UTF8.self))
         }
@@ -416,9 +385,9 @@ struct OrchaApiClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await ProjectConnection.data(for: request, base: base)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        try Self.checkPerimeter(http, data)
+        try ProjectConnection.checkSignIn(base, http, data)
         return (data, http.statusCode)
     }
 
@@ -427,14 +396,16 @@ struct OrchaApiClient {
     /// failures still surface: a 401, or a page served as text/html (the attachment routes never
     /// serve HTML; see the server's `ATTACHMENT_TYPES`).
     func download(_ base: String, _ path: String) async throws -> Data {
-        let (data, response) = try await session.data(for: makeRequest(base, path))
+        let (data, response) = try await ProjectConnection.data(for: makeRequest(base, path), base: base)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        return try Self.acceptDownload(http, data)
+        try ProjectConnection.checkSignIn(base, http, Data())
+        return try Self.acceptDownload(http, data, paired: PairedAddress.project(in: base) != nil)
     }
 
     /// The `download` response check: status and Content-Type only, never the body.
-    static func acceptDownload(_ http: HTTPURLResponse, _ data: Data) throws -> Data {
-        if perimeterIntercepted(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), body: Data()) {
+    /// A paired computer has no sign-in page, so there a page is a file like any other.
+    static func acceptDownload(_ http: HTTPURLResponse, _ data: Data, paired: Bool = false) throws -> Data {
+        if !paired, perimeterIntercepted(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), body: Data()) {
             throw OrchaAuthRequiredError()
         }
         guard (200..<300).contains(http.statusCode) else {
@@ -456,9 +427,9 @@ struct OrchaApiClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let cleaned = body.compactMapValues { $0 }
         request.httpBody = try JSONSerialization.data(withJSONObject: cleaned)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await ProjectConnection.data(for: request, base: base)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        try Self.checkPerimeter(http, data)
+        try ProjectConnection.checkSignIn(base, http, data)
         guard (200..<300).contains(http.statusCode) else {
             throw OrchaApiError(status: http.statusCode, body: String(decoding: data.prefix(300), as: UTF8.self))
         }
@@ -492,9 +463,13 @@ private extension CharacterSet {
 
 /// The auth perimeter intercepted the request (bearer missing or rejected): the
 /// caller needs a — correct — access token, not a different address.
+/// A project that was paired with a one-time code has no token to add: `pairAgain` says what is wrong.
 struct OrchaAuthRequiredError: LocalizedError, Equatable {
+    var pairAgain: PairAgain?
+
     var errorDescription: String? {
-        "This Embodent requires a team access token. Add or update it under Settings → Devices and pairing."
+        pairAgain.map(PairingWords.short)
+            ?? "This Embodent requires a team access token. Add or update it under Settings → Devices and pairing."
     }
 }
 
@@ -504,6 +479,9 @@ struct OrchaApiError: LocalizedError {
 
     var errorDescription: String? {
         switch status {
+        case 403 where body.contains("\"not_for_phones\""): "This is only possible on the computer."
+        case 403 where body.contains("\"other_person\""): "This phone acts only for the person it is paired with."
+        case 403 where body.contains("\"other_project\""): "This phone is paired with a different project."
         case 403: "You don't have access to do this in this project."
         case 409: "Embodent rejected this action because the item changed. Refresh and try again."
         case 422: "Embodent needs more information for this action."

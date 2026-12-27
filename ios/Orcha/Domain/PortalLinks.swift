@@ -83,7 +83,7 @@ struct PortalLink: Hashable {
 
     /// Absolute URL on the paired portal (for `.web` targets).
     func absoluteURL(base: String?) -> URL? {
-        guard let base, !base.isEmpty else { return nil }
+        guard let base, !base.isEmpty, PairedAddress.project(in: base) == nil else { return nil }
         let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
         return URL(string: trimmed + path)
     }

@@ -535,7 +535,7 @@ struct SettingsScreen: View {
                     Banner(kind: serverMessage.kind, text: serverMessage.text)
                         .id(Self.serverMessageID)
                 }
-                Text("Cloud deployments authenticate every request with the team access token — update it here when your admin rotates it; it applies to every project on that server. The remote address is for self-hosted boxes only: add the computer's Tailscale address and the app fails over to whichever answers.")
+                Text("Cloud deployments authenticate every request with the team access token — update it here when your admin rotates it; it applies to every project on that server. The remote address is for self-hosted boxes only: add the computer's Tailscale address and the app fails over to whichever answers. A project that you paired with a code has its own key and no token.")
                     .ltype(.micro)
                     .foregroundStyle(p.muted)
                     .padding(.horizontal, 4)
@@ -552,7 +552,7 @@ struct SettingsScreen: View {
             }
         }
         .alert("Remote address (Tailscale)", isPresented: remoteAlertShown) {
-            TextField("e.g. my-mac.tailnet.ts.net:8001", text: $remoteDraft)
+            TextField("e.g. my-mac.tailnet.ts.net:\(remoteEditing?.isPaired == true ? "9004" : "8001")", text: $remoteDraft)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Save") { saveRemote() }
@@ -562,13 +562,13 @@ struct SettingsScreen: View {
             }
             Button("Cancel", role: .cancel) { remoteEditing = nil }
         } message: {
-            Text("The computer's Tailscale name or IP, with the portal port. Tried automatically when the local address is unreachable.")
+            Text("The computer's Tailscale name or IP, with the \(remoteEditing?.isPaired == true ? "port that the computer shows for phones" : "portal port"). Tried automatically when the local address is unreachable.")
         }
     }
 
     private func serverCard(_ group: ServerGroup) -> some View {
         let container = group.primary
-        let remote = container.remoteBaseUrl.flatMap { $0.isEmpty ? nil : $0 }
+        let remote = container.shownRemoteAddress
         return rowsCard {
             HStack(spacing: 0) {
                 // Row 51: the card of a server with one project opens that project (as on Android).
@@ -590,21 +590,7 @@ struct SettingsScreen: View {
                     .padding(.horizontal, LSpace.m)
             }
             LDivider()
-            Button {
-                serverMessage = nil
-                tokenEditing = container
-            } label: {
-                LRow(title: "Access token") {
-                    rowIcon("key.horizontal", tint: container.accessToken == nil ? nil : p.accent)
-                } trailing: {
-                    HStack(spacing: 6) {
-                        Text(container.accessToken == nil ? "Not set" : "Set")
-                        chevron()
-                    }
-                }
-            }
-            .buttonStyle(.lRow)
-            .accessibilityHint(container.accessToken == nil ? "Adds a token" : "Updates the token")
+            if container.isPaired { pairingRow(container) } else { tokenRow(container) }
             LDivider()
             Button {
                 remoteDraft = remote ?? ""
@@ -625,6 +611,44 @@ struct SettingsScreen: View {
             }
             .buttonStyle(.lRow)
         }
+    }
+
+    private func tokenRow(_ container: StoredContainer) -> some View {
+        Button {
+            serverMessage = nil
+            tokenEditing = container
+        } label: {
+            LRow(title: "Access token") {
+                rowIcon("key.horizontal", tint: container.accessToken == nil ? nil : p.accent)
+            } trailing: {
+                HStack(spacing: 6) {
+                    Text(container.accessToken == nil ? "Not set" : "Set")
+                    chevron()
+                }
+            }
+        }
+        .buttonStyle(.lRow)
+        .accessibilityHint(container.accessToken == nil ? "Adds a token" : "Updates the token")
+    }
+
+    /// A project that was paired with a one-time code: its key comes from a code only.
+    private func pairingRow(_ container: StoredContainer) -> some View {
+        let ended = model.pairAgain[container.id] != nil || container.accessToken == nil
+        return Button {
+            serverMessage = nil
+            addingServer = true
+        } label: {
+            LRow(title: "One-time code") {
+                rowIcon("lock.iphone", tint: ended ? nil : p.accent)
+            } trailing: {
+                HStack(spacing: 6) {
+                    Text(ended ? "Pair again" : "Paired")
+                    chevron()
+                }
+            }
+        }
+        .buttonStyle(.lRow)
+        .accessibilityHint("Scans a new code from the computer")
     }
 
     private func serverTitle(_ group: ServerGroup) -> some View {
@@ -688,7 +712,14 @@ struct SettingsScreen: View {
             setRemote(for: container, to: nil)
             return
         }
-        if let normalized = try? OrchaServerAddress.parse(draft).baseUrl {
+        if container.isPaired {
+            do {
+                try model.setPairedRemote(container, typed: draft)
+                model.toast = "Remote address saved"
+            } catch {
+                show(.init(kind: .danger, text: error.localizedDescription))
+            }
+        } else if let normalized = try? OrchaServerAddress.parse(draft).baseUrl {
             setRemote(for: container, to: normalized)
             model.toast = "Remote address saved"
         } else {
@@ -741,12 +772,12 @@ private struct ServerGroup: Identifiable {
 
     /// A lone project keeps its own name; a shared server shows its address.
     var title: String {
-        projects.count == 1 ? primary.displayName : primary.baseUrl
+        projects.count == 1 ? primary.displayName : primary.shownAddress
     }
 
     var subtitle: String {
         projects.count == 1
-            ? primary.baseUrl
+            ? primary.shownAddress
             : projects.map(\.displayName).joined(separator: ", ")
     }
 }

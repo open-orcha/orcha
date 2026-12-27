@@ -28,10 +28,39 @@ private struct PairingFlow: ViewModifier {
             }
             .sheet(isPresented: $typing) { ManualConnectSheet() }
             .sheet(isPresented: $showTokenPrompt) { AuthOptionsSheet() }
+            .replaceComputerAlert(when: !scanning && !typing)
+    }
+}
+
+/// A pairing never replaces a saved computer in silence: the person decides.
+private struct ReplaceComputerAlert: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let active: Bool
+    let onReplaced: () -> Void
+
+    private var project: String {
+        guard let found = model.replacement else { return "" }
+        return model.containers.first { $0.id == found.containerId }?.displayName ?? found.containerName
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "This replaces the computer for \(project)",
+            isPresented: Binding(get: { active && model.replacement != nil }, set: { if !$0 { model.keepComputer() } })
+        ) {
+            Button("Replace", role: .destructive) { if model.replaceComputer() { onReplaced() } }
+            Button("Keep the saved computer", role: .cancel) { model.keepComputer() }
+        } message: {
+            Text("This project is saved with a different computer. Replace it only if you set up Embodent again or moved it to a new computer.")
+        }
     }
 }
 
 extension View {
+    func replaceComputerAlert(when active: Bool, onReplaced: @escaping () -> Void = {}) -> some View {
+        modifier(ReplaceComputerAlert(active: active, onReplaced: onReplaced))
+    }
+
     func pairingFlow(scanning: Binding<Bool>, typing: Binding<Bool>) -> some View {
         modifier(PairingFlow(scanning: scanning, typing: typing))
     }
@@ -68,7 +97,7 @@ struct ScannerScreen: View {
                             dismiss()
                             if model.connectNeedsToken {
                                 onTokenRequired()
-                            } else {
+                            } else if model.replacement == nil {
                                 onManualEntry()
                             }
                         }
@@ -289,7 +318,8 @@ struct ManualConnectSheet: View {
     @FocusState private var focus: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Field { case address, token }
+    private enum Field { case address, code, token }
+    private var hasCode: Bool { !model.pairingCode.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var stepTransition: AnyTransition {
         reduceMotion ? .opacity : .asymmetric(
@@ -327,16 +357,23 @@ struct ManualConnectSheet: View {
             // address already captured — only the token is missing.
             if let draft = model.connectDraft, address.isEmpty {
                 address = draft
-                focus = model.connectNeedsToken ? .token : .address
+                focus = model.connectNeedsToken ? .token : hasCode ? nil : .address
             }
+        }
+        .replaceComputerAlert(when: true) {
+            PairingHaptics.success()
+            dismiss()
         }
     }
 
     private func tryConnect() {
         Task {
-            if await model.connect(address, accessToken: token) {
+            let withCode = hasCode
+            if await model.connect(address, accessToken: token, code: model.pairingCode) {
                 PairingHaptics.success()
                 dismiss()
+            } else if withCode {
+                failed = false   // the form shows what to do about the code
             } else {
                 // needs-token: the form, with the danger banner and Sign in with GitHub. Row 18: also from the
                 // checklist, when Try again now gets the sign-in demand.
@@ -352,7 +389,7 @@ struct ManualConnectSheet: View {
                 PairingStepper(current: model.connectNeedsToken ? .signIn : .address)
                 VStack(alignment: .leading, spacing: LSpace.m) {
                     PairingStepCard(number: 1, title: "Scan the QR", detail: "Open your portal → Settings → Devices and pairing → Pair phone. Scanning fills this in for you.")
-                    PairingStepCard(number: 2, title: "Or enter the address", detail: "For a cloud deployment that's the portal domain, like embodent.yourteam.com.")
+                    PairingStepCard(number: 2, title: "Or enter the address", detail: "For your own computer, type the address and the code that it shows. For a cloud deployment that's the portal domain, like embodent.yourteam.com.")
                     VStack(spacing: LSpace.s) {
                         TextField("Address or QR payload", text: $address, prompt: Text("embodent.yourteam.com"), axis: .vertical)
                             .lineLimit(1...5)
@@ -362,13 +399,22 @@ struct ManualConnectSheet: View {
                             .focused($focus, equals: .address)
                             .pairingField(p, focused: focus == .address)
                             .accessibilityLabel("Address")
-                        SecureField("Access token (if required)", text: $token)
-                            .textInputAutocapitalization(.never)
+                        TextField("Pairing code", text: Bindable(model).pairingCode, prompt: Text("Pairing code, like ABCD-2345"))
+                            .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
-                            .focused($focus, equals: .token)
-                            .pairingField(p, focused: focus == .token)
+                            .keyboardType(.asciiCapable)
+                            .textContentType(.oneTimeCode)   // iOS does not learn it
+                            .focused($focus, equals: .code)
+                            .pairingField(p, focused: focus == .code)
+                        if !hasCode {
+                            SecureField("Access token (if required)", text: $token)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($focus, equals: .token)
+                                .pairingField(p, focused: focus == .token)
+                        }
                     }
-                    Text("Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Leave the token empty for an unprotected local server.")
+                    Text("Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Your own computer shows a pairing code instead.")
                         .ltype(.micro)
                         .foregroundStyle(p.faint)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -414,9 +460,9 @@ struct ManualConnectSheet: View {
             if showSelfHostHelp {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("A cloud portal works from anywhere and none of this applies. Self-hosting on your own machine instead? Then the phone talks straight to that computer:")
-                    step(1, "On the same Wi-Fi, enter the computer's address with the portal port, e.g. 192.168.1.24:8001. No access token needed unless you put one in front of it.")
+                    step(1, "On the computer, open Settings → Devices and pairing → Pair phone. On the same Wi-Fi, scan the code. Or type the address and the code that it shows, e.g. 192.168.1.24:9004 and ABCD-2345.")
                     step(2, "To check in from outside that Wi-Fi, install Tailscale (free for personal use) on this iPhone and on the computer, signed into the same account — an encrypted tunnel between your own devices.")
-                    step(3, "Add the computer's Tailscale address under Settings › Devices and pairing › Remote address, e.g. my-mac.tailnet.ts.net:8001. The app uses whichever address answers.")
+                    step(3, "After the pairing, add the computer's Tailscale address under Settings › Devices and pairing › Remote address, e.g. my-mac.tailnet.ts.net:9004. The app uses whichever address answers.")
                     Text("The only requirement while you're out: the computer must be awake.")
                 }
                 .ltype(.meta)
@@ -455,6 +501,7 @@ struct ManualConnectSheet: View {
                         step(1, "Is the address right? A cloud portal needs no port.")
                         step(2, "Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
                         step(3, "On a local address: same Wi-Fi, and no firewall or VPN in the way?")
+                        step(4, "Does the computer show a pairing code? Go back and type it with the address.")
                     }
                     .ltype(.meta)
                     .foregroundStyle(p.text2)

@@ -333,7 +333,9 @@ enum DeliverableUx {
 
     /// Where the browser finds a version. Only a path on the paired server counts.
     static func browserURL(_ base: String?, _ version: DeliverableVersionDto?) -> URL? {
-        guard let base, let path = version?.rawUrl, CommentAttachments.isServerPath(path) else { return nil }
+        // A paired computer answers only to this app: its certificate and key are not in the browser.
+        guard let base, PairedAddress.project(in: base) == nil,
+              let path = version?.rawUrl, CommentAttachments.isServerPath(path) else { return nil }
         return URL(string: base + path)
     }
 
