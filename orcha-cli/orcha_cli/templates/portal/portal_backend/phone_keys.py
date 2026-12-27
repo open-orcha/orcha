@@ -12,6 +12,7 @@ from typing import Optional
 
 from portal_backend import sql
 from portal_backend.agent_status import log_event
+from portal_backend.guards import valid_uuid
 
 KIND = "phone"
 _TOUCH_THROTTLE_SECS = 60
@@ -21,8 +22,17 @@ def key_hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def mint(cur, container_id: str, agent_id: str, label: str, platform: str) -> tuple[str, str]:
-    """(key, device id). The key exists only in this return value."""
+def mint(cur, container_id: str, agent_id: str, label: str, platform: str,
+         replaces: str = "") -> tuple[str, str]:
+    """(key, device id). The key exists only in this return value. ``replaces`` is the device
+    id this phone had before; that key ends in the same transaction, when it is a phone of the
+    same person in the same project."""
+    if valid_uuid(replaces):
+        cur.execute(
+            """UPDATE device_tokens SET revoked_at=now() WHERE id=%s AND container_id=%s
+               AND agent_id=%s AND kind=%s AND revoked_at IS NULL""",
+            (replaces, container_id, agent_id, KIND),
+        )
     key = secrets.token_urlsafe(32)
     cur.execute(
         """INSERT INTO device_tokens (container_id, agent_id, token_hash, label, kind, platform)
