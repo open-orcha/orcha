@@ -281,6 +281,15 @@ describe("pairing card", () => {
     );
   });
 
+  it("a project on this computer shows the phone access switch instead of a QR", async () => {
+    pairingResponse = { status: 409, body: { detail: { reason: "use_pairing_code", message: "x" } } };
+    renderPage("pairing");
+    // the stub answers every pairing route the same way, so the panel reports what it could not load
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/containers/c1/pairing/phones")).toBe(true));
+    expect(screen.queryByText("ABCD-1234")).toBeNull();
+    expect(screen.queryByText("Phones can't reach this Embodent yet")).toBeNull();
+  });
+
   it("renders the no_human 409 message honestly", async () => {
     pairingResponse = {
       status: 409,

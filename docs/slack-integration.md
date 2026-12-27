@@ -264,6 +264,18 @@ phone/desktop screenshots routinely exceed 5MB, and the old cap silently dropped
 5. Save changes; if Slack prompts to **reinstall the app** to your workspace, do it —
    new shortcuts/scopes only take effect after reinstall.
 
+**A project on your own computer** (the native runtime, no reverse proxy) answers only
+to this computer's own names. When a tunnel gives it a public name for Slack, put that
+name in `.orcha/.env` and restart the project:
+
+```
+ORCHA_SLACK_PUBLIC_HOST=orcha-slack.example.com
+```
+
+Under that name the portal accepts only `POST /api/slack/commands` and
+`POST /api/slack/interactions`, both with Slack's signature. The tunnel must keep the
+public name in the `Host` header.
+
 The `/api/slack/*` prefix (both `/api/slack/commands` and `/api/slack/interactions`)
 bypasses the portal's OAuth reverse-proxy perimeter (`deploy/auth/Caddyfile` /
 `docs/byoc-guide.md`'s host-Caddy reference block) — Slack's servers can't complete a

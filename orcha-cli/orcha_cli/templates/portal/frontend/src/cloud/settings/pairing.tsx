@@ -8,9 +8,9 @@
  *    dims the whole page even though the button lives inside the topbar.
  *  - PairingSection: the settings "Phone pairing" card (vanilla settings.html
  *    Collaboration-tab card), registered via Extensions.settingsSections. It
- *    renders the PairingPanel INLINE in the card body, so the QR loads and
- *    shows the moment the tab opens — countdown, auto-regenerate on expiry,
- *    and the choose-human picker all included; no button press needed.
+ *    renders the PairingPanel INLINE in the card body. A hosted project shows its
+ *    QR the moment the tab opens; a project on this computer shows the phone
+ *    access switch and the paired phones, and makes a code only on a click.
  *
  * Both are cid-scoped to the LOADED container (vanilla openPairingModal() with
  * no opts — no project name line). The trusted-lane identity rides in via the
@@ -73,7 +73,7 @@ export function PairingSection() {
 
   return (
     <div className="card set-card">
-      <GroupHead title="Phone pairing" lead="Scan the code with the Orcha mobile app, or type the manual code." />
+      <GroupHead title="Phone pairing" lead="Use this project from the Orcha mobile app." />
       <div className="card-b">
         <div id="pairingCard">
           {cid ? (

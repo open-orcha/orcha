@@ -109,19 +109,11 @@ def docker_ok(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("platform", ["darwin", "win32"])
-def test_preflight_refuses_loopback_bind_off_linux(tmp_path, docker_ok, platform):
-    root = _project(tmp_path / "p", runtime="native")  # bind defaults to loopback
-    reason = sandbox.preflight(sandbox.SandboxConfig(enabled=True), str(root), platform=platform)
-    assert reason == sandbox.LOOPBACK_BIND_REASON
-    assert '"bind": "lan"' in reason
-    assert docker_ok == []  # refused before any docker call
-
-
-def test_preflight_passes_with_lan_bind_on_macos(tmp_path, docker_ok):
-    root = _project(tmp_path / "p", runtime="native", bind="lan")
-    assert sandbox.preflight(sandbox.SandboxConfig(enabled=True), str(root),
-                             platform="darwin") is None
+@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
+def test_preflight_passes_with_a_portal_on_this_computer_only(tmp_path, docker_ok, platform):
+    """Docker Desktop forwards host.docker.internal to 127.0.0.1, so the portal needs no open address."""
+    root = _project(tmp_path / "p", runtime="native")
+    assert sandbox.preflight(sandbox.SandboxConfig(enabled=True), str(root), platform=platform) is None
 
 
 def test_preflight_loopback_is_fine_on_linux_and_for_docker_runtime(tmp_path, docker_ok):

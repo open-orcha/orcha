@@ -24,6 +24,12 @@ missing.
 - Quality runs show a live Activity panel on the pending, live session and run pages: what the agent is doing now, what happened before and why it waits (device holder, time waited, a free device to switch to, Cancel), from the new `GET /api/qa/run-log`.
 - Run pages no longer freeze on a slow portal: reads wait for their answer instead of being restarted, retry after failures, and catch up when the tab returns. "Can't reach Embodent" now takes repeated failures.
 - Explorations count real findings as issues and show automatic measured checks (contrast, tap size) apart.
+- Pair phones with a one-time code. **Settings > Devices & pairing** shows a code and a QR picture that work once, for
+  five minutes, and connects the phone over an encrypted connection with its own key. The same page lists the paired
+  phones with Remove, and turns phone access on or off at once; `orcha pair --on` and `--off` do the same. Every phone
+  has to be paired again, with a new version of the iPhone or Android app. The portal itself now answers only on this
+  computer (`http://localhost:<port>`); a browser on another computer cannot open it. A project with a tunnel for Slack
+  needs `ORCHA_SLACK_PUBLIC_HOST` (docs/slack-integration.md). Hosted projects do not change.
 
 ### Added
 - QA handoff: any agent or person can send a task to QA (`orcha qa request`, the `orcha-qa-request` skill, or the

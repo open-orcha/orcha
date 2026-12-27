@@ -33,6 +33,7 @@ from portal_backend.identity_routes import _proxy_trusted, phone_session
 from portal_backend.local_door import DOOR_SCOPE_KEY
 from portal_backend.phone_door_server import PHONE_ACCESS, PhoneAccessError
 
+QR_NAME_MAX = 40  # names in the QR are for display; a long one makes the picture hard to scan
 _HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
 
@@ -187,9 +188,9 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
         "fp": codes.b64u(PHONE_ACCESS.fingerprint),
         "code": code,
         "containerId": cid,
-        "containerName": name,
+        "containerName": name[:QR_NAME_MAX],
         "humanAgentId": person["id"],
-        "humanAgentAlias": person["alias"],
+        "humanAgentAlias": person["alias"][:QR_NAME_MAX],
         "expiresAt": expires.isoformat(timespec="seconds").replace("+00:00", "Z"),
     }
     _, svg = qr_svg(payload)

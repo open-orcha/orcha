@@ -17,6 +17,7 @@ import { Button, IconButton } from "../../components/primitives";
 import { CloudIcon } from "./icons";
 import { GhAvatar } from "./avatars";
 import { trapTab } from "../../components/primitives/focus";
+import { PhoneAccessPanel } from "./PhoneAccessPanel";
 import "./pairing-v2.css";
 
 export interface PairingIdentity { github_login?: string | null }
@@ -29,7 +30,7 @@ interface PairingPayload {
   shortCode?: string;
   expiresAt?: string;
 }
-interface PairingWarningInfo { title?: string; message?: string; remedy?: string; reason?: string; reachable?: boolean; canAllowLan?: boolean }
+interface PairingWarningInfo { title?: string; message?: string; remedy?: string; reason?: string; reachable?: boolean }
 interface ChooseHuman { id: string; alias: string }
 
 /**
@@ -49,12 +50,10 @@ export interface PairingErrorView {
   /** a retry can help (network / 5xx / reachability) */
   retry: boolean;
   retryLabel?: string;
-  /** a native portal bound to this computer only, which can open itself to the LAN */
-  allowLan?: boolean;
   /** raw status + server detail, for the collapsed Details disclosure */
   details: string | null;
 }
-const WIFI_REASONS = new Set(["no_lan_address", "loopback_only"]);
+const WIFI_REASONS = new Set(["no_lan_address"]);
 
 export function pairingErrorView(status: number | null, detail: unknown, networkError?: string): PairingErrorView {
   const raw = networkError
@@ -71,7 +70,6 @@ export function pairingErrorView(status: number | null, detail: unknown, network
       wifiHint: WIFI_REASONS.has(d.reason || ""),
       retry: true,
       retryLabel: "Check again",
-      allowLan: d.reason === "loopback_only" && d.canAllowLan === true,
       details: null, // the structured warning IS the explanation
     };
   }
@@ -110,33 +108,6 @@ function countdownText(ms: number): string {
 /** the expiry line turns amber only in its last 30 seconds */
 const URGENT_MS = 30 * 1000;
 
-/** How long to wait for the portal to come back after it restarts on the LAN address. */
-const LAN_RESTART_WAIT_MS = 30 * 1000;
-const LAN_POLL_MS = 1000;
-
-/**
- * Turn on phone access (POST …/pairing/lan), then wait out the portal's restart:
- * the pairing GET fails while it is down and stops answering loopback_only once
- * it is back on 0.0.0.0. Resolves false when it never came back in time.
- */
-async function allowLanAndWait(cid: string): Promise<boolean> {
-  const base = "/api/containers/" + encodeURIComponent(cid) + "/pairing";
-  // JSON body: a cross-site page can't send this without a CORS preflight.
-  const r = await fetch(base + "/lan", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-  if (!r.ok) return false;
-  const deadline = Date.now() + LAN_RESTART_WAIT_MS;
-  while (Date.now() < deadline) {
-    await new Promise((res) => setTimeout(res, LAN_POLL_MS));
-    try {
-      const g = await fetch(base);
-      if (g.ok) return true;
-      const body = (await g.json().catch(() => null)) as { detail?: PairingWarningInfo } | null;
-      if (body?.detail?.reason && body.detail.reason !== "loopback_only") return true;
-    } catch { /* the portal is restarting */ }
-  }
-  return false;
-}
-
 // esc()-free remedy renderer: React escapes text; only `code` spans are markup.
 function CopyWithCode({ s }: { s: string }) {
   const parts = s.split(/`([^`]+)`/g);
@@ -145,6 +116,7 @@ function CopyWithCode({ s }: { s: string }) {
 
 type View =
   | { kind: "loading" }
+  | { kind: "computer" } // the project runs on this computer: one-time codes, PhoneAccessPanel
   | { kind: "warning"; info: PairingErrorView }
   | { kind: "chooser"; humans: ChooseHuman[] }
   | { kind: "payload"; data: PairingPayload; humanId: string | null };
@@ -156,14 +128,14 @@ type View =
  * it in overlay chrome; the settings section renders it directly in the card
  * so the QR is visible the moment the tab opens (no button press).
  */
-export function PairingPanel({ cid, identity }: {
+export function PairingPanel({ cid, identity, pairNow }: {
   cid: string;
+  pairNow?: boolean; // the dialog: show a one-time code at once
   identity: PairingIdentity | null; // trusted-lane resolved identity (or null)
 }) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [countLeft, setCountLeft] = useState<string>("expires soon");
   const [urgent, setUrgent] = useState(false);
-  const [allowing, setAllowing] = useState<"idle" | "busy" | "failed">("idle");
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -195,6 +167,10 @@ export function PairingPanel({ cid, identity }: {
           setView({ kind: "chooser", humans: (detail as { humans: ChooseHuman[] }).humans });
           return;
         }
+        if (detail && typeof detail === "object" && (detail as { reason?: string }).reason === "use_pairing_code") {
+          setView({ kind: "computer" });
+          return;
+        }
         setView({ kind: "warning", info: pairingErrorView(r.status, detail) });
         return;
       }
@@ -207,13 +183,6 @@ export function PairingPanel({ cid, identity }: {
   }, [cid]);
 
   useEffect(() => { void load(null); return clearTimer; }, [load]);
-
-  const allowLan = async () => {
-    setAllowing("busy");
-    const ok = await allowLanAndWait(cid).catch(() => false);
-    setAllowing(ok ? "idle" : "failed");
-    if (ok) void load(null);
-  };
 
   // countdown: tick each second; on expiry regenerate against the same human.
   useEffect(() => {
@@ -243,6 +212,8 @@ export function PairingPanel({ cid, identity }: {
         return (
           <div className="pair-loading"><Icon name="clock" cls="" /><span>Preparing pairing code...</span></div>
         );
+      case "computer":
+        return <PhoneAccessPanel cid={cid} pairNow={pairNow} />;
       case "warning": {
         const info = view.info;
         return (
@@ -259,19 +230,9 @@ export function PairingPanel({ cid, identity }: {
                 <code>{info.details}</code>
               </details>
             ) : null}
-            {allowing === "failed" ? (
-              <p className="pair-foot">Phone access didn't turn on. Run <code>orcha pair --lan</code> in this project, then check again.</p>
-            ) : null}
-            {info.retry || info.allowLan ? (
+            {info.retry ? (
               <div className="pair-acts">
-                {info.allowLan ? (
-                  <Button variant="primary" size="sm" icon="phone" busy={allowing === "busy"} onClick={() => void allowLan()} data-act="pair-allow-lan">
-                    {allowing === "busy" ? "Restarting the portal…" : "Allow phones on this network"}
-                  </Button>
-                ) : null}
-                {info.retry ? (
-                  <Button variant="secondary" size="sm" icon="refresh" disabled={allowing === "busy"} onClick={() => void load(null)} data-act="pair-retry">{info.retryLabel ?? "Try again"}</Button>
-                ) : null}
+                <Button variant="secondary" size="sm" icon="refresh" onClick={() => void load(null)} data-act="pair-retry">{info.retryLabel ?? "Try again"}</Button>
               </div>
             ) : null}
           </div>
@@ -381,7 +342,7 @@ export function PairingModal({ cid, name, identity, onClose }: {
           <IconButton icon="x" label="Close" id="pairClose" onClick={onClose} />
         </div>
         <div className="pair-content">
-          <PairingPanel cid={cid} identity={identity} />
+          <PairingPanel cid={cid} identity={identity} pairNow />
         </div>
       </div>
     </div>,
