@@ -449,7 +449,7 @@ struct UnreachableState: View {
                     } else if canNeedCode {
                         Text("1  Is the computer on and awake, with Embodent running?")
                         Text("2  Are the phone and the computer on the same network?")
-                        Text("3  Was Embodent updated on the computer? Then this phone needs a pairing code. On the computer, open Settings → Devices and pairing → Pair phone.")
+                        Text("3  Was Embodent updated on the computer? Then this phone needs a pairing code. On the computer, open Settings → Devices and pairing, turn on phone access and choose Pair a phone.")
                     } else {
                         Text("1  Are you online? The portal needs an internet connection.")
                         Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")

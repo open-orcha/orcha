@@ -22,7 +22,7 @@ extension AppModel {
         } catch is OrchaServerAddress.AddressError where typed.isEmpty {
             return nil   // the plain way in reports it
         } catch {
-            self.error = error.localizedDescription
+            connectError = error.localizedDescription
             return false
         }
     }
@@ -30,7 +30,7 @@ extension AppModel {
     private func pair(_ address: String, code: String, scanned: ScannedPairing?) async -> Bool {
         connecting = true
         connectNeedsToken = false
-        error = nil
+        connectError = nil
         replacement = nil
         defer { connecting = false }
         do {
@@ -53,7 +53,7 @@ extension AppModel {
         } catch {
             guard !(error is CancellationError) else { return false }
             if (error as? PairingFailure)?.endsCode == true { forgetCode() }
-            self.error = error.localizedDescription
+            connectError = error.localizedDescription
             return false
         }
     }
@@ -76,7 +76,7 @@ extension AppModel {
             try savePairing(found)
             return true
         } catch {
-            self.error = error.localizedDescription
+            connectError = error.localizedDescription
             return false
         }
     }
@@ -154,10 +154,13 @@ extension AppModel {
         pairAgain[id] = reason
     }
 
-    /// "Try again" on "Pair this phone again": one more call with the same key.
+    /// "Try again" on "Pair this phone again": one more call with the same key. The screen stays when the
+    /// computer is off, so a toast says why.
     func tryPairingAgain(_ id: String) async {
         PairedProjects.allow(id)
-        if selectedContainer?.id == id { await refresh() } else { probeContainers() }
+        guard selectedContainer?.id == id else { return probeContainers() }
+        await refresh()
+        if pairAgain[id] != nil, error == PairingWords.computerOff { toast = PairingWords.noAnswerNow }
     }
 
     /// The person removes the project. The computer hears it when it is on.

@@ -88,7 +88,7 @@ import Testing
         #expect(failure(429, "busy") == .busy)
         for status in [400, 413, 422] { #expect(failure(status, "bad_request") == .versions) }
         #expect(failure(404, nil) == .olderComputer)
-        #expect(PairingFailure.wrongCode(triesLeft: 1).localizedDescription.contains("You have 1 more try."))
+        #expect(PairingFailure.wrongCode(triesLeft: 1).localizedDescription.contains("You have 1 try left."))
         #expect(PairingFailure.ended.endsCode && !PairingFailure.sessionEnded.endsCode)
         let words = [PairingFailure.notOpen, .wrongCode(triesLeft: 2), .ended, .sessionEnded, .busy, .versions, .olderComputer].map(\.localizedDescription)
         #expect(Set(words).count == words.count)
@@ -195,7 +195,7 @@ import Testing
     @Test func aTypedCodePairsAndTheProjectOpens() async throws {
         let s = try await setup(); defer { s.done() }
         #expect(await s.model.connect(s.typed, code: "abcd-2345"))
-        #expect(s.model.error == nil)
+        #expect(s.model.connectError == nil)
         let row = try #require(s.row), certificate = try StubComputer.one.fingerprint()
         #expect(row.isPaired && row.humanAgentId == "h1" && row.displayName == "Garden")
         #expect(row.certificateData == certificate)
@@ -258,11 +258,11 @@ import Testing
     @Test func aWrongCodeSavesNothingAndTheFormKeepsTheCode() async throws {
         let s = try await setup(); defer { s.done() }
         #expect(await !s.model.connect(s.typed, code: "ZZZZ-9999"))
-        #expect(s.model.error == PairingFailure.wrongCode(triesLeft: 4).localizedDescription)
+        #expect(s.model.connectError == PairingFailure.wrongCode(triesLeft: 4).localizedDescription)
         #expect(s.model.containers.isEmpty && s.model.pairingCode == "ZZZZ9999")
         s.model.usedCode?.until = .now
         #expect(await !s.model.connect(s.typed, code: "ZZZZ-9999"))   // five minutes later
-        #expect(s.model.error == PairingFailure.codeTooOld.localizedDescription && s.model.pairingCode.isEmpty)
+        #expect(s.model.connectError == PairingFailure.codeTooOld.localizedDescription && s.model.pairingCode.isEmpty)
     }
 
     @Test func aComputerThatDoesNotKnowTheCodeIsNotTrusted() async throws {
@@ -284,7 +284,7 @@ import Testing
             try await PairingClient.pair("https://\(s.typed)", code: "ABCD2345", certificate: nil, replaces: "", label: "x", limit: .seconds(3))
         }
         #expect(await !s.model.connect(s.scan(project: "other")))
-        #expect(s.model.error == PairingFailure.wrongProject.localizedDescription && s.model.containers.isEmpty)
+        #expect(s.model.connectError == PairingFailure.wrongProject.localizedDescription && s.model.containers.isEmpty)
     }
 
     @Test func aDifferentComputerNeedsAYes() async throws {
@@ -396,12 +396,12 @@ import Testing
         let oldCode = #"{"v":1,"kind":"orcha-pair","baseUrl":"\#(old)","containerId":"\#(project)","token":"x"}"#
         for raw in [oldCode, old] {
             #expect(await !s.model.connect(raw))
-            #expect(s.model.error == PairingWords.onlyWithCode && s.row?.baseUrl == row.baseUrl && s.row?.accessToken == row.accessToken)
+            #expect(s.model.connectError == PairingWords.onlyWithCode && s.row?.baseUrl == row.baseUrl && s.row?.accessToken == row.accessToken)
         }
         let listed = plain.requests.count
         #expect(listed == count + 1 && plain.requests.allSatisfy { $0.bearer == nil })
         #expect(await !s.model.connect(old, code: "ABCD-2345"))
-        #expect(s.model.error == PairingFailure.plainAddress.localizedDescription)
+        #expect(s.model.connectError == PairingFailure.plainAddress.localizedDescription)
         #expect(throws: PairingFailure.plainAddress) { try s.model.setPairedRemote(row, typed: old) }
         // A server without TLS at the address of a code: no second try over http.
         #expect(await !s.model.connect("0.0.0.0:\(plain.port)", code: "ABCD-2345"))
@@ -451,6 +451,36 @@ import Testing
         #expect(s.server.requests.last { $0.path == "/api/pair/finish" }?.body.contains(device) == true)
         await s.model.refresh()
         #expect(s.model.pairAgain[row.id] == nil && s.row?.accessToken != row.accessToken)
+    }
+
+    /// The refresh of the open project runs while the form is open: it writes and clears its own message only.
+    @Test func theFormShowsOnlyItsOwnMessage() async throws {
+        let s = try await setup(); defer { s.done() }
+        #expect(await s.model.connect(s.scan()))
+        try await settle { s.model.snapshot != nil }
+        let keys = s.computer.keys
+        s.computer.keys = []
+        await s.model.refresh()
+        #expect(s.model.error == PairingWords.short(.refused) && s.model.connectError == nil)
+        #expect(await !s.model.connect(s.typed, code: "ZZZZ-9999"))
+        let wrong = PairingFailure.wrongCode(triesLeft: 4).localizedDescription
+        #expect(s.model.connectError == wrong)
+        s.computer.keys = keys
+        await s.model.tryPairingAgain(try #require(s.row).id)   // a good refresh
+        #expect(s.model.error == nil && s.model.connectError == wrong)
+        #expect(s.model.toast == nil)
+    }
+
+    @Test func tryAgainSaysThatTheComputerDidNotAnswer() async throws {
+        let s = try await setup(); defer { s.done() }
+        #expect(await s.model.connect(s.scan()))
+        try await settle { s.model.snapshot != nil }
+        let row = try #require(s.row)
+        s.computer.keys = []
+        await s.model.refresh()
+        s.server.stop()
+        await s.model.tryPairingAgain(row.id)
+        #expect(s.model.toast == PairingWords.noAnswerNow && s.model.pairAgain[row.id] == .refused)
     }
 
     @Test func aProjectFromABackupSendsNothing() async throws {

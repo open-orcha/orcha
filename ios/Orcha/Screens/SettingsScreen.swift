@@ -638,11 +638,11 @@ struct SettingsScreen: View {
             serverMessage = nil
             addingServer = true
         } label: {
-            LRow(title: "One-time code") {
+            LRow(title: "Paired with a code") {
                 rowIcon("lock.iphone", tint: ended ? nil : p.accent)
             } trailing: {
                 HStack(spacing: 6) {
-                    Text(ended ? "Pair again" : "Paired")
+                    Text("Pair again")
                     chevron()
                 }
             }
