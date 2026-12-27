@@ -24,6 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -64,12 +65,12 @@ private class CodeCamera(private val view: PreviewView, private val onCode: (Str
     private val pictures = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     private var stopped = false
-    @Volatile private var sizeSeen = false
     private val reader = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
             .build(),
     )
+    private val untilCode = UntilCode(::read, onCode)
 
     fun start(owner: LifecycleOwner) {
         val waiting = ProcessCameraProvider.getInstance(view.context)
@@ -82,6 +83,7 @@ private class CodeCamera(private val view: PreviewView, private val onCode: (Str
 
     fun stop() {
         stopped = true
+        untilCode.stop()
         provider?.unbindAll()
         pictures.shutdown()
         reader.close()
@@ -97,7 +99,7 @@ private class CodeCamera(private val view: PreviewView, private val onCode: (Str
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .apply { selector?.let(::setResolutionSelector) }
                 .build()
-            analysis.setAnalyzer(pictures, ::read)
+            analysis.setAnalyzer(pictures, untilCode)
             val bound = runCatching {
                 provider.unbindAll()
                 provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
@@ -111,21 +113,45 @@ private class CodeCamera(private val view: PreviewView, private val onCode: (Str
     private fun wide() = ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY).build()
 
     @OptIn(ExperimentalGetImage::class)
-    private fun read(picture: ImageProxy) {
-        val image = picture.image ?: return picture.close()
+    private fun read(picture: ImageProxy): Task<List<String?>>? = picture.image?.let { image ->
+        reader.process(InputImage.fromMediaImage(image, picture.imageInfo.rotationDegrees))
+            .continueWith(Runnable::run) { codes -> codes.result.map { it.rawValue } }
+    }
+}
+
+/**
+ * Gives each picture to [read] until one has a code, then [onCode] gets its text, once. After that,
+ * and after [stop], a picture is only closed: the phone then calculates the key of the pairing.
+ */
+internal class UntilCode(
+    /** Works on its own thread and answers on the main thread. Null: this picture can't be read. */
+    private val read: (ImageProxy) -> Task<List<String?>>?,
+    private val onCode: (String) -> Unit,
+) : ImageAnalysis.Analyzer {
+    @Volatile private var done = false
+    private var sizeSeen = false
+
+    fun stop() {
+        done = true
+    }
+
+    override fun analyze(picture: ImageProxy) {
+        if (done) return picture.close()
         if (!sizeSeen) {
             sizeSeen = true
             Log.i(TAG, "scanner pictures: ${picture.width}x${picture.height}")
         }
-        // The reader works on its own thread and answers on the main thread.
-        runCatching { reader.process(InputImage.fromMediaImage(image, picture.imageInfo.rotationDegrees)) }
-            .onFailure { picture.close() } // closed meanwhile
-            .getOrNull()
-            ?.addOnSuccessListener { codes -> if (!stopped) codes.firstNotNullOfOrNull { it.rawValue?.ifBlank { null } }?.let(onCode) }
-            ?.addOnCompleteListener { picture.close() }
-    }
-
-    private companion object {
-        const val TAG = "OrchaApp"
+        val reading = runCatching { read(picture) }.getOrNull() ?: return picture.close() // null too when the reader closed meanwhile
+        // In this order: the camera sends the next picture after the close, and it must see that a code was found.
+        reading.addOnSuccessListener { codes ->
+            val text = codes.firstNotNullOfOrNull { it?.ifBlank { null } }
+            if (text != null && !done) {
+                done = true
+                onCode(text)
+            }
+        }
+        reading.addOnCompleteListener { picture.close() }
     }
 }
+
+private const val TAG = "OrchaApp"

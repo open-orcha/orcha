@@ -52,18 +52,7 @@ internal class NoConnection(val what: String, val steps: List<String>) {
                         "Is Embodent open on the computer, with phone access on?",
                     ),
                 )
-                network == PhoneNetwork.None -> NoConnection(
-                    "This phone has no network, so it could not call $address.",
-                    listOf("Turn off airplane mode if it is on.", "Connect the phone to the same Wi-Fi as the computer."),
-                )
-                network == PhoneNetwork.Mobile && local -> NoConnection(
-                    "This phone is not on Wi-Fi, so it could not reach $address.",
-                    listOf("Connect the phone to the same Wi-Fi as the computer."),
-                )
-                causes.any { it is UnknownHostException } -> NoConnection(
-                    "This phone found no computer with the name in $address.",
-                    listOf("Is the address right? The computer shows it next to the code."),
-                )
+                // Before None: Android shows no network to an app that it blocks.
                 number == OsConstants.EPERM || number == OsConstants.EACCES || says("EPERM") || says("EACCES") -> NoConnection(
                     "Android did not let the app connect to $address.",
                     listOf(
@@ -71,9 +60,22 @@ internal class NoConnection(val what: String, val steps: List<String>) {
                         "In the Android settings for Embodent, allow network access.",
                     ),
                 )
+                network == PhoneNetwork.None -> NoConnection(
+                    "This phone has no network, so it could not call $address.",
+                    listOf("Turn off airplane mode if it is on.", "Connect the phone to the same Wi-Fi as the computer."),
+                )
+                network == PhoneNetwork.Mobile && local -> NoConnection(
+                    // Not "no Wi-Fi": Android also takes mobile data when the Wi-Fi has no internet.
+                    "This phone uses mobile data now, so it could not reach $address.",
+                    listOf("Connect the phone to the same Wi-Fi as the computer.", "If Wi-Fi is on, turn off mobile data."),
+                )
+                causes.any { it is UnknownHostException } -> NoConnection(
+                    "This phone found no computer with the name in $address.",
+                    listOf("Is the address right? The computer shows it next to the code."),
+                )
                 // The connection never opened, or it opened and nobody spoke.
                 causes.any { it is InterruptedIOException || it is ConnectException || it is NoRouteToHostException } || says("ETIMEDOUT") || says("EHOSTUNREACH") || says("ENETUNREACH") ->
-                    NoConnection("$address did not answer in time.", late(network, local, android))
+                    NoConnection("$address did not answer in time.", late(network, local, isVpnAddress(address), android))
                 else -> NoConnection(
                     "The connection to $address stopped before the pairing was done.",
                     listOf("Try again. If it stops again, restart Embodent on the computer."),
@@ -81,8 +83,9 @@ internal class NoConnection(val what: String, val steps: List<String>) {
             }
         }
 
-        private fun late(network: PhoneNetwork, local: Boolean, android: Int) = listOfNotNull(
+        private fun late(network: PhoneNetwork, local: Boolean, vpn: Boolean, android: Int) = listOfNotNull(
             "A VPN is on. Turn it off on the phone, or allow local network access in the VPN app.".takeIf { network == PhoneNetwork.Vpn && local },
+            "This is a VPN address. Is the VPN on at the phone, and is it the same VPN as on the computer?".takeIf { vpn },
             "Is the phone on the same Wi-Fi as the computer? A guest Wi-Fi can keep them apart.".takeIf { local },
             "Is the computer awake?",
             // Android 17 can keep an app from the local network, and a blocked connection then ends as a time-out.
@@ -90,22 +93,30 @@ internal class NoConnection(val what: String, val steps: List<String>) {
             "Is the address right? The computer shows it next to the code.",
         )
 
-        /** An address that only a phone near the computer can reach. A VPN like Tailscale uses 100.64.0.0/10, so that is not one. */
-        fun isLocalAddress(address: String): Boolean {
-            val host = address.substringBeforeLast(':').removeSurrounding("[", "]").lowercase()
-            val parts = host.split('.').map { it.toIntOrNull() }
-            return host.endsWith(".local") || (
-                parts.size == 4 && parts.all { it in 0..255 } &&
-                    (parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31 || parts[0] == 169 && parts[1] == 254)
-                )
-        }
+        /** An address that only a phone near the computer can reach. */
+        fun isLocalAddress(address: String): Boolean = host(address).endsWith(".local") || numbers(address)?.let { (a, b) ->
+            a == 10 || a == 192 && b == 168 || a == 172 && b in 16..31 || a == 169 && b == 254
+        } == true
+
+        /** 100.64.0.0/10: a VPN like Tailscale or Meshnet gives its devices these addresses. */
+        fun isVpnAddress(address: String): Boolean = numbers(address)?.let { (a, b) -> a == 100 && b in 64..127 } == true
+
+        private fun host(address: String) = address.substringBeforeLast(':').removeSurrounding("[", "]").lowercase()
+
+        /** The four numbers of an IPv4 address, or null. */
+        private fun numbers(address: String): List<Int>? =
+            host(address).split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }.takeIf { it.size == 4 }
     }
 }
 
-/** The classes and messages of an error for the phone's log, without [secret]. */
-internal fun Throwable.forLog(secret: String): String {
-    val plain = generateSequence(this) { it.cause }.take(6).joinToString(" <- ") { "${it.javaClass.name}: ${it.message}" }
+/** The line for the phone's log: the address, and the classes and messages of the error. The person can type [code] in any field, so all of it is cleaned. */
+internal fun pairingLogLine(address: String, error: Throwable, code: String): String {
+    val causes = generateSequence(error) { it.cause }.take(6).joinToString(" <- ") { "${it.javaClass.name}: ${it.message}" }
+    return "pairing with $address failed: $causes".withoutCode(code)
+}
+
+private fun String.withoutCode(code: String): String {
     // The person can type a code with a dash, a space or small letters.
-    val anyForm = secret.map { Regex.escape(it.toString()) }.joinToString("[\\s-]*")
-    return if (secret.isEmpty()) plain else plain.replace(Regex(anyForm, RegexOption.IGNORE_CASE), "[code]")
+    val anyForm = code.map { Regex.escape(it.toString()) }.joinToString("[\\s-]*")
+    return if (code.isEmpty()) this else replace(Regex(anyForm, RegexOption.IGNORE_CASE), "[code]")
 }
