@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from portal_backend.application import app
 from portal_backend.database import db_cursor
-from portal_backend.identity_routes import _proxy_trusted, proxy_login
+from portal_backend.identity_routes import _proxy_trusted, is_phone_login, proxy_login
 
 # Local run (no OAuth proxy): the portal is a single-operator surface, so per-user
 # prefs collapse to per-STACK prefs under one sentinel row. This is what lets
@@ -44,6 +44,8 @@ def _effective_login(request: Request):
     it must never read or write the shared sentinel row, so it keeps the
     pre-existing null/403 contract. Returns (login, is_local_sentinel)."""
     login = proxy_login(request)
+    if is_phone_login(login):  # a paired phone shares the look of the computer it is paired with
+        return LOCAL_OPERATOR_LOGIN, True
     if login:
         return login, False
     if not _proxy_trusted():

@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from portal_backend.application import app
 from portal_backend.database import db_cursor
-from portal_backend.identity_routes import proxy_login
+from portal_backend.identity_routes import member_match, proxy_login
 
 MAX_WINDOWS = 10
 MAX_PROVIDERS = 4
@@ -81,12 +81,13 @@ class PlanUsageSummary(BaseModel):
 
 
 def _mapped_member_anywhere(cur, login):
+    condition, value = member_match(login)
     cur.execute(
-        """SELECT member_role FROM agents
+        f"""SELECT member_role FROM agents
            WHERE kind='human' AND terminated_at IS NULL
-             AND lower(github_login)=lower(%s)
+             AND {condition}
            ORDER BY (member_role IS DISTINCT FROM 'viewer') DESC LIMIT 1""",
-        (login,),
+        (value,),
     )
     return cur.fetchone()
 

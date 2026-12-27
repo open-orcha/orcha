@@ -13,6 +13,7 @@ from portal_backend.application import app
 from portal_backend.database import db_cursor
 from portal_backend.guards import valid_uuid
 from portal_backend.identity_routes import (
+    member_match,
     proxy_login,
     require_member_read,
     _proxy_trusted,
@@ -79,9 +80,11 @@ def resolve_human_actor(cur, request, cid, *, claimed_actor_id=None):
             "the verified signed-in member.",
             status=403,
         )
+    condition, value = member_match(login)
     cur.execute(
-        "SELECT id FROM agents WHERE container_id=%s AND kind='human' AND terminated_at IS NULL AND member_role<>'viewer' AND lower(github_login)=lower(%s)",
-        (cid, login),
+        "SELECT id FROM agents WHERE container_id=%s AND kind='human' AND terminated_at IS NULL "
+        f"AND member_role<>'viewer' AND {condition}",
+        (cid, value),
     )
     rows = cur.fetchall()
     if len(rows) != 1:

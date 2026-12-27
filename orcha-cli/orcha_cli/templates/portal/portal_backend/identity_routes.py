@@ -36,8 +36,36 @@ def _proxy_trusted() -> bool:
     return (os.environ.get(TRUST_ENV) or "").strip() == "1"
 
 
+# A paired phone (portal_backend/phone_door.py) is one person in one project. Its identity
+# travels through the same lane as a verified GitHub login, as "phone:<agent id>": a GitHub
+# login cannot contain ":", so the two can never be mistaken for each other. The value
+# comes only from the ASGI scope, which no caller can write; never from a header.
+PHONE_SCOPE_KEY = "orcha.phone"
+PHONE_LOGIN_PREFIX = "phone:"
+
+
+def phone_session(request):
+    """The paired phone behind this request: {device_id, agent_id, container_id}, or None."""
+    return getattr(request, "scope", {}).get(PHONE_SCOPE_KEY)
+
+
+def is_phone_login(login) -> bool:
+    return bool(login) and str(login).startswith(PHONE_LOGIN_PREFIX)
+
+
+def member_match(login, column_prefix=""):
+    """(SQL condition, parameter) that selects the member rows a verified login stands for."""
+    if is_phone_login(login):
+        return f"{column_prefix}id=%s", login[len(PHONE_LOGIN_PREFIX):]
+    return f"lower({column_prefix}github_login)=lower(%s)", login
+
+
 def proxy_login(request: Request):
-    """The proxy-verified GitHub username, or None when untrusted/absent/blank."""
+    """The verified identity of the caller: a paired phone, or the proxy-verified GitHub
+    username. None when untrusted/absent/blank."""
+    phone = phone_session(request)
+    if phone:
+        return PHONE_LOGIN_PREFIX + phone["agent_id"]
     if not _proxy_trusted():
         return None
     login = (request.headers.get(PROXY_USER_HEADER) or "").strip()
@@ -45,14 +73,32 @@ def proxy_login(request: Request):
 
 
 def find_member_by_login(cur, container_id, login):
-    """The container's live human agent mapped to a GitHub login (case-insensitive)."""
+    """The container's live human agent behind a verified login (GitHub: case-insensitive)."""
+    condition, value = member_match(login)
     cur.execute(
-        """SELECT id, alias, github_login, member_role, grants FROM agents
+        f"""SELECT id, alias, github_login, member_role, grants FROM agents
            WHERE container_id=%s AND kind='human' AND terminated_at IS NULL
-             AND lower(github_login)=lower(%s)""",
-        (container_id, login),
+             AND {condition}""",
+        (container_id, value),
     )
     return cur.fetchone()
+
+
+def not_a_member(login) -> str:
+    """The refusal text for a verified caller with no membership in the target project."""
+    if is_phone_login(login):
+        return "this phone is not paired with this project"
+    return (
+        f"your GitHub account ('{login}') is not a member of this project "
+        "— ask an owner for an invite"
+    )
+
+
+def bootstrap_open(cur, container_id, login) -> bool:
+    """The fresh-stack exemption: nobody is mapped to a GitHub login yet, so a trusted
+    GitHub arrival is let through to claim the project. Never for a phone: it is paired
+    with one person of one project, and local projects have no mapped logins at all."""
+    return not is_phone_login(login) and not container_mapped(cur, container_id)
 
 
 def container_mapped(cur, container_id) -> bool:
@@ -194,13 +240,9 @@ def trusted_actor(cur, request: Request, container_id, claimed_actor_id=None,
         return claimed_actor_id
     member = find_member_by_login(cur, container_id, login)
     if member is None:
-        if not container_mapped(cur, container_id):
+        if bootstrap_open(cur, container_id, login):
             return claimed_actor_id  # bootstrap: nobody is mapped yet
-        raise HTTPException(
-            403,
-            f"your GitHub account ('{login}') is not a member of this project "
-            "— ask an owner for an invite",
-        )
+        raise HTTPException(403, not_a_member(login))
     if write:
         _forbid_viewer_write(member)
     resolved = str(member["id"])
@@ -216,6 +258,7 @@ def trusted_actor(cur, request: Request, container_id, claimed_actor_id=None,
             {
                 "claimed_actor_agent_id": str(claimed_actor_id),
                 "github_login": member["github_login"],
+                "paired_phone": is_phone_login(login),
             },
         )
     return resolved
@@ -234,9 +277,7 @@ def require_owner(cur, request: Request, container_id, actor_agent_id):
     if login:
         member = find_member_by_login(cur, container_id, login)
         if not member:
-            raise HTTPException(
-                403, f"GitHub user '{login}' is not a member of this project"
-            )
+            raise HTTPException(403, not_a_member(login))
         if member["member_role"] != "owner":
             raise HTTPException(403, "this action requires the owner role")
         return member
@@ -265,9 +306,7 @@ def require_grant(cur, request: Request, container_id, actor_agent_id, grant):
     if login:
         member = find_member_by_login(cur, container_id, login)
         if not member:
-            raise HTTPException(
-                403, f"GitHub user '{login}' is not a member of this project"
-            )
+            raise HTTPException(403, not_a_member(login))
     else:
         require_kind(cur, actor_agent_id, ("human",))  # Orcha#30 convention
         cur.execute(
@@ -301,11 +340,9 @@ def enforce_grant(cur, request: Request, container_id, grant):
         return None
     member = find_member_by_login(cur, container_id, login)
     if member is None:
-        if not container_mapped(cur, container_id):
+        if bootstrap_open(cur, container_id, login):
             return None  # bootstrap: nobody is mapped yet
-        raise HTTPException(
-            403, f"GitHub user '{login}' is not a member of this project"
-        )
+        raise HTTPException(403, not_a_member(login))
     _forbid_viewer_write(member)
     if not has_grant(member, grant):
         raise HTTPException(
@@ -328,13 +365,9 @@ def require_member_read(cur, request: Request, container_id):
     member = find_member_by_login(cur, container_id, login)
     if member is not None:
         return member
-    if not container_mapped(cur, container_id):
+    if bootstrap_open(cur, container_id, login):
         return None
-    raise HTTPException(
-        403,
-        f"your GitHub account ('{login}') is not a member of this project "
-        "— ask an owner for an invite",
-    )
+    raise HTTPException(403, not_a_member(login))
 
 
 def require_machine_lane_member(cur, request: Request, container_id, grant="manage_agents"):
@@ -359,13 +392,9 @@ def require_machine_lane_member(cur, request: Request, container_id, grant="mana
         return None
     member = find_member_by_login(cur, container_id, login)
     if member is None:
-        if not container_mapped(cur, container_id):
+        if bootstrap_open(cur, container_id, login):
             return None
-        raise HTTPException(
-            403,
-            f"your GitHub account ('{login}') is not a member of this project "
-            "— ask an owner for an invite",
-        )
+        raise HTTPException(403, not_a_member(login))
     _forbid_viewer_write(member)
     if grant is not None and not has_grant(member, grant):
         raise HTTPException(
@@ -418,6 +447,10 @@ def get_me(request: Request, cid: str):
         if not login:
             return {"identity": None, "trusted": False}
         member = find_member_by_login(cur, cid, login)
+        if is_phone_login(login):  # a pairing never binds, renames or promotes anybody
+            if member is None:
+                raise HTTPException(403, not_a_member(login))
+            return {"identity": _identity_payload(member), "trusted": True}
         if member is None:
             member = bind_first_unmapped_human(cur, cid, login)
             if member is not None:
