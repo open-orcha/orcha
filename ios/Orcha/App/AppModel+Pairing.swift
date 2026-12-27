@@ -160,7 +160,7 @@ extension AppModel {
         PairedProjects.allow(id)
         guard selectedContainer?.id == id else { return probeContainers() }
         await refresh()
-        if pairAgain[id] != nil, error == PairingWords.computerOff { toast = PairingWords.noAnswerNow }
+        if pairAgain[id] != nil, error == PairingWords.computerOff { warn(PairingWords.noAnswerNow) }
     }
 
     /// The person removes the project. The computer hears it when it is on.

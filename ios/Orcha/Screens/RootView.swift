@@ -43,8 +43,8 @@ private struct ToastOverlay: ViewModifier {
         content.overlay(alignment: .top) {
             if let toast = model.toast {
                 HStack(spacing: LSpace.s) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(p.ok)
+                    Image(systemName: model.toastWarns ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(model.toastWarns ? p.warn : p.ok)
                         .accessibilityHidden(true)
                     Text(toast)
                         .ltype(.bodyEmph)

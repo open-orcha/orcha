@@ -236,7 +236,9 @@ final class AppModel {
     var connecting = false
     var actionInFlight = false
     var error: String?
-    var toast: String?
+    var toast: String? { didSet { toastWarns = false } }
+    /// The toast on screen says that something did not work: no green tick.
+    private(set) var toastWarns = false
     var runLogStreaming = false      // Issue 3 — waiting on the live run stream
     var threadHasMore = false        // Issue 4 — an older task-thread page is available
     var threadLoadingEarlier = false
@@ -1702,6 +1704,11 @@ final class AppModel {
         }
         if rows.count > 400 { rows.removeFirst(rows.count - 400) }
         return rows
+    }
+
+    func warn(_ text: String) {
+        toast = text
+        toastWarns = true
     }
 
     // `internal` (not `private`): the `AppModel+*` extension files map their own load
