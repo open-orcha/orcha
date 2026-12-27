@@ -170,13 +170,15 @@ def register_runtime_commands(
 
     pair = sub.add_parser(
         "pair",
-        help="phone pairing on a native project: --lan lets phones on this network reach the "
-        "portal (binds 0.0.0.0), --local returns it to this computer only (127.0.0.1); "
-        "no flag prints the current setting. Restarts only the portal.",
+        help="phone access on a native project: --on opens an encrypted door on the network for "
+        "phones that were paired with a one-time code, --off closes it at once; "
+        "no flag prints the setting and the paired phones.",
     )
     pair_mode = pair.add_mutually_exclusive_group()
-    pair_mode.add_argument("--lan", action="store_true", help="allow phones on this network")
-    pair_mode.add_argument("--local", action="store_true", help="this computer only (default)")
+    pair_mode.add_argument("--on", "--lan", dest="on", action="store_true",
+                           help="let paired phones reach this project")
+    pair_mode.add_argument("--off", "--local", dest="off", action="store_true",
+                           help="close the network door now; only this computer can connect")
     pair.add_argument(
         "--project-dir", default=None, help="project root (default: the current directory)"
     )

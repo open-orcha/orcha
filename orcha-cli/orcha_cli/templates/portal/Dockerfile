@@ -10,6 +10,9 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+# portal_backend/door_guard.py: the container listens on all interfaces on purpose; compose
+# publishes its port on 127.0.0.1 only.
+ENV ORCHA_IN_CONTAINER=1
 # --proxy-headers: behind the cloud reverse proxy (Caddy), honor
 # X-Forwarded-Proto/Host so generated URLs (pairing QR!) say https — Foundation
 # strips Authorization on http->https redirects, so an http QR breaks iOS auth.
