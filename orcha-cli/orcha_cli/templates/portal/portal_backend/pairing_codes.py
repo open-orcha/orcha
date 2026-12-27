@@ -164,19 +164,12 @@ class CodeRegistry:
     def cancel(self, container_id: str, number: Optional[int] = None) -> bool:
         """End the live code; with a number, only when it is still that code."""
         with self._lock:
-            project = self._projects.get(container_id)
-            live = self._live(project)
-            if live is None or number not in (None, live.number):
-                return False
-            live.ended = "cancelled"
-            return True
+            return self._cancel(self._projects.get(container_id), number)
 
     def cancel_all(self) -> None:
         with self._lock:
             for project in self._projects.values():
-                live = self._live(project)
-                if live:
-                    live.ended = "cancelled"
+                self._cancel(project)
             self._sessions.clear()
 
     def state(self, container_id: str) -> dict:
@@ -255,6 +248,16 @@ class CodeRegistry:
             return True
 
     # ---- internal (the lock is held) ----
+
+    def _cancel(self, project: Optional[_Project], number: Optional[int] = None) -> bool:
+        """Also ends a code that is out of tries: its last try may still be in the check of
+        the proof, and settle() would accept it."""
+        self._expire(project)
+        code = project.live if project else None
+        if code is None or number not in (None, code.number) or code.ended not in (None, "tries"):
+            return False
+        was_live, code.ended = code.ended is None, "cancelled"
+        return was_live
 
     def _expire(self, project: Optional[_Project]) -> None:
         if project and project.live and project.live.ended is None and project.live.expires <= self._clock():

@@ -16,6 +16,7 @@ import ssl
 import subprocess
 import tempfile
 
+FILE = "phone-door.pem"
 DAYS = "7300"  # phones pin the fingerprint, so an expiry would only force everybody to pair again
 
 
@@ -35,8 +36,8 @@ def _openssl() -> str:
 
 
 def _make(folder: pathlib.Path) -> None:
-    """Write key and certificate through private temporary files, so a half-made pair never
-    counts and the key is readable by its owner only from the moment it exists."""
+    """Write key and certificate as one private file with one rename: a crash leaves either
+    nothing or a pair that fits, and the key is readable by its owner only from the start."""
     with tempfile.TemporaryDirectory(dir=folder, prefix=".new-") as tmp:  # mkdtemp: mode 0700
         key, cert = pathlib.Path(tmp) / "key.pem", pathlib.Path(tmp) / "cert.pem"
         config = pathlib.Path(tmp) / "openssl.cnf"
@@ -53,30 +54,34 @@ def _make(folder: pathlib.Path) -> None:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=30)
             if done.returncode != 0:
                 raise CertificateError("openssl could not make a certificate.")
-        os.chmod(key, 0o600)  # an openssl that replaced the file keeps the same mode
-        os.replace(key, folder / "key.pem")
-        os.replace(cert, folder / "cert.pem")
+        both = pathlib.Path(tmp) / FILE
+        with open(os.open(both, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+            out.write(key.read_text() + cert.read_text())
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(both, folder / FILE)
 
 
-def fingerprint(cert_path: pathlib.Path) -> bytes:
-    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert_path.read_text())).digest()
+def fingerprint(path: pathlib.Path) -> bytes:
+    text = path.read_text()
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(text[text.index(ssl.PEM_HEADER):])).digest()
 
 
-def ensure_certificate() -> tuple[pathlib.Path, pathlib.Path, bytes]:
-    """(certificate file, key file, fingerprint); made on the first call on this computer."""
+def ensure_certificate() -> tuple[pathlib.Path, bytes]:
+    """(file with key and certificate, fingerprint); made on the first call on this computer."""
     folder = certificate_dir()
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(folder / ".lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)  # several projects can start at the same time
-            cert, key = folder / "cert.pem", folder / "key.pem"
-            if not (cert.exists() and key.exists()):
+            path = folder / FILE
+            if not path.exists():
                 _make(folder)
-            if key.stat().st_mode & 0o077:
-                raise CertificateError(f"Other users can read {key}. Run: chmod 600 {key}")
+            if path.stat().st_mode & 0o077:
+                raise CertificateError(f"Other users can read {path}. Run: chmod 600 {path}")
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(cert, key)  # a damaged or mismatched pair stops here
-            return cert, key, fingerprint(cert)
+            context.load_cert_chain(path)  # a damaged file stops here
+            return path, fingerprint(path)
     except CertificateError:
         raise
     except (OSError, ValueError, ssl.SSLError, subprocess.SubprocessError) as error:

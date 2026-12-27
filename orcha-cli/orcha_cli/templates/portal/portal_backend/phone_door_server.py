@@ -122,7 +122,7 @@ class PhoneAccess:
 
         self.reason = None
         try:
-            cert, key, self.fingerprint = await asyncio.to_thread(ensure_certificate)
+            pem, self.fingerprint = await asyncio.to_thread(ensure_certificate)
             listener = _listen(self.port)
         except CertificateError as error:
             self.reason = str(error)
@@ -133,7 +133,7 @@ class PhoneAccess:
             return
         door = PhoneDoor(self._app)
         config = uvicorn.Config(door, lifespan="off", proxy_headers=False, server_header=False,
-                                ssl_certfile=str(cert), ssl_keyfile=str(key), log_level="info",
+                                ssl_certfile=str(pem), log_level="info",
                                 access_log=False, timeout_graceful_shutdown=2,
                                 ws="none")  # phones use no WebSocket: an upgrade is a normal request
         try:
@@ -199,12 +199,13 @@ def _free_port() -> int:
 PHONE_ACCESS = PhoneAccess()
 
 
-def serve(app, *, port: int, phone_port: Optional[int], phone_access: bool, log_level="info") -> None:
+def serve(app, *, port: int, phone_port: Optional[int], phone_access: bool,
+          sandbox_host: Optional[str] = None, log_level="info") -> None:
     """Run the portal for this computer, and for paired phones when access is on."""
     import uvicorn
 
     PHONE_ACCESS.configure(app, phone_port, phone_access)
-    config = uvicorn.Config(LocalDoor(app, port), host="127.0.0.1", port=port, proxy_headers=False,
+    config = uvicorn.Config(LocalDoor(app, port, sandbox_host=sandbox_host), host="127.0.0.1", port=port, proxy_headers=False,
                             lifespan="on", log_level=log_level)
     server = uvicorn.Server(config)
 

@@ -13,11 +13,12 @@ import os
 from typing import Optional
 
 DOOR_SCOPE_KEY = "orcha.door"
-DOCKER_NAME = "host.docker.internal"  # how an agent in the Docker sandbox reaches this computer
-LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]", DOCKER_NAME)
-# Browsers fix the first three names to this computer. The Docker name can be answered by the
-# network, so a page under it is never ours: only programs may use it. A browser always sends
-# Accept-Language, also where it leaves out Origin and Sec-Fetch-Site (a GET over plain HTTP).
+# Browsers and the system fix these names to this computer. Every other name can be answered by
+# the network it is on, so a fixed Docker name (host.docker.internal) must never be added here.
+LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
+# An agent in the Docker sandbox uses a random name of its own project (`sandbox_host` in
+# orcha.json). Only programs may: a browser always sends Accept-Language, also where it leaves
+# out Origin and Sec-Fetch-Site (a GET over plain HTTP).
 BROWSER_HEADERS = (b"accept-language", b"origin", b"referer", b"sec-fetch-site", b"sec-fetch-mode")
 SLACK_HOST_ENV = "ORCHA_SLACK_PUBLIC_HOST"
 SLACK_PATHS = frozenset({"/api/slack/commands", "/api/slack/interactions"})
@@ -48,12 +49,16 @@ async def refuse(scope, receive, send, status: int, detail) -> None:
 
 
 class LocalDoor:
-    def __init__(self, app, port: int, slack_host: Optional[str] = None):
+    def __init__(self, app, port: int, slack_host: Optional[str] = None, sandbox_host: Optional[str] = None):
         self.app = app
+        self.sandbox_host = f"{sandbox_host}:{port}".lower() if sandbox_host else None
         self.hosts = frozenset(f"{name}:{port}" for name in LOCAL_NAMES) | (
             frozenset(LOCAL_NAMES) if port == 80 else frozenset())
         self.slack_host = (slack_host if slack_host is not None
                            else os.environ.get(SLACK_HOST_ENV) or "").strip().lower()
+
+    def _sandbox(self, host: str) -> bool:
+        return self.sandbox_host is not None and host == self.sandbox_host
 
     def _refusal(self, scope) -> Optional[str]:
         host = (header(scope, b"host") or "").strip().lower()
@@ -63,9 +68,11 @@ class LocalDoor:
             if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in SLACK_PATHS:
                 return None
             return "this address is only for Slack"
+        if self._sandbox(host):
+            if any(header(scope, name) is not None for name in BROWSER_HEADERS):
+                return "open the portal as http://localhost on this computer"
+            return None
         if host not in self.hosts:
-            return "open the portal as http://localhost on this computer"
-        if host.startswith(DOCKER_NAME) and any(header(scope, name) is not None for name in BROWSER_HEADERS):
             return "open the portal as http://localhost on this computer"
         origin = header(scope, b"origin")
         if origin is not None and origin.lower() != f"http://{host}":
@@ -96,4 +103,7 @@ class LocalDoor:
                 message = {**message, "headers": headers}
             await send(message)
 
-        await self.app({**scope, DOOR_SCOPE_KEY: "local"}, receive, framed)
+        # "sandbox" is not "local": an agent in the sandbox cannot make a pairing code
+        host = (header(scope, b"host") or "").strip().lower()
+        door = "sandbox" if self._sandbox(host) else "local"
+        await self.app({**scope, DOOR_SCOPE_KEY: door}, receive, framed)
