@@ -21,6 +21,7 @@ from portal_backend import pairing_codes
 from portal_backend.door_certificate import CertificateError, ensure_certificate
 from portal_backend.local_door import LocalDoor
 from portal_backend.phone_door import PhoneDoor
+from portal_backend.phone_door_listener import PhoneListener, raise_file_limit
 
 ALL_INTERFACES = "0.0.0.0"
 START_TIMEOUT = 20.0
@@ -64,6 +65,8 @@ class PhoneAccess:
         self._server = None
         self._task: Optional[asyncio.Task] = None
         self._door: Optional[PhoneDoor] = None
+        self._listener: Optional[PhoneListener] = None
+        self._files = 256
         self._switch = threading.Lock()
 
     @property
@@ -72,6 +75,7 @@ class PhoneAccess:
 
     def configure(self, app, port: Optional[int], enabled: bool) -> None:
         self._app, self.port, self.enabled, self.managed = app, port, enabled, True
+        self._files = raise_file_limit()
 
     # ---- called from routes (worker threads) ----
 
@@ -84,8 +88,10 @@ class PhoneAccess:
                 # Close first, save second: a full disk must not keep the door open.
                 self.enabled = False
                 pairing_codes.CODES.cancel_all()
-                self._call(self._stop(), STOP_TIMEOUT)
-                _write_config(phone_access=False, bind="loopback")
+                try:
+                    self._call(self._stop(), STOP_TIMEOUT)
+                finally:
+                    _write_config(phone_access=False, bind="loopback")
                 return
             port = self.port or _free_port()
             _write_config(phone_access=True, bind="loopback", phone_port=port)
@@ -128,7 +134,8 @@ class PhoneAccess:
         door = PhoneDoor(self._app)
         config = uvicorn.Config(door, lifespan="off", proxy_headers=False, server_header=False,
                                 ssl_certfile=str(cert), ssl_keyfile=str(key), log_level="info",
-                                access_log=False, timeout_graceful_shutdown=2)
+                                access_log=False, timeout_graceful_shutdown=2,
+                                ws="none")  # phones use no WebSocket: an upgrade is a normal request
         try:
             config.load()
             import ssl
@@ -140,7 +147,7 @@ class PhoneAccess:
             return
         server = uvicorn.Server(config)
         server.capture_signals = contextlib.nullcontext  # signals belong to the local door
-        self._task = asyncio.ensure_future(server.serve(sockets=[listener]))
+        self._task = asyncio.ensure_future(server.serve(sockets=[]))  # phone_door_listener.py accepts
         for _ in range(200):
             if server.started or self._task.done():
                 break
@@ -149,16 +156,16 @@ class PhoneAccess:
             listener.close()
             self.reason = NOT_STARTED
             return
-        self._server, self._door = server, door
+        self._server, self._door, self._listener = server, door, PhoneListener(listener, server, self._files)
         print(f"[orcha] phone door open on port {self.port} (paired phones only)", flush=True)
 
     async def _stop(self) -> None:
-        server, door, task = self._server, self._door, self._task
-        self._server = self._door = self._task = None
+        server, door, listener, task = self._server, self._door, self._listener, self._task
+        self._server = self._door = self._listener = self._task = None
         if server is None:
             return
-        for listener in getattr(server, "servers", []):
-            listener.close()  # no new connection from this moment
+        door.closed = True  # first: also for a connection that is still in its TLS handshake
+        listener.close()
         door.disconnect()
         server.should_exit = True
         with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
@@ -174,6 +181,7 @@ def _listen(port: int) -> socket.socket:
     try:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((ALL_INTERFACES, port))
+        listener.listen(128)
         listener.setblocking(False)
         return listener
     except OSError:
