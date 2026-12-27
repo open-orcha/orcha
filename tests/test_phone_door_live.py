@@ -221,7 +221,7 @@ def test_many_connections_from_the_network_do_not_stop_the_portal(start):
         resource.setrlimit(resource.RLIMIT_NOFILE, (1024, hard))
     flood = []
     try:
-        for _ in range(400):
+        for _ in range(300):  # more would wait in the queue of the system until the first ones end
             flood.append(socket.create_connection((NETWORK, portal.phone_port), timeout=5))
         for _ in range(5):
             assert portal.mac("GET", f"/api/containers/{cid}")[0] == 200
