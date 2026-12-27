@@ -93,18 +93,31 @@ def test_mount_paths_are_not_overridable_from_env_file(tmp_path):
     assert env["ORCHA_ATTACHMENTS_DIR"] == str(root / ".claude" / ".orcha-attachments")
 
 
-def test_bind_is_loopback_unless_lan(tmp_path):
-    assert cli_portal.bind_host(CFG) == "127.0.0.1"
-    assert cli_portal.bind_host({**CFG, "bind": "lan"}) == "0.0.0.0"
-
-
-def test_native_portal_env_reports_its_bind_fresh_from_orcha_json(tmp_path):
+def test_the_portal_itself_is_never_on_the_network(tmp_path):
     native = {**CFG, "runtime": "native"}
     root = _project(tmp_path, cfg=native)
-    stale = {"ORCHA_BIND": "loopback"}  # inherited from `orcha serve`'s start-up env
-    assert cli_portal.build_portal_env(root, native, base_env=stale)["ORCHA_BIND"] == "loopback"
-    assert cli_portal.build_portal_env(root, {**native, "bind": "lan"}, base_env=stale)["ORCHA_BIND"] == "lan"
+    for cfg in (native, {**native, "bind": "lan"}, {**native, "phone_access": True}):
+        env = cli_portal.build_portal_env(root, cfg, base_env={"ORCHA_BIND": "lan"})
+        assert env["ORCHA_BIND"] == "loopback"
     assert "ORCHA_BIND" not in cli_portal.build_portal_env(root, CFG, base_env={})  # Docker-era config
+
+
+def test_phone_access_needs_its_own_setting():
+    assert cli_portal.phone_access({"phone_access": True}) is True
+    for cfg in ({}, {"bind": "lan"}, {"phone_access": "yes"}, {"phone_access": 1}, {"phone_access": False}):
+        assert cli_portal.phone_access(cfg) is False
+
+
+def test_change_over_from_the_older_setting(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli_portal.cli_stacks_registry, "free_phone_port", lambda: 9004)
+    root = _project(tmp_path, cfg={**CFG, "runtime": "native", "bind": "lan"})
+    out = cli_portal.migrate_bind(root, cli_portal.load_project_config(root))
+    assert (out["bind"], out["phone_access"], out["phone_port"]) == ("loopback", True, 9004)
+    assert cli_portal.load_project_config(root) == out  # an older Orcha now reads "loopback"
+    assert "Pair each phone again" in capsys.readouterr().out
+    assert cli_portal.migrate_bind(root, out) == out and capsys.readouterr().out == ""
+    # A person who turned phone access off keeps it off.
+    assert cli_portal.migrate_bind(root, {**out, "bind": "lan", "phone_access": False})["phone_access"] is False
 
 
 def test_docker_portal_template_is_explicitly_loopback_bound():
@@ -156,7 +169,7 @@ def test_cmd_portal_runs_uvicorn_with_project_settings(tmp_path, monkeypatch):
             {
                 "host": "127.0.0.1",
                 "port": 8123,
-                "proxy_headers": True,
+                "proxy_headers": False,
                 "forwarded_allow_ips": "127.0.0.1",
                 "log_level": "info",
             },
@@ -168,33 +181,49 @@ def test_cmd_portal_runs_uvicorn_with_project_settings(tmp_path, monkeypatch):
     assert (root / ".claude" / ".orcha-attachments").is_dir()
 
 
-def test_cli_flags_override_host_and_port(tmp_path, monkeypatch):
-    root = _project(tmp_path, cfg={**CFG, "bind": "lan"}, env_lines=("ORCHA_SECRET_KEY=k",))
+@pytest.fixture
+def started(tmp_path, monkeypatch):
+    """`orcha portal` with recorded servers: ("uvicorn"|"doors", options)."""
     calls = []
-    monkeypatch.setitem(
-        sys.modules, "uvicorn", types.SimpleNamespace(run=lambda app, **kw: calls.append(kw))
-    )
+    monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace(run=lambda app, **kw: calls.append(("uvicorn", kw))))
+    from portal_backend import phone_door_server
+    monkeypatch.setattr(phone_door_server, "serve", lambda app, **kw: calls.append(("doors", kw)))
+    monkeypatch.setattr(cli_portal.cli_stacks_registry, "free_phone_port", lambda: 9004)
     monkeypatch.setattr(cli_portal.cli_project_setup, "export_gh_token", lambda: None)
     monkeypatch.setattr(cli_portal.cli_project_setup, "discover_pairing_host", lambda: None)
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(cli_portal.os, "environ", dict(cli_portal.os.environ))
+    environ = {k: v for k, v in cli_portal.os.environ.items() if k != "ORCHA_TRUST_PROXY_USER"}
+    monkeypatch.setattr(cli_portal.os, "environ", environ)
 
-    args = cli.build_parser().parse_args(
-        ["portal", "--project-dir", str(root), "--port", "9001"]
-    )
-    args.func(args)
-    assert calls[0]["host"] == "0.0.0.0"
-    assert calls[0]["port"] == 9001
+    def run(cfg, *argv, **env):
+        calls.clear()
+        root = tmp_path / str(len(list(tmp_path.iterdir())))
+        root.mkdir()
+        _project(root, cfg={**CFG, **cfg}, env_lines=("ORCHA_SECRET_KEY=k",))
+        environ.update(env)
+        args = cli.build_parser().parse_args(["portal", "--project-dir", str(root), *argv])
+        args.func(args)
+        return calls[0]
 
-    args = cli.build_parser().parse_args(
-        ["portal", "--project-dir", str(root), "--host", "127.0.0.1"]
-    )
-    args.func(args)
-    assert calls[1]["host"] == "127.0.0.1"
+    return run
 
 
-def test_portal_help_renders(capsys):
-    with pytest.raises(SystemExit) as exc:
-        cli.build_parser().parse_args(["portal", "--help"])
-    assert exc.value.code == 0
-    assert "--project-dir" in capsys.readouterr().out
+def test_a_native_portal_opens_the_two_doors(started):
+    assert started({"runtime": "native"}) == ("doors", {"port": 8123, "phone_port": None, "phone_access": False})
+    assert started({"runtime": "native", "phone_access": True, "phone_port": 9010}, "--port", "9001") == (
+        "doors", {"port": 9001, "phone_port": 9010, "phone_access": True})
+    assert started({"runtime": "native", "bind": "lan"}) == (
+        "doors", {"port": 8123, "phone_port": 9004, "phone_access": True})
+
+
+def test_no_flag_or_setting_opens_the_portal_to_the_network(started):
+    for cfg in ({}, {"runtime": "native"}):
+        for host in ("0.0.0.0", "192.168.1.20", "::"):
+            with pytest.raises(SystemExit, match="only listens on this computer"):
+                started(cfg, "--host", host)
+    assert started({"bind": "lan"})[1]["host"] == "127.0.0.1"
+
+
+def test_behind_a_sign_in_proxy_there_are_no_doors(started):
+    name, options = started({"runtime": "native", "phone_access": True}, "--host", "0.0.0.0", ORCHA_TRUST_PROXY_USER="1")
+    assert name == "uvicorn" and options["host"] == "0.0.0.0" and options["proxy_headers"] is True

@@ -172,17 +172,17 @@ def test_stop_sigterms_then_sigkills_a_child_that_ignores_it(tmp_path, monkeypat
 
 
 def test_state_file_shape(tmp_path):
-    sup = cli_serve.Supervisor(_native(tmp_path, bind="lan"), [ChildSpec("portal", lambda: _py("import time; time.sleep(30)"), lambda: True)], clock=Clock())
+    sup = cli_serve.Supervisor(_native(tmp_path), [ChildSpec("portal", lambda: _py("import time; time.sleep(30)"), lambda: True)], clock=Clock())
     try:
         sup.tick()
         state = support.read_state(tmp_path)
         assert set(state) == {"runtime", "status", "serve_pid", "children", "api_port", "bridge_port",
-                              "bind", "started_at", "updated_at", "cli_version", "db_path"}
+                              "bind", "phone_access", "phone_port", "started_at", "updated_at", "cli_version", "db_path"}
         assert state["runtime"] == "native" and state["status"] == "running"
         assert state["serve_pid"] == os.getpid()
         assert state["children"]["portal"] == {"pid": sup.children["portal"].proc.pid, "status": "running",
                                                "restarts": 0, "last_exit": None}
-        assert (state["api_port"], state["bridge_port"], state["bind"]) == (8123, 8799, "lan")
+        assert (state["api_port"], state["bridge_port"], state["bind"]) == (8123, 8799, "loopback")
         assert state["db_path"] == str(tmp_path / ".orcha" / "orcha.db")
         assert not list((tmp_path / ".orcha").glob(".state.*.tmp"))
     finally:

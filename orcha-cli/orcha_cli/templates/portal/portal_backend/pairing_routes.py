@@ -244,7 +244,8 @@ def pair_finish(body: PairFinish, request: Request):
         label = " ".join(body.label.split()) or "Phone"
         claims = codes.CODES.claim(body.session)  # the try counts from here
         for claim in claims:
-            key = codes.derive_key(claim.code, claim.server_nonce, claim.client_nonce, PHONE_ACCESS.fingerprint)
+            key = codes.derive_key(claim.code, claim.server_nonce, claim.client_nonce, PHONE_ACCESS.fingerprint,
+                                   codes.ITERATIONS)
             if not hmac.compare_digest(codes.phone_proof(key, body.session, body.label, body.platform, body.replaces), proof):
                 continue
             if not codes.CODES.settle(claim):

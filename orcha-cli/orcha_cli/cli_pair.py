@@ -99,7 +99,7 @@ def cmd_pair(args: argparse.Namespace) -> None:
         else:
             print("[orcha] phone access is off. No device on the network can reach this project.")
         return
-    if args.on and status:
+    if args.on and status not in (0, 404, 405):
         sys.exit(f"error: phone access did not turn on. {_message(answer)}")
     # The portal is not running, or it is an older one that does not know the route. Save the
     # choice; for "off", also end the running process so that it comes back closed.

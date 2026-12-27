@@ -89,3 +89,35 @@ def websocket_path(ws):
         return path
     request = getattr(ws, "request", None)
     return (getattr(request, "path", "") or "") if request is not None else ""
+
+
+EXTRA_ORIGINS_ENV = "ORCHA_TERMINAL_ORIGINS"
+LOCAL_SIGN_IN_ORIGINS = ("http://localhost:4180", "http://127.0.0.1:4180")  # deploy/local
+
+
+def _header(ws, name):
+    """One request header across supported ``websockets`` versions; repeated ones never match."""
+    headers = getattr(getattr(ws, "request", None), "headers", None) or getattr(ws, "request_headers", None)
+    if headers is None:
+        return ""
+    values = headers.get_all(name)
+    return values[0].strip().lower() if len(values) == 1 else ""
+
+
+def allowed_origins(api_base, environ):
+    """The pages that may open a terminal: this project's portal, on this computer. Behind a
+    sign-in proxy also the proxy's address (``ORCHA_TERMINAL_ORIGINS``, comma-separated)."""
+    portal_port = urlparse(api_base).port or 80
+    origins = {f"http://{name}:{portal_port}" for name in ("localhost", "127.0.0.1")}
+    if (environ.get("ORCHA_TRUST_PROXY_USER") or "").strip() == "1":
+        extra = environ.get(EXTRA_ORIGINS_ENV)
+        origins |= ({one.strip().rstrip("/").lower() for one in extra.split(",") if one.strip()}
+                    if extra else set(LOCAL_SIGN_IN_ORIGINS))
+    return origins
+
+
+def is_portal_page(ws, port, api_base, environ):
+    """Only the portal's own page may use this service. Every caller is a browser page, so a
+    missing Origin is refused too; the Host check stops a name that points at 127.0.0.1."""
+    return (_header(ws, "Host") in {f"localhost:{port}", f"127.0.0.1:{port}"}
+            and _header(ws, "Origin") in allowed_origins(api_base, environ))

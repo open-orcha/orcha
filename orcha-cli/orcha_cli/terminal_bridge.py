@@ -152,6 +152,9 @@ async def serve_bridge(
     import websockets
 
     async def handler(ws):
+        if not terminal_bridge_relay.is_portal_page(ws, port, api_base, os.environ):
+            await ws.close(code=4403, reason="open the terminal from the portal on this computer")
+            return
         await handle_connection(ws, api_base, base_cwd, quiet=quiet)
 
     async with websockets.serve(handler, host, port):

@@ -55,6 +55,7 @@ import { AgentKeyToggle, agentEntryOf, providerUnsetCopy, type AgentKeyEntry } f
 import { DEVICE_NOT_A_MEMBER, DEVICE_SIGNIN_UNAVAILABLE, DeviceTokensSection } from "../../cloud/device/DeviceTokens";
 import { fetchMe } from "../../cloud/identity";
 import { pairingErrorView, type PairingErrorView } from "../../cloud/projects/PairingModal";
+import { PhoneAccessPanel } from "../../cloud/projects/PhoneAccessPanel";
 import "../../cloud/settings/settings-cards.css";
 import "./settings-v2.css";
 
@@ -1175,6 +1176,7 @@ export function PairingCard({ cid }: { cid: string | null }) {
   const { snap } = useSnapshot();
   const [data, setData] = useState<PairingPayload | null>(null);
   const [warn, setWarn] = useState<PairingErrorView | null>(null);
+  const [onComputer, setOnComputer] = useState(false); // one-time codes: PhoneAccessPanel
   const [loading, setLoading] = useState(true);
 
   const who = actingHuman(snap);
@@ -1200,7 +1202,8 @@ export function PairingCard({ cid }: { cid: string | null }) {
         // status (the shared PairingModal mapping), raw text behind Details.
         const detail = (body as { detail?: PairingWarning | string } | null)?.detail;
         setData(null);
-        setWarn(pairingErrorView(r.status, detail));
+        if (detail && typeof detail === "object" && detail.reason === "use_pairing_code") setOnComputer(true);
+        else setWarn(pairingErrorView(r.status, detail));
         setLoading(false);
         return;
       }
@@ -1217,6 +1220,7 @@ export function PairingCard({ cid }: { cid: string | null }) {
     void load();
   }, [load]);
 
+  if (cid && onComputer) return <div id="pairBody"><PhoneAccessPanel cid={cid} /></div>;
   if (loading) return <StatusLine tone="muted">Preparing pairing code…</StatusLine>;
 
   if (warn) {
@@ -1594,7 +1598,7 @@ function ModelsGroup({ cid }: { cid: string | null }) {
 
 function OpenPairingGroup({ cid }: { cid: string | null }) {
   return (
-    <SettingsGroup settab="pairing" title="Phone pairing" lead="Scan the code with the Orcha mobile app on the same Wi-Fi.">
+    <SettingsGroup settab="pairing" title="Phone pairing" lead="Use this project from the Orcha mobile app.">
       <div id="pairingCard"><PairingCard cid={cid} /></div>
     </SettingsGroup>
   );
