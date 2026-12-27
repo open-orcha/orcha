@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import itertools
 import secrets
 import struct
 import threading
@@ -103,6 +104,7 @@ class _Session:
 
 @dataclass
 class _Code:
+    number: int  # tells two codes apart without showing either
     code: str
     human_agent_id: str
     expires: float
@@ -138,11 +140,12 @@ class CodeRegistry:
         self._projects: dict[str, _Project] = {}
         self._sessions: dict[str, _Session] = {}
         self._starts: list[float] = []
+        self._numbers = itertools.count(1)
 
     # ---- the computer's side (local door only) ----
 
-    def create(self, container_id: str, human_agent_id: str, *, confirmed: bool = False) -> tuple[str, int]:
-        """A new code; any older code of the project ends now. Returns (code, seconds)."""
+    def create(self, container_id: str, human_agent_id: str, *, confirmed: bool = False) -> tuple[str, int, int]:
+        """A new code; any older code of the project ends now. Returns (code, seconds, number)."""
         with self._lock:
             project = self._projects.setdefault(container_id, _Project())
             self._expire(project)
@@ -155,16 +158,18 @@ class CodeRegistry:
                     )
                 project.ended_by_tries = 0
             code = new_code()
-            project.live = _Code(code, human_agent_id, self._clock() + CODE_TTL_SECONDS)
-            return code, CODE_TTL_SECONDS
+            project.live = _Code(next(self._numbers), code, human_agent_id, self._clock() + CODE_TTL_SECONDS)
+            return code, CODE_TTL_SECONDS, project.live.number
 
-    def cancel(self, container_id: str) -> bool:
+    def cancel(self, container_id: str, number: Optional[int] = None) -> bool:
+        """End the live code; with a number, only when it is still that code."""
         with self._lock:
             project = self._projects.get(container_id)
             live = self._live(project)
-            if live:
-                live.ended = "cancelled"
-            return bool(live)
+            if live is None or number not in (None, live.number):
+                return False
+            live.ended = "cancelled"
+            return True
 
     def cancel_all(self) -> None:
         with self._lock:
@@ -182,6 +187,7 @@ class CodeRegistry:
             last = project.live if project else None
             return {
                 "live": bool(live),
+                "number": last.number if last else None,
                 "expires_in_seconds": max(0, int(live.expires - self._clock())) if live else 0,
                 "wrong_tries": last.tries if last and last.ended != "used" else 0,
                 "ended": None if live or last is None else (last.ended or "expired"),

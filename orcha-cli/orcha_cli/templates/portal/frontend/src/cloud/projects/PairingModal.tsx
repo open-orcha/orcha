@@ -91,7 +91,7 @@ function cloudContext(baseUrl?: string): boolean {
 function scanCopy(cloud: boolean): string {
   return cloud
     ? "Scan with the Orcha mobile app — works from anywhere."
-    : "Scan with the Orcha mobile app on the same Wi-Fi network.";
+    : "Use this project from the Orcha mobile app.";
 }
 function footCopy(cloud: boolean): string {
   return cloud
@@ -314,7 +314,10 @@ export function PairingModal({ cid, name, identity, onClose }: {
 }) {
   const dlgRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector('.v2-overlay > [role="dialog"]')) return; // a question on top closes first
+      onClose();
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
@@ -331,7 +334,10 @@ export function PairingModal({ cid, name, identity, onClose }: {
     <div className="overlay show" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div
         className="modal pair-modal" role="dialog" aria-modal="true" aria-labelledby="pairTitle"
-        ref={dlgRef} tabIndex={-1} onKeyDown={(e) => trapTab(e, dlgRef.current)}
+        ref={dlgRef} tabIndex={-1} onKeyDown={(e) => {
+          // a question opened from here is a React child but not inside this element: it keeps its own Tab
+          if (dlgRef.current?.contains(e.target as Node)) trapTab(e, dlgRef.current);
+        }}
       >
         <div className="pair-head">
           <span className="pair-mark"><OrcaMark /></span>

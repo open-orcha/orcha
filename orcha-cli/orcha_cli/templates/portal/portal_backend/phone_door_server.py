@@ -25,6 +25,7 @@ from portal_backend.phone_door import PhoneDoor
 ALL_INTERFACES = "0.0.0.0"
 START_TIMEOUT = 20.0
 STOP_TIMEOUT = 10.0
+NOT_STARTED = "Try again. If this stays, restart Embodent."
 
 
 class PhoneAccessError(Exception):
@@ -91,7 +92,7 @@ class PhoneAccess:
             self.port, self.enabled = port, True
             self._call(self._start(), START_TIMEOUT)
             if not self.open:
-                raise PhoneAccessError(self.reason or "The phone door did not open.")
+                raise PhoneAccessError(self.reason or NOT_STARTED)
 
     def disconnect(self, device_id: str) -> None:
         if self._door:
@@ -120,7 +121,7 @@ class PhoneAccess:
         except CertificateError as error:
             self.reason = str(error)
         except OSError:
-            self.reason = f"Another program on this computer uses port {self.port}."
+            self.reason = f"Another program on this computer uses port {self.port}. Close it, then try again."
         if self.reason:
             print(f"[orcha] phone access is on, but the phone door is closed: {self.reason}", flush=True)
             return
@@ -146,7 +147,7 @@ class PhoneAccess:
             await asyncio.sleep(0.02)
         if not server.started:
             listener.close()
-            self.reason = "The phone door did not start."
+            self.reason = NOT_STARTED
             return
         self._server, self._door = server, door
         print(f"[orcha] phone door open on port {self.port} (paired phones only)", flush=True)
