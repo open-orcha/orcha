@@ -144,16 +144,19 @@ fun ManualConnectScreen(
         state.connectFailure?.let { failure ->
             StateLayout(
                 title = "Can't reach this Embodent",
-                sub = "${failure.address} didn't answer. Your work is safe — the phone just can't see it right now.",
+                sub = "${failure.what ?: "${failure.address} didn't answer."} Your work is safe — the phone just can't see it right now.",
                 // Large text makes this taller than the screen.
                 modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
                 danger = true,
                 glyph = { Icon(OrchaIcons.WifiOff, null, tint = p.danger, modifier = Modifier.size(28.dp)) },
             ) {
                 LCard {
-                    NumberedLine(1, "Is the address right? A cloud portal needs no port. Does the computer show a code? Then enter the code too.")
-                    NumberedLine(2, "Is the deployment up — or, self-hosting, is the computer awake with Embodent running and phone access on?")
-                    NumberedLine(3, "On a local address: same Wi-Fi, and no firewall or VPN in the way?")
+                    failure.steps.forEachIndexed { at, step -> NumberedLine(at + 1, step) }
+                    if (failure.steps.isEmpty()) {
+                        NumberedLine(1, "Is the address right? A cloud portal needs no port. Does the computer show a code? Then enter the code too.")
+                        NumberedLine(2, "Is the deployment up — or, self-hosting, is the computer awake with Embodent running and phone access on?")
+                        NumberedLine(3, "On a local address: same Wi-Fi, and no firewall or VPN in the way?")
+                    }
                 }
                 LButton(
                     if (state.connecting) "Connecting…" else "Try again",

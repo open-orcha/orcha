@@ -1,6 +1,7 @@
 package io.openorcha.mobile.data
 
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -98,11 +99,13 @@ internal class NewPairing(
     suspend fun undo(): Boolean = PairedLink(PairedProject(projectId, setOf(address), fingerprint, key)).forget()
 }
 
-/** A pairing that did not work. The message is for the person. [sameCode]: the code can still work. */
-internal class PairingException(message: String, val sameCode: Boolean = false, val noAnswer: Boolean = false) : Exception(message)
+/** A pairing that did not work. The message is for the person. [sameCode]: the code can still work. [connection]: why nothing answered. */
+internal class PairingException(message: String, val sameCode: Boolean = false, val connection: NoConnection? = null) : Exception(message)
 
 /** Pairs this phone with a project: docs/phone-pairing-protocol.md. */
 internal class PhonePairing(
+    /** Asked only when nothing answered. */
+    private val network: () -> PhoneNetwork = { PhoneNetwork.Unknown },
     /** Milliseconds that also count while the phone sleeps, and that no clock change moves. */
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
@@ -124,7 +127,9 @@ internal class PhonePairing(
         } catch (e: PairingException) {
             throw e
         } catch (e: Exception) {
-            throw explained(e, offer.address)
+            val at = PairedAddress.shown(offer.address).removePrefix("https://")
+            Log.w("OrchaApp", "pairing with $at failed: ${e.forLog(offer.code)}")
+            throw explained(e, at)
         } finally {
             client.dispatcher.cancelAll()
             client.closeConnections()
@@ -192,14 +197,15 @@ internal class PhonePairing(
         }
     }
 
-    private fun explained(error: Exception, address: String): PairingException = when {
+    /** [at] is `host:port`. */
+    private fun explained(error: Exception, at: String): PairingException = when {
         error.isOtherCertificate() -> PairingException(
             "This is not the computer that showed the code. The app sent nothing. Check that the phone is on the right network, then scan a new code.",
         )
         error is SSLException -> PairingException(
-            "There is no secure connection at ${PairedAddress.shown(address).removePrefix("https://")}. Check the address and the port on the pairing screen of the computer.",
+            "There is no secure connection at $at. Check the address and the port on the pairing screen of the computer.",
         )
-        else -> PairingException(NoAnswerException.TEXT, sameCode = true, noAnswer = true)
+        else -> NoConnection.of(error, at, network()).let { PairingException(it.toString(), sameCode = true, connection = it) }
     }
 
     private fun late() = PairingException("The pairing took longer than a minute, so the app stopped it. Try again.", sameCode = true)

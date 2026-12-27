@@ -24,7 +24,7 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
 
     /** Seams for unit tests: the pairing itself, this phone's name, and the save of its result. */
     suspend fun pairWith(offer: PairingOffer, replaces: String): NewPairing =
-        PhonePairing().pair(offer, phoneLabel(), replaces)
+        PhonePairing(network = store::network).pair(offer, phoneLabel(), replaces)
     fun phoneLabel(): String = PhonePairing.label(
         runCatching { Settings.Global.getString(store.resolver, Settings.Global.DEVICE_NAME) }.getOrNull(), Build.MODEL,
     )
@@ -49,7 +49,9 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
                 connectEnded {
                     it.copy(
                         connectError = error.message,
-                        connectFailure = if (error.noAnswer) ConnectFailure(offer.address.removePrefix("https://"), draft, null, typedCode) else null,
+                        connectFailure = error.connection?.let { why ->
+                            ConnectFailure(offer.address.removePrefix("https://"), draft, null, typedCode, why.what, why.steps)
+                        },
                     )
                 }
                 return@launch

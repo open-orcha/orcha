@@ -134,7 +134,7 @@ class PairedConnectionTest {
         }
         val gone = "https://[0:0:0:0:0:0:0:1]:${java.net.ServerSocket(0).use { it.localPort }}"
         val silent = assertFailsWith<PairingException> { pairing.pair(PairingOffer.read(gone, "ABCD2345")!!, "Phone", "") }
-        assertTrue(silent.noAnswer && "phone access is off" in silent.message!!, silent.message)
+        assertTrue("refused the connection" in silent.connection!!.what && silent.sameCode, silent.message)
     }
 
     @Test fun aWeakCalculationIsRefused() = runBlocking<Unit> {
