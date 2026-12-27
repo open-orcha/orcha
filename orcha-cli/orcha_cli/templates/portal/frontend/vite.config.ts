@@ -16,6 +16,11 @@ export const PAGE_ROUTES = [
   "/workflows", "/workflows/new", "/workflows/:workflowId",
   "/needs", "/activity", "/org", "/routines", "/qa",
 ];
+// The portal answers only its own address (portal_backend/local_door.py), so the dev server
+// asks with the portal's Host and Origin instead of its own.
+const portalUrl = process.env.ORCHA_PORTAL || "http://localhost:8000";
+const portalProxy = { target: portalUrl, changeOrigin: true, headers: { origin: new URL(portalUrl).origin } };
+
 const pageRoutesPlugin = () => ({
   name: "orcha-page-routes",
   configureServer(server: { middlewares: { use: (fn: (req: { url?: string }, res: unknown, next: () => void) => void) => void } }) {
@@ -72,10 +77,10 @@ export default defineConfig({
     // running portal (override with ORCHA_PORTAL=http://host:port). /assets/dist
     // is excluded — that's this app's own build output.
     proxy: {
+      "/openapi.json": portalProxy,
       // ws: dictation streams audio over a WebSocket (/api/containers/{cid}/voice/stream)
-      "/openapi.json": process.env.ORCHA_PORTAL || "http://localhost:8000",
-      "/api": { target: process.env.ORCHA_PORTAL || "http://localhost:8000", ws: true },
-      "^/assets/(?!dist/)": process.env.ORCHA_PORTAL || "http://localhost:8000",
+      "/api": { ...portalProxy, ws: true },
+      "^/assets/(?!dist/)": portalProxy,
     },
   },
   test: {
