@@ -265,6 +265,20 @@ async def test_closing_the_screen_ends_the_code(container, person, door):
     assert answer.status_code == 409
 
 
+async def test_a_screen_ends_only_its_own_code(container, person, door):
+    """Two windows: closing the one with the older code leaves the newer code alone."""
+    url = f"/api/containers/{container['id']}/pairing"
+    async with computer() as mac, network() as phone:
+        older, newer = [(await mac.post(url + "/code", json={})).json() for _ in range(2)]
+        state = (await mac.get(url + "/phones")).json()["code"]
+        assert state["live"] and state["number"] == newer["number"] > older["number"]
+        assert (await mac.delete(f"{url}/code?number={older['number']}")).json() == {"cancelled": False}
+        answer, _, _ = await try_code(phone, codes.normalize_code(newer["code"]))
+        assert answer.status_code == 200
+        third = (await mac.post(url + "/code", json={})).json()
+        assert (await mac.delete(f"{url}/code?number={third['number']}")).json() == {"cancelled": True}
+
+
 def test_pairing_routes_are_in_openapi():
     paths = main.app.openapi()["paths"]
     for path in ("/api/pair/start", "/api/pair/finish", "/api/containers/{cid}/pairing/code"):
