@@ -380,7 +380,7 @@ internal fun SettingsScreen(
                   }
                 }
             }
-            state.error?.let { item { Banner(BannerKind.Danger, it) } }
+            (state.error ?: state.connectError)?.let { item { Banner(BannerKind.Danger, it) } } // the second: "Sign in again"
 
             item { GroupHeader("Personal") }
             item {

@@ -186,13 +186,12 @@ fun removeContainerConnection(id: String): List<StoredContainer> = store.removeC
 fun forgetContainer(id: String) {
     val current = _uiState.value
     val paired = PairedLinks.of(id)
+    val name = current.containers.firstOrNull { it.id == id }?.displayName ?: "The project"
     val containers = removeContainerConnection(id)
     PairedLinks.refresh()
     if (paired != null) scope.launch {
         // The project is gone from this phone in any case. The computer can be off now.
-        if (!paired.forget()) _uiState.update {
-            it.copy(toast = "Removed from this phone. The computer did not answer: remove the phone there too, in Settings → Devices and pairing.")
-        }
+        if (!paired.forget()) _uiState.update { it.copy(removeOnComputer = it.removeOnComputer + name) }
     }
     val removedSelected = current.selectedContainer?.let { sel -> containers.none { it.id == sel.id } } ?: false
     io.openorcha.mobile.data.BearerTokens.seed(containers)

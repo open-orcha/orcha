@@ -174,14 +174,14 @@ internal class PhonePairing(
         val reason = runCatching { detail?.get("reason")?.jsonPrimitive?.contentOrNull }.getOrNull()
         val left = runCatching { detail?.get("tries_left")?.jsonPrimitive?.intOrNull }.getOrNull()
         return when {
-            answer.status == 409 -> PairingException("The computer shows no code now. Open Pair phone on the computer and use the new code.")
+            answer.status == 409 -> PairingException("The computer shows no code now. On the computer, choose Pair a phone.")
             answer.status == 403 && reason == "wrong_code" -> PairingException(
-                "That code is not right." + when (left) { null -> ""; 1 -> " You have 1 try left."; else -> " You have $left tries left." } +
-                    " Check it on the computer.",
+                "The code is not right." + when (left) { null -> ""; 1 -> " You have 1 try left."; else -> " You have $left tries left." } +
+                    " Check the code on the computer.",
                 sameCode = true,
             )
             answer.status == 410 && reason == "session_ended" -> PairingException("That took too long. The code still works: try again.", sameCode = true)
-            answer.status == 410 -> PairingException("This code does not work any more. Show a new code on the computer.")
+            answer.status == 410 -> PairingException("This code has ended. Show a new code on the computer.")
             answer.status == 429 -> PairingException("Too many pairings at the same time. Wait a minute, then try again.", sameCode = true)
             answer.status == 400 || answer.status == 413 || answer.status == 422 ->
                 PairingException("This app and Embodent on the computer do not fit together. Update both, then try again.")
@@ -210,7 +210,7 @@ internal class PhonePairing(
         @Synchronized fun check(code: String, now: Long) {
             val first = firstUse.getOrPut(code) { now }
             if (now - first <= CODE_MS) return
-            throw PairingException("This code is older than 5 minutes. Show a new code on the computer.")
+            throw PairingException("This code has ended. Show a new code on the computer.")
         }
     }
 

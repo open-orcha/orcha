@@ -16,10 +16,10 @@ WHAT YOU CAN DO
 HOW IT CONNECTS
 
 Embodent does not run AI agents on your phone. It connects to the Embodent portal that you already run:
-• On your computer: open the portal, choose Pair phone and scan the QR code, or type the address shown there.
+• On your computer: open the portal, choose Pair a phone and scan the QR code, or type the address and code shown there. Pair each project once.
 • On a cloud deployment: type the portal address and sign in with GitHub, or paste the access token your admin gave you.
 
-One pairing brings in every project on that portal. You can add more than one portal and switch between projects.
+A cloud deployment brings in all its projects. You can add more than one portal and switch between projects.
 
 PRIVACY
 

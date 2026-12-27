@@ -173,15 +173,20 @@ data class OrchaUiState(
     /** The last connect probe was bounced by the auth perimeter — the address is
      *  reachable but needs a device token/sign-in before the connect can proceed. */
     val connectNeedsToken: Boolean = false,
-    /** The raw address/QR payload whose probe needed a token, kept so the GitHub
-     *  sign-in flow (or a manually pasted token) can retry the SAME draft. */
+    /** The raw address/QR payload of a scan, or of a probe that needed a token, kept so the GitHub
+     *  sign-in flow (or a manually pasted token) can retry the SAME draft. The form shows it in
+     *  its fields. In memory only: a scanned code can be in it. */
     val connectDraft: String? = null,
+    /** Why the last connect did not work. Not [error]: the refresh of the open project writes that one. */
+    val connectError: String? = null,
     /** The last connect got no answer: the connect screen shows its checklist. Stays while "Try again" runs. */
     val connectFailure: ConnectFailure? = null,
     /** The paired projects that need a new pairing, by project id: the app does not call them. */
     val pairProblems: Map<String, io.openorcha.mobile.data.PairProblem> = emptyMap(),
     /** A new pairing would replace the computer of a saved project: the person decides. */
     val computerChange: ComputerChange? = null,
+    /** Projects that were removed here while their computer gave no answer: this phone must be removed there too. */
+    val removeOnComputer: List<String> = emptyList(),
     /** Counts connects: only the newest one may change the connect screen when it ends. */
     val connectAttempt: Int = 0,
     /** The GitHub sign-in options sheet's state machine. */

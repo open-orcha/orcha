@@ -215,6 +215,10 @@ fun OrchaField(
     /** Device-token auth: mask input like iOS's `SecureField` — the access-token
      *  entry fields (sign-in fallback, Settings token update). */
     masked: Boolean = false,
+    singleLine: Boolean = false,
+    /** For a field that needs its own keyboard or action key; else it follows from the options above. */
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions? = null,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -224,13 +228,13 @@ fun OrchaField(
         placeholder = placeholder?.let { { Text(it, color = Orcha.palette.faint) } },
         textStyle = ltype(LType.Body).copy(color = Orcha.palette.text),
         minLines = minLines,
-        maxLines = maxLines,
+        maxLines = if (singleLine) 1 else maxLines,
         isError = isError,
         supportingText = supporting?.let { { Text(it, color = if (isError) Orcha.palette.danger else Orcha.palette.muted) } },
         shape = RoundedCornerShape(Orcha.palette.radiusButton.dp),
-        singleLine = onSearch != null || masked,
+        singleLine = singleLine || onSearch != null || masked,
         visualTransformation = if (masked) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = when {
+        keyboardOptions = keyboardOptions ?: when {
             masked -> androidx.compose.foundation.text.KeyboardOptions(
                 imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
@@ -238,7 +242,7 @@ fun OrchaField(
             onSearch != null -> androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search)
             else -> androidx.compose.foundation.text.KeyboardOptions.Default
         },
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = keyboardActions ?: androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch?.invoke() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Orcha.palette.surface2,
             unfocusedContainerColor = Orcha.palette.surface2,

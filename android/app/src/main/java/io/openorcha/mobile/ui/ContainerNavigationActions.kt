@@ -46,19 +46,19 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-private const val NEEDS_A_CODE = "This project is paired with a code. Open Pair phone on the computer, then scan the new code or enter it with the address."
+private const val NEEDS_A_CODE = "This project is paired with a code. On the computer, choose Pair a phone and use the new code."
 
 /** Owns saved-container navigation, probing, connection, and snapshot refresh. */
 internal interface ContainerNavigationActions : OrchaViewModelAccess, ContainerFailoverActions, PhonePairingActions {
 fun showContainers() {
     pollingJob?.cancel()
     cancelRunStream()
-    _uiState.update { it.copy(route = AppRoute.Containers, loading = false, error = null, selectedTask = null, selectedRequest = null, selectedAgent = null, qaStack = emptyList(), qaReturnTaskId = null) }
+    _uiState.update { it.copy(route = AppRoute.Containers, loading = false, error = null, connectError = null, selectedTask = null, selectedRequest = null, selectedAgent = null, qaStack = emptyList(), qaReturnTaskId = null) }
     probeContainers()
 }
 
 fun showSettings() {
-    _uiState.update { it.copy(route = AppRoute.Settings, settingsFrom = it.route, error = null) }
+    _uiState.update { it.copy(route = AppRoute.Settings, settingsFrom = it.route, error = null, connectError = null) }
 }
 
 /** Leaves Settings back to where it was opened: the open workspace, else the projects list. */
@@ -182,21 +182,27 @@ fun backToTaskDetail() {
 }
 
 fun showAddContainer() {
-    _uiState.update { it.copy(route = AppRoute.AddContainer, error = null, connectFailure = null) }
+    _uiState.update { it.copy(route = AppRoute.AddContainer, connectDraft = draftToKeep(it), error = null, connectError = null, connectFailure = null) }
 }
 
 fun showScanner() {
-    _uiState.update { it.copy(route = AppRoute.Scanner, error = null, connectFailure = null) }
+    stopWaitingForConnect()
+    _uiState.update { it.copy(route = AppRoute.Scanner, connectDraft = draftToKeep(it), error = null, connectError = null, connectFailure = null) }
 }
+
+/** Between the scanner and the form the address stays. From another screen the person starts a new one. */
+private fun draftToKeep(state: OrchaUiState): String? =
+    state.connectDraft.takeIf { state.route == AppRoute.Scanner || state.route == AppRoute.AddContainer }
 
 /**
  * Flow 03: a scanned QR payload runs through the same parse+probe as manual entry.
  * Device-token auth: a probe that bounces off the perimeter (401) sets
- * `connectNeedsToken` the same way manual entry does, and this screen renders the
- * sign-in state instead of the failure panel.
+ * `connectNeedsToken` the same way manual entry does, and the form renders the
+ * sign-in state instead of the failure panel. The scanner stays, with "Pairing…", until there
+ * is an answer ([connectEnded]).
  */
 fun connectScanned(payload: String) {
-    _uiState.update { it.copy(route = AppRoute.AddContainer) }
+    _uiState.update { it.copy(route = AppRoute.Scanner, connectDraft = payload) }
     connectManual(payload)
 }
 
@@ -249,7 +255,7 @@ fun connectManual(rawBaseUrl: String, accessToken: String? = null, code: String?
     val offer = try {
         PairingOffer.read(rawBaseUrl, code)
     } catch (err: IllegalArgumentException) {
-        _uiState.update { it.copy(error = err.message, connecting = false, connectNeedsToken = false, connectFailure = null) }
+        connectEnded { it.copy(connectAttempt = it.connectAttempt + 1, connectError = err.message, connectNeedsToken = false, connectFailure = null) }
         return
     }
     if (offer != null) pairPhone(offer, rawBaseUrl, code) else scope.launch { connectWithToken(rawBaseUrl, accessToken) }
@@ -278,7 +284,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     val baseUrl = try {
         OrchaServerAddress.normalize(pairingBaseUrl(rawBaseUrl))
     } catch (err: IllegalArgumentException) {
-        _uiState.update { it.copy(error = err.message ?: friendlyConnectionError(), connectNeedsToken = false, connectFailure = null) }
+        connectEnded { it.copy(connectAttempt = it.connectAttempt + 1, connectError = err.message ?: friendlyConnectionError(), connectNeedsToken = false, connectFailure = null) }
         return false
     }
     // LAN↔remote failover pairing: an `orcha-pair` QR may carry a second address
@@ -290,7 +296,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     val paired = _uiState.value.containers.filter { it.pairing != null }
     val here = baseUrl.substringAfter("://")
     if (paired.any { it.id == pairedContainerId || it.addresses.any { url -> PairedAddress.shown(url).removePrefix("https://") == here } }) {
-        _uiState.update { it.copy(error = NEEDS_A_CODE, connecting = false, connectNeedsToken = false, connectFailure = null) }
+        connectEnded { it.copy(connectAttempt = it.connectAttempt + 1, connectError = NEEDS_A_CODE, connectNeedsToken = false, connectFailure = null) }
         return false
     }
     // The checklist stays while "Try again" runs for the SAME code or address; any other connect
@@ -302,7 +308,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
         it.copy(
             connectAttempt = attempt,
             connecting = true,
-            error = null,
+            connectError = null,
             connectNeedsToken = false,
             connectFailure = it.connectFailure?.takeIf { failure -> failure.draft == rawBaseUrl },
         )
@@ -349,7 +355,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             val humans = snapshot.agents.filter { it.kind == "human" }
             val scanned = humans.firstOrNull { it.id == pairedHumanId }
             // One pairing stores EVERY project the portal lists (iOS `for dto in listed`
-            // parity — "Every project on a paired Embodent appears here automatically"),
+            // parity — a cloud Embodent brings in all its projects),
             // preserving local edits (rename, remote, resolved human) on re-pair.
             // Primary is opened now (if this is the newest connect), so it sorts to the top of the list.
             val existingById = _uiState.value.containers.associateBy { it.id }
@@ -417,13 +423,12 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             if (_uiState.value.connectAttempt != attempt) return false
             if (isAuthRequired(err)) {
                 // Item-1 UX: scan/enter -> token prompt only when the perimeter asks.
-                _uiState.update {
+                connectEnded {
                     it.copy(
-                        connecting = false,
                         connectNeedsToken = true,
                         connectDraft = rawBaseUrl,
                         connectFailure = null,
-                        error = if (trimmedToken == null) {
+                        connectError = if (trimmedToken == null) {
                             "This Embodent is protected — sign in with GitHub or enter its access token to connect."
                         } else {
                             "That access token wasn't accepted. Check it and try again."
@@ -433,10 +438,9 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             } else {
                 android.util.Log.w("OrchaApp", "connect failed", err)
                 val reason = ConnectionErrorCopy.knownReason(err)
-                _uiState.update {
+                connectEnded {
                     it.copy(
-                        connecting = false,
-                        error = reason ?: friendlyConnectionError(),
+                        connectError = reason ?: friendlyConnectionError(),
                         connectFailure = if (reason != null) null
                             else ConnectFailure(pairingBaseUrl(rawBaseUrl), rawBaseUrl, trimmedToken),
                     )
