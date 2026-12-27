@@ -441,16 +441,20 @@ final class AppModel {
         do {
             let payload = try OrchaServerAddress.parse(raw)
             let base = payload.baseUrl
+            // A project that was paired with a one-time code never goes back to an address without it.
+            let needsCode = { (id: String?) in self.containers.contains { $0.id == id && $0.isPaired } }
+            guard !needsCode(payload.containerId) else {
+                error = PairingWords.onlyWithCode
+                return false
+            }
             let probeApi = token == nil ? api : OrchaApiClient(bearerToken: token)
             let listed = try await probeApi.listContainers(base).containers
             guard !listed.isEmpty else {
                 error = "No Embodent project was found at this address."
                 return false
             }
-            // A project that was paired with a one-time code never goes back to an address without it.
-            let open = listed.filter { dto in !containers.contains { $0.id == dto.id && $0.isPaired } }
-            guard let primary = open.first(where: { $0.id == payload.containerId }) ?? open.first,
-                  !containers.contains(where: { $0.id == payload.containerId && $0.isPaired }) else {
+            let open = listed.filter { !needsCode($0.id) }
+            guard let primary = open.first(where: { $0.id == payload.containerId }) ?? open.first else {
                 error = PairingWords.onlyWithCode
                 return false
             }

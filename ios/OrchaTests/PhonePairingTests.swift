@@ -392,14 +392,14 @@ import Testing
         let row = try #require(s.row)
         #expect(row.isPaired && row.remoteBaseUrl == nil)
         let count = plain.requests.count
-        // An old code, its plain address, and a typed plain address with a code.
+        // An old code is refused before any call; then its plain address, and a typed plain address with a code.
         let oldCode = #"{"v":1,"kind":"orcha-pair","baseUrl":"\#(old)","containerId":"\#(project)","token":"x"}"#
         for raw in [oldCode, old] {
             #expect(await !s.model.connect(raw))
             #expect(s.model.error == PairingWords.onlyWithCode && s.row?.baseUrl == row.baseUrl && s.row?.accessToken == row.accessToken)
         }
         let listed = plain.requests.count
-        #expect(listed == count + 2 && plain.requests.allSatisfy { $0.bearer == nil })
+        #expect(listed == count + 1 && plain.requests.allSatisfy { $0.bearer == nil })
         #expect(await !s.model.connect(old, code: "ABCD-2345"))
         #expect(s.model.error == PairingFailure.plainAddress.localizedDescription)
         #expect(throws: PairingFailure.plainAddress) { try s.model.setPairedRemote(row, typed: old) }
