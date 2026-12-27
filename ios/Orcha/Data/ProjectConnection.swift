@@ -72,7 +72,8 @@ enum ProjectConnection {
     static func bytes(for request: URLRequest, base: String) async throws -> (URLSession.AsyncBytes, URLResponse) {
         let session = try session(for: base, .stream)
         do {
-            return try await session.bytes(for: request)
+            // The gate is also the delegate of the task: without it, `bytes` asks nobody about the certificate.
+            return try await session.bytes(for: request, delegate: session.delegate as? CertificateGate)
         } catch {
             throw explained(error, session)
         }
@@ -162,6 +163,16 @@ final class CertificateGate: NSObject, URLSessionDelegate, URLSessionTaskDelegat
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        decide(challenge, completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        decide(challenge, completionHandler)
+    }
+
+    private func decide(_ challenge: URLAuthenticationChallenge,
+                        _ completionHandler: (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust, let seen = Self.fingerprint(trust) else {
             return completionHandler(.cancelAuthenticationChallenge, nil)

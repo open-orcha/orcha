@@ -231,7 +231,8 @@ import Testing
         #expect(first.accessToken != other.accessToken && first.baseUrl != other.baseUrl && first.shownAddress == other.shownAddress)
         for row in [first, other] {
             _ = try await OrchaApiClient().snapshot(row.baseUrl, row.id)
-            #expect(s.server.requests.last?.bearer == row.accessToken)
+            let calls = s.server.requests.filter { $0.path.contains(row.id) }
+            #expect(!calls.isEmpty && calls.allSatisfy { $0.bearer == row.accessToken })
         }
         // The key of one project goes when that project goes. The other stays.
         s.model.forgetContainer(second)
@@ -318,6 +319,9 @@ import Testing
         #expect(await s.model.connect(typed, code: "ABCD-2345"))
         try await settle { s.model.snapshot != nil }
         let row = try #require(s.row), api = OrchaApiClient()
+        var lines = 0
+        for try await event in api.runStream(row.baseUrl, "a", "r") { if case .line = event { lines += 1 } }
+        #expect(lines == 1)
         way.lead(to: wrong)
 
         let wanted = OrchaAuthRequiredError(pairAgain: .otherComputer)
