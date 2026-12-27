@@ -78,6 +78,61 @@ import Testing
         #expect(await LocalNetwork.opens("https://127.0.0.1:1") { Issue.record("not a block") })   // refused, so not blocked
     }
 
+    @Test func aPortThatIsTooHighEndsWithWordsNotWithACrash() async {
+        for typed in ["192.168.1.20:90044", "192.168.1.20:65536", "https://192.168.1.20:0"] {
+            #expect(throws: PairingFailure.wrongPort) { try OrchaServerAddress.secure(typed) }
+        }
+        #expect(throws: PairingFailure.needsPort) { try OrchaServerAddress.secure("192.168.1.20:99999999999999999999") }
+        #expect((try? OrchaServerAddress.secure("192.168.1.20:65535")) == "https://192.168.1.20:65535")
+        // A code in a picture does not go through that check.
+        #expect(await LocalNetwork.opens("https://192.168.1.20:90044") { Issue.record("not a block") })
+    }
+
+    // MARK: the wait of a pairing
+
+    /// A pairing on a phone that iOS keeps away from the network, until `opens` says yes.
+    private func pair(_ model: AppModel) async throws -> Int {
+        var tries = 0
+        return try await PairingClient.whenOpen(opens: { try await model.waitForNetwork("https://192.168.1.20:9004") }) {
+            tries += 1
+            if tries == 1 { throw PairingFailure.phoneOffline }
+            return tries
+        }
+    }
+
+    private func model(codeEnds: Duration = .seconds(300), opens: @escaping @MainActor (String, () -> Void) async -> Bool) throws -> AppModel {
+        let model = AppModel(store: ContainerStore(defaults: try #require(UserDefaults(suiteName: "wait-\(UUID().uuidString)"))))
+        model.networkOpens = opens
+        model.usedCode = ("ABCD2345", .now.advanced(by: codeEnds))
+        return model
+    }
+
+    @Test func thePairingGoesOnAfterAllow() async throws {
+        #expect(try await pair(model { _, _ in true }) == 2)
+        await #expect(throws: PairingFailure.localNetworkOff) { try await pair(model { _, _ in false }) }
+    }
+
+    @Test func closingTheScreenEndsThePairingWithoutAMessage() async throws {
+        let model = try model { _, onBlocked in await LocalNetwork.settle(blocked: { true }, onBlocked: onBlocked) }
+        let pairing = Task { try await pair(model) }
+        for _ in 0..<100 where !model.networkBlocked { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.networkBlocked)
+        model.closePairing()
+        await #expect(throws: CancellationError.self) { try await pairing.value }
+        #expect(!model.networkBlocked)
+        // The screen can close before the first call ends. Then nothing starts to wait.
+        model.networkOpens = { _, _ in Issue.record("nobody is there"); return true }
+        await #expect(throws: CancellationError.self) { try await pair(model) }
+    }
+
+    @Test func aCodeThatEndsDuringTheWaitIsNotUsedAgain() async throws {
+        let late = try model(codeEnds: .milliseconds(100)) { _, _ in try? await Task.sleep(for: .milliseconds(200)); return true }
+        await #expect(throws: PairingFailure.codeTooOld) { try await pair(late) }
+        let gone = try model { _, _ in true }
+        gone.forgetCode()
+        await #expect(throws: PairingFailure.codeTooOld) { try await pair(gone) }
+    }
+
     // MARK: the words
 
     @Test func eachNetworkErrorHasItsOwnWords() {
@@ -87,7 +142,7 @@ import Testing
         ]
         for (code, failure) in errors { #expect(PairingFailure(URLError(code)) == failure, "\(code)") }
         #expect(PairingFailure(CocoaError(.fileNoSuchFile)) == .noAnswer)
-        let all: [PairingFailure] = [.localNetworkOff, .phoneOffline, .nothingThere, .unknownName, .noAnswer, .notSecure]
+        let all: [PairingFailure] = [.localNetworkOff, .phoneOffline, .nothingThere, .unknownName, .noAnswer, .notSecure, .wrongPort, .needsPort]
         #expect(Set(all.map(\.localizedDescription)).count == all.count)
         #expect(all.allSatisfy { !$0.endsCode })   // the same code still works
         #expect(PairingFailure.localNetworkOff.localizedDescription.contains("turn on Local Network"))

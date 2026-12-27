@@ -95,7 +95,8 @@ enum OrchaServerAddress {
             input = String(input[scheme.upperBound...])
         }
         let base = try normalizeBaseURL("https://" + input)
-        guard URL(string: base)?.port != nil else { throw PairingFailure.needsPort }
+        guard let port = URL(string: base)?.port else { throw PairingFailure.needsPort }
+        guard (1...65535).contains(port) else { throw PairingFailure.wrongPort }
         return base
     }
 

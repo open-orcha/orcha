@@ -30,15 +30,19 @@ enum PairingClient {
     /// no network waits until the person allowed it, and starts again with new time.
     static func pair(_ address: String, code: String, certificate: Data?, replaces: String, label: String,
                      limit: Duration = PhonePairing.tryLimit,
-                     opens: @MainActor (String) async -> Bool = { await LocalNetwork.opens($0) {} }) async throws -> PairedComputer {
+                     opens: @MainActor (String) async throws -> Bool = { await LocalNetwork.opens($0) {} }) async throws -> PairedComputer {
         guard address.hasPrefix("https://") else { throw PairingFailure.plainAddress }
-        func once() async throws -> PairedComputer {
+        return try await whenOpen(opens: { try await opens(address) }) {
             try await pairOnce(address, code: code, certificate: certificate, replaces: replaces, label: label, limit: limit)
         }
+    }
+
+    /// One more try after the wait, and only when `opens` says yes. An error of `opens` ends the pairing.
+    @MainActor static func whenOpen<T: Sendable>(opens: @MainActor () async throws -> Bool, _ once: () async throws -> T) async throws -> T {
         do {
             return try await once()
         } catch PairingFailure.phoneOffline {
-            let open = await opens(address)
+            let open = try await opens()
             try Task.checkCancellation()
             guard open else { throw PairingFailure.localNetworkOff }
             return try await once()

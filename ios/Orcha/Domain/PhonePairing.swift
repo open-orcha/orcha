@@ -96,7 +96,7 @@ struct ScannedPairing: Equatable {
 /// Why a pairing did not work. Each case says what the person does next.
 enum PairingFailure: Error, Equatable {
     // before the first call
-    case codeShape, codeTooOld, plainAddress, needsPort
+    case codeShape, codeTooOld, plainAddress, needsPort, wrongPort
     // the answers of the computer (4.4)
     case notOpen, wrongCode(triesLeft: Int?), ended, sessionEnded, busy, versions, olderComputer
     // the phone's own checks
@@ -156,6 +156,7 @@ enum PairingWords {
         case .codeTooOld, .ended: "This code has ended. Show a new code on the computer."
         case .plainAddress: "A pairing code needs a secure address. Leave out http://, or use the address that the computer shows with the code."
         case .needsPort: "Add the port that the computer shows with the code, for example 192.168.1.20:9004."
+        case .wrongPort: "The number after the colon is the port. It is between 1 and 65535. Check it on the computer, for example 192.168.1.20:9004."
         case .notOpen: "The computer shows no code now. On the computer, choose Pair a phone."
         case let .wrongCode(left):
             "The code is not right." + (left.map { " You have \($0) \($0 == 1 ? "try" : "tries") left." } ?? "")
