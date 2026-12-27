@@ -141,6 +141,11 @@ Each wake becomes one `docker run` instead of one host `Popen`:
   the root's copy as well). The host's copy points at `localhost:<port>`, which
   is unreachable from inside a container, so this override is what lets the
   orcha skills (curl/Bash calls to the API) work unmodified.
+  Under the native runtime the portal is a process on the host, so the address is
+  different: on Linux the container uses the host network, and on macOS and
+  Windows it gets the host under a random name of the project (`sandbox_host` in
+  `.claude/orcha.json`, written when the portal starts). The portal accepts that
+  name only from programs, never from a browser, and never to make a pairing code.
 - **Agent session state persists across containers**: the container's
   `~/.claude` (the agent CLI's home — session transcripts, hook and
   cross-session state) is bind-mounted from `<workspace-root>/.orcha/agent-home`
