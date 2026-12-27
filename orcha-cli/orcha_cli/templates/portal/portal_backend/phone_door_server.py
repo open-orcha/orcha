@@ -17,9 +17,9 @@ import socket
 import threading
 from typing import Optional
 
+from portal_backend import pairing_codes
 from portal_backend.door_certificate import CertificateError, ensure_certificate
 from portal_backend.local_door import LocalDoor
-from portal_backend.pairing_codes import CODES
 from portal_backend.phone_door import PhoneDoor
 
 ALL_INTERFACES = "0.0.0.0"
@@ -82,7 +82,7 @@ class PhoneAccess:
             if not enabled:
                 # Close first, save second: a full disk must not keep the door open.
                 self.enabled = False
-                CODES.cancel_all()
+                pairing_codes.CODES.cancel_all()
                 self._call(self._stop(), STOP_TIMEOUT)
                 _write_config(phone_access=False, bind="loopback")
                 return
