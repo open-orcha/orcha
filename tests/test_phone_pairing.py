@@ -3,9 +3,11 @@
 import asyncio
 import json
 import pathlib
+import re
 
 import pytest
 import pytest_asyncio
+import qrcode
 
 import main
 from phone_pairing_support import FINGERPRINT, computer, make_code, network, open_phone_door, pair, try_code
@@ -241,25 +243,47 @@ async def test_a_project_with_several_people_asks_whose_phone_it_is(container, p
 
 async def test_the_qr_carries_the_address_the_person_picked(container, person, door, monkeypatch):
     seen = {}
-    monkeypatch.setattr("portal_backend.pairing_routes.qr_svg", lambda payload: (seen.update(payload), "<svg/>"))
+    monkeypatch.setattr("portal_backend.pairing_routes.plain_qr_svg", lambda payload: seen.update(payload) or "<svg/>")
     async with computer() as mac:
         url = f"/api/containers/{container['id']}/pairing/code"
         answer = await mac.post(url, json={"address": "100.90.1.2"})
         assert (await mac.post(url, json={"address": "evil.example/x"})).status_code == 400
-    assert answer.json()["address"] == "100.90.1.2:9004"
-    assert seen["baseUrl"] == "https://100.90.1.2:9004" and seen["fp"] == codes.b64u(FINGERPRINT) and seen["v"] == 2
+    out = answer.json()
+    assert out["address"] == "100.90.1.2:9004"
+    # and nothing else: each extra character makes the squares of the picture smaller
+    assert seen == {"v": 2, "kind": "orcha-pair", "baseUrl": "https://100.90.1.2:9004", "fp": codes.b64u(FINGERPRINT),
+                    "code": codes.normalize_code(out["code"]), "containerId": container["id"]}
 
 
-async def test_long_names_are_cut_in_the_qr_only(container, person, door, db, monkeypatch):
-    seen = {}
-    monkeypatch.setattr("portal_backend.pairing_routes.qr_svg", lambda payload: (seen.update(payload), "<svg/>"))
-    name = "A garden planner with a very long project name that goes on and on"
-    db.execute("UPDATE containers SET name=%s WHERE id=%s", (name, container["id"]))
-    code = await make_code(container["id"])
-    assert seen["containerName"] == name[:40]
-    async with network() as phone:
-        answer, _, _ = await try_code(phone, code)
-    assert answer.json()["container_name"] == name
+def _modules(svg):
+    """The picture as rows of dark (True) and light modules, with the margin, and nothing else in it."""
+    size = int(re.fullmatch(r'<svg [^>]*viewBox="0 0 (\d+) \1"[^>]*><rect [^>]*/><path d="[^"]*" fill="#0b1216"/></svg>', svg).group(1))
+    rows = [[False] * size for _ in range(size)]
+    for x, y, width in re.findall(r"M(\d+) (\d+)h(\d+)v1h-\3z", svg):
+        rows[int(y)][int(x):int(x) + int(width)] = [True] * int(width)
+    return rows
+
+
+async def test_a_phone_camera_can_read_the_picture(container, person, door, db):
+    """A code with 93 modules in 248 points was too small for a phone camera. The picture has at most
+    57 modules with its margin, also for a long project name, and it is a correct QR code."""
+    db.execute("UPDATE containers SET name=%s WHERE id=%s", ("A garden planner with a very long name " * 4, container["id"]))
+    async with computer() as mac:
+        out = (await mac.post(f"/api/containers/{container['id']}/pairing/code", json={"address": "192.168.100.200"})).json()
+    rows = _modules(out["qr_svg"])
+    assert len(rows) <= 57
+    assert not any(any(row[:4] + row[-4:]) for row in rows) and not any(map(any, rows[:4] + rows[-4:]))  # the light margin
+    expected = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, border=4)
+    text = json.dumps({"v": 2, "kind": "orcha-pair", "baseUrl": "https://192.168.100.200:9004", "fp": codes.b64u(FINGERPRINT),
+                       "code": codes.normalize_code(out["code"]), "containerId": container["id"]}, separators=(",", ":"), sort_keys=True)
+    expected.add_data(text)
+    expected.make(fit=True)
+    assert rows == expected.get_matrix()
+
+    zxingcpp, image = pytest.importorskip("zxingcpp"), pytest.importorskip("PIL.Image")
+    picture = image.new("L", (len(rows), len(rows)), 255)
+    picture.putdata([0 if dark else 255 for row in rows for dark in row])
+    assert zxingcpp.read_barcode(picture.resize((len(rows) * 4,) * 2, image.Resampling.NEAREST)).text == text
 
 
 async def test_no_code_while_phone_access_is_off(container, person, door, monkeypatch):

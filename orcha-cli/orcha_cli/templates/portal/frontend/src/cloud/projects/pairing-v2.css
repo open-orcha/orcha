@@ -60,8 +60,10 @@
 #pairBody .phone-access .pair-grid { align-items: start; outline: none; }
 #pairBody .phone-access .pair-code { color: var(--v2-text); font-size: 20px; line-height: 28px; font-weight: var(--v2-fw-semibold); padding: 6px 12px; }
 #pairBody .phone-access .pair-chooser-l { color: var(--v2-text-2); font-size: 12px; }
+/* large on purpose: a phone camera reads the code from the size of its squares */
+#pairBody .phone-access .pair-qr { max-width: 320px; }
 @media (min-width: 721px) {
-  #pairBody .phone-access .pair-grid { grid-template-columns: 248px minmax(0, 1fr); column-gap: var(--v2-space-6); }
+  #pairBody .phone-access .pair-grid { grid-template-columns: 320px minmax(0, 1fr); column-gap: var(--v2-space-6); }
 }
 
 /* the "Pair your phone" dialog: below a question that opens from it; the head stays, the rest scrolls */
