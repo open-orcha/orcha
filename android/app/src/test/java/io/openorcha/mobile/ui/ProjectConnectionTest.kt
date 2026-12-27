@@ -143,7 +143,7 @@ class ProjectConnectionTest {
         vm.probeContainers()
         vm.settled()
         assertEquals(listOf("house"), vm.ids)
-        assertNull(vm.state.error)
+        assertNull(vm.state.connectError)
     }
 
     @Test fun aLateAnswerDoesNotBringADisconnectedServerBack() = runBlocking<Unit> {
@@ -264,8 +264,8 @@ class ProjectConnectionTest {
                 assertTrue(vm.state.connecting, refusal)
                 assertNull(vm.state.connectFailure, "$refusal: the checklist of the first address over the second code")
                 assertEquals(false, vm.state.connectNeedsToken, refusal)
-                assertNull(vm.state.connectDraft, refusal)
-                assertNull(vm.state.error, refusal)
+                assertTrue(vm.state.connectDraft!!.contains(lan), refusal)
+                assertNull(vm.state.connectError, refusal)
                 hold.countDown()
                 until("connected") { vm.state.selectedContainer != null }
                 assertEquals(AppRoute.Workspace, vm.state.route, refusal)
@@ -305,7 +305,7 @@ class ProjectConnectionTest {
                     assertEquals(listOf(oldCode), vm.ended.toList(), order)
                     assertTrue(vm.state.connecting, "$order: the next code is still out")
                     assertNull(vm.state.selectedContainer, "$order: the old project opened while the next code is out")
-                    assertEquals(AppRoute.AddContainer, vm.state.route, order)
+                    assertEquals(AppRoute.Scanner, vm.state.route, order)
                     holdNext.countDown()
                 }
                 until("$order: both codes ended") { vm.ended.size == 2 }
@@ -358,7 +358,7 @@ class ProjectConnectionTest {
         assertEquals(false, vm.connectWithToken(" $noOne ", "pass"))
         assertEquals(ConnectFailure(noOne, " $noOne ", "pass"), vm.state.connectFailure)
         // Back shows the form with this text: no technical words.
-        assertEquals("Could not reach Embodent at this address. Check the address and that your Embodent is up.", vm.state.error)
+        assertEquals("Could not reach Embodent at this address. Check the address and that your Embodent is up.", vm.state.connectError)
         assertEquals(false, vm.state.connecting)
 
         // An error answer (here 403) is no Embodent either.
@@ -402,12 +402,12 @@ class ProjectConnectionTest {
             assertNotNull(vm.state.connectFailure)
             vm.connectWithToken(draft, null)
             assertNull(vm.state.connectFailure, draft)
-            return vm.state.error
+            return vm.state.connectError
         }
         assertEquals("That QR code is not an Embodent pairing code.", reason("""{"kind":"other"}"""))
         list()
         assertEquals("No Embodent container was found at this address.", reason(lan))
         server.answers["/api/containers"] = """{"containers":"?"}"""
-        assertTrue(reason(lan)!!.startsWith("This app version couldn't read part of Embodent's reply."), vm.state.error)
+        assertTrue(reason(lan)!!.startsWith("This app version couldn't read part of Embodent's reply."), vm.state.connectError)
     }
 }

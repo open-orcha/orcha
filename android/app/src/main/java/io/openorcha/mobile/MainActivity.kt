@@ -158,6 +158,8 @@ class MainActivity : ComponentActivity() {
                 )
                 CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks, LocalAccess provides access, LocalPhoneAssist provides viewModel.assist) {
                 Box(Modifier.fillMaxSize().paletteChromeBackground()) {
+                state.computerChange?.let { io.openorcha.mobile.ui.screens.ComputerChangeDialog(it.projectName, viewModel::answerComputerChange) }
+                state.removeOnComputer.firstOrNull()?.let { io.openorcha.mobile.ui.screens.RemoveOnComputerDialog(it, viewModel::removeOnComputerSeen) }
                 if (pairAgain != null) io.openorcha.mobile.ui.screens.PairAgainScreen(
                     problem = pairAgain.second,
                     projectName = pairAgain.first.displayName,
@@ -194,7 +196,6 @@ class MainActivity : ComponentActivity() {
                         onSignIn = { viewModel.signInWithGitHub(this@MainActivity) },
                         onConnectWithToken = { rawBaseUrl, token -> viewModel.connectWithAccessToken(rawBaseUrl, token) },
                         onPair = { address, code -> viewModel.connectManual(address, code = code) },
-                        onComputerChange = viewModel::answerComputerChange,
                         onRetry = viewModel::retryConnect,
                         onDismissFailure = viewModel::dismissConnectFailure,
                     )

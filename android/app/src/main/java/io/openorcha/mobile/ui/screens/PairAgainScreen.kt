@@ -37,9 +37,9 @@ import io.openorcha.mobile.ui.theme.Orcha
 
 /** What happened, in the person's words. */
 internal fun pairAgainReason(problem: PairProblem, project: String): String = when (problem) {
-    PairProblem.NotAccepted -> "The computer does not accept this phone for $project any more. Somebody may have removed the phone there."
-    PairProblem.OtherCertificate -> "A different computer answered for $project, or the computer has a new certificate. The app sent it nothing."
-    PairProblem.NoKey -> "This phone has no key for $project any more. The app sent nothing."
+    PairProblem.NotAccepted -> "The computer no longer accepts this phone for $project. Someone may have removed the phone there."
+    PairProblem.OtherCertificate -> "A different computer answered for $project. This phone sent nothing to it. Was Embodent set up again on your computer? Then pair again. If not, check that the phone is on your own network."
+    PairProblem.NoKey -> "This phone no longer has its key for $project. This can happen after a restore from a backup."
 }
 
 /**
@@ -79,12 +79,12 @@ internal fun PairAgainScreen(
         ) {
             LCard {
                 Column(verticalArrangement = Arrangement.spacedBy(LSpace.s)) {
-                    NumberedLine(1, "On the computer, open Settings → Devices and pairing → Pair phone.")
-                    NumberedLine(2, "Scan the code that it shows, or enter it.")
+                    NumberedLine(1, "On the computer, open Settings → Devices and pairing → Pair a phone.")
+                    NumberedLine(2, "Scan the new code, or type the address and code.")
                 }
             }
-            LButton("Scan the code", onScan, Modifier.fillMaxWidth(), icon = OrchaIcons.QrCodeScanner, kind = LButtonKind.Primary)
-            LButton("Enter the code", onEnterCode, Modifier.fillMaxWidth(), kind = LButtonKind.Secondary)
+            LButton("Scan the new code", onScan, Modifier.fillMaxWidth(), icon = OrchaIcons.QrCodeScanner, kind = LButtonKind.Primary)
+            LButton("Type the address and code", onEnterCode, Modifier.fillMaxWidth(), kind = LButtonKind.Secondary)
             // Without a key there is nothing to try.
             if (problem != PairProblem.NoKey) LButton("Try again", onTryAgain, Modifier.fillMaxWidth(), icon = OrchaIcons.Refresh, kind = LButtonKind.Ghost)
         }
@@ -101,14 +101,32 @@ internal fun ComputerChangeDialog(projectName: String, onAnswer: (Boolean) -> Un
         title = { Text("This replaces the computer for $projectName", style = ltype(LType.Headline)) },
         text = {
             Text(
-                "This phone knows $projectName from a different computer, or the computer has a new certificate. Replace it only if you started this pairing on your own computer.",
+                "This project is saved with a different computer. Replace it only if you set up Embodent again or moved it to a new computer.",
                 style = ltype(LType.Body),
             )
         },
         confirmButton = {
             TextButton(onClick = { onAnswer(true) }) { Text("Replace", color = p.danger, fontWeight = FontWeight.SemiBold) }
         },
-        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text("Cancel", color = p.text2) } },
+        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text("Keep the saved computer", color = p.text2) } },
+        containerColor = p.raised,
+    )
+}
+
+/** A project was removed here while its computer gave no answer: the phone keeps its access there until a person ends it. */
+@Composable
+internal fun RemoveOnComputerDialog(projectName: String, onSeen: () -> Unit) {
+    val p = Orcha.palette
+    AlertDialog(
+        onDismissRequest = {}, // only OK: this must not go away by a tap beside it
+        title = { Text("One more step on the computer", style = ltype(LType.Headline)) },
+        text = {
+            Text(
+                "$projectName is gone from this phone, but the computer did not answer. To end the access there too, open Settings → Devices and pairing on the computer and remove this phone.",
+                style = ltype(LType.Body),
+            )
+        },
+        confirmButton = { TextButton(onClick = onSeen) { Text("OK", color = p.accent, fontWeight = FontWeight.SemiBold) } },
         containerColor = p.raised,
     )
 }

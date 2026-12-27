@@ -88,7 +88,7 @@ class PairingPersonTest {
 
     @Test fun oneCodeGivesTheNameToEveryProjectAndTheListCountsTheirRequests() = onServer { url ->
         val vm = PairingActions(this, emptyList())
-        assertTrue(vm.connectWithToken(code(url, "alpha", "ke-alpha"), null), vm._uiState.value.error)
+        assertTrue(vm.connectWithToken(code(url, "alpha", "ke-alpha"), null), vm._uiState.value.connectError)
         assertEquals("ke-alpha", vm.saved["alpha"]?.humanAgentId)
         assertEquals("Kedar", vm.saved["beta"]?.humanAlias)
         assertEquals(null, vm.saved["beta"]?.humanAgentId)

@@ -121,15 +121,52 @@ class PhonePairingActionsTest {
     @Test fun aWrongCodeSaysHowManyTriesAreLeft() = runBlocking<Unit> {
         val vm = PairingScreens(this, store)
         vm.connectManual(typed, code = "ABCD-2346")
-        until("an error") { vm.state.error != null }
-        assertTrue("4 tries left" in vm.state.error!!, vm.state.error)
+        until("an error") { vm.state.connectError != null }
+        assertTrue("4 tries left" in vm.state.connectError!!, vm.state.connectError)
         assertTrue(store.load().isEmpty() && !vm.state.connecting)
         val calls = computer.calls.size
         vm.connectManual("http://10.0.0.9:9004", code = "ABCD-2345")
-        assertTrue("secure address" in vm.state.error!!)
+        assertTrue("secure address" in vm.state.connectError!!)
         vm.connectManual(typed, code = "ABCD")
-        assertTrue("8 letters" in vm.state.error!!)
+        assertTrue("8 letters" in vm.state.connectError!!)
         assertEquals(calls, computer.calls.size)
+    }
+
+    @Test fun theScannerStaysUntilThereIsAnAnswer() = runBlocking<Unit> {
+        val vm = PairingScreens(this, store)
+        val hold = java.util.concurrent.CountDownLatch(1)
+        computer.answer = { call -> hold.await(); portal(call) }
+        vm.showScanner()
+        val code = desk.qr(typed).replace(Regex("\"code\":\"[^\"]*\""), "\"code\":\"WXYZ2345\"")
+        vm.connectScanned(code)
+        until("asked") { computer.calls.isNotEmpty() }
+        assertEquals(AppRoute.Scanner to true, vm.state.route to vm.state.connecting)
+        hold.countDown()
+        until("an answer") { !vm.state.connecting }
+        assertEquals(listOf<Any?>(AppRoute.AddContainer, code), listOf(vm.state.route, vm.state.connectDraft))
+        assertTrue("The code is not right." in vm.state.connectError!!, vm.state.connectError)
+
+        vm.showContainers()
+        vm.showAddContainer()
+        assertNull(vm.state.connectDraft, "a new project starts with an empty form")
+        vm.showScanner()
+        vm.connectScanned(desk.qr(typed))
+        until("open") { vm.state.route == AppRoute.Workspace && vm.state.snapshot != null }
+        assertNull(vm.state.connectDraft)
+    }
+
+    @Test fun theRefreshOfTheOpenProjectDoesNotTouchTheMessageOfTheForm() = runBlocking<Unit> {
+        val vm = paired()
+        vm.pairAgain(desk.projectId, scan = false)
+        vm.connectManual(vm.state.connectDraft!!, code = "WXYZ-2345")
+        until("an error") { vm.state.connectError != null }
+        val message = vm.state.connectError
+        vm.loadSelected(rereadPages = false)!!.join() // the project answers
+        assertEquals(message, vm.state.connectError)
+        computer.answer = { Reply(500, "{}") }
+        vm.loadSelected(rereadPages = false)!!.join() // and now it does not
+        assertTrue(vm.state.error != null && vm.state.error != message, vm.state.error)
+        assertEquals(message, vm.state.connectError)
     }
 
     @Test fun pairingAgainEndsTheEarlierKey() = runBlocking<Unit> {
@@ -152,8 +189,10 @@ class PhonePairingActionsTest {
             assertEquals("Garden", vm.state.computerChange!!.projectName)
             assertEquals(certificate.fingerprint, store.load().single().pairing!!.fingerprint, "nothing is saved before the answer")
             computer.calls.clear()
+            assertEquals(AppRoute.Scanner, vm.state.route, "the question comes over the scanner")
             vm.answerComputerChange(yes)
             if (!yes) {
+                assertEquals(AppRoute.Containers, vm.state.route)
                 until("the computer forgets the new key") { computer.calls.any { it.method == "DELETE" && it.bearer == otherDesk.keys.last() } }
                 assertEquals(desk.keys.last(), store.pairedProject(desk.projectId)!!.key)
             }
@@ -167,9 +206,9 @@ class PhonePairingActionsTest {
         val saved = store.load().single()
         val calls = computer.calls.size
         vm.connectScanned("""{"v":1,"kind":"orcha-pair","baseUrl":"http://10.0.0.9:8004","containerId":"${desk.projectId}"}""")
-        until("refused") { vm.state.error?.contains("paired with a code") == true }
+        until("refused") { vm.state.connectError?.contains("paired with a code") == true }
         vm.connectManual(typed.removePrefix("https://"))
-        until("refused") { vm.state.error?.contains("paired with a code") == true && !vm.state.connecting }
+        until("refused") { vm.state.connectError?.contains("paired with a code") == true && !vm.state.connecting }
         assertEquals(calls, computer.calls.size)
 
         // A plain server that lists the project too: only its other project is added.
@@ -219,7 +258,9 @@ class PhonePairingActionsTest {
         PairedLinks.of(desk.projectId)!!.client.connectionPool.evictAll()
         vm.forgetContainer(desk.projectId)
         assertTrue(store.load().isEmpty())
-        until("a hint") { vm.state.toast?.contains("remove the phone there too") == true }
+        until("a hint") { vm.state.removeOnComputer == listOf("Garden") }
+        vm.removeOnComputerSeen()
+        assertTrue(vm.state.removeOnComputer.isEmpty())
     }
 
     @Test fun aSecondAddressIsEncryptedToo() = runBlocking<Unit> {
@@ -239,10 +280,10 @@ class PhonePairingActionsTest {
             }
         }
         rule.onNodeWithText("Pair this phone again").assertIsDisplayed()
-        rule.onNodeWithText("The app sent it nothing.", substring = true).assertExists()
+        rule.onNodeWithText("This phone sent nothing to it.", substring = true).assertExists()
         val buttons = rule.onAllNodes(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().size
         assertEquals(4, buttons)
-        for (text in listOf("Scan the code", "Enter the code", "Try again")) rule.onNodeWithText(text).performScrollTo().performClick()
+        for (text in listOf("Scan the new code", "Type the address and code", "Try again")) rule.onNodeWithText(text).performScrollTo().performClick()
         assertEquals(listOf("scan", "enter", "again"), taps)
     }
 

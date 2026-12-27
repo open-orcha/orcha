@@ -70,7 +70,7 @@ internal fun unreachableChecks(project: StoredContainer?): List<String> = when {
     project != null && canNeedCode(project) -> listOf(
         "1  Is the computer on and awake, with Embodent running?",
         "2  Are the phone and the computer on the same network?",
-        "3  Was Embodent updated on the computer? Then this phone needs a pairing code. On the computer, open Settings → Devices and pairing → Pair phone.",
+        "3  Was Embodent updated on the computer? Then this phone needs a pairing code. On the computer, open Settings → Devices and pairing, turn on phone access and choose Pair a phone.",
     )
     else -> listOf(
         "1  Are you online? The portal needs an internet connection.",

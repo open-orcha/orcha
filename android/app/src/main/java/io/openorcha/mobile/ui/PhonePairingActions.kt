@@ -36,7 +36,7 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
         _uiState.update {
             attempt = it.connectAttempt + 1
             it.copy(
-                connectAttempt = attempt, connecting = true, error = null, connectNeedsToken = false, computerChange = null,
+                connectAttempt = attempt, connecting = true, connectError = null, connectNeedsToken = false, computerChange = null,
                 connectFailure = it.connectFailure?.takeIf { failure -> failure.draft == draft && failure.code == typedCode },
             )
         }
@@ -46,9 +46,9 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
             val new = outcome.getOrElse { error ->
                 if (error !is PairingException) throw error // only a cancelled scope gets here
                 if (!newest()) return@launch
-                _uiState.update {
+                connectEnded {
                     it.copy(
-                        connecting = false, error = error.message,
+                        connectError = error.message,
                         connectFailure = if (error.noAnswer) ConnectFailure(offer.address.removePrefix("https://"), draft, null, typedCode) else null,
                     )
                 }
@@ -64,6 +64,11 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
         }
     }
 
+    /** A connect ended and no project opened. After a scan the form opens: it shows why, and what was scanned. */
+    fun connectEnded(change: (OrchaUiState) -> OrchaUiState) = _uiState.update {
+        change(it).copy(connecting = false, route = if (it.route == AppRoute.Scanner) AppRoute.AddContainer else it.route)
+    }
+
     /** The id of this phone in the project that [offer] is for, so the computer ends its older key. */
     private fun deviceIdFor(offer: PairingOffer): String {
         val paired = _uiState.value.containers.filter { it.pairing != null }
@@ -77,7 +82,10 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
     fun answerComputerChange(replace: Boolean) {
         val new = _uiState.value.computerChange?.pairing ?: return
         _uiState.update { it.copy(computerChange = null) }
-        if (replace) savePairing(new) else forgetNew(new)
+        if (replace) return savePairing(new)
+        forgetNew(new)
+        // The scanner has read its code: nothing more to do there.
+        _uiState.update { if (it.route == AppRoute.Scanner) it.copy(route = AppRoute.Containers, connectDraft = null) else it }
     }
 
     private fun forgetNew(new: NewPairing) {
@@ -105,7 +113,7 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
         val containers = persistPairing(stored, new.key)
         if (containers == null) {
             forgetNew(new)
-            _uiState.update { it.copy(connecting = false, connectFailure = null, error = "This phone could not store the key safely, so the app saved nothing. Restart the phone, then pair again.") }
+            connectEnded { it.copy(connectFailure = null, connectError = "This phone could not store the key safely, so the app saved nothing. Restart the phone, then pair again.") }
             return
         }
         PairedLinks.refresh()
@@ -125,15 +133,22 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
     /** "Pair this phone again": the scanner, or the form with the project's address in it. */
     fun pairAgain(id: String, scan: Boolean) {
         val project = _uiState.value.containers.firstOrNull { it.id == id } ?: return
+        if (scan) stopWaitingForConnect()
         _uiState.update {
             it.copy(
                 route = if (scan) AppRoute.Scanner else AppRoute.AddContainer,
                 // An address from before the code has another port: the person enters the one that the computer shows.
                 connectDraft = if (project.pairing == null) null else project.shownAddress.removePrefix("https://"),
-                connectNeedsToken = false, connectFailure = null, error = null,
+                connectNeedsToken = false, connectFailure = null, connectError = null, error = null,
             )
         }
     }
+
+    /** The scanner opens: a connect from before no longer changes the screen when it ends. */
+    fun stopWaitingForConnect() = _uiState.update { it.copy(connectAttempt = it.connectAttempt + 1, connecting = false) }
+
+    /** "OK" on "One more step on the computer". */
+    fun removeOnComputerSeen() = _uiState.update { it.copy(removeOnComputer = it.removeOnComputer.drop(1)) }
 
     /** A link to a page that only the browser on the computer can show. */
     fun pageIsOnTheComputer() = _uiState.update { it.copy(toast = "Open this page on the computer.") }
