@@ -53,7 +53,8 @@ that ship with it. End users don't read this repo; they install it once and run
   - Notification settings.
   - Claude and Codex plan-usage tracking.
   - Org chart, budgets and routines.
-  - iOS and Android apps, with phone pairing (`orcha pair --lan`).
+  - iOS and Android apps. A phone is paired with a one-time code from
+    **Settings > Devices & pairing**.
   - Chat startup now checks the project's Git repository first and says
     plainly what is wrong (#301, #303).
 - **The hosted dogfood deployment is gone.** Local-first is the main mode:
@@ -284,7 +285,10 @@ Lifecycle (host shell):
   Orcha running after logout and reboot
 - `orcha migrate-runtime` — move a project created in Docker onto the native
   runtime (`--rollback` undoes it)
-- `orcha pair [--lan]` — pair the iOS or Android app with this project
+- `orcha pair [--on|--off]` — phone access of this project. `--on` lets paired
+  phones connect over an encrypted connection, `--off` closes it at once, and no
+  flag shows the setting and the paired phones. Pair a phone in the portal:
+  **Settings > Devices & pairing**
 - `orcha ls` — list every Orcha project on this machine (native and, if
   `docker` is installed, legacy Docker ones) with its container
 - `orcha connect <project-name> [--as <YourName>]` — point THIS folder at an
