@@ -13,7 +13,12 @@ import os
 from typing import Optional
 
 DOOR_SCOPE_KEY = "orcha.door"
-LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]", "host.docker.internal")
+DOCKER_NAME = "host.docker.internal"  # how an agent in the Docker sandbox reaches this computer
+LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]", DOCKER_NAME)
+# Browsers fix the first three names to this computer. The Docker name can be answered by the
+# network, so a page under it is never ours: only programs may use it. A browser always sends
+# Accept-Language, also where it leaves out Origin and Sec-Fetch-Site (a GET over plain HTTP).
+BROWSER_HEADERS = (b"accept-language", b"origin", b"referer", b"sec-fetch-site", b"sec-fetch-mode")
 SLACK_HOST_ENV = "ORCHA_SLACK_PUBLIC_HOST"
 SLACK_PATHS = frozenset({"/api/slack/commands", "/api/slack/interactions"})
 VOICE_SUFFIX = "/voice/stream"  # the Mac app dictates from its own file:// page
@@ -59,6 +64,8 @@ class LocalDoor:
                 return None
             return "this address is only for Slack"
         if host not in self.hosts:
+            return "open the portal as http://localhost on this computer"
+        if host.startswith(DOCKER_NAME) and any(header(scope, name) is not None for name in BROWSER_HEADERS):
             return "open the portal as http://localhost on this computer"
         origin = header(scope, b"origin")
         if origin is not None and origin.lower() != f"http://{host}":

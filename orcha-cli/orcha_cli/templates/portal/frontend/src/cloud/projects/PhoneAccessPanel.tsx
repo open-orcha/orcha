@@ -17,13 +17,13 @@ import { CloudIcon } from "./icons";
 import "./pairing-v2.css";
 
 interface Phone { id: string; label: string | null; platform: string | null; person: string; created_at: string; last_used_at: string | null }
-interface CodeState { live: boolean; wrong_tries: number; ended: string | null; needs_confirmation: boolean }
+interface CodeState { live: boolean; number: number | null; wrong_tries: number; ended: string | null; needs_confirmation: boolean }
 export interface PhoneAccess {
   enabled: boolean; open: boolean; available: boolean; reason: string | null; port: number | null;
   addresses: { address: string; kind: string }[]; code: CodeState; phones: Phone[];
 }
 interface NewCode {
-  code: string; address: string; addresses: { address: string; kind: string }[];
+  code: string; number: number; address: string; addresses: { address: string; kind: string }[];
   human: { id: string; alias: string }; expires_at: string; expires_in_seconds: number; qr_svg: string;
 }
 interface Detail { reason?: string; message?: string; humans?: { id: string; alias: string }[] }
@@ -57,7 +57,12 @@ const ENDED: Record<string, string> = {
 };
 const platformName = (p: string | null) => (p === "ios" ? "iPhone" : p === "android" ? "Android" : "Phone");
 const addressName = (a: { address: string; kind: string }) =>
-  a.address + (a.kind === "private" ? " (VPN or private network)" : " (this network)");
+  a.address + (a.kind === "private" ? " (VPN or private network)" : " (Wi-Fi or cable)");
+
+/** a problem in one or two sentences, with the amber sign that tells it from normal text */
+const Problem = ({ text }: { text: string }) => (
+  <div className="pair-warning phone-problem" role="alert"><CloudIcon name="alert" cls="" /><p>{text}</p></div>
+);
 
 export function PhoneAccessPanel({ cid, pairNow = false }: {
   cid: string;
@@ -76,10 +81,27 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
   const [paired, setPaired] = useState<Phone | null>(null);
   const [removing, setRemoving] = useState<Phone | null>(null);
   const known = useRef<Set<string>>(new Set());
-  const hasCode = useRef(false);
+  const shown = useRef<number | null>(null); // the number of the code on this screen
   const asked = useRef(false);
   const epoch = useRef(0); // an answer that was asked for before the last change is dropped
-  hasCode.current = code !== null;
+  shown.current = code?.number ?? null;
+
+  // Every step replaces the button that was pressed. Keyboard focus goes to what comes next, but
+  // never by itself to a button that turns access on or off: a second Enter would press it.
+  const focusNext = useRef<"code" | "address" | "pair" | "again" | "switch" | "list" | null>(null);
+  const root = useRef<HTMLDivElement | null>(null);
+  const codeRef = useRef<HTMLDivElement | null>(null);
+  const addressRef = useRef<HTMLSelectElement | null>(null);
+  const pairRef = useRef<HTMLButtonElement | null>(null);
+  const againRef = useRef<HTMLButtonElement | null>(null);
+  const switchRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (busy || !focusNext.current) return;
+    const target = { code: codeRef, address: addressRef, pair: pairRef, again: againRef, switch: switchRef, list: listRef }[focusNext.current].current;
+    (target ?? listRef.current)?.focus();
+    focusNext.current = null;
+  });
 
   const refresh = useCallback(async () => {
     const started = epoch.current;
@@ -87,6 +109,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
       const now = await call<PhoneAccess>("GET", base + "/phones");
       if (started !== epoch.current) return;
       setAccess(now); setOffline(false);
+      return now;
     } catch (e) {
       if (e instanceof Refusal && e.detail.message) setError(e.message); else setOffline(true);
     }
@@ -97,7 +120,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => {
       clearInterval(timer);
-      if (hasCode.current) void call("DELETE", base + "/code", undefined, true).catch(() => undefined);
+      if (shown.current !== null) void call("DELETE", base + "/code?number=" + shown.current, undefined, true).catch(() => undefined);
     };
   }, [base, refresh]);
 
@@ -110,7 +133,8 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
         human_agent_id: options.human ?? null, address: options.address ?? null, confirmed: options.confirmed ?? false,
       });
       epoch.current += 1;
-      setAccess({ ...now, code: { live: true, wrong_tries: 0, ended: null, needs_confirmation: false } });
+      setAccess({ ...now, code: { live: true, number: made.number, wrong_tries: 0, ended: null, needs_confirmation: false } });
+      focusNext.current = options.address ? "address" : "code";
       setCode(made); setLeft(made.expires_in_seconds * 1000); setPeople(null); setWarned(false);
     } catch (e) {
       const detail = e instanceof Refusal ? e.detail : {};
@@ -122,8 +146,8 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
   }, [base]);
 
   const endCode = useCallback(() => {
-    setCode(null);
-    void call("DELETE", base + "/code").catch(() => undefined);
+    void call("DELETE", base + "/code?number=" + shown.current).catch(() => undefined);
+    setCode(null); focusNext.current = "pair";
   }, [base]);
 
   useEffect(() => {
@@ -143,7 +167,9 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
   useEffect(() => {
     if (!code || !access) return;
     const fresh = access.phones.find((p) => !known.current.has(p.id));
-    if (fresh) { setPaired(fresh); setCode(null); }
+    if (!fresh) return;
+    if (root.current?.contains(document.activeElement)) focusNext.current = "pair";
+    setPaired(fresh); setCode(null);
   }, [access, code]);
 
   const change = async (enabled: boolean) => {
@@ -152,9 +178,13 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
     try {
       const now = await call<PhoneAccess>("PUT", base + "/access", { enabled });
       epoch.current += 1;
-      setAccess(now);
+      setAccess(now); focusNext.current = enabled ? (now.open ? "pair" : "again") : "switch";
     } catch (e) {
-      setError((e as Error).message); void refresh();
+      setError((e as Error).message);
+      // "Try again" may exist only now, so read the state before the focus moves
+      const now = (await refresh()) ?? access;
+      const stuckNow = !!now && now.enabled && !now.open;
+      focusNext.current = !enabled ? "switch" : stuckNow ? "again" : now?.enabled ? "pair" : "switch";
     } finally { setBusy(null); }
   };
 
@@ -162,12 +192,12 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
     setBusy("remove"); setError(null);
     try { await call("DELETE", base + "/phones/" + encodeURIComponent(phone.id)); await refresh(); } catch (e) {
       setError((e as Error).message);
-    } finally { setBusy(null); setRemoving(null); }
+    } finally { focusNext.current = "list"; setBusy(null); setRemoving(null); }
   };
 
   if (!access) {
     return error || offline
-      ? <div className="pair-warning" role="alert"><p>{error ?? OFFLINE}</p></div>
+      ? <Problem text={error ?? OFFLINE} />
       : <div className="pair-loading"><Icon name="clock" cls="" /><span>Loading phone access...</span></div>;
   }
   if (!access.available) {
@@ -175,39 +205,45 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
   }
 
   // "used" is not an end to report: the phone that used the code appears in the list
-  const over = code === null || (left > 0 && (access.code.live || access.code.ended === "used"))
-    ? null : ENDED[access.code.ended ?? ""] ?? "The code expired.";
+  const newer = code !== null && access.code.number !== null && access.code.number > code.number;
+  const over = code === null || (!newer && left > 0 && (access.code.live || access.code.ended === "used"))
+    ? null : newer ? "A newer code was made in another window." : ENDED[access.code.ended ?? ""] ?? "The code expired.";
+  const stuck = access.enabled && !access.open;
+  const problem = error !== null && !(stuck && error === access.reason) ? error : offline ? OFFLINE : null;
+  const kind = code?.addresses.find((a) => code.address.startsWith(a.address + ":"))?.kind;
   return (
-    <div className="phone-access">
+    <div className="phone-access" ref={root}>
       <div className="phone-switch">
         <div className="grow">
           <div className="phone-title" id="phoneAccessState">
-            Phone access is {access.open ? "on" : access.enabled ? "on, but closed" : "off"}
+            {stuck ? <CloudIcon name="alert" cls="" /> : null}
+            <span>{access.open ? "Phone access is on" : stuck ? "Phone access did not start" : "Phone access is off"}</span>
           </div>
           <p className="pair-foot">
             {access.open
               ? "Only paired phones can connect. The connection is encrypted."
-              : access.enabled
-                ? access.reason
-                : "No device on the network can reach this project."}
+              : stuck
+                ? "Phones cannot connect. " + (access.reason ?? "")
+                : "No device on the network can reach this project."
+                  + (access.phones.length ? " Paired phones stay in the list and can connect again when you turn it on." : "")}
           </p>
         </div>
-        {access.enabled && !access.open ? (
-          <Button size="sm" variant="secondary" icon="refresh" busy={busy === "access"} onClick={() => void change(true)}>Try again</Button>
+        {stuck ? (
+          <Button ref={againRef} size="sm" variant="secondary" icon="refresh" busy={busy === "access"} onClick={() => void change(true)}>Try again</Button>
         ) : null}
         {access.enabled ? (
-          <Button size="sm" variant="secondary" busy={busy === "access" && access.open} disabled={busy === "access"} onClick={() => void change(false)} data-act="phone-access-off">
+          <Button ref={switchRef} size="sm" variant="secondary" busy={busy === "access" && access.open} disabled={busy === "access"} onClick={() => void change(false)} data-act="phone-access-off">
             Turn off phone access
           </Button>
         ) : (
-          <Button size="sm" variant="primary" icon="phone" busy={busy === "access"} onClick={() => void change(true)} data-act="phone-access-on">
+          <Button ref={switchRef} size="sm" variant="primary" icon="phone" busy={busy === "access"} onClick={() => void change(true)} data-act="phone-access-on">
             Turn on phone access
           </Button>
         )}
       </div>
 
-      {error || offline ? <div className="pair-warning" role="alert"><p>{error ?? OFFLINE}</p></div> : null}
-      {paired ? (
+      {problem ? <Problem text={problem} /> : null}
+      {paired && access.phones.some((p) => p.id === paired.id) ? (
         <div className="phone-paired" role="status"><Icon name="check" cls="" /><span><b>{paired.label || platformName(paired.platform)}</b> is paired as {paired.person}.</span></div>
       ) : null}
 
@@ -225,36 +261,39 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
         <div className="pair-chooser">
           <label className="pair-chooser-l" htmlFor="phoneFor">Pair as</label>
           <p className="pair-chooser-h">This project has several people. Choose whose phone this is.</p>
-          <select id="phoneFor" defaultValue="" onChange={(e) => { if (e.target.value) void makeCode({ human: e.target.value }); }}>
+          <select id="phoneFor" defaultValue="" disabled={busy === "code"} onChange={(e) => { if (e.target.value) void makeCode({ human: e.target.value }); }}>
             <option value="" disabled>Select a person…</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.alias}</option>)}
           </select>
+          <div><Button size="sm" variant="secondary" disabled={busy === "code"} onClick={() => { focusNext.current = "pair"; setPeople(null); }}>Cancel</Button></div>
         </div>
       ) : null}
 
       {access.open && code && !over ? (
-        <div className="pair-grid">
+        <div className="pair-grid" ref={codeRef} tabIndex={-1} role="group" aria-label="One-time code to pair a phone">
           <div className="pair-card">
             <div className="pair-qr" role="img" aria-label="QR code to pair a phone" dangerouslySetInnerHTML={{ __html: code.qr_svg }} />
             <div className="pair-scanline">Scan with the Orcha mobile app</div>
+            <p className="pair-foot phone-where">{kind === "private" ? "The phone must use the same VPN or private network." : "The phone must be on the same network."}</p>
           </div>
           <div className="pair-meta">
             <div><div className="pair-label">Pairing as</div><div className="pair-value">{code.human.alias}</div></div>
+            {code.addresses.length > 1 ? (
+              <div className="pair-chooser">
+                <label className="pair-chooser-l" htmlFor="phoneVia">Address of this computer</label>
+                <select id="phoneVia" ref={addressRef} value={code.address.replace(/:\d+$/, "")} disabled={busy === "code"}
+                  onChange={(e) => void makeCode({ human: code.human.id, address: e.target.value })}>
+                  {code.addresses.map((a) => <option key={a.address} value={a.address}>{addressName(a)}</option>)}
+                </select>
+                <p className="pair-chooser-h">If the phone cannot connect, choose another address. This makes a new code.</p>
+              </div>
+            ) : null}
             <div>
               <div className="pair-label">Or type this address and code</div>
               <div className="pair-value mono" id="phoneAddress">{code.address}</div>
               <div className="pair-code mono" id="phoneCode">{code.code}</div>
             </div>
-            {code.addresses.length > 1 ? (
-              <div className="pair-chooser">
-                <label className="pair-chooser-l" htmlFor="phoneVia">Address of this computer</label>
-                <select id="phoneVia" value={code.address.replace(/:\d+$/, "")} disabled={busy === "code"}
-                  onChange={(e) => void makeCode({ human: code.human.id, address: e.target.value })}>
-                  {code.addresses.map((a) => <option key={a.address} value={a.address}>{addressName(a)}</option>)}
-                </select>
-              </div>
-            ) : null}
-            <div className={"pair-expiry" + (left <= URGENT_MS ? " is-urgent" : "")}><Icon name="clock" cls="gl" /><span>Works once, for {clock(left)}</span></div>
+            <div className={"pair-expiry" + (left <= URGENT_MS ? " is-urgent" : "")}><Icon name="clock" cls="gl" /><span>Works once. Ends in {clock(left)}</span></div>
             {access.code.wrong_tries > 0 ? <p className="pair-foot" role="status">Wrong tries: {access.code.wrong_tries} of 5</p> : null}
             <div><Button size="sm" variant="secondary" onClick={endCode}>Stop pairing</Button></div>
           </div>
@@ -269,13 +308,13 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
       ) : null}
 
       {access.open && !code && !people && !warned ? (
-        <div><Button size="sm" variant={access.phones.length ? "secondary" : "primary"} icon="phone" busy={busy === "code"} onClick={() => void makeCode()} data-act="phone-pair">
+        <div><Button ref={pairRef} size="sm" variant={access.phones.length ? "secondary" : "primary"} icon="phone" busy={busy === "code"} onClick={() => void makeCode()} data-act="phone-pair">
           {access.phones.length ? "Pair another phone" : "Pair a phone"}
         </Button></div>
       ) : null}
 
       <div className="phone-list">
-        <div className="pair-label">Paired phones</div>
+        <div className="pair-label" ref={listRef} tabIndex={-1}>Paired phones</div>
         {access.phones.length === 0 ? <p className="pair-foot">No phone is paired.</p> : (
           <ul>
             {access.phones.map((p) => (

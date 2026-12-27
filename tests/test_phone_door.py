@@ -160,6 +160,15 @@ async def test_the_last_of_two_equal_json_fields_is_the_one_that_is_checked(aren
         assert (await phone.post(path, content=b"\xff{", headers=headers)).status_code == 400
 
 
+async def test_the_body_of_a_delete_is_checked_too(arena):
+    async with network(key=arena["key"]) as phone:
+        path = f"/api/containers/{arena['cid']}/notification-prefs"
+        for body, reason in (({"actor_agent_id": arena["bob"]}, "other_person"), ({"x": arena["b_task"]}, "other_project")):
+            answer = await phone.request("DELETE", path, json=body)
+            assert answer.status_code == 403 and answer.json()["detail"]["reason"] == reason
+        assert (await phone.request("DELETE", path)).status_code not in (400, 401)
+
+
 async def test_identity_headers_of_a_caller_are_dropped(arena, monkeypatch):
     seen = {}
 
@@ -180,6 +189,22 @@ async def test_a_phone_cannot_speak_for_a_run(arena):
     async with network(key=arena["key"]) as phone:
         answer = await phone.post(f"/api/tasks/{arena['task']}/messages", json={"body": "x", "run_id": str(uuid.uuid4())})
     assert answer.status_code == 403
+
+
+async def test_a_form_is_passed_on_only_where_the_route_takes_one(arena):
+    """The door does not read forms, so the one route that takes them must choose the author itself."""
+    takes = {(m, r.path) for r in main.app.routes if isinstance(r, APIRoute) and phone_door._takes_a_form(r)
+             for m in r.methods} & PHONE_ROUTES
+    assert takes == {("POST", "/api/tasks/{tid}/deliverables")}
+    async with network(key=arena["key"]) as phone:
+        sent = await phone.post(f"/api/tasks/{arena['task']}/deliverables", files={"file": ("a.md", b"# a")},
+                                data={"author_agent_id": arena["bob"], "run_id": str(uuid.uuid4())})
+        assert sent.status_code in (200, 201), sent.text
+        listed = (await phone.get(f"/api/tasks/{arena['task']}/deliverables")).text
+        assert "anna" in listed and "bob" not in listed
+        for path in (f"/api/tasks/{arena['task']}/messages", "/api/decisions"):
+            answer = await phone.post(path, files={"file": ("a", b"{}")}, data={"author_agent_id": arena["bob"]})
+            assert answer.status_code == 400 and answer.json()["detail"]["reason"] == "bad_request", path
 
 
 # ---- one project ----

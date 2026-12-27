@@ -119,6 +119,11 @@ def _project(portal):
     return cid
 
 
+def _open(portal, cid):
+    """Ready to pair: the port answers a moment before the portal says that the door is open."""
+    portal.wait(lambda: portal.mac("GET", f"/api/containers/{cid}/pairing/phones")[1]["open"])
+
+
 def _pair(portal, cid):
     status, shown = portal.mac("POST", f"/api/containers/{cid}/pairing/code", {})
     assert status == 201, shown
@@ -140,7 +145,7 @@ def _pair(portal, cid):
 def test_the_network_gets_nothing_before_a_phone_is_paired(start):
     portal = start(bind="lan")  # the older setting: the change-over opens the phone door only
     cid = _project(portal)
-    portal.wait(lambda: _listens(NETWORK, portal.phone_port))
+    _open(portal, cid)
     if NETWORK != "127.0.0.1":
         assert not _listens(NETWORK, portal.port)
     for path in ("/", "/docs", "/openapi.json", "/api/containers", f"/api/containers/{cid}", "/assets/styles.css"):
@@ -160,7 +165,7 @@ def test_the_network_gets_nothing_before_a_phone_is_paired(start):
 def test_off_closes_the_door_at_once_and_on_opens_it_for_the_same_phone(start):
     portal = start(phone_access=True)
     cid = _project(portal)
-    portal.wait(lambda: _listens(NETWORK, portal.phone_port))
+    _open(portal, cid)
     out, _ = _pair(portal, cid)
     pid = portal.process.pid
     stream, _ = portal.tls()  # an open, idle connection of a paired phone
@@ -206,7 +211,7 @@ def test_a_door_that_cannot_open_leaves_the_portal_up_and_says_why(start):
 def test_one_stop_signal_ends_both_doors(start):
     portal = start(phone_access=True)
     cid = _project(portal)
-    portal.wait(lambda: _listens(NETWORK, portal.phone_port))
+    _open(portal, cid)
     _pair(portal, cid)
     begin = time.monotonic()
     portal.process.send_signal(signal.SIGTERM)

@@ -42,12 +42,30 @@
 
 /* PhoneAccessPanel: the switch, one pairing at a time, the paired phones */
 #pairBody .phone-access { display: flex; flex-direction: column; gap: var(--v2-space-4); }
-#pairBody .phone-access .grow { flex: 1; min-width: 0; }
+#pairBody .phone-access .grow { flex: 1 1 240px; min-width: 0; }
 #pairBody .phone-access p { margin: 0; }
 #pairBody .phone-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--v2-space-2); }
-#pairBody .phone-title { font-size: var(--v2-fs-body); font-weight: var(--v2-fw-semibold); }
-#pairBody .phone-paired, #pairBody .phone-again { display: flex; align-items: center; gap: var(--v2-space-2); }
+#pairBody .phone-title { display: flex; align-items: center; gap: 6px; font-size: var(--v2-fs-body); font-weight: var(--v2-fw-semibold); }
+#pairBody .phone-paired, #pairBody .phone-again, #pairBody .phone-problem { display: flex; align-items: center; gap: var(--v2-space-2); }
 #pairBody .phone-paired svg { width: 16px; height: 16px; color: var(--v2-ok, var(--v2-text)); flex: none; }
 #pairBody .phone-list ul { list-style: none; margin: 4px 0 0; padding: 0; }
 #pairBody .phone-list li { display: flex; align-items: center; gap: var(--v2-space-2); padding: 8px 0; border-top: 1px solid var(--v2-border); }
 #pairBody .phone-list li > svg { width: 16px; height: 16px; color: var(--v2-text-2); flex: none; }
+#pairBody .phone-list li .grow { flex: 1 1 0; }
+#pairBody .phone-list li:last-child { padding-bottom: 0; }
+#pairBody .phone-title svg, #pairBody .phone-problem svg { width: 16px; height: 16px; color: var(--v2-warn); flex: none; }
+#pairBody .phone-where { text-align: center; }
+
+/* one code: QR on the text edge, everything else beside it, the code itself easiest to see */
+#pairBody .phone-access .pair-grid { align-items: start; outline: none; }
+#pairBody .phone-access .pair-code { color: var(--v2-text); font-size: 20px; line-height: 28px; font-weight: var(--v2-fw-semibold); padding: 6px 12px; }
+#pairBody .phone-access .pair-chooser-l { color: var(--v2-text-2); font-size: 12px; }
+@media (min-width: 721px) {
+  #pairBody .phone-access .pair-grid { grid-template-columns: 248px minmax(0, 1fr); column-gap: var(--v2-space-6); }
+}
+
+/* the "Pair your phone" dialog: below a question that opens from it; the head stays, the rest scrolls */
+.overlay:has(> .pair-modal) { z-index: var(--v2-z-dialog); }
+.pair-modal { display: flex; flex-direction: column; max-height: calc(100dvh - 44px); }
+.pair-head { flex: none; }
+.pair-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; }

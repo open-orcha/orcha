@@ -19,6 +19,7 @@ import json
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode
 
+from fastapi.params import Form
 from starlette.routing import Match
 
 from portal_backend import phone_keys, project_ids
@@ -99,6 +100,13 @@ def _model_fields(route) -> tuple[frozenset, frozenset]:
             body |= set(getattr(model, "model_fields", {}))
     fillable = ACTOR_FIELDS - {"for_human_id"}  # only an agent that acts for a person sends it
     return frozenset(query & fillable), frozenset(body & fillable)
+
+
+def _takes_a_form(route) -> bool:
+    """Does the route declare form fields or a file? Only then is a form passed on. Such a
+    route must take its actor from the phone session itself (see _resolve_author)."""
+    params = getattr(getattr(route, "dependant", None), "body_params", [])
+    return any(isinstance(param.field_info, Form) for param in params)
 
 
 class PhoneDoor:
@@ -189,7 +197,10 @@ class PhoneDoor:
             pairs += [(name, me) for name in sorted(missing)]
             scope = {**scope, "query_string": urlencode(pairs).encode()}
         content_type = (header(scope, b"content-type") or "").lower()
-        if scope["method"] not in ("GET", "HEAD", "DELETE") and not content_type.startswith("multipart/form-data"):
+        form = content_type.startswith("multipart/form-data")
+        if form and not _takes_a_form(route):
+            raise Refused(400, BAD_BODY)  # its fields would reach the route unchecked
+        if scope["method"] not in ("GET", "HEAD") and not form:
             raw = await self._read(receive, MAX_JSON_BYTES)
             if raw.strip():
                 try:
@@ -205,7 +216,7 @@ class PhoneDoor:
                         if body.get(name) is None:
                             body[name] = me
                 raw = json.dumps(body).encode()  # one value for each field, as checked here
-            scope = _with_body_length(scope, len(raw))
+                scope = _with_body_length(scope, len(raw))
             receive = _replay(raw, receive)
         for value in actors:
             if value is None or value == "":

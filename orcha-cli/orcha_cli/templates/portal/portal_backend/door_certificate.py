@@ -52,7 +52,7 @@ def _make(folder: pathlib.Path) -> None:
         ):
             done = subprocess.run(argv, capture_output=True, text=True, timeout=30)
             if done.returncode != 0:
-                raise CertificateError("openssl could not make a certificate for the phone door.")
+                raise CertificateError("openssl could not make a certificate.")
         os.chmod(key, 0o600)  # an openssl that replaced the file keeps the same mode
         os.replace(key, folder / "key.pem")
         os.replace(cert, folder / "cert.pem")

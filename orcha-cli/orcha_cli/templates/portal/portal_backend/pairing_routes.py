@@ -150,7 +150,8 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
     if not PHONE_ACCESS.open:
         raise HTTPException(409, {
             "reason": "phone_access_off" if not PHONE_ACCESS.enabled else "phone_door_closed",
-            "message": PHONE_ACCESS.reason or "Turn on phone access first.",
+            "message": PHONE_ACCESS.reason or (
+                "Phone access is starting. Try again." if PHONE_ACCESS.enabled else "Turn on phone access first."),
         })
     with db_cursor(readonly=True) as (_, cur):
         container = require_container(cur, cid)
@@ -177,7 +178,7 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
     if not _HOST.match(address):
         raise HTTPException(400, "address must be an IPv4 address or a host name, without a port")
     try:
-        code, seconds = codes.CODES.create(cid, person["id"], confirmed=body.confirmed)
+        code, seconds, number = codes.CODES.create(cid, person["id"], confirmed=body.confirmed)
     except codes.PairingError as error:
         return _refusal(error)
     expires = datetime.now(timezone.utc) + timedelta(seconds=seconds)
@@ -196,6 +197,7 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
     _, svg = qr_svg(payload)
     return {
         "code": codes.display_code(code),
+        "number": number,
         "address": f"{address}:{PHONE_ACCESS.port}",
         "addresses": addresses,
         "human": person,
@@ -206,10 +208,11 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
 
 
 @app.delete("/api/containers/{cid}/pairing/code")
-def cancel_pairing_code(cid: str, request: Request):
-    """End the live code: the pairing screen calls this when it closes."""
+def cancel_pairing_code(cid: str, request: Request, number: Optional[int] = None):
+    """End the live code: the pairing screen calls this when it closes. With its ``number``,
+    a screen ends only its own code, not a newer one from another window."""
     _this_computer(request, cid)
-    return {"cancelled": codes.CODES.cancel(cid)}
+    return {"cancelled": codes.CODES.cancel(cid, number)}
 
 
 # ---------------------------------------------------------------- the phone
