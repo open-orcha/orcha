@@ -172,6 +172,7 @@ class PhoneDoor:
             body = await self._read(receive, MAX_PAIRING_BYTES)
             await self.app(clean, _replay(body, receive), send)
             if connection is not None:
+                connection.paired = False  # this request had no key, whatever the one before it had
                 connection.wait_again()  # the next step of the pairing gets its own time
             return
         phone = await asyncio.to_thread(self._phone, _bearer(scope))

@@ -37,7 +37,8 @@ enum PairingClient {
         let end = clock.now.advanced(by: limit)
         let watch = Task {
             try await Task.sleep(until: end, clock: clock)
-            session.invalidateAndCancel()
+            // Only the calls end here. A new call on an invalid session would end the app.
+            for call in await session.allTasks { call.cancel() }
         }
         defer {
             watch.cancel()
@@ -45,6 +46,8 @@ enum PairingClient {
         }
 
         func send(_ path: String, _ body: [String: Any], timeout: TimeInterval) async throws -> Data {
+            // The time can end between two calls: the calculation is long, or the person left the app.
+            guard clock.now < end else { throw PairingFailure.tooSlow }
             guard let url = URL(string: address + path) else { throw PairingFailure.noAnswer }
             var request = URLRequest(url: url, timeoutInterval: timeout)
             request.httpMethod = "POST"

@@ -12,6 +12,7 @@ import threading
 
 import pytest
 import pytest_asyncio
+import uvicorn
 
 import main
 from portal_backend import door_certificate, phone_door, phone_door_listener, phone_door_server
@@ -131,6 +132,24 @@ async def test_each_step_of_the_pairing_gets_its_own_time(door):
         await reader.readuntil(b"ok")
         await asyncio.sleep(0.3)
     assert await ended(reader)  # and without a next step it ends
+
+
+async def test_a_removed_phone_does_not_keep_the_places_of_a_paired_one(door):
+    """A pairing step carries no key, so it takes away what an earlier request with a key had given."""
+    async def quick(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"2")]})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    door._door.app = quick
+    reader, writer = await tls(door)
+    writer.write(GET + b"Authorization: Bearer good\r\n\r\n")
+    await asyncio.wait_for(reader.readuntil(b"ok"), 3)
+    (connection,) = door._listener.connections
+    assert connection.paired and connection not in door._listener._waiting
+    writer.write(b"POST /api/pair/start HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}")
+    await asyncio.wait_for(reader.readuntil(b"ok"), 3)
+    assert not connection.paired and connection in door._listener._waiting
+    assert await ended(reader, 2.0)  # the limit here is 0.5; a paired one would stay for 5
 
 
 async def test_a_request_of_a_paired_phone_may_take_longer(door):
@@ -290,6 +309,36 @@ async def test_off_counts_also_while_the_door_still_opens(monkeypatch, tmp_path)
     await asyncio.to_thread(access.set_enabled, True)  # and On works after it
     assert access.open
     await access._stop()
+
+
+async def test_off_while_the_server_of_the_door_starts(monkeypatch, tmp_path):
+    """The step after the certificate. The portal on this computer must come up, with the door closed."""
+    monkeypatch.setenv("ORCHA_PHONE_DOOR_DIR", str(tmp_path / "door"))
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "orcha.json").write_text("{}")
+    monkeypatch.setenv("ORCHA_LOCAL_REPO_DIR", str(tmp_path))
+    real, at_work, go_on = uvicorn.Server.startup, asyncio.Event(), asyncio.Event()
+
+    async def slow(self, sockets=None):
+        at_work.set()
+        await go_on.wait()
+        await real(self, sockets)
+
+    monkeypatch.setattr(uvicorn.Server, "startup", slow)
+    with socket.socket() as probe:
+        probe.bind(("", 0))
+        port = probe.getsockname()[1]
+    access = PhoneAccess()
+    access.configure(SlowApp(), port, True)
+    starting = asyncio.ensure_future(access.run_in_loop())
+    await asyncio.wait_for(at_work.wait(), 5)
+    await asyncio.to_thread(access.set_enabled, False)
+    await asyncio.sleep(0.05)  # the start looks at its task again
+    go_on.set()
+    await asyncio.wait_for(starting, 5)  # no error reaches the start of the portal
+    assert not access.open and access._listener is None and access._task is None
+    with pytest.raises(OSError):
+        await asyncio.open_connection("127.0.0.1", port)
 
 
 async def test_a_closed_door_answers_nothing(door):

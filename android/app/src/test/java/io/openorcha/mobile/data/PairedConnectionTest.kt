@@ -151,6 +151,8 @@ class PairedConnectionTest {
         computer.answer = desk::answer
         desk.answerProject = "22222222-2222-4222-8222-222222222220"
         assertTrue("different project" in assertFailsWith<PairingException> { pairing.pair(scan(), "Phone", "") }.message!!)
+        val last = computer.calls.last() // the phone gave the key back, so the computer does not list it
+        assertEquals(listOf("DELETE", "/api/pair/device", desk.keys.last()), listOf(last.method, last.path, last.bearer))
     }
 
     @Test fun aCodeIsUsedForFiveMinutesOnly() = runBlocking<Unit> {
