@@ -265,6 +265,15 @@ import Testing
         #expect(s.model.connectError == PairingFailure.codeTooOld.localizedDescription && s.model.pairingCode.isEmpty)
     }
 
+    @Test func theTimeCanEndDuringTheCalculation() async throws {
+        let s = try await setup(); defer { s.done() }
+        s.computer.iterations = 5_000_000   // seconds of work, much more than the limit
+        await #expect(throws: PairingFailure.tooSlow) {
+            try await PairingClient.pair("https://\(s.typed)", code: "ABCD2345", certificate: nil, replaces: "", label: "Phone", limit: .milliseconds(500))
+        }
+        #expect(s.server.requests.map(\.path) == ["/api/pair/start"])   // and no proof after the limit
+    }
+
     @Test func aComputerThatDoesNotKnowTheCodeIsNotTrusted() async throws {
         let s = try await setup(); defer { s.done() }
         s.computer.honest = false

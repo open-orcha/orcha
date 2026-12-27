@@ -153,12 +153,14 @@ internal class PhonePairing(
             throw PairingException("The computer could not prove that it knows the code. The app saved nothing. Show a new code and try again.")
         }
         if (!isId(done.containerId) || done.key.isBlank() || done.key.any { it <= ' ' || it > '~' }) throw strange()
-        if (offer.projectId != null && !offer.projectId.equals(done.containerId, ignoreCase = true)) {
-            throw PairingException("The computer answered for a different project than the scanned code. The app saved nothing. Show a new code and scan it.")
-        }
-        return NewPairing(
+        val new = NewPairing(
             offer.address, fingerprint, done.key, done.deviceId, done.containerId, done.containerName, done.humanAgentId, done.humanAgentAlias, replaces,
         )
+        if (offer.projectId != null && !offer.projectId.equals(done.containerId, ignoreCase = true)) {
+            new.undo() // else the computer lists a phone that has no key
+            throw PairingException("The computer answered for a different project than the scanned code. The app saved nothing. Show a new code and scan it.")
+        }
+        return new
     }
 
     private suspend inline fun <reified T> OkHttpClient.ask(address: String, step: String, body: String): T {

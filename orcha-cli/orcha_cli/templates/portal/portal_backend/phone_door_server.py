@@ -157,16 +157,18 @@ class PhoneAccess:
             return
         server = uvicorn.Server(config)
         server.capture_signals = contextlib.nullcontext  # signals belong to the local door
-        self._task = asyncio.ensure_future(server.serve(sockets=[]))  # phone_door_listener.py accepts
+        # A local name: Off may run _stop() meanwhile. It finds no door yet, and _start() closes this one.
+        task = asyncio.ensure_future(server.serve(sockets=[]))  # phone_door_listener.py accepts
         for _ in range(200):
-            if server.started or self._task.done():
+            if server.started or task.done():
                 break
             await asyncio.sleep(0.02)
         if not server.started:
             listener.close()
             self.reason = NOT_STARTED
             return
-        self._server, self._door, self._listener = server, door, PhoneListener(listener, server, self._files)
+        self._server, self._door, self._task = server, door, task
+        self._listener = PhoneListener(listener, server, self._files)
         print(f"[orcha] phone door open on port {self.port} (paired phones only)", flush=True)
 
     async def _stop(self) -> None:
