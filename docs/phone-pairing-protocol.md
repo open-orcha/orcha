@@ -25,12 +25,13 @@ JSON text:
 
 ```json
 {"v": 2, "kind": "orcha-pair", "baseUrl": "https://192.168.1.20:9004", "fp": "<b64u F>",
- "code": "ABCD2345", "containerId": "…", "containerName": "…",
- "humanAgentId": "…", "humanAgentAlias": "…", "expiresAt": "2026-12-27T17:00:00Z"}
+ "code": "ABCD2345", "containerId": "…"}
 ```
 
 - `v: 1` is the older form. An app accepts it only for a project that it never paired with version 2.
-- The names in the QR code are for display. The answer of `finish` is the truth.
+- Nothing else is in it: each extra character makes the squares of the picture smaller, and a phone camera
+  must see them. The names come with the answer of `finish`. An app ignores a field that it does not know.
+- The picture has square modules, no mark in the centre, and error correction level L.
 - Typed entry: the person types the address (`host:port`) and the code. The app then has no `fp` to compare.
 
 ## 3. TLS rules for the phone

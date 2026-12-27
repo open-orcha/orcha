@@ -204,6 +204,35 @@ def qr_svg(payload: dict) -> tuple[str, str]:
     return qr_text, "".join(parts)
 
 
+def plain_qr_svg(payload: dict) -> str:
+    """The QR picture for a one-time code: as easy to read for a camera as it can be.
+
+    Square modules, no mark in the centre, and the lowest error correction. A screen has no
+    dirt or scratches to correct, and each level above it needs more and so smaller modules.
+    A phone camera at arm's length fails on the size of a module first."""
+    import qrcode
+
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_L, border=QR_QUIET_MODULES)
+    qr.add_data(json.dumps(payload, separators=(",", ":"), sort_keys=True))
+    qr.make(fit=True)
+    matrix = qr.get_matrix()  # with the quiet zone
+    size = len(matrix)
+    runs = []
+    for y, row in enumerate(matrix):
+        x = 0
+        while x < size:
+            start = x
+            while x < size and row[x]:
+                x += 1
+            if x > start:
+                runs.append(f"M{start} {y}h{x - start}v1h-{x - start}z")
+            x += 1
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" shape-rendering="crispEdges">'
+        f'<rect width="{size}" height="{size}" fill="{QR_LIGHT}"/><path d="{"".join(runs)}" fill="{QR_DARK}"/></svg>'
+    )
+
+
 @app.get("/api/containers/{cid}/pairing")
 def get_container_pairing(
     cid: str, request: Request, human_agent_id: Optional[str] = Query(default=None)

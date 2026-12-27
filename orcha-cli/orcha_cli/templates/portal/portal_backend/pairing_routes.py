@@ -26,14 +26,13 @@ from portal_backend import pairing_codes as codes
 from portal_backend import phone_keys
 from portal_backend.application import app
 from portal_backend.computer_addresses import phone_addresses
-from portal_backend.container_pairing_routes import qr_svg
+from portal_backend.container_pairing_routes import plain_qr_svg
 from portal_backend.database import db_cursor
 from portal_backend.guards import require_container, valid_uuid
 from portal_backend.identity_routes import _proxy_trusted, phone_session
 from portal_backend.local_door import DOOR_SCOPE_KEY
 from portal_backend.phone_door_server import PHONE_ACCESS, PhoneAccessError
 
-QR_NAME_MAX = 40  # names in the QR are for display; a long one makes the picture hard to scan
 _HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
 
@@ -154,13 +153,11 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
                 "Phone access is starting. Try again." if PHONE_ACCESS.enabled else "Turn on phone access first."),
         })
     with db_cursor(readonly=True) as (_, cur):
-        container = require_container(cur, cid)
+        require_container(cur, cid)
         cur.execute(
             """SELECT id, alias FROM agents WHERE container_id=%s AND kind='human'
                AND terminated_at IS NULL ORDER BY created_at, alias""", (cid,))
         people = [{"id": str(row["id"]), "alias": row["alias"]} for row in cur.fetchall()]
-        cur.execute("SELECT name FROM containers WHERE id=%s", (cid,))
-        name = cur.fetchone()["name"]
     if not people:
         raise HTTPException(409, {"reason": "no_human", "message": "Add a person to this project before you pair a phone."})
     if body.human_agent_id:
@@ -182,26 +179,23 @@ def create_pairing_code(cid: str, body: CodeRequest, request: Request):
     except codes.PairingError as error:
         return _refusal(error)
     expires = datetime.now(timezone.utc) + timedelta(seconds=seconds)
-    payload = {
+    # Only what a phone needs to start: each extra character makes the squares of the picture
+    # smaller, and a phone camera must see them. The names come with the answer of `finish`.
+    svg = plain_qr_svg({
         "v": 2,
         "kind": "orcha-pair",
         "baseUrl": f"https://{address}:{PHONE_ACCESS.port}",
         "fp": codes.b64u(PHONE_ACCESS.fingerprint),
         "code": code,
         "containerId": cid,
-        "containerName": name[:QR_NAME_MAX],
-        "humanAgentId": person["id"],
-        "humanAgentAlias": person["alias"][:QR_NAME_MAX],
-        "expiresAt": expires.isoformat(timespec="seconds").replace("+00:00", "Z"),
-    }
-    _, svg = qr_svg(payload)
+    })
     return {
         "code": codes.display_code(code),
         "number": number,
         "address": f"{address}:{PHONE_ACCESS.port}",
         "addresses": addresses,
         "human": person,
-        "expires_at": payload["expiresAt"],
+        "expires_at": expires.isoformat(timespec="seconds").replace("+00:00", "Z"),
         "expires_in_seconds": seconds,
         "qr_svg": svg,
     }
