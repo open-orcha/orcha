@@ -79,6 +79,15 @@ class ManualConnectScreenTest {
         address().assertTextContains("10.0.0.7:8001")
     }
 
+    @Test fun aKnownReasonReplacesTheGeneralChecklist() {
+        state = state.copy(connectFailure = ConnectFailure("10.0.0.7:9004", "10.0.0.7:9004", null, "ABCD-2345", "The computer at 10.0.0.7:9004 refused the connection.", listOf("Is the port right?")))
+        show()
+        rule.onNodeWithText("The computer at 10.0.0.7:9004 refused the connection.", substring = true).assertExists()
+        rule.onNodeWithText("Is the port right?", substring = true).assertExists()
+        rule.onNodeWithText("Is the deployment up", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("didn't answer", substring = true).assertDoesNotExist()
+    }
+
     @Test fun backAfterAFailedScanShowsTheScannedAddress() {
         val draft = """{"baseUrl":"http://10.0.0.7:8001"}"""
         state = state.copy(connectDraft = draft, connectFailure = ConnectFailure("http://10.0.0.7:8001", draft, null))
