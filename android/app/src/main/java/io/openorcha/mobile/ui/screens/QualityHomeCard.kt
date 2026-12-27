@@ -66,7 +66,8 @@ sealed interface QualityHomeOpen {
 /**
  * Home: the Quality card (board `home`). It sits after the plan usage card, directly above
  * Needs you. It loads only while Home is on screen and the app is in front (it re-loads on
- * each return to the front); it never joins the main poll. Hidden when the laptop's Orcha
+ * each return to the front); it never joins the main poll. One exception: its last load found no
+ * computer or no sign-in, and the project answers again. Then it loads once more. Hidden when the laptop's Orcha
  * has no Quality (a 404, with or without numbers from an earlier load); what each load state
  * draws is [QaHomeCardView].
  */
@@ -76,6 +77,8 @@ internal fun QualityHomeCard(
     containerId: String,
     onOpen: (QualityHomeOpen) -> Unit,
     modifier: Modifier = Modifier,
+    /** The last refresh of the project ended well. False while one runs. */
+    projectAnswers: Boolean = false,
 ) {
     val projects by controller.projects.collectAsState()
     val home = projects[containerId]?.home ?: io.openorcha.mobile.domain.QaResource()
@@ -83,6 +86,12 @@ internal fun QualityHomeCard(
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(containerId, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { controller.loadHome(containerId) }
+    }
+    // After the load above: on the first draw that one already runs, and this one then does nothing.
+    LaunchedEffect(containerId, owner, projectAnswers) {
+        if (projectAnswers) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (controller.state(containerId).home.waitsForConnection) controller.loadHome(containerId)
+        }
     }
     val reload: () -> Unit = { scope.launch { controller.loadHome(containerId) } }
 

@@ -35,6 +35,7 @@ import io.openorcha.mobile.data.QaSessionDto
 import io.openorcha.mobile.data.QaTargetDto
 import io.openorcha.mobile.data.QaTaskDto
 import io.openorcha.mobile.data.QaTriageDto
+import io.openorcha.mobile.domain.QaFreshness
 import io.openorcha.mobile.domain.QaSection
 import io.openorcha.mobile.ui.OrchaUiState
 import io.openorcha.mobile.ui.QualityController
@@ -104,6 +105,53 @@ class QualityScreenBehaviourTest {
         rule.waitForIdle()
         rule.onNode(hasContentDescription("Sample run 30", substring = true)).assertIsDisplayed()
         rule.onNode(hasContentDescription("Sample run 0,", substring = true)).assertDoesNotExist()
+    }
+
+    @Test fun theHomeCardLoadsAgainWhenTheProjectAnswersAgain() {
+        var loads = 0
+        var away = false
+        val reads = object : Reads() {
+            override suspend fun readiness(cid: String): QaReadinessDto {
+                loads++
+                if (away) throw java.io.IOException("the computer is away")
+                return super.readiness(cid)
+            }
+            override suspend fun overview(cid: String) =
+                QaOverviewDto(platforms = mapOf("android" to QaOverviewPlatformDto(scenarios = QaScenarioCountsDto(draft = 1), openFindings = 0)))
+        }
+        val c = QualityController(reads)
+        var state by mutableStateOf(
+            OrchaUiState(
+                selectedContainer = StoredContainer(id = "sample-project", displayName = "Sample", baseUrl = "http://10.0.0.2:8004", humanAgentId = "h1"),
+                snapshot = ContainerSnapshot(container = ContainerDto(id = "sample-project", name = "Sample")),
+            ),
+        )
+        rule.setContent {
+            OrchaTheme { HomeTab(state, emptyList(), emptyList(), emptyList(), {}, {}, {}, {}, {}, {}, quality = c) }
+        }
+        fun refresh(error: String?) {
+            rule.runOnIdle { state = state.copy(loading = true, error = null) }
+            rule.waitForIdle()
+            rule.runOnIdle { state = state.copy(loading = false, error = error) }
+            rule.waitForIdle()
+        }
+        rule.waitForIdle()
+        assertEquals("the first draw loads the card one time", 1, loads)
+        refresh(null)
+        assertEquals("a good card stays out of the refresh", 1, loads)
+
+        away = true
+        runBlocking { c.loadHome("sample-project") }
+        refresh("Can't reach the computer")
+        assertEquals("the computer is still away", 2, loads)
+        rule.onNodeWithText(QaFreshness.HOME_OFFLINE_BANNER).assertExists()
+
+        away = false
+        refresh(null)
+        assertEquals("the project answers, so the card loads again", 3, loads)
+        rule.onNodeWithText(QaFreshness.HOME_OFFLINE_BANNER).assertDoesNotExist()
+        refresh(null)
+        assertEquals("and then it is out of the refresh again", 3, loads)
     }
 
     @Test fun aListUnderOtherChipsStartsAtTheTop() {

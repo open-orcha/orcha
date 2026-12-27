@@ -163,7 +163,10 @@ internal fun HomeTab(
             // Quality card: after the usage card, directly above Needs you. It draws nothing on an older Orcha.
             val qualityCid = state.selectedContainer?.id
             if (quality != null && qualityCid != null) {
-                QualityHomeCard(quality, qualityCid, onOpenQuality, Modifier.padding(top = LSpace.m))
+                QualityHomeCard(
+                    quality, qualityCid, onOpenQuality, Modifier.padding(top = LSpace.m),
+                    projectAnswers = !state.loading && state.error == null,
+                )
             }
             HomeObjectiveEditor(state)
         }
