@@ -115,7 +115,7 @@ class PairedConnectionTest {
             reply(409, "not_open") to "shows no code now",
             reply(403, "wrong_code", ""","tries_left":3""") to "You have 3 tries left",
             reply(403, "wrong_code", ""","tries_left":1""") to "You have 1 try left",
-            reply(410, "ended") to "does not work any more",
+            reply(410, "ended") to "This code has ended",
             reply(410, "session_ended") to "The code still works",
             reply(429, "busy") to "Wait a minute",
             reply(400, "bad_request") to "do not fit together",
@@ -160,7 +160,7 @@ class PairedConnectionTest {
         pairing.pair(offer, "Phone", "")
         now += 5 * 60_000 + 1
         val calls = computer.calls.size
-        assertTrue("older than 5 minutes" in assertFailsWith<PairingException> { pairing.pair(offer, "Phone", "") }.message!!)
+        assertTrue("This code has ended" in assertFailsWith<PairingException> { pairing.pair(offer, "Phone", "") }.message!!)
         assertEquals(calls, computer.calls.size)
     }
 
