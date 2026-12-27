@@ -383,6 +383,7 @@ struct ManualConnectSheet: View {
     }
 
     private var form: some View {
+      ScrollViewReader { page in
         ScrollView {
             VStack(spacing: LSpace.xl) {
                 PairingHero(subtitle: "Your agents, approvals and reviews — in your pocket.")
@@ -399,6 +400,13 @@ struct ManualConnectSheet: View {
                             .focused($focus, equals: .address)
                             .pairingField(p, focused: focus == .address)
                             .accessibilityLabel("Address")
+                            .submitLabel(.next)
+                            // A field of more lines writes the return key into its text.
+                            .onChange(of: address) {
+                                guard address.hasSuffix("\n") else { return }
+                                address.removeLast()
+                                focus = .code
+                            }
                         TextField("Pairing code", text: Bindable(model).pairingCode, prompt: Text("Pairing code, like ABCD-2345"))
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
@@ -406,14 +414,19 @@ struct ManualConnectSheet: View {
                             .textContentType(.oneTimeCode)   // iOS does not learn it
                             .focused($focus, equals: .code)
                             .pairingField(p, focused: focus == .code)
+                            .accessibilityLabel("Pairing code")
+                            .submitLabel(.go)
+                            .onSubmit { tryConnect() }
                         if !hasCode {
                             SecureField("Access token (if required)", text: $token)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($focus, equals: .token)
                                 .pairingField(p, focused: focus == .token)
+                                .accessibilityLabel("Access token")
                         }
                     }
+                    .id(Self.fields)
                     Text("Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Your own computer shows a pairing code instead.")
                         .ltype(.micro)
                         .foregroundStyle(p.faint)
@@ -449,7 +462,15 @@ struct ManualConnectSheet: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        // The keyboard would hide the code field and the button. The keyboard needs its time to come up.
+        .task(id: focus) {
+            guard focus != nil, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+            withAnimation(reduceMotion ? nil : .lSpring) { page.scrollTo(Self.fields, anchor: .top) }
+        }
+      }
     }
+
+    private static let fields = "fields"
 
     /// Collapsed explainer for the self-host path: local Wi-Fi entry and the
     /// optional Tailscale remote address. The cloud path never needs any of it.
