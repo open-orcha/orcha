@@ -58,6 +58,9 @@ fun ManualConnectScreen(
     // Device-token auth (cloud unification):
     onSignIn: () -> Unit = {},
     onConnectWithToken: (String, String) -> Unit = { _, _ -> },
+    // The address and the one-time code that the computer shows:
+    onPair: (String, String) -> Unit = { _, _ -> },
+    onComputerChange: (Boolean) -> Unit = {},
     // The can't-reach checklist:
     onRetry: () -> Unit = {},
     onDismissFailure: () -> Unit = {},
@@ -65,11 +68,13 @@ fun ManualConnectScreen(
     val p = Orcha.palette
     var address by remember { mutableStateOf(state.connectDraft.orEmpty()) }
     var token by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") } // never saved: it is for this screen only
 
     fun connect() {
-        if (token.isBlank()) onConnect(address) else onConnectWithToken(address, token)
+        if (code.isNotBlank()) onPair(address, code) else if (token.isBlank()) onConnect(address) else onConnectWithToken(address, token)
     }
 
+    state.computerChange?.let { ComputerChangeDialog(it.projectName, onComputerChange) }
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -112,8 +117,8 @@ fun ManualConnectScreen(
                 glyph = { Icon(OrchaIcons.WifiOff, null, tint = p.danger, modifier = Modifier.size(28.dp)) },
             ) {
                 LCard {
-                    NumberedLine(1, "Is the address right? A cloud portal needs no port.")
-                    NumberedLine(2, "Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
+                    NumberedLine(1, "Is the address right? A cloud portal needs no port. Does the computer show a code? Then enter the code too.")
+                    NumberedLine(2, "Is the deployment up — or, self-hosting, is the computer awake with Embodent running and phone access on?")
                     NumberedLine(3, "On a local address: same Wi-Fi, and no firewall or VPN in the way?")
                 }
                 LButton(
@@ -144,8 +149,8 @@ fun ManualConnectScreen(
             item {
                 LCard(padding = LSpace.l) {
                     Column(verticalArrangement = Arrangement.spacedBy(LSpace.l)) {
-                        PairingStepCard(1, "Scan the QR", "Open your portal → Settings → Devices and pairing → Pair phone. Scanning fills this in for you.")
-                        PairingStepCard(2, "Or enter the address", "For a cloud deployment that's the portal domain, like embodent.yourteam.com.")
+                        PairingStepCard(1, "Scan the QR", "On the computer, open Settings → Devices and pairing → Pair phone. Scanning fills this in for you.")
+                        PairingStepCard(2, "Or enter the address and the code", "Your computer shows both, like 192.168.1.20:9004 and ABCD-2345. For a cloud deployment enter only the portal domain, like embodent.yourteam.com.")
                         OrchaField(
                             address, { address = it },
                             label = "Address or QR payload",
@@ -153,12 +158,17 @@ fun ManualConnectScreen(
                             minLines = 1, maxLines = 5,
                         )
                         OrchaField(
+                            code, { code = it },
+                            label = "Code from the computer",
+                            placeholder = "ABCD-2345",
+                        )
+                        OrchaField(
                             token, { token = it },
                             label = "Access token (if required)",
                             masked = true,
                         )
                         Text(
-                            "Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Leave the token empty for an unprotected local server.",
+                            "Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Leave the token empty for your own computer.",
                             style = ltype(LType.Micro),
                             color = p.faint,
                         )

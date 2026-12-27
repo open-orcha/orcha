@@ -10,6 +10,7 @@ import io.openorcha.mobile.data.ConversationDto
 import io.openorcha.mobile.data.ModelDto
 import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.OrchaServerAddress
+import io.openorcha.mobile.data.PairedLinks
 import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.RunDto
 import io.openorcha.mobile.data.RunStream
@@ -184,7 +185,15 @@ fun removeContainerConnection(id: String): List<StoredContainer> = store.removeC
 
 fun forgetContainer(id: String) {
     val current = _uiState.value
+    val paired = PairedLinks.of(id)
     val containers = removeContainerConnection(id)
+    PairedLinks.refresh()
+    if (paired != null) scope.launch {
+        // The project is gone from this phone in any case. The computer can be off now.
+        if (!paired.forget()) _uiState.update {
+            it.copy(toast = "Removed from this phone. The computer did not answer: remove the phone there too, in Settings → Devices and pairing.")
+        }
+    }
     val removedSelected = current.selectedContainer?.let { sel -> containers.none { it.id == sel.id } } ?: false
     io.openorcha.mobile.data.BearerTokens.seed(containers)
     if (removedSelected) {

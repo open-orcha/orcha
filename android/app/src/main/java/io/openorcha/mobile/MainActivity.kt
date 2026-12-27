@@ -62,6 +62,9 @@ import io.openorcha.mobile.ui.screens.TaskThreadScreen
 import io.openorcha.mobile.ui.screens.WorkspaceScreen
 import io.openorcha.mobile.ui.theme.OrchaTheme
 
+/** The screens that belong to no open project. */
+private val OUTSIDE_A_PROJECT = setOf(AppRoute.Containers, AppRoute.Scanner, AppRoute.AddContainer, AppRoute.Settings)
+
 class MainActivity : ComponentActivity() {
     private val viewModel: OrchaViewModel by viewModels()
 
@@ -108,8 +111,10 @@ class MainActivity : ComponentActivity() {
                 }
                 // Predictive/system back navigates the internal route stack (IA doc §3):
                 // detail → tab root → containers home → (system default exits).
+                // A project that needs a new pairing: that screen stands in for all of its pages.
+                val pairAgain = state.selectedContainer?.takeIf { state.route !in OUTSIDE_A_PROJECT }?.let { open -> state.pairProblems[open.id]?.let { open to it } }
                 BackHandler(enabled = state.route != AppRoute.Containers) {
-                    when (state.route) {
+                    if (pairAgain != null) viewModel.showContainers() else when (state.route) {
                         AppRoute.TaskThread -> viewModel.backToTaskDetail()
                         AppRoute.RunDetail -> if (!viewModel.backFromRun()) {
                             state.selectedAgent?.let { viewModel.openAgent(it.id) } ?: viewModel.showWorkspace()
@@ -135,7 +140,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Portal-link chips anywhere (threads, chat, requests) open in-app screens.
                 val portalLinks = PortalLinkHandler(
-                    baseUrl = state.selectedContainer?.baseUrl,
+                    baseUrl = state.selectedContainer?.shownAddress,
                     onTask = viewModel::openTask,
                     onRequest = viewModel::openRequest,
                     onAgent = { ref -> state.snapshot?.agents?.firstOrNull { it.id == ref || it.alias == ref }?.let { viewModel.openAgent(it.id) } },
@@ -144,6 +149,7 @@ class MainActivity : ComponentActivity() {
                     onGitHubIssue = { n -> viewModel.openGithubItemFromLink(n, pull = false) },
                     onWorkflows = { place -> openWorkflowChip(viewModel, place) },
                     workflows = workflowTitles,
+                    onComputerOnly = viewModel::pageIsOnTheComputer.takeIf { state.selectedContainer?.pairing != null },
                 )
                 val meByProject by AgentSliceStore.me.collectAsState()
                 val access = Access.of(
@@ -152,7 +158,14 @@ class MainActivity : ComponentActivity() {
                 )
                 CompositionLocalProvider(LocalPortalLinkHandler provides portalLinks, LocalAccess provides access, LocalPhoneAssist provides viewModel.assist) {
                 Box(Modifier.fillMaxSize().paletteChromeBackground()) {
-                when (state.route) {
+                if (pairAgain != null) io.openorcha.mobile.ui.screens.PairAgainScreen(
+                    problem = pairAgain.second,
+                    projectName = pairAgain.first.displayName,
+                    onBack = viewModel::showContainers,
+                    onScan = { viewModel.pairAgain(pairAgain.first.id, scan = true) },
+                    onEnterCode = { viewModel.pairAgain(pairAgain.first.id, scan = false) },
+                    onTryAgain = { viewModel.tryPairedAgain(pairAgain.first.id) },
+                ) else when (state.route) {
                     AppRoute.Containers -> ContainersHomeScreen(
                         state = state,
                         onAdd = viewModel::showAddContainer,
@@ -180,6 +193,8 @@ class MainActivity : ComponentActivity() {
                         onConnect = { viewModel.connectManual(it) },
                         onSignIn = { viewModel.signInWithGitHub(this@MainActivity) },
                         onConnectWithToken = { rawBaseUrl, token -> viewModel.connectWithAccessToken(rawBaseUrl, token) },
+                        onPair = { address, code -> viewModel.connectManual(address, code = code) },
+                        onComputerChange = viewModel::answerComputerChange,
                         onRetry = viewModel::retryConnect,
                         onDismissFailure = viewModel::dismissConnectFailure,
                     )
@@ -198,6 +213,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.beginSignInAgain(id)
                             viewModel.signInWithGitHub(this@MainActivity)
                         },
+                        onPairAgain = { viewModel.pairAgain(it, scan = true) },
                         onSetWakes = viewModel::setWakes,
                         onOpenTask = viewModel::openTask,
                         onRepoChanged = { viewModel.refreshSelected() },
@@ -241,6 +257,7 @@ class MainActivity : ComponentActivity() {
                             taskPages = viewModel.taskPages,
                             onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
                             onDismissCatchUp = viewModel::dismissCatchUp,
+                            onPairWithCode = viewModel::pairAgain,
                         ) }
                     }
 

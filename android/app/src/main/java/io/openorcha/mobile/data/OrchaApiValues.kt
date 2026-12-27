@@ -4,7 +4,7 @@ import io.ktor.client.plugins.ResponseException
 import io.ktor.http.HttpStatusCode
 
 /** Normalizes addresses and optional text consistently across API operations. */
-internal fun String.endpoint(): String = OrchaServerAddress.normalize(this)
+internal fun String.endpoint(): String = if (PairedAddress.projectOf(this) != null) this else OrchaServerAddress.normalize(this)
 
 internal fun String?.blankToNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 

@@ -15,6 +15,9 @@ import io.openorcha.mobile.data.ConversationDto
 import io.openorcha.mobile.data.ModelDto
 import io.openorcha.mobile.data.OrchaApiClient
 import io.openorcha.mobile.data.OrchaServerAddress
+import io.openorcha.mobile.data.PairAgainException
+import io.openorcha.mobile.data.PairedAddress
+import io.openorcha.mobile.data.PairingOffer
 import io.openorcha.mobile.data.isAuthRequired
 import io.openorcha.mobile.data.RequestDto
 import io.openorcha.mobile.data.RunDto
@@ -43,8 +46,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+private const val NEEDS_A_CODE = "This project is paired with a code. Open Pair phone on the computer, then scan the new code or enter it with the address."
+
 /** Owns saved-container navigation, probing, connection, and snapshot refresh. */
-internal interface ContainerNavigationActions : OrchaViewModelAccess, ContainerFailoverActions {
+internal interface ContainerNavigationActions : OrchaViewModelAccess, ContainerFailoverActions, PhonePairingActions {
 fun showContainers() {
     pollingJob?.cancel()
     cancelRunStream()
@@ -101,7 +106,8 @@ fun probeContainers() {
  * or a project that is no longer in the answer, stays until the person disconnects it.
  */
 private fun discoverProjects() {
-    _uiState.value.containers.map { it.baseUrl }.distinct().forEach { address ->
+    // A project that was paired with a code has a key for itself only: its computer names no other project.
+    _uiState.value.containers.filter { it.pairing == null }.map { it.baseUrl }.distinct().forEach { address ->
         scope.launch {
             val listed = runCatching { api.listContainers(address).containers }.getOrNull() ?: return@launch
             // The person can disconnect this server, or connect it again, while the answer is out.
@@ -157,7 +163,7 @@ private fun probeHealth(stored: StoredContainer) {
                 // An auth bounce is not "unreachable" — the box answered; the phone's
                 // token is missing/stale. Rendered as its own chip + card copy.
                 ContainerHealth(
-                    if (isAuthRequired(err)) "signin" else "unreachable",
+                    if (err is PairAgainException) "pair" else if (isAuthRequired(err)) "signin" else "unreachable",
                     icon = _uiState.value.containerHealth[stored.id]?.icon, // keep the last known icon
                 )
             }
@@ -236,16 +242,23 @@ fun setSearchQuery(query: String) {
  * Flow 03/04 manual entry. Device-token auth: `accessToken` is the credential a
  * caller already has in hand (a pasted team/device token) -- omit it for a plain
  * probe, which a protected deployment bounces with a 401 that
- * [connectWithToken] turns into `connectNeedsToken`.
+ * [connectWithToken] turns into `connectNeedsToken`. With a one-time [code], or a scanned
+ * code that has one, the phone is paired instead and nothing here applies.
  */
-fun connectManual(rawBaseUrl: String, accessToken: String? = null) {
-    scope.launch { connectWithToken(rawBaseUrl, accessToken) }
+fun connectManual(rawBaseUrl: String, accessToken: String? = null, code: String? = null) {
+    val offer = try {
+        PairingOffer.read(rawBaseUrl, code)
+    } catch (err: IllegalArgumentException) {
+        _uiState.update { it.copy(error = err.message, connecting = false, connectNeedsToken = false, connectFailure = null) }
+        return
+    }
+    if (offer != null) pairPhone(offer, rawBaseUrl, code) else scope.launch { connectWithToken(rawBaseUrl, accessToken) }
 }
 
 /** "Try again" on the can't-reach checklist. */
 fun retryConnect() {
     val failure = _uiState.value.connectFailure ?: return
-    connectManual(failure.draft, failure.accessToken)
+    connectManual(failure.draft, failure.accessToken, failure.code)
 }
 
 /** "Back" on the can't-reach checklist: the form again. */
@@ -273,6 +286,13 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     val remoteUrl = pairingRemoteUrl(rawBaseUrl)
     val pairedContainerId = pairingContainerId(rawBaseUrl)
     val pairedHumanId = pairingHumanAgentId(rawBaseUrl)
+    // A project that was paired with a code never goes back to another way in.
+    val paired = _uiState.value.containers.filter { it.pairing != null }
+    val here = baseUrl.substringAfter("://")
+    if (paired.any { it.id == pairedContainerId || it.addresses.any { url -> PairedAddress.shown(url).removePrefix("https://") == here } }) {
+        _uiState.update { it.copy(error = NEEDS_A_CODE, connecting = false, connectNeedsToken = false, connectFailure = null) }
+        return false
+    }
     // The checklist stays while "Try again" runs for the SAME code or address; any other connect
     // closes it. A connect that ends after a newer one started does not change the screen (below),
     // so a late answer can never show the old address over a new pairing, in either order.
@@ -294,11 +314,13 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
             api.listContainers(baseUrl).containers
         }
         require(listed.isNotEmpty()) { "No Embodent container was found at this address." }
+        val free = listed.filter { dto -> paired.none { it.id == dto.id } }
+        require(free.isNotEmpty()) { NEEDS_A_CODE }
         // The QR is a capability for ONE project (iOS `payload.containerId` parity):
         // select it as primary; manual entry has no id and takes the first. Taking
         // `first()` unconditionally made scanning a second project on the same box
         // a silent no-op — same host, same first container, upsert deduped it away.
-        val primary = listed.firstOrNull { it.id == pairedContainerId } ?: listed.first()
+        val primary = free.firstOrNull { it.id == pairedContainerId } ?: free.first()
         val snapshot = AppScreen.ask {
             if (trimmedToken != null) {
                 api.getSnapshotWithBearer(baseUrl, primary.id, trimmedToken)
@@ -306,7 +328,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
                 api.getSnapshot(baseUrl, primary.id)
             }
         }
-        Triple(listed, primary, snapshot)
+        Triple(free, primary, snapshot)
     }
     return outcome.fold(
         onSuccess = { (listed, primary, snapshot) ->
@@ -425,7 +447,7 @@ override suspend fun connectWithToken(rawBaseUrl: String, accessToken: String?):
     )
 }
 
-fun openContainer(id: String) {
+override fun openContainer(id: String) {
     val selected = _uiState.value.containers.firstOrNull { it.id == id } ?: return
     val switching = _uiState.value.selectedContainer?.id != id
     val touched = selected.copy(lastOpenedAt = System.currentTimeMillis())

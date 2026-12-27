@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.openorcha.mobile.data.AgentDto
+import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.TaskDto
 import io.openorcha.mobile.domain.Grant
 import io.openorcha.mobile.domain.MobileUx
@@ -55,6 +56,28 @@ import kotlinx.coroutines.launch
    banners, and the plan-approval / verify / container-controls sheets it can open.
    Tab bodies live in WorkspaceHomeTab.kt / WorkspaceTasksTab.kt / WorkspaceRequestsTab.kt
    / WorkspaceAgentsTab.kt; nav-item and skeleton pieces live in WorkspaceScaffoldParts.kt. */
+
+/** A saved computer that has no code yet: after an update it answers only to a paired phone. */
+internal fun canNeedCode(project: StoredContainer): Boolean = project.pairing == null && project.baseUrl.startsWith("http://")
+
+/** What to check when the project does not answer; same words as the iPhone app. */
+internal fun unreachableChecks(project: StoredContainer?): List<String> = when {
+    project?.pairing != null -> listOf(
+        "1  Is the computer on and awake, with Embodent running?",
+        "2  Is phone access on there? See Settings → Devices and pairing on the computer.",
+        "3  Are the phone and the computer on the same network? This phone stays paired: no new code needed.",
+    )
+    project != null && canNeedCode(project) -> listOf(
+        "1  Is the computer on and awake, with Embodent running?",
+        "2  Are the phone and the computer on the same network?",
+        "3  Was Embodent updated on the computer? Then this phone needs a pairing code. On the computer, open Settings → Devices and pairing → Pair phone.",
+    )
+    else -> listOf(
+        "1  Are you online? The portal needs an internet connection.",
+        "2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?",
+        "3  Access token rotated? Update it in Settings → Devices and pairing.",
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +110,8 @@ fun WorkspaceScreen(
     taskPages: io.openorcha.mobile.ui.TaskPagesController? = null,
     onOpenQuality: (QualityHomeOpen) -> Unit = {},
     onDismissCatchUp: () -> Unit = {},
+    /** Pairs a project that was saved without a code: its id, and true for the scanner. */
+    onPairWithCode: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val snapshot = state.snapshot
     val selected = state.selectedContainer
@@ -161,7 +186,7 @@ fun WorkspaceScreen(
             snapshot == null && state.loading -> WorkspaceSkeleton(Modifier.padding(padding))
             snapshot == null -> StateLayout(
                 title = "Can't reach this Embodent",
-                sub = "${selected?.baseUrl ?: "The container"} didn't answer. Your work is safe — the phone just can't see it right now.",
+                sub = "${selected?.shownAddress ?: "The container"} didn't answer. Your work is safe — the phone just can't see it right now.",
                 // Large text makes this taller than the screen.
                 modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
                 danger = true,
@@ -170,12 +195,14 @@ fun WorkspaceScreen(
                 io.openorcha.mobile.ui.components.LCard {
                     // 8 dp between the checks, as the iPhone card: without it the 3 checks read as one paragraph.
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("1  Are you online? The portal needs an internet connection.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
-                        Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
-                        Text("3  Access token rotated? Update it in Settings → Devices and pairing.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
+                        for (check in unreachableChecks(selected)) Text(check, style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
                     }
                 }
                 io.openorcha.mobile.ui.components.LButton("Try again", onRefresh)
+                if (selected != null && canNeedCode(selected)) {
+                    io.openorcha.mobile.ui.components.LButton("Scan the pairing code", { onPairWithCode(selected.id, true) })
+                    io.openorcha.mobile.ui.components.LButton("Type the address and code", { onPairWithCode(selected.id, false) })
+                }
             }
             else -> Column(Modifier.padding(padding)) {
                 // connection-model banners (flow 04 H8/H10): polling is the honest v1

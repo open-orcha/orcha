@@ -181,6 +181,7 @@ internal fun projectMeta(health: ContainerHealth?): String = when (health?.state
     null, "probing" -> "Checking…"
     "unreachable" -> "Unreachable — is this project up?"
     "signin" -> "Signed out — sign in again in Settings"
+    "pair" -> "Pair this phone again"
     else -> listOf(health.agents to "agent", health.tasks to "open task").joinToString(" · ") { (n, word) -> "$n $word" + if (n == 1) "" else "s" } + (health.githubRepo?.let { " · $it" } ?: "")
 }
 
@@ -189,6 +190,7 @@ internal fun projectStateLabel(health: ContainerHealth?): String = when (health?
     "paused" -> "Paused"
     "unreachable" -> "Unreachable"
     "signin" -> "Signed out"
+    "pair" -> "Not paired"
     else -> "Checking"
 }
 
@@ -236,7 +238,7 @@ private fun ProjectRow(
                 Text(
                     meta,
                     style = ltype(LType.Meta),
-                    color = if (health?.state == "signin") p.warn else p.muted,
+                    color = if (health?.state == "signin" || health?.state == "pair") p.warn else p.muted,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -262,7 +264,11 @@ private fun ProjectRow(
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             title = { Text("Disconnect ${container.displayName}?", style = ltype(LType.Headline)) },
-            text = { Text("This removes the pairing — and every project sharing its address — from this phone only. The project keeps running, and you can pair again anytime from the portal.", style = ltype(LType.Body)) },
+            text = { Text(
+                    if (container.pairing != null) "This removes the project from this phone, and the phone from the project. The project keeps running, and you can pair again anytime with a new code."
+                    else "This removes the pairing — and every project sharing its address — from this phone only. The project keeps running, and you can pair again anytime from the portal.",
+                    style = ltype(LType.Body),
+                ) },
             confirmButton = {
                 TextButton(onClick = { confirmDisconnect = false; onForget(container.id) }) {
                     Text("Disconnect", color = p.danger, fontWeight = FontWeight.SemiBold)
