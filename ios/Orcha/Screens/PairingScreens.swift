@@ -377,7 +377,8 @@ struct ManualConnectSheet: View {
             } else {
                 // needs-token: the form, with the danger banner and Sign in with GitHub. Row 18: also from the
                 // checklist, when Try again now gets the sign-in demand.
-                failed = !model.connectNeedsToken
+                // A project that needs a code: the form too, with the reason.
+                failed = !model.connectNeedsToken && model.error != PairingWords.onlyWithCode
             }
         }
     }
