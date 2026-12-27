@@ -24,8 +24,8 @@ def reached(monkeypatch):
     return calls
 
 
-async def _connect(unused_tcp_port, origin, host=None):
-    server = asyncio.ensure_future(terminal_bridge.serve_bridge(PORTAL, ".", port=unused_tcp_port))
+async def _connect(unused_tcp_port, origin, host=None, folder="."):
+    server = asyncio.ensure_future(terminal_bridge.serve_bridge(PORTAL, folder, port=unused_tcp_port))
     try:
         for _ in range(100):
             try:
@@ -68,3 +68,11 @@ async def test_a_configured_public_address(reached, unused_tcp_port, monkeypatch
     monkeypatch.setenv("ORCHA_TRUST_PROXY_USER", "1")
     monkeypatch.setenv("ORCHA_TERMINAL_ORIGINS", "https://orcha.example.com/")
     assert await _connect(unused_tcp_port, "https://orcha.example.com") == "ok"
+
+
+async def test_the_settings_of_the_project_file_count_too(reached, unused_tcp_port, tmp_path):
+    """`orcha up` gives .orcha/.env to the containers only; this service runs outside them."""
+    (tmp_path / ".orcha").mkdir()
+    (tmp_path / ".orcha" / ".env").write_text("ORCHA_TRUST_PROXY_USER=1\nORCHA_TERMINAL_ORIGINS=https://orcha.example.com\n")
+    assert await _connect(unused_tcp_port, "https://orcha.example.com", folder=tmp_path) == "ok"
+    assert await _connect(unused_tcp_port, "http://evil.example", folder=tmp_path) == 4403
