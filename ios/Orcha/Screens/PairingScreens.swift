@@ -92,6 +92,16 @@ struct ScannerScreen: View {
     var camera = ScannerCamera()
     @State private var scanned = false
     @State private var access = ScannerAccess.asking
+    @State private var visit = Visit()
+
+    /// One opening of the scanner. A scan that ends after it opens no other screen.
+    private final class Visit { var closed = false }
+
+    private func close() {
+        visit.closed = true
+        model.closePairing()
+        dismiss()
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -101,11 +111,11 @@ struct ScannerScreen: View {
                 QRScannerRepresentable(onFailure: { access = .unusable }) { payload in
                     guard !scanned else { return }
                     scanned = true
-                    Task {
+                    Task { [visit] in
                         if await model.connect(payload) {
                             PairingHaptics.success()
                             dismiss()
-                        } else {
+                        } else if !visit.closed {
                             dismiss()
                             if model.connectNeedsToken {
                                 onTokenRequired()
@@ -117,7 +127,7 @@ struct ScannerScreen: View {
                 }
                 .ignoresSafeArea()
                 ScannerFrameOverlay(scanned: scanned, blocked: model.networkBlocked) {
-                    dismiss()
+                    close()
                     onManualEntry()
                 }
             } else {
@@ -145,7 +155,7 @@ struct ScannerScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background { PairingBackdrop() }
             }
-            Button("Close", systemImage: "xmark") { dismiss() }
+            Button("Close", systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(access == .ready || access == .asking ? .white : p.text)
@@ -156,7 +166,10 @@ struct ScannerScreen: View {
         }
         .background(.black)
         .task { access = await camera.settle() }
-        .onDisappear { model.stopWaitingForNetwork() }
+        .onDisappear {
+            visit.closed = true
+            model.closePairing()
+        }
         // Back from Settings: the switch can be on now.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, access == .denied { access = camera.access }
@@ -421,7 +434,7 @@ struct ManualConnectSheet: View {
                 focus = model.connectNeedsToken ? .token : hasCode ? nil : isPaired(draft) ? .code : .address
             }
         }
-        .onDisappear { model.stopWaitingForNetwork() }
+        .onDisappear { model.closePairing() }
         .replaceComputerAlert(when: true) {
             PairingHaptics.success()
             dismiss()

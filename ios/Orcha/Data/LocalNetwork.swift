@@ -11,7 +11,8 @@ enum LocalNetwork {
     /// known; then this waits until the person allows it, in the question or in Settings. iOS does not say
     /// if its question is on the screen, and the app stays active behind it.
     static func opens(_ address: String, onBlocked: () -> Void) async -> Bool {
-        guard let url = URL(string: address), let host = url.host(), let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 443)) else { return true }
+        guard let url = URL(string: address), let host = url.host(), let number = UInt16(exactly: url.port ?? 443),
+              let port = NWEndpoint.Port(rawValue: number) else { return true }
         let seen = OSAllocatedUnfairLock<Bool?>(initialState: nil)   // nil: not known yet
         let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
         connection.stateUpdateHandler = { [weak connection] state in

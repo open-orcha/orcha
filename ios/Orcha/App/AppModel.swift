@@ -122,6 +122,10 @@ final class AppModel {
     /// iOS keeps the app away from the local network, and the pairing waits for the person.
     var networkBlocked = false
     @ObservationIgnored var networkWait: Task<Bool, Never>?
+    /// Finds out if iOS lets the app use the local network. A test gives its own answer.
+    @ObservationIgnored var networkOpens: @MainActor (String, () -> Void) async -> Bool = LocalNetwork.opens
+    /// The person closed the screen of the pairing: it does not start to wait.
+    @ObservationIgnored var pairingClosed = false
     /// A finished pairing with a different computer than the saved one. It waits for the person's yes.
     var replacement: PairedComputer?
     /// Projects paired with a one-time code that cannot answer until the person does something.
@@ -439,6 +443,7 @@ final class AppModel {
     ///
     /// A scanned one-time code, or an address with a typed `code`, goes to `pair` instead.
     func connect(_ raw: String, accessToken: String? = nil, code: String = "") async -> Bool {
+        pairingClosed = false
         if let paired = await pairWithCode(raw, code: code) { return paired }
         connecting = true
         connectError = nil

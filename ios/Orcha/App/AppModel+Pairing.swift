@@ -59,18 +59,25 @@ extension AppModel {
     }
 
     /// iOS keeps the app away from the computer. The pairing waits for the person, and the screen says so.
-    private func waitForNetwork(_ address: String) async -> Bool {
-        let wait = Task { await LocalNetwork.opens(address) { self.networkBlocked = true } }
+    func waitForNetwork(_ address: String) async throws -> Bool {
+        guard !pairingClosed else { throw CancellationError() }
+        let wait = Task { await networkOpens(address) { self.networkBlocked = true } }
         networkWait = wait
         defer {
             networkWait = nil
             networkBlocked = false
         }
-        return await wait.value
+        let open = await wait.value
+        guard !pairingClosed else { throw CancellationError() }
+        // The code can end while the person looks for the switch.
+        if open { guard let used = usedCode, .now < used.until else { throw PairingFailure.codeTooOld } }
+        return open
     }
 
-    /// The person closed the screen of the pairing.
-    func stopWaitingForNetwork() {
+    /// The person closed the screen of the pairing. A wait ends without a message. A call that runs goes
+    /// on: the computer may already have a key for this phone.
+    func closePairing() {
+        pairingClosed = true
         networkWait?.cancel()
     }
 
