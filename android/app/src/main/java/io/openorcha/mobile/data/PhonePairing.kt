@@ -127,8 +127,8 @@ internal class PhonePairing(
             throw explained(e, offer.address)
         } finally {
             client.dispatcher.cancelAll()
-            client.dispatcher.executorService.shutdown()
-            client.connectionPool.evictAll()
+            client.closeConnections()
+            client.dispatcher.executorService.shutdown() // after the work that waits in it
         }
     }
 
@@ -248,6 +248,9 @@ internal class PhonePairing(
             }
     }
 }
+
+/** Not on the caller's thread: closing a TLS connection writes to it, and Android stops an app that does that on its screen thread. */
+internal fun OkHttpClient.closeConnections() = dispatcher.executorService.execute { connectionPool.evictAll() }
 
 internal class Answer(val status: Int, val text: String)
 
