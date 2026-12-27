@@ -195,7 +195,7 @@ fun SelfHostHelpCard() {
                     "A cloud portal works from anywhere and none of this applies. Self-hosting on your own machine instead? Then the phone talks straight to that computer:",
                     style = ltype(LType.Meta), color = p.text2,
                 )
-                NumberedLine(1, "On the computer, open Settings › Devices and pairing › Pair phone. On the same Wi-Fi, scan the code, or enter the address and the code that it shows, e.g. 192.168.1.20:9004 and ABCD-2345. An older Embodent shows no code: then the address is enough.")
+                NumberedLine(1, "On the computer, open Settings › Devices and pairing › Pair a phone. On the same Wi-Fi, scan the code, or enter the address and the code that it shows, e.g. 192.168.1.20:9004 and ABCD-2345. An older Embodent shows no code: then the address is enough.")
                 NumberedLine(2, "To check in from outside that Wi-Fi, install Tailscale (free for personal use) on this phone and on the computer, signed into the same account.")
                 NumberedLine(3, "Add the computer's Tailscale address under Settings › Devices and pairing › Remote address, e.g. https://my-mac.tailnet.ts.net:9004. The app uses whichever address answers.")
                 Text("The only requirement while you're out: the computer must be awake.", style = ltype(LType.Micro), color = p.faint)

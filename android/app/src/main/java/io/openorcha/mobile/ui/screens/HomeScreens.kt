@@ -133,7 +133,7 @@ fun ContainersHomeScreen(
                 }
                 item(key = "hint") {
                     Text(
-                        "Every project on a paired Embodent appears here automatically. Long-press a project to rename or disconnect it.",
+                        "A cloud Embodent brings in all its projects. On your own computer, pair each project once. Long-press a project to rename or disconnect it.",
                         style = ltype(LType.Meta),
                         color = p.muted,
                         modifier = Modifier.padding(horizontal = LSpace.xs),
@@ -164,7 +164,7 @@ private fun PairingEmptyState(onScan: () -> Unit, onAdd: () -> Unit, modifier: M
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                "Open your Embodent portal and choose Pair phone, then scan the QR here — or type the portal address, like embodent.yourteam.com. One pairing brings in every project on it.",
+                "Open Settings → Devices and pairing in your Embodent portal. Scan the code here, or type what it shows. On your own computer, pair each project once.",
                 style = ltype(LType.Body),
                 color = p.text2,
                 textAlign = TextAlign.Center,
@@ -265,7 +265,7 @@ private fun ProjectRow(
             onDismissRequest = { confirmDisconnect = false },
             title = { Text("Disconnect ${container.displayName}?", style = ltype(LType.Headline)) },
             text = { Text(
-                    if (container.pairing != null) "This removes the project from this phone, and the phone from the project. The project keeps running, and you can pair again anytime with a new code."
+                    if (container.pairing != null) "This removes the project from this phone and ends this phone's access to it. The project keeps running. To come back, pair again with a new code."
                     else "This removes the pairing — and every project sharing its address — from this phone only. The project keeps running, and you can pair again anytime from the portal.",
                     style = ltype(LType.Body),
                 ) },

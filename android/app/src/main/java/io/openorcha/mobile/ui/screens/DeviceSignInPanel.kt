@@ -108,7 +108,7 @@ fun DeviceSignInPanel(
                             enabled = !busy && token.isNotBlank(),
                         )
                         if (failedMessage == null) {
-                            state.error?.let { Banner(BannerKind.Danger, it) }
+                            state.connectError?.let { Banner(BannerKind.Danger, it) }
                         }
                     }
                 }

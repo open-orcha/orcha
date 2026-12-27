@@ -25,7 +25,7 @@ internal interface DeviceAuthActions : OrchaViewModelAccess {
      * any error that appears afterwards is a fresh one.
      */
     fun resetDeviceAuth() {
-        _uiState.update { it.copy(deviceAuth = DeviceAuthFlow(), error = null) }
+        _uiState.update { it.copy(deviceAuth = DeviceAuthFlow(), error = null, connectError = null) }
     }
 
     /**
@@ -91,7 +91,7 @@ internal interface DeviceAuthActions : OrchaViewModelAccess {
                 val message = if (_uiState.value.connectNeedsToken) {
                     "That sign-in wasn't accepted. Try again, or use an access token instead."
                 } else {
-                    _uiState.value.error ?: "Connecting with the new sign-in didn't work. Try again."
+                    _uiState.value.connectError ?: "Connecting with the new sign-in didn't work. Try again."
                 }
                 _uiState.update { it.copy(deviceAuth = it.deviceAuth.handle(DeviceAuthFlow.Event.RetryFailed(message))) }
             }
@@ -112,7 +112,7 @@ internal interface DeviceAuthActions : OrchaViewModelAccess {
      */
     fun beginSignInAgain(containerId: String) {
         val container = _uiState.value.containers.firstOrNull { it.id == containerId } ?: return
-        _uiState.update { it.copy(connectDraft = container.baseUrl, deviceAuth = DeviceAuthFlow(), error = null) }
+        _uiState.update { it.copy(connectDraft = container.baseUrl, deviceAuth = DeviceAuthFlow(), error = null, connectError = null) }
     }
 
     /**
