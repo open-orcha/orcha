@@ -128,7 +128,7 @@ internal class PhonePairing(
             throw e
         } catch (e: Exception) {
             val at = PairedAddress.shown(offer.address).removePrefix("https://")
-            Log.w("OrchaApp", "pairing with $at failed: ${e.forLog(offer.code)}")
+            Log.w("OrchaApp", pairingLogLine(at, e, offer.code))
             throw explained(e, at)
         } finally {
             client.dispatcher.cancelAll()

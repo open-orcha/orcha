@@ -38,6 +38,8 @@ class NoConnectionTest {
     private val late = SocketTimeoutException("failed to connect to /192.168.86.35 (port 9004) from /192.168.86.40 (port 40000) after 10000ms")
     private val unreachable = phoneError("ENETUNREACH (Network is unreachable)", OsConstants.ENETUNREACH)
 
+    private val vpnAddress = "100.101.102.103:9004"
+
     private fun why(error: Throwable, network: PhoneNetwork = PhoneNetwork.Local, address: String = at) = NoConnection.of(error, address, network)
 
     @Test fun eachCauseHasItsOwnTextWithTheAddress() {
@@ -45,7 +47,7 @@ class NoConnectionTest {
             "refused the connection" to why(refused),
             "did not answer in time" to why(late),
             "has no network" to why(unreachable, PhoneNetwork.None),
-            "is not on Wi-Fi" to why(late, PhoneNetwork.Mobile),
+            "uses mobile data now" to why(late, PhoneNetwork.Mobile),
             "found no computer with the name" to why(UnknownHostException("Unable to resolve host"), address = "my-mac.local:9004"),
             "Android did not let the app connect" to why(phoneError("EPERM (Operation not permitted)", OsConstants.EPERM)),
             "stopped before the pairing was done" to why(IOException("unexpected end of stream")),
@@ -66,7 +68,35 @@ class NoConnectionTest {
         assertTrue("VPN" in why(late, PhoneNetwork.Vpn).steps.first())
         assertFalse("VPN" in why(late).toString())
         // The address of a VPN: turning the VPN off would not help.
-        assertFalse("VPN" in why(late, PhoneNetwork.Vpn, "100.101.102.103:9004").toString())
+        assertFalse("Turn it off" in why(late, PhoneNetwork.Vpn, vpnAddress).toString())
+    }
+
+    @Test fun aBlockedAppIsNotToldThatThePhoneHasNoNetwork() {
+        for (number in listOf(OsConstants.EPERM, OsConstants.EACCES)) for (network in PhoneNetwork.entries) {
+            val why = why(phoneError("not permitted", number), network)
+            assertEquals("Android did not let the app connect to $at.", why.what, "$network")
+            assertFalse("airplane" in why.toString(), "$network")
+        }
+    }
+
+    @Test fun mobileDataIsNamedAndCanBeTurnedOff() {
+        val why = why(late, PhoneNetwork.Mobile)
+        assertEquals("This phone uses mobile data now, so it could not reach $at.", why.what)
+        assertTrue("If Wi-Fi is on, turn off mobile data." in why.steps, "${why.steps}")
+        assertFalse("not on Wi-Fi" in why.toString()) // the Wi-Fi can be on, without internet
+    }
+
+    @Test fun aLateVpnAddressAsksForTheVpnOfThePhone() {
+        for (network in listOf(PhoneNetwork.Local, PhoneNetwork.Mobile, PhoneNetwork.Vpn, PhoneNetwork.Unknown)) {
+            val why = why(late, network, vpnAddress)
+            assertTrue("did not answer" in why.what, why.what)
+            assertTrue("Is the VPN on at the phone" in why.steps.first(), "$network: ${why.steps}")
+        }
+    }
+
+    @Test fun aLateLocalAddressWithoutAVpnNamesNoVpn() {
+        assertTrue("did not answer" in why(late).what)
+        assertFalse("VPN" in why(late).toString())
     }
 
     @Test fun android17NamesTheLocalNetworkPermission() {
@@ -86,10 +116,23 @@ class NoConnectionTest {
         for (other in listOf("100.64.0.1:1", "172.32.0.1:1", "8.8.8.8:1", "10.example.com:1", "192.168.1.999:1")) assertFalse(NoConnection.isLocalAddress(other), other)
     }
 
+    @Test fun vpnAddresses() {
+        for (vpn in listOf("100.64.0.0:1", "100.127.255.255:1", vpnAddress)) assertTrue(NoConnection.isVpnAddress(vpn), vpn)
+        for (other in listOf(at, "100.63.255.255:1", "100.128.0.1:1", "100.64.example.com:1", "100.64.0:1", "[::1]:1")) assertFalse(NoConnection.isVpnAddress(other), other)
+    }
+
     @Test fun theLogHasTheErrorButNeverTheCode() {
         val error = IOException("sent abcd-2345", IOException("ABCD2345", ConnectException("ECONNREFUSED")))
-        val text = error.forLog("ABCD2345")
-        assertEquals("java.io.IOException: sent [code] <- java.io.IOException: [code] <- java.net.ConnectException: ECONNREFUSED", text)
+        val text = pairingLogLine(at, error, "ABCD2345")
+        assertEquals("pairing with $at failed: java.io.IOException: sent [code] <- java.io.IOException: [code] <- java.net.ConnectException: ECONNREFUSED", text)
+    }
+
+    @Test fun aCodeTypedAsTheHostNameIsNotInTheLogLine() {
+        for (typed in listOf("wxyz-6789", "WXYZ6789")) {
+            val at = "$typed:9004"
+            val line = pairingLogLine(at, UnknownHostException("Unable to resolve host \"$typed\""), "WXYZ6789")
+            assertEquals("pairing with [code]:9004 failed: java.net.UnknownHostException: Unable to resolve host \"[code]\"", line)
+        }
     }
 
     // ---- real connections (the app refuses the name localhost and 127.0.0.1)
