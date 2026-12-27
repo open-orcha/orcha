@@ -3,6 +3,7 @@ package io.openorcha.mobile.data
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.system.ErrnoException
 import android.system.OsConstants
 import java.io.InterruptedIOException
@@ -37,7 +38,7 @@ internal class NoConnection(val what: String, val steps: List<String>) {
 
     companion object {
         /** [address] is `host:port`, as the person sees it on the computer. */
-        fun of(error: Throwable, address: String, network: PhoneNetwork): NoConnection {
+        fun of(error: Throwable, address: String, network: PhoneNetwork, android: Int = Build.VERSION.SDK_INT): NoConnection {
             val causes = generateSequence(error) { it.cause }.take(12).toList()
             val number = causes.firstNotNullOfOrNull { (it as? ErrnoException)?.errno }
             fun says(text: String) = causes.any { text in it.message.orEmpty() }
@@ -72,7 +73,7 @@ internal class NoConnection(val what: String, val steps: List<String>) {
                 )
                 // The connection never opened, or it opened and nobody spoke.
                 causes.any { it is InterruptedIOException || it is ConnectException || it is NoRouteToHostException } || says("ETIMEDOUT") || says("EHOSTUNREACH") || says("ENETUNREACH") ->
-                    NoConnection("$address did not answer in time.", late(network, local))
+                    NoConnection("$address did not answer in time.", late(network, local, android))
                 else -> NoConnection(
                     "The connection to $address stopped before the pairing was done.",
                     listOf("Try again. If it stops again, restart Embodent on the computer."),
@@ -80,10 +81,12 @@ internal class NoConnection(val what: String, val steps: List<String>) {
             }
         }
 
-        private fun late(network: PhoneNetwork, local: Boolean) = listOfNotNull(
+        private fun late(network: PhoneNetwork, local: Boolean, android: Int) = listOfNotNull(
             "A VPN is on. Turn it off on the phone, or allow local network access in the VPN app.".takeIf { network == PhoneNetwork.Vpn && local },
             "Is the phone on the same Wi-Fi as the computer? A guest Wi-Fi can keep them apart.".takeIf { local },
             "Is the computer awake?",
+            // Android 17 can keep an app from the local network, and a blocked connection then ends as a time-out.
+            "Does Android show \"Nearby devices\" in the permissions of Embodent? Then allow it.".takeIf { local && android >= 37 },
             "Is the address right? The computer shows it next to the code.",
         )
 

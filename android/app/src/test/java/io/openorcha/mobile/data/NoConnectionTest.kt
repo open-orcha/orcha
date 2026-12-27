@@ -69,6 +69,13 @@ class NoConnectionTest {
         assertFalse("VPN" in why(late, PhoneNetwork.Vpn, "100.101.102.103:9004").toString())
     }
 
+    @Test fun android17NamesTheLocalNetworkPermission() {
+        fun late(address: String, android: Int) = NoConnection.of(late, address, PhoneNetwork.Local, android).toString()
+        assertTrue("Nearby devices" in late(at, 37))
+        assertFalse("Nearby devices" in late(at, 36))
+        assertFalse("Nearby devices" in late("embodent.example.com:443", 37))
+    }
+
     @Test fun mobileDataIsNoReasonForAnAddressOnTheInternet() {
         assertTrue("did not answer" in why(late, PhoneNetwork.Mobile, "embodent.example.com:443").what)
         assertTrue("did not answer" in why(NoRouteToHostException("No route to host")).what)
