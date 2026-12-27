@@ -17,6 +17,8 @@ from portal_backend.guards import require_kind, valid_uuid
 from portal_backend.identity_routes import (
     enforce_grant,
     has_grant,
+    is_phone_login,
+    phone_session,
     proxy_login,
     trusted_actor,
 )
@@ -520,7 +522,10 @@ def list_containers(
     with db_cursor(readonly=True) as (_, cur):
         member_filter = ""
         params: tuple = ()
-        if login:
+        if is_phone_login(login):  # a paired phone knows one project: the one it is paired with
+            member_filter = "WHERE containers.id=%s"
+            params = (phone_session(request)["container_id"],)
+        elif login:
             member_filter = """
                WHERE EXISTS (SELECT 1 FROM agents m
                               WHERE m.container_id = containers.id

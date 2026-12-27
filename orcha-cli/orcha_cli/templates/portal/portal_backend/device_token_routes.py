@@ -111,7 +111,7 @@ def auth_check(request: Request, response: Response):
         cur.execute(
             """SELECT dt.id, a.github_login FROM device_tokens dt
                JOIN agents a ON a.id = dt.agent_id
-               WHERE dt.token_hash=%s AND dt.revoked_at IS NULL
+               WHERE dt.token_hash=%s AND dt.revoked_at IS NULL AND dt.kind='cloud'
                  AND a.terminated_at IS NULL AND a.github_login IS NOT NULL""",
             (_token_hash(token),),
         )
@@ -138,7 +138,7 @@ def list_device_tokens(request: Request):
         _, memberships = _acting_memberships(cur, request)
         cur.execute(
             f"""SELECT id, label, created_at, last_used_at FROM device_tokens
-               WHERE {sql.in_list('agent_id')} AND revoked_at IS NULL
+               WHERE {sql.in_list('agent_id')} AND revoked_at IS NULL AND kind='cloud'
                ORDER BY created_at DESC, id DESC""",
             (sql.list_param([m["id"] for m in memberships]),),
         )
@@ -158,7 +158,7 @@ def revoke_device_token(token_id: str, request: Request):
             """SELECT dt.id, dt.container_id, dt.agent_id, dt.label,
                       a.github_login AS holder_login
                FROM device_tokens dt JOIN agents a ON a.id = dt.agent_id
-               WHERE dt.id=%s""",
+               WHERE dt.id=%s AND dt.kind='cloud'""",
             (token_id,),
         )
         tok = cur.fetchone()

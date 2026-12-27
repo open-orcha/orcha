@@ -13,8 +13,10 @@ from portal_backend.database import db_cursor
 from portal_backend.events import publish_event
 from portal_backend.guards import require_container, reroute_open_requests, valid_uuid
 from portal_backend.identity_routes import (
-    container_mapped,
     has_grant,
+    bootstrap_open,
+    member_match,
+    not_a_member,
     proxy_login,
     require_grant,
 )
@@ -81,20 +83,17 @@ def list_members(cid: str, request: Request):
         login = proxy_login(request)
         own_row = None
         if login:
+            condition, value = member_match(login)
             cur.execute(
                 f"""SELECT {_MEMBER_FIELDS} FROM agents
                    WHERE container_id=%s AND kind='human' AND terminated_at IS NULL
-                     AND lower(github_login)=lower(%s)""",
-                (cid, login),
+                     AND {condition}""",
+                (cid, value),
             )
             own_row = cur.fetchone()
             if own_row is None:
-                if container_mapped(cur, cid):
-                    raise HTTPException(
-                        403,
-                        f"your GitHub account ('{login}') is not a member of this "
-                        "project — ask an owner for an invite",
-                    )
+                if not bootstrap_open(cur, cid, login):
+                    raise HTTPException(403, not_a_member(login))
             elif not has_grant(own_row, "manage_members"):
                 return {"members": [own_row], "restricted": True}
         cur.execute(
