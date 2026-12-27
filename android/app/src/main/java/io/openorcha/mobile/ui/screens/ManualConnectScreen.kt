@@ -207,7 +207,7 @@ fun ManualConnectScreen(
                         masked = true,
                     )
                     Text(
-                        "Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Leave the token empty for your own computer.",
+                        "Cloud deployments sit behind a sign-in — connect and you'll get a Sign in with GitHub option, or paste the team access token your admin shared. Your own computer shows a pairing code instead.",
                         style = ltype(LType.Micro),
                         color = p.faint,
                     )
