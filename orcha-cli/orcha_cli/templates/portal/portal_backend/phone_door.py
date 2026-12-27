@@ -15,6 +15,7 @@ A removed phone loses access at its next request; its open streams end too.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode
@@ -26,15 +27,18 @@ from portal_backend import phone_keys, project_ids
 from portal_backend.database import db_cursor
 from portal_backend.identity_routes import PHONE_SCOPE_KEY
 from portal_backend.local_door import DOOR_SCOPE_KEY, header, refuse
+from portal_backend.phone_door_listener import CONNECTION_SCOPE_KEY
 from portal_backend.phone_routes import ACTOR_FIELDS, DEVICE_ROUTES, PAIRING_ROUTES, PHONE_ROUTES
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_PAIRING_BYTES = 4 * 1024
+BODY_SECONDS = 120.0
 LIVE_CHECK_SECONDS = 10.0
 UNAUTHORIZED = {"reason": "not_paired", "message": "Pair this phone with the project first."}
 NOT_FOR_PHONES = {"reason": "not_for_phones", "message": "This is only possible on the computer."}
 OTHER_PERSON = {"reason": "other_person", "message": "This phone acts only for the person it is paired with."}
 OTHER_PROJECT = {"reason": "other_project", "message": "This phone is paired with a different project."}
+DOOR_CLOSED = {"reason": "phone_access_off", "message": "Phone access is off on the computer."}
 BAD_BODY = {"reason": "bad_request", "message": "The request has a wrong form."}
 
 # Never taken from a phone: work tokens, identities set by a proxy or a local page, forwarding.
@@ -115,6 +119,7 @@ class PhoneDoor:
         self.router = router if router is not None else app
         self._open: dict[str, set[asyncio.Task]] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self.closed = False  # set before anything else when phone access is turned off
 
     # ---- ending the connections of a removed phone, or all of them ----
 
@@ -142,6 +147,8 @@ class PhoneDoor:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return
+        if self.closed:
+            return await refuse(scope, receive, send, 503, DOOR_CLOSED)
         self._loop = asyncio.get_running_loop()
         started = False
 
@@ -159,18 +166,21 @@ class PhoneDoor:
     async def _admit(self, scope, receive, send):
         clean = {**scope, "headers": _clean_headers(scope), DOOR_SCOPE_KEY: "phone"}
         clean.pop(PHONE_SCOPE_KEY, None)
+        connection = clean.pop(CONNECTION_SCOPE_KEY, None)
         key, route = self._route(scope) if scope["type"] == "http" else (None, None)
         if key in PAIRING_ROUTES:
-            body = await self._read(receive, MAX_PAIRING_BYTES)
-            return await self.app(clean, _replay(body, receive), send)
+            body = await self._read(receive, MAX_PAIRING_BYTES)  # inside the connection's time limit
+            with _let_through(connection):
+                return await self.app(clean, _replay(body, receive), send)
         phone = await asyncio.to_thread(self._phone, _bearer(scope))
         if phone is None:
             raise Refused(401, UNAUTHORIZED)
         if key not in PHONE_ROUTES and key not in DEVICE_ROUTES:
             raise Refused(403, NOT_FOR_PHONES)
         clean[PHONE_SCOPE_KEY] = phone
-        clean, receive = await self._check_ids(clean, receive, route, phone)
-        await self._run(clean, receive, send, phone["device_id"])
+        with _let_through(connection):
+            clean, receive = await self._check_ids(clean, receive, route, phone)
+            await self._run(clean, receive, send, phone["device_id"])
 
     @staticmethod
     def _phone(key: Optional[str]) -> Optional[dict]:
@@ -201,7 +211,10 @@ class PhoneDoor:
         if form and not _takes_a_form(route):
             raise Refused(400, BAD_BODY)  # its fields would reach the route unchecked
         if scope["method"] not in ("GET", "HEAD") and not form:
-            raw = await self._read(receive, MAX_JSON_BYTES)
+            try:
+                raw = await asyncio.wait_for(self._read(receive, MAX_JSON_BYTES), BODY_SECONDS)
+            except asyncio.TimeoutError as error:
+                raise Refused(408, BAD_BODY) from error
             if raw.strip():
                 try:
                     body = json.loads(raw)
@@ -235,6 +248,8 @@ class PhoneDoor:
 
     async def _run(self, scope, receive, send, device_id: str):
         """Run the route, and stop it when the phone is removed while it still answers."""
+        if self.closed:  # turned off while the key or the body was read
+            raise Refused(503, DOOR_CLOSED)
         task = asyncio.ensure_future(self.app(scope, receive, send))
         self._open.setdefault(device_id, set()).add(task)
         try:
@@ -270,6 +285,19 @@ class PhoneDoor:
                 raise Refused(413, {"reason": "too_large", "message": "The request is too large."})
             if not message.get("more_body"):
                 return body
+
+
+@contextlib.contextmanager
+def _let_through(connection):
+    """While this request runs, its connection does not count as waiting."""
+    if connection is None:
+        yield
+        return
+    connection.admitted()
+    try:
+        yield
+    finally:
+        connection.answered()
 
 
 def _replay(body: bytes, receive):
