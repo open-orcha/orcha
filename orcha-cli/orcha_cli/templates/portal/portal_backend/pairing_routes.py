@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import hmac
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from portal_backend import pairing_codes as codes
 from portal_backend import phone_keys
@@ -46,6 +47,14 @@ class PairFinish(BaseModel):
     proof: str = Field(max_length=100)
     label: str = Field(min_length=1, max_length=80)
     platform: Literal["ios", "android"]
+    replaces: str = Field(default="", max_length=36)
+
+    @field_validator("label")
+    @classmethod
+    def _plain_text(cls, value: str) -> str:
+        if any(unicodedata.category(ch) in ("Cc", "Cs") for ch in value) or not value.strip():
+            raise ValueError("label must be plain text")
+        return value
 
 
 class CodeRequest(BaseModel):
@@ -236,7 +245,7 @@ def pair_finish(body: PairFinish, request: Request):
         claims = codes.CODES.claim(body.session)  # the try counts from here
         for claim in claims:
             key = codes.derive_key(claim.code, claim.server_nonce, claim.client_nonce, PHONE_ACCESS.fingerprint)
-            if not hmac.compare_digest(codes.phone_proof(key, body.session, body.label, body.platform), proof):
+            if not hmac.compare_digest(codes.phone_proof(key, body.session, body.label, body.platform, body.replaces), proof):
                 continue
             if not codes.CODES.settle(claim):
                 raise codes.PairingError(410, "ended", "This code is no longer valid. Show a new one on the computer.")
@@ -259,7 +268,8 @@ def _pair(claim: codes.Claim, key: bytes, body: PairFinish, label: str) -> dict:
         row = cur.fetchone()
         if not row:
             raise codes.PairingError(410, "ended", "The person of this code left the project.")
-        phone_key, device_id = phone_keys.mint(cur, claim.container_id, claim.human_agent_id, label, body.platform)
+        phone_key, device_id = phone_keys.mint(cur, claim.container_id, claim.human_agent_id, label, body.platform,
+                                               body.replaces)
         conn.commit()
     proof = codes.mac_proof(key, body.session, phone_key, device_id, claim.container_id, claim.human_agent_id)
     return {

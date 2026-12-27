@@ -39,8 +39,21 @@ JSON text:
 2. Read the leaf certificate and compute F.
 3. After a scan: F must equal `fp`. If not, stop before any request.
 4. After pairing: F must equal the saved value on every connection: normal calls, streams, WebSockets, uploads, images and background work. If not, stop. Show "Pair this phone again". Do not offer a way around it.
-5. After a project is paired this way, never use `http://` for it again. An error or an older QR code does not change that.
-6. All calls of one pairing (`start`, `finish`) must see the same F.
+5. The check of F must also cover **resumed** TLS connections, and it must happen before the first byte of the request. A client that skips the check on a resumed connection can send the key to the wrong computer.
+6. Pairing uses its own client object (its own `URLSession`; its own `OkHttpClient` with its own `SSLContext`). Discard it after every pairing, also after a failed one. Never use it for a normal call.
+7. Android: OkHttp does not run network interceptors for WebSockets, and `CertificatePinner` compares the public key, not F. Neither is enough alone.
+8. All calls of one pairing (`start`, `finish`) must see the same F.
+
+### 3.1 No way back to plain HTTP
+
+- Address plus code always means `https://`. The app refuses a typed `http://` together with a code. A failed TLS connection never leads to a try over `http://` or `ws://`.
+- After a project is paired this way, never use `http://` or `ws://` for it again. An error or an older QR code does not change that.
+- A version 2 pairing removes every saved `http://` address of the project, also a second or "remote" address. Every address of the project needs `https://` and the same F.
+- Follow no redirects, in pairing and in all later calls.
+
+### 3.2 Test that both apps must have
+
+A failed pairing against a wrong certificate, then a good pairing, then the wrong certificate again with TLS 1.2 and session resumption. No `Authorization` header may reach the wrong server.
 
 ## 4. Pairing
 
@@ -52,6 +65,8 @@ Answer 200: `{"v": 1, "session": "<text>", "server_nonce": "<b64u S>", "iteratio
 
 - The phone refuses `iterations` below 600000 or above 5000000, and an S that is not 32 bytes.
 - A session lives 60 seconds and works for one `finish`.
+- The app checks the form of a typed code (8 characters of the list) before `start`, so a slip does not use a try.
+- The phone has its own limit: at most 60 seconds from sending `start` to the full answer of `finish`, by a clock that does not jump. After that it discards K, N and the session.
 
 ### 4.2 Key
 
@@ -63,12 +78,14 @@ K    = PBKDF2-HMAC-SHA256(password = code, salt, iterations, 32 bytes)
 ### 4.3 `POST /api/pair/finish`
 
 ```
-phone_proof = HMAC-SHA256(K, LP("phone") + LP(session) + LP(label) + LP(platform))
+phone_proof = HMAC-SHA256(K, LP("phone") + LP(session) + LP(label) + LP(platform) + LP(replaces))
 ```
 
-Request: `{"v": 1, "session": "…", "proof": "<b64u phone_proof>", "label": "Kedar's iPhone", "platform": "ios"}`
+Request: `{"v": 1, "session": "…", "proof": "<b64u phone_proof>", "label": "Anna's iPhone", "platform": "ios", "replaces": ""}`
 
-- `label` is 1 to 80 characters. `platform` is `ios` or `android`.
+- `label` is 1 to 80 Unicode code points without control characters. The proof uses exactly the text of the JSON value. Text that is not valid Unicode gets 400.
+- `platform` is `ios` or `android`.
+- `replaces` is the `device_id` that this phone already has for the project, or `""`. The Mac ends that key in the same step, only for the same person and project. It ignores any other value.
 - The code itself never travels.
 
 Answer 200:
@@ -82,7 +99,13 @@ Answer 200:
 mac_proof = HMAC-SHA256(K, LP("mac") + LP(session) + LP(key) + LP(device_id) + LP(container_id) + LP(human_agent_id))
 ```
 
-The phone checks `mac_proof` in constant time. Only then it saves F and the key. If the check fails, it saves nothing and shows an error.
+The phone checks `mac_proof` in constant time. Then:
+
+1. After a scan, `container_id` must equal `containerId` of the QR code. If not, save nothing.
+2. If the project is already saved with a different F, ask the person first: "This replaces the computer for <project>".
+3. Save F, the address and the key together, in one step. If any check fails, save nothing and show an error.
+
+The phone uses a code for at most 5 minutes after its first use, and never saves it on disk.
 
 ### 4.4 Refusals
 
@@ -92,18 +115,23 @@ The body is `{"detail": {"reason": "…", "message": "…"}}`.
 |---|---|---|
 | 409 | `not_open` | No live code. Show a new code on the computer. |
 | 403 | `wrong_code` | The code is wrong. `tries_left` is in the detail. |
-| 410 | `ended` | The code expired, was used, or had too many wrong tries. |
+| 410 | `ended` | The code expired, was used, or had too many wrong tries. Show a new code. |
+| 410 | `session_ended` | This try took too long. The same code still works. Try again. |
 | 429 | `busy` | Too many open pairings. Try again in a minute. |
-| 400 / 422 | `bad_request` | The request has a wrong form or version. |
+| 400 / 413 / 422 | `bad_request` | The request has a wrong form, size or version. |
+| 404 | (none) | An older Orcha runs on the computer. Say so. Do not try `http://`. |
 
 ## 5. After pairing
 
 - Each request sends `Authorization: Bearer <key>`. A WebSocket sends the same header.
-- **401** on any call: the key does not work. The phone was removed. Delete the key, keep the project in the list, and show "Pair this phone again".
+- The key belongs to a **project**, not to an address: one computer can hold several projects, each with its own key. Choose the key by `container_id`. Send it only to a saved address of that project, after F matches. Never send it to another host, also not when an answer contains a full URL.
+- **401** on any call: stop the automatic calls. Show "Pair this phone again" and "Try again". Keep the key until a new pairing replaces it or the person removes the project: a device in the middle can cause a 401 by passing the connection to another project of the same computer.
 - **403** with `{"detail": {"reason": "not_for_phones"}}`: this route is not open for phones.
 - **403** with reason `other_person` or `other_project`: an id in the request belongs to a different person or project.
+- Every other **403** is a normal refusal, for example a role. Keep the key.
+- A phone that was restored from a backup has the project and F, but no key. Show "Pair this phone again" and send nothing. F and the mark "paired with version 2" stay when the key is gone.
 - No connection: the computer is off, or phone access is turned off there. Keep the key and try again later. Do not ask for a new pairing.
-- `DELETE /api/pair/device`: the phone removes itself. The app calls it when the person removes the project.
+- `DELETE /api/pair/device`: the phone removes itself. The app calls it when the person removes the project. It can fail when the computer is off: the app removes the project anyway, and says that the phone can also be removed on the computer.
 
 ## 6. Storage on the phone
 
@@ -119,7 +147,11 @@ The body is `{"detail": {"reason": "…", "message": "…"}}`.
 - The Mac counts a try before it checks the proof.
 - After 3 codes in a row end by wrong tries, the Mac makes no new code until the person confirms.
 - Only a request from the computer itself can create, show or cancel a code.
+- At most 16 open sessions, 4 for each network address, 60 `start` calls a minute, and 4 KB of body on `start` and `finish`.
+- A `finish` with an unknown or ended session counts no try and does no PBKDF2 work. A `finish` after the code expired is refused.
+- A try counts for every live code of the portal, so two projects with a code are not easier to guess than one.
+- Accepted: a person on the same Wi-Fi can block a pairing with wrong tries. That gives no data.
 
 ## 8. Why this shape
 
-A person who types a code cannot type a fingerprint. F is part of K, so a device in the middle, which must use its own certificate, gets a proof that is worth nothing to the Mac and cannot answer with a correct `mac_proof`. N comes from the phone, so nobody can prepare a table before the pairing. PBKDF2 makes a search through 2^40 codes too slow for the 5 minutes that a code lives.
+A person who types a code cannot type a fingerprint. F is part of K, so a device in the middle, which must use its own certificate, gets a proof that is worth nothing to the Mac and cannot answer with a correct `mac_proof`. The proof does permit an offline search for the code. At 600000 iterations one strong graphics card tries about 14,000 codes a second (calculated), so 5 minutes give it a chance of about 1 in 260,000. N comes from the phone, so nobody can prepare a table before the pairing. PBKDF2 makes a search through 2^40 codes too slow for the 5 minutes that a code lives, and the limit of 60 seconds on the phone keeps a held answer from giving more time.

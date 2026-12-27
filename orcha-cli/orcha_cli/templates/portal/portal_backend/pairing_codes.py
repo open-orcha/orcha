@@ -83,8 +83,8 @@ def derive_key(code: str, server_nonce: bytes, client_nonce: bytes, fingerprint:
     return hashlib.pbkdf2_hmac("sha256", code.encode(), salt, iterations, 32)
 
 
-def phone_proof(key: bytes, session: str, label: str, platform: str) -> bytes:
-    return hmac.new(key, _lp("phone", session, label, platform), hashlib.sha256).digest()
+def phone_proof(key: bytes, session: str, label: str, platform: str, replaces: str = "") -> bytes:
+    return hmac.new(key, _lp("phone", session, label, platform, replaces), hashlib.sha256).digest()
 
 
 def mac_proof(key: bytes, session: str, phone_key: str, device_id: str,
@@ -216,7 +216,7 @@ class CodeRegistry:
         with self._lock:
             opened = self._sessions.pop(session, None)
             if opened is None or opened.expires <= now:
-                raise PairingError(410, "ended", "This pairing took too long. Try again.")
+                raise PairingError(410, "session_ended", "This try took too long. Try again with the same code.")
             claims = []
             for container_id, project in self._projects.items():
                 live = self._live(project)

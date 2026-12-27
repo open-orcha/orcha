@@ -28,7 +28,7 @@ from portal_backend.local_door import DOOR_SCOPE_KEY, header, refuse
 from portal_backend.phone_routes import ACTOR_FIELDS, DEVICE_ROUTES, PAIRING_ROUTES, PHONE_ROUTES
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
-MAX_PAIRING_BYTES = 8 * 1024
+MAX_PAIRING_BYTES = 4 * 1024
 LIVE_CHECK_SECONDS = 10.0
 UNAUTHORIZED = {"reason": "not_paired", "message": "Pair this phone with the project first."}
 NOT_FOR_PHONES = {"reason": "not_for_phones", "message": "This is only possible on the computer."}

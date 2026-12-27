@@ -1,0 +1,43 @@
+{
+  "protocol": 1,
+  "vectors": [
+    {
+      "code": "ABCD2345",
+      "typed": " abcd-2345 ",
+      "server_nonce": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk",
+      "client_nonce": "NTxDSlFYX2ZtdHuCiZCXnqWss7rByM_W3eTr8vkABw4",
+      "fingerprint": "anF4f4aNlJuiqbC3vsXM09rh6O_2_QQLEhkgJy41PEM",
+      "iterations": 600000,
+      "session": "session-0",
+      "label": "Anna's iPhone",
+      "platform": "ios",
+      "replaces": "",
+      "key": "key-0-aZ_",
+      "device_id": "11111111-1111-4111-8111-111111111110",
+      "container_id": "22222222-2222-4222-8222-222222222220",
+      "human_agent_id": "33333333-3333-4333-8333-333333333330",
+      "expected_K": "GyvmWha63ziH_fErtdvlkxNJmZuDtQkxLm8DtN4mkGk",
+      "expected_phone_proof": "1qRlci0bs50VLhpyLDMwLeOXIsmZCqh8WacJ2vLbJww",
+      "expected_mac_proof": "QsMXBpoKhQ8bex3rIgnd7PEJGC3d0lmD6kaUOD7WtXw"
+    },
+    {
+      "code": "ZZZZ9999",
+      "typed": " zzzz-9999 ",
+      "server_nonce": "HyYtNDtCSVBXXmVsc3qBiI-WnaSrsrnAx87V3OPq8fg",
+      "client_nonce": "VFtiaXB3foWMk5qhqK-2vcTL0tng5-71_AMKERgfJi0",
+      "fingerprint": "iZCXnqWss7rByM_W3eTr8vkABw4VHCMqMTg_Rk1UW2I",
+      "iterations": 600000,
+      "session": "session-1",
+      "label": "Büro 📱",
+      "platform": "android",
+      "replaces": "0b0f7a52-6a3e-4d0a-9d3c-2f6f1c1f9e10",
+      "key": "key-1-aZ_",
+      "device_id": "11111111-1111-4111-8111-111111111111",
+      "container_id": "22222222-2222-4222-8222-222222222221",
+      "human_agent_id": "33333333-3333-4333-8333-333333333331",
+      "expected_K": "KCS3VLTyUpOTtfhBkewSwnMHl51y9vhvXEiNpbfc6LA",
+      "expected_phone_proof": "0OrBkXLqV-kVEeo0hyzzN0YBq9n-2LbGi8jileCOXk4",
+      "expected_mac_proof": "5jPJ4PDPqLNtCh6Ydpk65RiTxjOxcUjZYe8USEhZwek"
+    }
+  ]
+}
