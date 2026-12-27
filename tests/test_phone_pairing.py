@@ -109,6 +109,19 @@ async def test_the_fifth_try_can_still_be_right(container, person, door):
     assert codes.CODES._projects[container["id"]].ended_by_tries == 0
 
 
+@pytest.mark.parametrize("stop", ["cancel", "cancel_all"])
+def test_a_stopped_code_does_not_pair_although_its_last_try_was_right(stop):
+    """The proof takes a moment to check. The person can press Stop pairing, or Off, in it."""
+    registry = codes.CodeRegistry()
+    registry.create("c", "h")
+    for _ in range(codes.MAX_TRIES):
+        session, _nonce = registry.start(b"n" * 32, "phone")
+        claim = registry.claim(session)[0]
+    assert claim.tries_left == 0
+    registry.cancel("c") if stop == "cancel" else registry.cancel_all()
+    assert registry.settle(claim) is False
+
+
 async def test_an_expired_code_is_refused(container, person, door, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(codes, "CODES", codes.CodeRegistry(clock=lambda: clock[0]))

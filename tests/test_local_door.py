@@ -9,10 +9,11 @@ from portal_backend.door_guard import DoorGuard
 from portal_backend.local_door import LocalDoor
 
 HERE = f"http://localhost:{PORT}"
+SANDBOX = "orcha-0123456789abcdef0123.internal"  # the random name of one project
 
 
 async def get(headers, *, slack="", method="GET", path="/api/containers"):
-    transport = httpx.ASGITransport(app=LocalDoor(main.app, PORT, slack))
+    transport = httpx.ASGITransport(app=LocalDoor(main.app, PORT, slack, SANDBOX))
     async with httpx.AsyncClient(transport=transport, base_url=HERE) as c:
         return await c.request(method, path, headers=headers)
 
@@ -20,7 +21,7 @@ async def get(headers, *, slack="", method="GET", path="/api/containers"):
 @pytest.mark.parametrize("headers", [
     {},  # the CLI, the notifier, agents, the Mac app
     {"Host": f"127.0.0.1:{PORT}"}, {"Host": f"[::1]:{PORT}"}, {"Host": f"LOCALHOST:{PORT}"},
-    {"Host": f"host.docker.internal:{PORT}"},  # an agent in the Docker sandbox
+    {"Host": f"{SANDBOX}:{PORT}"},  # an agent in the Docker sandbox
     {"Origin": HERE, "Sec-Fetch-Site": "same-origin"},  # the portal's own page
     {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"},  # typed address
     {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"},  # a link
@@ -38,9 +39,12 @@ async def test_this_computer_gets_in(headers):
     {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"},
     {"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors"},
     {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"},
-    # a page under the Docker name, when the network answers for that name
-    {"Host": f"host.docker.internal:{PORT}", "Accept-Language": "en-US"},
+    # names that a network can answer for: with or without the headers of a browser
+    {"Host": f"host.docker.internal:{PORT}"},
     {"Host": f"host.docker.internal:{PORT}", "Origin": f"http://host.docker.internal:{PORT}"},
+    # a page under the sandbox name
+    {"Host": f"{SANDBOX}:{PORT}", "Accept-Language": "en-US"},
+    {"Host": f"{SANDBOX}:{PORT}", "Origin": f"http://{SANDBOX}:{PORT}"},
 ])
 async def test_other_names_and_websites_do_not(headers):
     answer = await get(headers)
@@ -50,6 +54,15 @@ async def test_other_names_and_websites_do_not(headers):
 async def test_a_form_post_from_another_website_is_refused():
     headers = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
     assert (await get(headers, method="POST")).status_code == 403
+
+
+async def test_an_agent_in_the_sandbox_cannot_manage_phones(container):
+    transport = httpx.ASGITransport(app=LocalDoor(main.app, PORT, "", SANDBOX))
+    async with httpx.AsyncClient(transport=transport, base_url=f"http://{SANDBOX}:{PORT}") as agent:
+        assert (await agent.get("/api/containers")).status_code == 200
+        for method, path, body in (("GET", "phones", None), ("POST", "code", {}), ("PUT", "access", {"enabled": True})):
+            answer = await agent.request(method, f"/api/containers/{container['id']}/pairing/{path}", json=body)
+            assert answer.status_code == 403, path
 
 
 async def test_pages_cannot_be_framed_by_another_website():
