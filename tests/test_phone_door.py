@@ -110,7 +110,8 @@ async def test_with_a_key_the_other_routes_stay_closed(arena):
     async with network(key=arena["key"]) as phone:
         for method, path in sorted(all_routes() - PHONE_ROUTES - PAIRING_ROUTES - DEVICE_ROUTES):
             answer = await phone.request(method, concrete(path, arena["cid"]))
-            assert answer.status_code == 403 and answer.json()["detail"]["reason"] == "not_for_phones", (method, path)
+            assert answer.status_code == 403, (method, path)
+            assert method == "HEAD" or answer.json()["detail"]["reason"] == "not_for_phones", (method, path)
         for mount in (r for r in main.app.routes if isinstance(r, Mount)):
             assert (await phone.get(mount.path + "/styles.css")).status_code == 403
 
