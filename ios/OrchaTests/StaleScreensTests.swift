@@ -75,6 +75,77 @@ import Testing
     }
 }
 
+/// Home's Quality card after the computer was away: the next good refresh of the project loads it again.
+@MainActor @Suite struct QualityCardLoadsAgainTests {
+    private nonisolated static func computer(drafts: Int) async throws -> StubServer {
+        try await StubServer { request in
+            let path = request.path
+            if path.hasSuffix("/qa/setup/readiness") { return .init(json: #"{"available":true}"#) }
+            if path.hasSuffix("/qa/overview") {
+                return .init(json: #"{"platforms":{"ios":{"scenarios":{"draft":\#(drafts)},"open_findings":0}}}"#)
+            }
+            if path.contains("/qa/") { return .init(json: #"{"sessions":[],"requests":[]}"#) }
+            guard path.hasPrefix("/api/containers/c1") else { return .init(status: 404) }
+            return .init(json: #"{"container":{"id":"c1","name":"C","status":"active"},"agents":[{"id":"h1","alias":"K","kind":"human"}],"tasks":[],"requests":[]}"#)
+        }
+    }
+
+    /// A project whose card has 2 drafts from `first`, and then no answer.
+    private func offlineModel(_ first: StubServer, _ defaults: UserDefaults) async -> AppModel {
+        let model = AppModel(store: ContainerStore(defaults: defaults))
+        model.selectedContainer = StoredContainer(id: "c1", displayName: "C", baseUrl: first.base, humanAgentId: "h1")
+        await model.qa.loadHome(base: first.base, cid: "c1")
+        #expect(model.qa.state("c1").home.value?.draftCount == 2)
+        first.stop()
+        await model.qa.loadHome(base: first.base, cid: "c1")
+        #expect(model.qa.state("c1").home.isOffline)
+        return model
+    }
+
+    private func loads(_ server: StubServer) -> Int { server.requests.count { $0.path.hasSuffix("/qa/setup/readiness") } }
+
+    private func wait(until done: () -> Bool) async throws {
+        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(25)) }
+    }
+
+    @Test func theCardLoadsAgainWhenTheProjectAnswers() async throws {
+        let name = "quality-card-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = await offlineModel(try await Self.computer(drafts: 2), defaults)
+        let back = try await Self.computer(drafts: 3)
+        model.selectedContainer?.baseUrl = back.base
+
+        // Home is under another tab: no Quality call.
+        model.selectedTab = .workflows
+        await model.refresh()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.error == nil && loads(back) == 0)
+
+        model.selectedTab = .home
+        await model.refresh()
+        try await wait { model.qa.state("c1").home.value?.draftCount == 3 }
+        #expect(model.qa.state("c1").home.value?.draftCount == 3 && !model.qa.state("c1").home.isOffline)
+        #expect(loads(back) == 1)
+
+        // The card is good again, so it stays out of the poll.
+        await model.refresh()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(loads(back) == 1)
+    }
+
+    @Test func theCardLoadsAgainOverTheSecondAddress() async throws {
+        let name = "quality-card-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = await offlineModel(try await Self.computer(drafts: 2), defaults)
+        let second = try await Self.computer(drafts: 3)
+        model.selectedContainer?.remoteBaseUrl = second.base
+        await model.refresh()
+        try await wait { model.qa.state("c1").home.value?.draftCount == 3 }
+        #expect(model.selectedContainer?.baseUrl == second.base)
+        #expect(model.qa.state("c1").home.value?.draftCount == 3 && !model.qa.state("c1").home.isOffline)
+    }
+}
+
 /// The run page against a real local server: the app's own stream reader and stop call.
 @MainActor @Suite struct RunEndsWhileOpenTests {
     private final class Flag: @unchecked Sendable {
