@@ -128,7 +128,8 @@ internal interface PhonePairingActions : OrchaViewModelAccess {
         _uiState.update {
             it.copy(
                 route = if (scan) AppRoute.Scanner else AppRoute.AddContainer,
-                connectDraft = project.shownAddress.removePrefix("https://"),
+                // An address from before the code has another port: the person enters the one that the computer shows.
+                connectDraft = if (project.pairing == null) null else project.shownAddress.removePrefix("https://"),
                 connectNeedsToken = false, connectFailure = null, error = null,
             )
         }

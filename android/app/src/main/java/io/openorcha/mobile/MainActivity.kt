@@ -257,6 +257,7 @@ class MainActivity : ComponentActivity() {
                             taskPages = viewModel.taskPages,
                             onOpenQuality = { open -> openQuality(viewModel, state.selectedContainer?.id, open, returnTaskId = null) },
                             onDismissCatchUp = viewModel::dismissCatchUp,
+                            onPairWithCode = viewModel::pairAgain,
                         ) }
                     }
 
