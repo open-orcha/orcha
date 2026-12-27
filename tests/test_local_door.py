@@ -38,6 +38,9 @@ async def test_this_computer_gets_in(headers):
     {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"},
     {"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors"},
     {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"},
+    # a page under the Docker name, when the network answers for that name
+    {"Host": f"host.docker.internal:{PORT}", "Accept-Language": "en-US"},
+    {"Host": f"host.docker.internal:{PORT}", "Origin": f"http://host.docker.internal:{PORT}"},
 ])
 async def test_other_names_and_websites_do_not(headers):
     answer = await get(headers)

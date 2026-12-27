@@ -191,6 +191,22 @@ async def test_a_phone_cannot_speak_for_a_run(arena):
     assert answer.status_code == 403
 
 
+async def test_a_form_is_passed_on_only_where_the_route_takes_one(arena):
+    """The door does not read forms, so the one route that takes them must choose the author itself."""
+    takes = {(m, r.path) for r in main.app.routes if isinstance(r, APIRoute) and phone_door._takes_a_form(r)
+             for m in r.methods} & PHONE_ROUTES
+    assert takes == {("POST", "/api/tasks/{tid}/deliverables")}
+    async with network(key=arena["key"]) as phone:
+        sent = await phone.post(f"/api/tasks/{arena['task']}/deliverables", files={"file": ("a.md", b"# a")},
+                                data={"author_agent_id": arena["bob"], "run_id": str(uuid.uuid4())})
+        assert sent.status_code in (200, 201), sent.text
+        listed = (await phone.get(f"/api/tasks/{arena['task']}/deliverables")).text
+        assert "anna" in listed and "bob" not in listed
+        for path in (f"/api/tasks/{arena['task']}/messages", "/api/decisions"):
+            answer = await phone.post(path, files={"file": ("a", b"{}")}, data={"author_agent_id": arena["bob"]})
+            assert answer.status_code == 400 and answer.json()["detail"]["reason"] == "bad_request", path
+
+
 # ---- one project ----
 
 async def test_the_other_project_is_closed(arena):
