@@ -39,3 +39,15 @@
 /* "Pairing as": GitHub login (who pairs) + the project alias, muted, when it differs */
 #pairBody .pair-identity { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 #pairBody .pair-alias { color: var(--v2-text-3); font-weight: var(--v2-fw-regular); white-space: nowrap; }
+
+/* PhoneAccessPanel: the switch, one pairing at a time, the paired phones */
+#pairBody .phone-access { display: flex; flex-direction: column; gap: var(--v2-space-4); }
+#pairBody .phone-access .grow { flex: 1; min-width: 0; }
+#pairBody .phone-access p { margin: 0; }
+#pairBody .phone-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--v2-space-2); }
+#pairBody .phone-title { font-size: var(--v2-fs-body); font-weight: var(--v2-fw-semibold); }
+#pairBody .phone-paired, #pairBody .phone-again { display: flex; align-items: center; gap: var(--v2-space-2); }
+#pairBody .phone-paired svg { width: 16px; height: 16px; color: var(--v2-ok, var(--v2-text)); flex: none; }
+#pairBody .phone-list ul { list-style: none; margin: 4px 0 0; padding: 0; }
+#pairBody .phone-list li { display: flex; align-items: center; gap: var(--v2-space-2); padding: 8px 0; border-top: 1px solid var(--v2-border); }
+#pairBody .phone-list li > svg { width: 16px; height: 16px; color: var(--v2-text-2); flex: none; }
