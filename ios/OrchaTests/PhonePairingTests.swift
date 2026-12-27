@@ -480,7 +480,9 @@ import Testing
         await s.model.refresh()
         s.server.stop()
         await s.model.tryPairingAgain(row.id)
-        #expect(s.model.toast == PairingWords.noAnswerNow && s.model.pairAgain[row.id] == .refused)
+        #expect(s.model.toast == PairingWords.noAnswerNow && s.model.toastWarns && s.model.pairAgain[row.id] == .refused)
+        s.model.toast = "Saved"
+        #expect(!s.model.toastWarns)
     }
 
     @Test func aProjectFromABackupSendsNothing() async throws {
