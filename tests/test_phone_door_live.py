@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 import pathlib
+import resource
 import secrets
 import signal
 import socket
@@ -41,7 +42,7 @@ def _listens(host, port):
 
 
 class Portal:
-    def __init__(self, tmp_path, **settings):
+    def __init__(self, tmp_path, files=None, **settings):
         self.root, self.port, self.phone_port = tmp_path / "project", _free_port(), _free_port()
         home = tmp_path / "home"
         for folder in (self.root / ".claude", self.root / ".orcha", home):
@@ -55,7 +56,8 @@ class Portal:
         env = {"PATH": os.environ["PATH"], "HOME": str(home), "PYTHONPATH": str(REPO / "orcha-cli")}
         self.process = subprocess.Popen(
             [sys.executable, "-m", "orcha_cli", "portal", "--project-dir", str(self.root)],
-            env=env, stdout=open(self.log, "w"), stderr=subprocess.STDOUT)
+            env=env, stdout=open(self.log, "w"), stderr=subprocess.STDOUT,
+            preexec_fn=(lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (files, files))) if files else None)
         self.wait(lambda: self.mac("GET", "/api/containers")[0] == 200)
 
     def wait(self, ready, seconds=30):
@@ -189,6 +191,45 @@ def test_off_closes_the_door_at_once_and_on_opens_it_for_the_same_phone(start):
     assert status == 200 and state["open"]
     assert portal.phone("GET", "/api/containers", key=out["key"])[0] == 200  # no new code needed
     assert portal.process.pid == pid and portal.process.poll() is None  # the portal did not restart
+
+
+def test_off_also_ends_a_connection_that_was_not_encrypted_yet(start):
+    portal = start(phone_access=True)
+    cid = _project(portal)
+    _open(portal, cid)
+    out, _ = _pair(portal, cid)
+    early = socket.create_connection((NETWORK, portal.phone_port), timeout=5)
+    time.sleep(0.3)
+    assert portal.mac("PUT", f"/api/containers/{cid}/pairing/access", {"enabled": False})[0] == 200
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    with pytest.raises(OSError):
+        late = context.wrap_socket(early)
+        late.sendall(f"GET /api/containers HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {out['key']}\r\n\r\n".encode())
+        if not late.recv(100):
+            raise ConnectionError("closed")
+
+
+def test_many_connections_from_the_network_do_not_stop_the_portal(start):
+    """With the small file limit of macOS (256) that nobody can raise here."""
+    portal = start(files=256, phone_access=True)
+    cid = _project(portal)
+    _open(portal, cid)
+    out, _ = _pair(portal, cid)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < 1024:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (1024, hard))
+    flood = []
+    try:
+        for _ in range(400):
+            flood.append(socket.create_connection((NETWORK, portal.phone_port), timeout=5))
+        for _ in range(5):
+            assert portal.mac("GET", f"/api/containers/{cid}")[0] == 200
+            assert portal.phone("GET", "/api/containers", key=out["key"])[0] == 200
+    finally:
+        for one in flood:
+            one.close()
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 def test_a_new_project_has_no_phone_door(start):
