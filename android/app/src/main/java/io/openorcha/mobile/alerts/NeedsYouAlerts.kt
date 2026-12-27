@@ -15,6 +15,7 @@ import io.openorcha.mobile.R
 import io.openorcha.mobile.data.ContainerSnapshot
 import io.openorcha.mobile.data.ContainerStore
 import io.openorcha.mobile.data.OrchaApiClient
+import io.openorcha.mobile.data.PairAgainException
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.isAuthRequired
 import io.openorcha.mobile.domain.PairedPerson
@@ -124,7 +125,7 @@ internal class NeedsYouAlerts(
             } catch (e: Exception) {
                 // A timeout is also a CancellationException; only a stopped check must end here.
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                if (isAuthRequired(e)) widgets.signedOut(stored.id)
+                if (isAuthRequired(e) || e is PairAgainException) widgets.signedOut(stored.id)
                 null
             }
         }

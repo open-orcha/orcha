@@ -125,6 +125,12 @@ internal class OrchaViewModel(application: Application) : AndroidViewModel(appli
         io.openorcha.mobile.data.BearerTokens.seed(_uiState.value.containers)
         val first = _uiState.value.containers.firstOrNull()
         if (first != null) openContainer(first.id) else probeContainers()
+        scope.launch {
+            io.openorcha.mobile.data.PairedLinks.problems.collect { problems ->
+                problems.keys.forEach(::signedOut)
+                _uiState.update { it.copy(pairProblems = problems) }
+            }
+        }
         scope.launch { followAlerts(alerts) }
         scope.launch { followWidgets(widgets) }
         scope.launch { followLooks(seen, assist, widgets) }

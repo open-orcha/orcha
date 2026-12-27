@@ -161,7 +161,7 @@ fun WorkspaceScreen(
             snapshot == null && state.loading -> WorkspaceSkeleton(Modifier.padding(padding))
             snapshot == null -> StateLayout(
                 title = "Can't reach this Embodent",
-                sub = "${selected?.baseUrl ?: "The container"} didn't answer. Your work is safe — the phone just can't see it right now.",
+                sub = "${selected?.shownAddress ?: "The container"} didn't answer. Your work is safe — the phone just can't see it right now.",
                 // Large text makes this taller than the screen.
                 modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
                 danger = true,
@@ -170,9 +170,10 @@ fun WorkspaceScreen(
                 io.openorcha.mobile.ui.components.LCard {
                     // 8 dp between the checks, as the iPhone card: without it the 3 checks read as one paragraph.
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("1  Are you online? The portal needs an internet connection.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
-                        Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
-                        Text("3  Access token rotated? Update it in Settings → Devices and pairing.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
+                        Text(if (selected?.pairing != null) "1  Is Wi-Fi on?" else "1  Are you online? The portal needs an internet connection.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
+                        Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running and phone access on?", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
+                        if (selected?.pairing != null) Text("3  Is the phone on the same network as the computer?", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
+                        else Text("3  Access token rotated? Update it in Settings → Devices and pairing.", style = MaterialTheme.typography.bodyMedium, color = Orcha.palette.text2)
                     }
                 }
                 io.openorcha.mobile.ui.components.LButton("Try again", onRefresh)

@@ -31,6 +31,9 @@ object ConnectionErrorCopy {
         knownReason(err)?.let { return it }
         val message = err?.message.orEmpty()
         return when {
+            message.contains("not_for_phones") -> "This is only possible on the computer."
+            message.contains("other_person") -> "This phone acts only for the person it is paired with."
+            message.contains("other_project") -> "This phone is paired with a different project."
             message.contains("403") -> "This action is not allowed for the paired human."
             message.contains("409") -> "Embodent rejected this action because the item changed. Refresh and try again."
             message.contains("422") -> "Embodent needs more information for this action."

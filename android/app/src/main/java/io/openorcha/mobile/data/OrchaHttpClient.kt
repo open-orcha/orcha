@@ -1,7 +1,6 @@
 package io.openorcha.mobile.data
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.api.createClientPlugin
@@ -46,6 +45,14 @@ private const val BEARER_OVERRIDE_HEADER = "X-Orcha-Bearer-Override"
 
 private val BearerAuthPlugin = createClientPlugin("BearerAuthPlugin") {
     onRequest { request, _ ->
+        // A project that was paired with a code: its own client adds its key (ProjectEngine).
+        PairedAddress.projectOf(request.url.buildString())?.let { project ->
+            request.attributes.put(PAIRED_PROJECT, project)
+            request.url.user = null
+            request.headers.remove(BEARER_OVERRIDE_HEADER)
+            request.headers.remove(HttpHeaders.Authorization)
+            return@onRequest
+        }
         val override = request.headers[BEARER_OVERRIDE_HEADER]
         if (override != null) {
             request.headers.remove(BEARER_OVERRIDE_HEADER)
@@ -66,7 +73,7 @@ internal fun createOrchaHttpClient(): HttpClient {
         isLenient = true
         explicitNulls = false
     }
-    return HttpClient(OkHttp) {
+    return HttpClient(ProjectEngine()) {
         // Device-token auth: a 401 from the auth perimeter (and any other non-2xx)
         // must throw a `ResponseException` so `isAuthRequired`/`statusOfGithubError`
         // can inspect it -- `.body()` decoding an error page as a DTO otherwise

@@ -51,7 +51,7 @@ object OrchaServerAddress {
 
     private fun invalid(): Nothing {
         throw IllegalArgumentException(
-            "Enter your computer's local address, for example 192.168.1.8:8001.",
+            "Enter the address as your computer shows it, for example 192.168.1.20:9004.",
         )
     }
 }
