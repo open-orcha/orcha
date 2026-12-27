@@ -93,8 +93,8 @@ def cmd_pair(args: argparse.Namespace) -> None:
     status, answer = _portal(cfg, "PUT", "access", {"enabled": bool(args.on)})
     if status == 200:
         if args.on:
-            print(f"[orcha] phone access is on, port {answer.get('port')}. Pair a phone: project settings > "
-                  "Phones, on this computer.")
+            print(f"[orcha] phone access is on, port {answer.get('port')}. Pair a phone: Settings > "
+                  "Devices & pairing, in the portal on this computer.")
             print("[orcha] if macOS asks whether Python may accept incoming connections, choose Allow.")
         else:
             print("[orcha] phone access is off. No device on the network can reach this project.")

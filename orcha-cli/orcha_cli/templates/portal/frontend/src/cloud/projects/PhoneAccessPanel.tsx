@@ -256,7 +256,7 @@ export function PhoneAccessPanel({ cid, pairNow = false }: {
             ) : null}
             <div className={"pair-expiry" + (left <= URGENT_MS ? " is-urgent" : "")}><Icon name="clock" cls="gl" /><span>Works once, for {clock(left)}</span></div>
             {access.code.wrong_tries > 0 ? <p className="pair-foot" role="status">Wrong tries: {access.code.wrong_tries} of 5</p> : null}
-            <Button size="sm" variant="ghost" onClick={endCode}>Stop pairing</Button>
+            <div><Button size="sm" variant="secondary" onClick={endCode}>Stop pairing</Button></div>
           </div>
         </div>
       ) : null}
