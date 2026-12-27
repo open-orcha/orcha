@@ -946,6 +946,7 @@ final class AppModel {
             // Only when set: Home and the chat read `error`, and a write redraws them.
             if error != nil { error = nil }
             let shown = selectedContainer ?? sel
+            reloadQualityCard(shown)
             // Every refresh, also an unchanged one (as before the lag fix): pairing, the
             // address swap and a rename set the data without these, and the next answer
             // is usually the same. Neither redraws a screen; publish returns early when
@@ -989,6 +990,7 @@ final class AppModel {
                 notePairing(sel.id, nil)
                 self.error = nil
                 toast = "Connected via \(PairedAddress.shown(remote))"
+                reloadQualityCard(swapped)
                 await waitForParts()
                 return
             }
@@ -996,6 +998,15 @@ final class AppModel {
             if error is OrchaAuthRequiredError { WidgetPublisher.signedOut(sel.id) }
             self.error = friendly(error)
         }
+    }
+
+    /// The project answered. Home's Quality card loads again if its last load found no computer or no
+    /// sign-in, so it does not keep "Can't reach this Embodent" until a tap. In every other case the
+    /// card stays out of the 30-second poll, and it loads only while Home is on screen.
+    private func reloadQualityCard(_ project: StoredContainer) {
+        guard qa.state(project.id).home.waitsForConnection,
+              QualityHomeCard.isOnScreen(tab: selectedTab, homePathIsEmpty: homePath.isEmpty) else { return }
+        Task { await qa.loadHome(base: project.baseUrl, cid: project.id) }
     }
 
     func setRemoteUrl(_ id: String, to url: String?) {
