@@ -7,6 +7,7 @@ enum OrchaServerAddress {
         case localhost
         case invalid
         case notPairingCode
+        case newerPairingCode
 
         var errorDescription: String? {
             switch self {
@@ -16,6 +17,8 @@ enum OrchaServerAddress {
                 "That doesn't look like an address. Try something like embodent.yourteam.com or 192.168.1.24:8001."
             case .notPairingCode:
                 "That's not an Embodent pairing code."
+            case .newerPairingCode:
+                PairingWords.newerCode
             }
         }
     }
@@ -35,6 +38,8 @@ enum OrchaServerAddress {
         /// so one scan configures the local↔remote failover. Absent in older
         /// payloads and manual entry.
         let remoteBaseUrl: String?
+        /// Set for a version 2 code: this project pairs with a one-time code.
+        var pairing: ScannedPairing?
     }
 
     /// Parse a raw scan/paste into either a plain normalized base URL or a full pairing
@@ -53,6 +58,13 @@ enum OrchaServerAddress {
                 throw AddressError.notPairingCode
             }
             guard let base = obj["baseUrl"] as? String else { throw AddressError.notPairingCode }
+            let version = obj["v"] as? Int ?? 1
+            if version > 2 { throw AddressError.newerPairingCode }
+            if version == 2 {
+                guard let scanned = ScannedPairing(obj) else { throw AddressError.notPairingCode }
+                return Payload(baseUrl: try normalizeBaseURL(scanned.address), containerId: scanned.containerId, humanAgentId: nil,
+                               humanAgentAlias: nil, token: nil, remoteBaseUrl: nil, pairing: scanned)
+            }
             // Tolerant: a malformed remote address degrades to local-only pairing
             // rather than failing the scan.
             let remote = (obj["remoteBaseUrl"] as? String).flatMap { try? normalizeBaseURL($0) }
@@ -71,6 +83,20 @@ enum OrchaServerAddress {
     /// Back-compat: just the normalized base URL (host:port / URL / pairing JSON).
     static func normalize(_ raw: String) throws -> String {
         try parse(raw).baseUrl
+    }
+
+    /// The address for a one-time code: always https. A typed `http://` is refused and never changed
+    /// in silence. The computer shows its own port, so an address without one is a slip.
+    static func secure(_ typed: String) throws -> String {
+        var input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { throw AddressError.invalid }
+        if let scheme = input.range(of: "://") {
+            guard input[..<scheme.lowerBound].lowercased() == "https" else { throw PairingFailure.plainAddress }
+            input = String(input[scheme.upperBound...])
+        }
+        let base = try normalizeBaseURL("https://" + input)
+        guard URL(string: base)?.port != nil else { throw PairingFailure.needsPort }
+        return base
     }
 
     private static func normalizeBaseURL(_ raw: String) throws -> String {

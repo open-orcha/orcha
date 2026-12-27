@@ -364,6 +364,8 @@ struct QaLandingState: View {
     /// The app's own sign-in (GitHub, device token) for this project's address; the screen
     /// reloads after it with Try again.
     private func signIn() {
+        // A project paired with a one-time code has no GitHub sign-in: "Pair this phone again" covers the screen.
+        guard model.selectedContainer?.isPaired != true else { return }
         model.connectDraft = model.selectedContainer?.baseUrl
         Task {
             if await model.signInWithGitHub() { onRetry() }

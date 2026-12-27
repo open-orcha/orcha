@@ -4,7 +4,8 @@ extension ContainerHealth {
     /// A failed check. An ended sign-in is not "unreachable": the server answered, and it
     /// wants a new sign-in from this phone. The last known icon stays.
     static func failed(_ error: Error, icon: ProjectIcon?) -> ContainerHealth {
-        ContainerHealth(state: error is OrchaAuthRequiredError ? "signin" : "unreachable", icon: icon)
+        let ended = error as? OrchaAuthRequiredError
+        return ContainerHealth(state: ended == nil ? "unreachable" : ended?.pairAgain == nil ? "signin" : "pairagain", icon: icon)
     }
 }
 
@@ -17,6 +18,7 @@ enum ProjectHealthUx {
         case "probing": return "Checking…"
         case "unreachable": return "Unreachable — is this project up?"
         case "signin": return "Signed out — sign in again in Settings"
+        case "pairagain": return "Pair this phone again"
         default:
             return "\(health.agents) \(health.agents == 1 ? "agent" : "agents")"
                 + " · \(health.tasks) open \(health.tasks == 1 ? "task" : "tasks")"
@@ -31,6 +33,7 @@ enum ProjectHealthUx {
         case "paused": "Paused"
         case "unreachable": "Unreachable"
         case "signin": "Signed out"
+        case "pairagain": "Pair this phone again"
         default: "Checking"
         }
     }

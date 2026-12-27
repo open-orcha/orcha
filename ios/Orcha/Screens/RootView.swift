@@ -11,10 +11,25 @@ struct RootView: View {
                     ContainersHomeScreen()
                 } else {
                     WorkspaceScreen()
+                        // Over the screens and not in their place: a text that is not sent yet stays.
+                        .overlay { pairAgain }
                 }
+            }
+            .alert("One more step on the computer", isPresented: Binding(
+                get: { model.pairingNotice != nil }, set: { if !$0 { model.pairingNotice = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(model.pairingNotice ?? "")
             }
             .lAnimation(.lQuick, value: model.selectedContainer?.id)
             .toastOverlay()
+        }
+    }
+
+    @ViewBuilder private var pairAgain: some View {
+        if let project = model.selectedContainer, let reason = model.pairAgain[project.id] {
+            PairAgainScreen(project: project, reason: reason)
         }
     }
 }

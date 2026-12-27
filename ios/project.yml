@@ -23,6 +23,10 @@ settings:
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     CODE_SIGNING_ALLOWED: "NO"
+    # The Keychain works only in a signed app. A simulator build needs no team: "-" signs it for this
+    # computer. A build with CODE_SIGNING_ALLOWED=NO runs, but it cannot save the key of a pairing.
+    "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "YES"
+    "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
 targets:
   Orcha:
     type: application

@@ -97,23 +97,14 @@ extension OrchaApiClient {
     /// A twin of the client's private `send` that keeps explicit JSON nulls (PATCH clears)
     /// — same bearer + perimeter rules, so this slice never edits the shared client file.
     private func projectSend<T: Decodable>(_ base: String, _ path: String, method: String, body: [String: Any]) async throws -> T {
-        guard let url = URL(string: base + path) else { throw URLError(.badURL) }
-        var request = URLRequest(url: url, timeoutInterval: 15)
+        var request = try ProjectConnection.request(base, path)
+        request.timeoutInterval = 15
         request.httpMethod = method
-        if let token = BearerTokens.token(for: base) {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await ProjectConnection.data(for: request, base: base, .long)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if Self.perimeterIntercepted(
-            status: http.statusCode,
-            contentType: http.value(forHTTPHeaderField: "Content-Type"),
-            body: data
-        ) {
-            throw OrchaAuthRequiredError()
-        }
+        try ProjectConnection.checkSignIn(base, http, data)
         guard (200..<300).contains(http.statusCode) else {
             throw OrchaApiError(status: http.statusCode, body: String(decoding: data.prefix(300), as: UTF8.self))
         }

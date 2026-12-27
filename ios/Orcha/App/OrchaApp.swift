@@ -35,7 +35,12 @@ struct OrchaApp: App {
                 .onChange(of: model.themeMode) { _, mode in ChromeAppearance.applyInterfaceStyle(mode) }
                 .tint(ChromeAppearance.accent(skin: model.skinMode))
                 .onChange(of: model.skinMode) { _, skin in ChromeAppearance.apply(skin: skin) }
-                .task { NotificationCoordinator.shared.model = model }
+                .task {
+                    NotificationCoordinator.shared.model = model
+                    PairedProjects.onRefused { [weak model] id in
+                        Task { @MainActor in model?.notePairing(id, OrchaAuthRequiredError(pairAgain: .refused)) }
+                    }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         // Plan usage + its display setting may have changed on another device.

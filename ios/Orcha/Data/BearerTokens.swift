@@ -1,7 +1,8 @@
 import Foundation
 import os
 
-/// Process-wide map of base URL → bearer credential for deployments behind an
+/// Process-wide map of base URL → bearer credential for the projects that were NOT paired with a
+/// one-time code (those are in `PairedProjects`, by project): deployments behind an
 /// auth perimeter (orcha-cloud: Caddy's iOS/API lane matches
 /// `Authorization: Bearer <team token>` exactly; anything else is bounced to
 /// browser OAuth). The registry is a pure projection of the persisted
@@ -25,7 +26,7 @@ enum BearerTokens {
     static func rebuild(from containers: [StoredContainer]) {
         state.withLock { map in
             map = [:]
-            for container in containers {
+            for container in containers where !container.isPaired {
                 guard let token = container.accessToken, !token.isEmpty else { continue }
                 map[container.baseUrl] = token
                 if let remote = container.remoteBaseUrl, !remote.isEmpty {

@@ -421,11 +421,19 @@ struct ConnectionBanners: View {
 struct UnreachableState: View {
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var p
+    @State private var scanning = false
+    @State private var typing = false
+
+    /// A saved computer that has no code yet: after an update it answers only to a paired phone.
+    private var canNeedCode: Bool {
+        guard let project = model.selectedContainer else { return false }
+        return !project.isPaired && project.baseUrl.hasPrefix("http://")
+    }
 
     var body: some View {
         StateLayout(
             title: "Can't reach this Embodent",
-            sub: "\(model.selectedContainer?.baseUrl ?? "The container") didn't answer. Your work is safe — the phone just can't see it right now.",
+            sub: "\(model.selectedContainer?.shownAddress ?? "The container") didn't answer. Your work is safe — the phone just can't see it right now.",
             danger: true
         ) {
             Image(systemName: "wifi.slash")
@@ -434,9 +442,19 @@ struct UnreachableState: View {
         } actions: {
             VStack(spacing: 12) {
                 OrchaCard {
-                    Text("1  Are you online? The portal needs an internet connection.")
-                    Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
-                    Text("3  Access token rotated? Update it in Settings → Devices and pairing.")
+                    if model.selectedContainer?.isPaired == true {
+                        Text("1  Is the computer on and awake, with Embodent running?")
+                        Text("2  Is phone access on there? See Settings → Devices and pairing on the computer.")
+                        Text("3  Are the phone and the computer on the same network? This phone stays paired: no new code needed.")
+                    } else if canNeedCode {
+                        Text("1  Is the computer on and awake, with Embodent running?")
+                        Text("2  Are the phone and the computer on the same network?")
+                        Text("3  Was Embodent updated on the computer? Then this phone needs a pairing code. On the computer, open Settings → Devices and pairing → Pair phone.")
+                    } else {
+                        Text("1  Are you online? The portal needs an internet connection.")
+                        Text("2  Is the deployment up — or, self-hosting, is the computer awake with Embodent running?")
+                        Text("3  Access token rotated? Update it in Settings → Devices and pairing.")
+                    }
                 }
                 .font(p.uiFont(13))
                 .foregroundStyle(p.text2)
@@ -444,7 +462,14 @@ struct UnreachableState: View {
                     Task { await model.refresh() }
                 }
                 .frame(maxWidth: 220)
+                if canNeedCode {
+                    KitButton(title: "Scan the pairing code", role: .neutral) { scanning = true }
+                        .frame(maxWidth: 220)
+                    KitButton(title: "Type the address and code", role: .neutral) { typing = true }
+                        .frame(maxWidth: 220)
+                }
             }
         }
+        .pairingFlow(scanning: $scanning, typing: $typing)
     }
 }

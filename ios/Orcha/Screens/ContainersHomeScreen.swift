@@ -63,14 +63,16 @@ struct ContainersHomeScreen: View {
             }
             Button("Cancel", role: .cancel) { disconnecting = nil }
         } message: {
-            Text("This removes the pairing — and every project sharing its address — from this phone only. The Embodent keeps running, and you can pair again anytime from the portal.")
+            Text(disconnecting?.isPaired == true
+                ? "This removes the project from this phone and ends this phone's access to it. The Embodent keeps running. To come back, pair again with a new code."
+                : "This removes the pairing — and every project sharing its address — from this phone only. The Embodent keeps running, and you can pair again anytime from the portal.")
         }
     }
 
     private var emptyState: some View {
         StateLayout(
             title: "Add your Embodent",
-            sub: "Open your Embodent portal and choose Pair phone, then scan the QR here — or type the portal address, like embodent.yourteam.com. One pairing brings in every project on that Embodent."
+            sub: "Open your Embodent portal and choose Pair phone, then scan the QR here. Or type the address: with the pairing code for your own computer, or the portal domain, like embodent.yourteam.com. On your own computer, pair each project once."
         ) {
             BrandMark(size: 44)
         } actions: {
@@ -133,7 +135,7 @@ private struct ProjectRow: View {
     private var dotColor: Color {
         switch health?.state {
         case "live", "polling", "active": p.ok
-        case "paused", "signin": p.warn
+        case "paused", "signin", "pairagain": p.warn
         case "unreachable": p.danger
         default: p.idle
         }
