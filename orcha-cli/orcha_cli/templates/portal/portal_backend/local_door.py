@@ -19,6 +19,8 @@ LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
 # An agent in the Docker sandbox uses a random name of its own project (`sandbox_host` in
 # orcha.json). Only programs may: a browser always sends Accept-Language, also where it leaves
 # out Origin and Sec-Fetch-Site (a GET over plain HTTP).
+# This keeps websites and other devices out, not the agent: it runs programs and has the whole
+# local API, and a program can write any Host it wants.
 BROWSER_HEADERS = (b"accept-language", b"origin", b"referer", b"sec-fetch-site", b"sec-fetch-mode")
 SLACK_HOST_ENV = "ORCHA_SLACK_PUBLIC_HOST"
 SLACK_PATHS = frozenset({"/api/slack/commands", "/api/slack/interactions"})
@@ -70,7 +72,8 @@ class LocalDoor:
             return "this address is only for Slack"
         if self._sandbox(host):
             if any(header(scope, name) is not None for name in BROWSER_HEADERS):
-                return "open the portal as http://localhost on this computer"
+                return ("this name is only for programs of an agent in the sandbox. A browser opens "
+                        "http://localhost; a script leaves out Accept-Language and Sec-Fetch-Mode (use curl)")
             return None
         if host not in self.hosts:
             return "open the portal as http://localhost on this computer"
@@ -103,7 +106,7 @@ class LocalDoor:
                 message = {**message, "headers": headers}
             await send(message)
 
-        # "sandbox" is not "local": an agent in the sandbox cannot make a pairing code
+        # "sandbox" is not "local": pairing codes and the list of phones are for http://localhost
         host = (header(scope, b"host") or "").strip().lower()
         door = "sandbox" if self._sandbox(host) else "local"
         await self.app({**scope, DOOR_SCOPE_KEY: door}, receive, framed)

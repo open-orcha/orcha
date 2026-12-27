@@ -56,7 +56,7 @@ async def test_a_form_post_from_another_website_is_refused():
     assert (await get(headers, method="POST")).status_code == 403
 
 
-async def test_an_agent_in_the_sandbox_cannot_manage_phones(container):
+async def test_the_sandbox_name_does_not_manage_phones(container):
     transport = httpx.ASGITransport(app=LocalDoor(main.app, PORT, "", SANDBOX))
     async with httpx.AsyncClient(transport=transport, base_url=f"http://{SANDBOX}:{PORT}") as agent:
         assert (await agent.get("/api/containers")).status_code == 200

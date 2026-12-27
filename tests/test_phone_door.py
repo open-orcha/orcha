@@ -280,6 +280,39 @@ async def test_a_phone_can_remove_itself_only(arena):
 
 
 @pytest.mark.parametrize("how", ["button", "database"])
+async def test_a_request_that_began_before_the_removal_does_not_run(arena, db, monkeypatch, how):
+    """The phone sends its request without the last byte; the byte comes after the removal."""
+    ran, sent, last_byte, half = [], [], asyncio.Event(), asyncio.Event()
+
+    async def route(scope, receive, send):
+        ran.append(scope["path"])
+
+    async def receive():
+        if not half.is_set():
+            half.set()
+            return {"type": "http.request", "body": b'{"objective": "changed"', "more_body": True}
+        await last_byte.wait()
+        return {"type": "http.request", "body": b"}", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    gate = PhoneDoor(route, router=main.app)
+    request = asyncio.ensure_future(gate({
+        "type": "http", "method": "PUT", "path": f"/api/containers/{arena['cid']}/objective", "query_string": b"",
+        "headers": [(b"authorization", b"Bearer " + arena["key"].encode())]}, receive, send))
+    await asyncio.wait_for(half.wait(), 5)
+    if how == "button":
+        gate.disconnect(arena["phone"]["device_id"])
+        await asyncio.wait_for(asyncio.shield(request), 5)  # ends without the last byte
+    else:
+        db.execute("UPDATE device_tokens SET revoked_at=now()")
+        last_byte.set()
+        await asyncio.wait_for(request, 5)
+    assert sent[0]["status"] == 401 and not ran and not gate._open
+
+
+@pytest.mark.parametrize("how", ["button", "database"])
 async def test_an_open_stream_ends_when_the_phone_is_removed(arena, db, monkeypatch, how):
     monkeypatch.setattr(phone_door, "LIVE_CHECK_SECONDS", 0.1)
     started, ended = asyncio.Event(), asyncio.Event()

@@ -168,10 +168,12 @@ class PhoneDoor:
         clean.pop(PHONE_SCOPE_KEY, None)
         connection = clean.pop(CONNECTION_SCOPE_KEY, None)
         key, route = self._route(scope) if scope["type"] == "http" else (None, None)
-        if key in PAIRING_ROUTES:
-            body = await self._read(receive, MAX_PAIRING_BYTES)  # inside the connection's time limit
-            with _let_through(connection):
-                return await self.app(clean, _replay(body, receive), send)
+        if key in PAIRING_ROUTES:  # all of it inside the connection's time limit
+            body = await self._read(receive, MAX_PAIRING_BYTES)
+            await self.app(clean, _replay(body, receive), send)
+            if connection is not None:
+                connection.wait_again()  # the next step of the pairing gets its own time
+            return
         phone = await asyncio.to_thread(self._phone, _bearer(scope))
         if phone is None:
             raise Refused(401, UNAUTHORIZED)
@@ -179,8 +181,7 @@ class PhoneDoor:
             raise Refused(403, NOT_FOR_PHONES)
         clean[PHONE_SCOPE_KEY] = phone
         with _let_through(connection):
-            clean, receive = await self._check_ids(clean, receive, route, phone)
-            await self._run(clean, receive, send, phone["device_id"])
+            await self._run(clean, receive, send, route, phone)
 
     @staticmethod
     def _phone(key: Optional[str]) -> Optional[dict]:
@@ -246,11 +247,19 @@ class PhoneDoor:
         with db_cursor(readonly=True) as (_, cur):
             return bool(project_ids.foreign_ids(cur, ids, container_id))
 
-    async def _run(self, scope, receive, send, device_id: str):
-        """Run the route, and stop it when the phone is removed while it still answers."""
-        if self.closed:  # turned off while the key or the body was read
+    async def _checked(self, scope, receive, send, route, phone):
+        scope, receive = await self._check_ids(scope, receive, route, phone)
+        # the body can take minutes to arrive: look again, now that the route is next
+        if not await asyncio.to_thread(self._still_paired, phone["device_id"]):
+            raise Refused(401, UNAUTHORIZED)
+        if self.closed:
             raise Refused(503, DOOR_CLOSED)
-        task = asyncio.ensure_future(self.app(scope, receive, send))
+        await self.app(scope, receive, send)
+
+    async def _run(self, scope, receive, send, route, phone):
+        """Check and run one request, and stop it at any point when the phone is removed."""
+        device_id = phone["device_id"]
+        task = asyncio.ensure_future(self._checked(scope, receive, send, route, phone))
         self._open.setdefault(device_id, set()).add(task)
         try:
             while True:
@@ -259,8 +268,9 @@ class PhoneDoor:
                     break
                 if not await asyncio.to_thread(self._still_paired, device_id):
                     task.cancel()
-            if not task.cancelled():
-                task.result()  # raise what the route raised
+            if task.cancelled():  # says why, if the answer did not start yet
+                raise Refused(503, DOOR_CLOSED) if self.closed else Refused(401, UNAUTHORIZED)
+            task.result()  # raise what the route raised
         finally:
             task.cancel()
             tasks = self._open.get(device_id, set())
