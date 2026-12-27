@@ -7,10 +7,11 @@ network exactly as before. Argv golden files: tests/fixtures/sandbox_argv/.
 """
 import json
 import pathlib
+import re
 
 import pytest
 
-from orcha_cli import notifier_orphan_cleanup, sandbox
+from orcha_cli import cli_portal, notifier_orphan_cleanup, sandbox
 
 GOLDEN = pathlib.Path(__file__).parent / "fixtures" / "sandbox_argv"
 NAME = "orcha-run-000000000000"
@@ -64,7 +65,21 @@ def test_explicit_network_override_still_wins(tmp_path):
     root = _project(tmp_path / "p", runtime="native")
     cfg = sandbox.SandboxConfig(network="mynet")
     assert sandbox.network_for(root, cfg, platform="linux") == ("mynet", ())
-    assert sandbox.network_for(root, cfg, platform="darwin") == ("mynet", (sandbox.HOST_GATEWAY,))
+    assert sandbox.network_for(root, cfg, platform="darwin") == ("mynet", ("host.docker.internal:host-gateway",))
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_the_sandbox_reaches_the_host_under_the_random_name_of_the_project(tmp_path, platform):
+    """The portal writes the name at its start; both the address and the hosts entry follow it."""
+    root = _project(tmp_path / "p", runtime="native")
+    first = cli_portal.ensure_sandbox_host(root, cli_portal.load_project_config(root))["sandbox_host"]
+    assert re.fullmatch(r"orcha-[0-9a-f]{20}\.internal", first)
+    assert cli_portal.ensure_sandbox_host(root, cli_portal.load_project_config(root))["sandbox_host"] == first
+    assert sandbox.network_for(root, sandbox.SandboxConfig(), platform=platform) == (None, (f"{first}:host-gateway",))
+    out = json.loads(pathlib.Path(sandbox.write_api_config(root, NAME, platform=platform)).read_text())
+    assert out["api_base_url"] == f"http://{first}:8123"
+    other = _project(tmp_path / "q", runtime="native")
+    assert cli_portal.ensure_sandbox_host(other, cli_portal.load_project_config(other))["sandbox_host"] != first
 
 
 def test_connected_folder_without_runtime_key_keeps_portal_8000(tmp_path):
@@ -111,7 +126,7 @@ def docker_ok(monkeypatch):
 
 @pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
 def test_preflight_passes_with_a_portal_on_this_computer_only(tmp_path, docker_ok, platform):
-    """Docker Desktop forwards host.docker.internal to 127.0.0.1, so the portal needs no open address."""
+    """Docker Desktop forwards its host gateway to 127.0.0.1, so the portal needs no open address."""
     root = _project(tmp_path / "p", runtime="native")
     assert sandbox.preflight(sandbox.SandboxConfig(enabled=True), str(root), platform=platform) is None
 
