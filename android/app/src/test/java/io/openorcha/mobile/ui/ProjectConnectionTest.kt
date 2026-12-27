@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 /** Connect, the projects list and disconnect with the real store and the real client. One thread, as in the app. */
 private class ConnectionActions(override val scope: CoroutineScope, saved: List<StoredContainer> = emptyList()) :
     ContainerNavigationActions, AgentAndWorkspaceHumanActions, OrchaViewModelSupport {
-    override val store = ContainerStore(RuntimeEnvironment.getApplication()).apply { save(saved) }
+    override val store = ContainerStore(RuntimeEnvironment.getApplication(), io.openorcha.mobile.TestBox()).apply { save(saved) }
     override val _uiState = MutableStateFlow(OrchaUiState(containers = store.load()))
     override val api = OrchaApiClient()
     override val json = Json { ignoreUnknownKeys = true }

@@ -83,13 +83,14 @@ class TestComputer(@Volatile var certificate: Certificate, @Volatile var tls: St
 
     private fun serve(raw: java.net.Socket, now: Certificate, version: String) {
         raw.soTimeout = 20_000
+        Thread.sleep(5)
         val start = System.currentTimeMillis()
         val secure = now.context.socketFactory.createSocket(raw, null, raw.port, true) as SSLSocket
         secure.useClientMode = false
         secure.enabledProtocols = arrayOf(version)
         secure.startHandshake()
-        // A session from an earlier handshake keeps the time of that one.
-        if (secure.session.getValue("seen") != null) resumed.incrementAndGet() else secure.session.putValue("seen", start)
+        // A resumed session keeps the time of its first handshake.
+        if (secure.session.creationTime < start) resumed.incrementAndGet()
         val input = secure.inputStream
         while (true) {
             val call = read(input) ?: return
