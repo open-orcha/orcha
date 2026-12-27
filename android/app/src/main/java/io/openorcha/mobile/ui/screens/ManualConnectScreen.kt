@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -89,7 +88,6 @@ fun ManualConnectScreen(
     var token by remember { mutableStateOf("") }
     var code by remember { mutableStateOf(given.code) } // never saved: it is for this screen only
     val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
     val codeField = remember { FocusRequester() }
     // The computer is known and only its new code is missing.
     val askForCode = remember {
@@ -98,9 +96,9 @@ fun ManualConnectScreen(
 
     fun connect() {
         if (state.connecting || address.isBlank()) return
-        // The message comes under the button: the keyboard would cover it.
+        // The message comes under the button: the keyboard would cover it. The focus stays: without it the
+        // Enter key of a hardware keyboard, when it comes up, presses the Back button.
         keyboard?.hide()
-        focus.clearFocus()
         // A scan that the person did not change stays a scan: it also holds the certificate of its computer.
         val what = given.scan?.takeIf { address == given.address && code == given.code }
         when {

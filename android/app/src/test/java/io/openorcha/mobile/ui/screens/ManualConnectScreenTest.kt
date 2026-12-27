@@ -138,7 +138,7 @@ class ManualConnectScreenTest {
         field("Pairing code").performTextReplacement("ABCD-2345")
         field("Access token (if required)").assertDoesNotExist()
         field("Pairing code").performImeAction()
-        field("Pairing code").assertIsNotFocused()
+        field("Pairing code").assertIsFocused()
         assertEquals(listOf(listOf("10.0.0.2:9004", "ABCD-2345")), connects)
         state = state.copy(connecting = true)
         field("Pairing code").performImeAction()

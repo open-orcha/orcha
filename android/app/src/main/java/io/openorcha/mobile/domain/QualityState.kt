@@ -77,6 +77,9 @@ data class QaResource<T>(
 ) {
     val isOffline: Boolean get() = error == QaLoadError.Offline
 
+    /** The last load failed for a reason that ends when the project answers again. */
+    val waitsForConnection: Boolean get() = !loading && (error == QaLoadError.Offline || error == QaLoadError.SignIn)
+
     /** The first load is still out: draw the skeleton. */
     val showsSkeleton: Boolean get() = value == null && error == null
 
