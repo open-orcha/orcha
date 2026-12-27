@@ -25,9 +25,28 @@ enum PairingClient {
 
     /// `certificate` is the one in the QR code; nil for a typed code. `replaces` is the id of the key
     /// that this phone has now for the project, or "".
+    ///
+    /// The first call on a new phone makes iOS ask about the local network, and fails. So a call that finds
+    /// no network waits until the person allowed it, and starts again with new time.
     static func pair(_ address: String, code: String, certificate: Data?, replaces: String, label: String,
-                     limit: Duration = PhonePairing.tryLimit) async throws -> PairedComputer {
+                     limit: Duration = PhonePairing.tryLimit,
+                     opens: @MainActor (String) async -> Bool = { await LocalNetwork.opens($0) {} }) async throws -> PairedComputer {
         guard address.hasPrefix("https://") else { throw PairingFailure.plainAddress }
+        func once() async throws -> PairedComputer {
+            try await pairOnce(address, code: code, certificate: certificate, replaces: replaces, label: label, limit: limit)
+        }
+        do {
+            return try await once()
+        } catch PairingFailure.phoneOffline {
+            let open = await opens(address)
+            try Task.checkCancellation()
+            guard open else { throw PairingFailure.localNetworkOff }
+            return try await once()
+        }
+    }
+
+    private static func pairOnce(_ address: String, code: String, certificate: Data?, replaces: String, label: String,
+                                 limit: Duration) async throws -> PairedComputer {
         let gate = CertificateGate(accepts: certificate)
         let config = URLSessionConfiguration.ephemeral
         config.tlsMinimumSupportedProtocolVersion = .TLSv12
@@ -60,7 +79,7 @@ enum PairingClient {
                 if Task.isCancelled { throw CancellationError() }
                 if gate.refusedOne { throw PairingFailure.wrongComputer }
                 if clock.now >= end { throw PairingFailure.tooSlow }
-                throw (error as? URLError)?.code == .secureConnectionFailed ? PairingFailure.notSecure : .noAnswer
+                throw PairingFailure(error)
             }
             guard clock.now < end else { throw PairingFailure.tooSlow }
             guard let status = (response as? HTTPURLResponse)?.statusCode else { throw PairingFailure.noAnswer }

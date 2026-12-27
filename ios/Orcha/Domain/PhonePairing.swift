@@ -23,6 +23,11 @@ enum PhonePairing {
         return code.count == 8 && code.allSatisfy(alphabet.contains) ? code : nil
     }
 
+    /// The code as the computer shows it: ABCD-2345.
+    static func shown(_ code: String) -> String {
+        "\(code.prefix(4))-\(code.dropFirst(4))"
+    }
+
     /// 1 to 80 Unicode code points without control characters.
     static func label(_ name: String) -> String {
         var scalars = String.UnicodeScalarView()
@@ -96,6 +101,8 @@ enum PairingFailure: Error, Equatable {
     case notOpen, wrongCode(triesLeft: Int?), ended, sessionEnded, busy, versions, olderComputer
     // the phone's own checks
     case wrongComputer, wrongProject, tooSlow, noAnswer, computerError, notSecure, keyNotSaved
+    // no way to the computer
+    case localNetworkOff, phoneOffline, nothingThere, unknownName
 
     init(status: Int, body: Data) {
         let detail = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["detail"] as? [String: Any]
@@ -108,6 +115,17 @@ enum PairingFailure: Error, Equatable {
         case (400, _), (413, _), (422, _), (_, "bad_request"): self = .versions
         case (404, _), (405, _): self = .olderComputer
         default: self = .computerError
+        }
+    }
+
+    /// A call that got no answer.
+    init(_ error: Error) {
+        self = switch (error as? URLError)?.code {
+        case .secureConnectionFailed: .notSecure
+        case .notConnectedToInternet: .phoneOffline
+        case .cannotConnectToHost: .nothingThere
+        case .cannotFindHost, .dnsLookupFailed: .unknownName
+        default: .noAnswer
         }
     }
 
@@ -129,6 +147,9 @@ enum PairingWords {
     static let newerCode = "This code is for a newer version of the app. Update Embodent on this phone, then scan again."
     static let onlyWithCode = "This project is paired with a code. On the computer, choose Pair a phone and use the new code."
 
+    private static let localNetwork = "This phone does not let Embodent use your local network, so it cannot reach the computer."
+    static let allowLocalNetwork = "\(localNetwork) If iOS asks, tap Allow. If it does not ask, open Settings and turn on Local Network for Embodent. Then the pairing goes on."
+
     static func failure(_ failure: PairingFailure) -> String {
         switch failure {
         case .codeShape: "A pairing code has 8 letters and numbers, like ABCD-2345. Check the code on the computer."
@@ -146,6 +167,10 @@ enum PairingWords {
         case .wrongComputer: "A different computer answered at this address. Nothing was saved. Check that the phone and the computer are on the same network, then show a new code and scan it."
         case .wrongProject: "The answer was for a different project than the code. Nothing was saved. Show a new code on the computer."
         case .noAnswer: "The computer did not answer. Check that it is awake, that phone access is on there, and that both are on the same network."
+        case .localNetworkOff: "\(localNetwork) Open Settings, turn on Local Network for Embodent, then try again."
+        case .phoneOffline: "This phone has no network connection. Connect it to the same Wi-Fi as the computer, then try again."
+        case .nothingThere: "Nothing answered at this address and port. Check both on the computer, and that phone access is on there."
+        case .unknownName: "This phone cannot find that address. Check it for a typing mistake, or use the numbers that the computer shows with the code."
         case .computerError: "Embodent on the computer had an error. Try again."
         case .notSecure: "There is no secure connection at this address. Use the address that the computer shows with the code. If it shows no code, update Embodent there."
         case .keyNotSaved: "This phone could not save its key. Nothing was saved. Restart the phone, then try again with a new code."

@@ -78,7 +78,7 @@ extension View {
 }
 
 /// Flow 03 — QR scanner (frame I1) with the camera-permission-denied state (I2).
-/// DataScannerViewController reads the QR; payloads run through the same
+/// It asks for the camera when it opens. DataScannerViewController reads the QR; payloads run through the same
 /// normalize+probe path as manual entry. Cloud: when the probe hits the auth
 /// perimeter, the scanner hands off to the auth options — scan → sign in with
 /// GitHub (only when required) → connected.
@@ -88,16 +88,17 @@ struct ScannerScreen: View {
     @Environment(\.dismiss) private var dismiss
     let onManualEntry: () -> Void
     let onTokenRequired: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    var camera = ScannerCamera()
     @State private var scanned = false
-
-    private var scannerAvailable: Bool {
-        DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-    }
+    @State private var access = ScannerAccess.asking
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if scannerAvailable {
-                QRScannerRepresentable { payload in
+            if access == .asking {
+                Color.black.ignoresSafeArea()   // behind the question of iOS
+            } else if access == .ready {
+                QRScannerRepresentable(onFailure: { access = .unusable }) { payload in
                     guard !scanned else { return }
                     scanned = true
                     Task {
@@ -115,15 +116,18 @@ struct ScannerScreen: View {
                     }
                 }
                 .ignoresSafeArea()
-                ScannerFrameOverlay(scanned: scanned) {
+                ScannerFrameOverlay(scanned: scanned, blocked: model.networkBlocked) {
                     dismiss()
                     onManualEntry()
                 }
             } else {
-                // I2 — camera unavailable / permission denied
+                // I2 — permission denied / camera unavailable
+                let denied = access == .denied
                 StateLayout(
-                    title: "Camera access needed",
-                    sub: "Embodent uses the camera only to read the pairing QR from your portal. Grant access in Settings, or type the address instead.",
+                    title: denied ? "Camera access needed" : "The camera can't scan here",
+                    sub: denied
+                        ? "Embodent uses the camera only to read the pairing QR from your portal. Grant access in Settings, or type the address instead."
+                        : "This device does not let Embodent scan a code. Type the address and the code that your computer shows.",
                     danger: true
                 ) {
                     Image(systemName: "camera.slash")
@@ -131,12 +135,8 @@ struct ScannerScreen: View {
                         .foregroundStyle(p.danger)
                 } actions: {
                     VStack(spacing: LSpace.s) {
-                        LButton("Open Settings", icon: "gear", kind: .primary) {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        }
-                        LButton("Enter the address instead", icon: "keyboard", kind: .ghost) {
+                        if denied { OpenSettingsButton() }
+                        LButton("Enter the address instead", icon: "keyboard", kind: denied ? .ghost : .primary) {
                             dismiss()
                             onManualEntry()
                         }
@@ -148,40 +148,85 @@ struct ScannerScreen: View {
             Button("Close", systemImage: "xmark") { dismiss() }
                 .labelStyle(.iconOnly)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(scannerAvailable ? .white : p.text)
+                .foregroundStyle(access == .ready || access == .asking ? .white : p.text)
                 .frame(width: 36, height: 36)
                 .background(.ultraThinMaterial, in: Circle())
                 .frame(width: 44, height: 44)
                 .padding(LSpace.m)
         }
         .background(.black)
+        .task { access = await camera.settle() }
+        .onDisappear { model.stopWaitingForNetwork() }
+        // Back from Settings: the switch can be on now.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, access == .denied { access = camera.access }
+        }
+    }
+}
+
+/// The page of this app in Settings: the switches for the camera and for the local network.
+struct OpenSettingsButton: View {
+    var body: some View {
+        LButton("Open Settings", icon: "gear", kind: .primary) {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        }
+    }
+}
+
+/// The scan starts when the camera view is on the screen. A scan that does not start says so.
+private final class ScannerHost: UIViewController {
+    let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
+    var onFailure: () -> Void = {}
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(scanner)
+        scanner.view.frame = view.bounds
+        scanner.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(scanner.view)
+        scanner.didMove(toParent: self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !scanner.isScanning else { return }
+        do { try scanner.startScanning() } catch { onFailure() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        scanner.stopScanning()
     }
 }
 
 private struct QRScannerRepresentable: UIViewControllerRepresentable {
+    let onFailure: () -> Void
     let onScan: (String) -> Void
 
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.qr])],
-            isHighlightingEnabled: true
-        )
-        scanner.delegate = context.coordinator
-        try? scanner.startScanning()
-        return scanner
+    func makeUIViewController(context: Context) -> ScannerHost {
+        let host = ScannerHost()
+        host.scanner.delegate = context.coordinator
+        host.onFailure = onFailure
+        return host
     }
 
-    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ controller: ScannerHost, context: Context) {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onScan: onScan)
+        Coordinator(onFailure: onFailure, onScan: onScan)
     }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let onFailure: () -> Void
         let onScan: (String) -> Void
 
-        init(onScan: @escaping (String) -> Void) {
+        init(onFailure: @escaping () -> Void, onScan: @escaping (String) -> Void) {
+            self.onFailure = onFailure
             self.onScan = onScan
+        }
+
+        func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            onFailure()
         }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) {
@@ -376,6 +421,7 @@ struct ManualConnectSheet: View {
                 focus = model.connectNeedsToken ? .token : hasCode ? nil : isPaired(draft) ? .code : .address
             }
         }
+        .onDisappear { model.stopWaitingForNetwork() }
         .replaceComputerAlert(when: true) {
             PairingHaptics.success()
             dismiss()
@@ -448,8 +494,13 @@ struct ManualConnectSheet: View {
                     }
                     .disabled(model.connecting || address.trimmingCharacters(in: .whitespaces).isEmpty)
                     .frame(maxWidth: .infinity)
+                    if model.networkBlocked {
+                        Banner(kind: .warn, text: PairingWords.allowLocalNetwork)
+                        OpenSettingsButton()
+                    }
                     if let error = model.connectError, !failed {
                         Banner(kind: .danger, text: error)
+                        if error == PairingWords.failure(.localNetworkOff) { OpenSettingsButton() }
                     }
                     if model.connectNeedsToken {
                         // The perimeter bounced this address: GitHub sign-in is the
@@ -766,6 +817,8 @@ private struct ScannerFrameOverlay: View {
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let scanned: Bool
+    /// iOS keeps the app away from the computer: the pairing waits for the person.
+    let blocked: Bool
     let onManualEntry: () -> Void
     @State private var pulse = false
 
@@ -793,9 +846,11 @@ private struct ScannerFrameOverlay: View {
                         Text(scanned ? "Pairing…" : "Scan the pairing QR")
                             .ltype(.headline)
                             .foregroundStyle(.white)
-                        Text("Portal → Settings → Devices and pairing")
+                        Text(blocked ? PairingWords.allowLocalNetwork : "Portal → Settings → Devices and pairing")
                             .ltype(.meta)
                             .foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                        if blocked { OpenSettingsButton().padding(.top, LSpace.s) }
                     }
                     .padding(.horizontal, LSpace.l)
                     .padding(.vertical, LSpace.m)

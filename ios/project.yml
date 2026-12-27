@@ -27,6 +27,9 @@ settings:
     # computer. A build with CODE_SIGNING_ALLOWED=NO runs, but it cannot save the key of a pairing.
     "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "YES"
     "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+    # iOS remembers "Allow local network" by the UUID of the main executable. In a Debug build that is a small
+    # stub, the same in every build and every app id: with two of them on a phone iOS never asks, and says no.
+    "ENABLE_DEBUG_DYLIB[sdk=iphoneos*]": "NO"
 targets:
   Orcha:
     type: application
