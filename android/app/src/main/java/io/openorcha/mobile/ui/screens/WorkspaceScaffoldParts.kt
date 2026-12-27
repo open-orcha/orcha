@@ -80,7 +80,7 @@ internal fun dotColorFor(state: String): Color {
         "polling", "live", "active" -> p.ok
         "paused" -> p.warn
         "unreachable" -> p.danger
-        "signin" -> p.warn
+        "signin", "pair" -> p.warn
         else -> p.idle
     }
 }

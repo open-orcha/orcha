@@ -101,7 +101,13 @@ data class AgentExtras(
 data class TaskNeeds(val taskId: String, val tasks: List<io.openorcha.mobile.data.UpstreamTaskDto>)
 
 /** A connect that got no answer at [address]. "Try again" sends the same [draft] (typed address or scanned code) and token. */
-data class ConnectFailure(val address: String, val draft: String, val accessToken: String?)
+data class ConnectFailure(
+    val address: String,
+    val draft: String,
+    val accessToken: String?,
+    /** The typed one-time code, if there was one. In memory only. */
+    val code: String? = null,
+)
 
 data class OrchaUiState(
     val route: AppRoute = AppRoute.Containers,
@@ -172,6 +178,10 @@ data class OrchaUiState(
     val connectDraft: String? = null,
     /** The last connect got no answer: the connect screen shows its checklist. Stays while "Try again" runs. */
     val connectFailure: ConnectFailure? = null,
+    /** The paired projects that need a new pairing, by project id: the app does not call them. */
+    val pairProblems: Map<String, io.openorcha.mobile.data.PairProblem> = emptyMap(),
+    /** A new pairing would replace the computer of a saved project: the person decides. */
+    val computerChange: ComputerChange? = null,
     /** Counts connects: only the newest one may change the connect screen when it ends. */
     val connectAttempt: Int = 0,
     /** The GitHub sign-in options sheet's state machine. */

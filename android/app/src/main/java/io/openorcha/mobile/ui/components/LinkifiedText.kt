@@ -83,6 +83,8 @@ data class PortalLinkHandler(
     val onWorkflows: ((PortalTarget.Workflows) -> Unit)? = null,
     /** Titles of the loaded workflows by id; null on a server without workflows. */
     val workflows: Map<String, String>? = null,
+    /** Set for a project that was paired with a code: a browser on the phone has no key for its pages. */
+    val onComputerOnly: (() -> Unit)? = null,
 )
 
 val LocalPortalLinkHandler = staticCompositionLocalOf<PortalLinkHandler?> { null }
@@ -105,7 +107,8 @@ internal fun openPortalTarget(
         is PortalTarget.Workflows -> handler?.onWorkflows?.let { it(target); true } ?: false
         is PortalTarget.Page -> false
     }
-    if (!handled) {
+    if (!handled && handler?.onComputerOnly != null) handler.onComputerOnly.invoke()
+    else if (!handled) {
         val base = handler?.baseUrl?.trimEnd('/') ?: return
         runCatching { uri.openUri(base + path) }
     }

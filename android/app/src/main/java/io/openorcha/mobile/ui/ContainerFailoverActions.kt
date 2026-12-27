@@ -2,6 +2,7 @@ package io.openorcha.mobile.ui
 
 import io.openorcha.mobile.alerts.AppScreen
 import io.openorcha.mobile.data.ContainerSnapshot
+import io.openorcha.mobile.data.PairedAddress
 import io.openorcha.mobile.data.StoredContainer
 import io.openorcha.mobile.data.isAuthRequired
 import io.openorcha.mobile.domain.PairedPerson
@@ -77,7 +78,7 @@ suspend fun attemptRemoteFailover(selected: StoredContainer, primaryError: Throw
                     snapshot = snapshot,
                     loading = false,
                     error = null,
-                    toast = "Connected via $remote",
+                    toast = "Connected via ${PairedAddress.shown(remote)}",
                 )
             }
             refreshAccess()

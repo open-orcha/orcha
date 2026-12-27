@@ -103,10 +103,10 @@ internal data class ServerGroup(val primary: StoredContainer, val projects: List
     val ids: List<String> get() = projects.map { it.id }
 
     /** A lone project keeps its own name; a shared server shows its address. */
-    val title: String get() = if (projects.size == 1) primary.displayName else primary.baseUrl
+    val title: String get() = if (projects.size == 1) primary.displayName else primary.shownAddress
 
     val subtitle: String
-        get() = if (projects.size == 1) primary.baseUrl else projects.joinToString(", ") { it.displayName }
+        get() = if (projects.size == 1) primary.shownAddress else projects.joinToString(", ") { it.displayName }
 }
 
 /** Groups paired projects by server base URL, keeping first-seen order, so each server shows once. */
@@ -127,6 +127,8 @@ internal fun SettingsScreen(
     // Device-token auth (cloud unification):
     onSetAccessToken: (String, String?) -> Unit = { _, _ -> },
     onSignInAgain: (String) -> Unit = {},
+    // A project that was paired with a code: pair it again.
+    onPairAgain: (String) -> Unit = {},
     // Project-wide agent wake control — the same action the workspace sheet uses.
     onSetWakes: ((Boolean) -> Unit)? = null,
     // Routines history rows open the created task (optional).
@@ -361,6 +363,7 @@ internal fun SettingsScreen(
                             onForget = { onForget(g.primary.id) },
                             onToken = { tokenDialogFor = g },
                             onRemote = { remoteDialogFor = g },
+                            onPairAgain = { onPairAgain(g.primary.id) },
                         )
                     }
                     LButton(
@@ -372,7 +375,7 @@ internal fun SettingsScreen(
                     )
                     Footnote(
                         "Cloud deployments authenticate every request with the team access token — update it here when your admin rotates it; it applies to every project on that server. " +
-                            "The remote address is for self-hosted boxes: add the computer's Tailscale address and the app fails over to whichever answers.",
+                            "The remote address is for self-hosted boxes: add the computer's Tailscale address with the phone port, like https://my-mac.tailnet.ts.net:9004, and the app fails over to whichever answers.",
                     )
                   }
                 }
@@ -521,11 +524,12 @@ private fun DeviceCard(
     onForget: () -> Unit,
     onToken: () -> Unit,
     onRemote: () -> Unit,
+    onPairAgain: () -> Unit,
 ) {
     val p = Orcha.palette
     val c = group.primary
     val hasToken = !c.accessToken.isNullOrBlank()
-    val remote = c.remoteBaseUrl?.takeIf { it.isNotBlank() }
+    val remote = c.remoteBaseUrl?.takeIf { it.isNotBlank() }?.let(io.openorcha.mobile.data.PairedAddress::shown)
     RowsCard {
         LRow(
             title = group.title,
@@ -539,7 +543,13 @@ private fun DeviceCard(
             },
         )
         LDivider()
-        LRow(
+        if (c.pairing != null) LRow(
+            title = "Paired with a code",
+            subtitle = "Only this computer, and always encrypted",
+            onClick = onPairAgain,
+            leading = { RowIcon(OrchaIcons.Key, tint = p.accent) },
+            trailing = { TrailingValue("Pair again", chevron = true) },
+        ) else LRow(
             title = "Access token",
             onClick = onToken,
             leading = { RowIcon(OrchaIcons.Key, tint = if (hasToken) p.accent else null) },
@@ -631,7 +641,7 @@ private fun AboutFooter() {
 @Composable
 private fun AddRemoteDialog(container: StoredContainer, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
     val p = Orcha.palette
-    var text by remember { mutableStateOf(container.remoteBaseUrl.orEmpty()) }
+    var text by remember { mutableStateOf(io.openorcha.mobile.data.PairedAddress.shown(container.remoteBaseUrl.orEmpty())) }
     var error by remember { mutableStateOf<String?>(null) }
     KeepInList()
     AlertDialog(
@@ -646,7 +656,7 @@ private fun AddRemoteDialog(container: StoredContainer, onDismiss: () -> Unit, o
                 OrchaField(
                     text, { text = it; error = null },
                     label = "Remote address",
-                    placeholder = "my-mac.tailnet.ts.net:8001",
+                    placeholder = "https://my-mac.tailnet.ts.net:9004",
                 )
                 error?.let { Text(it, style = ltype(LType.Meta), color = p.danger) }
             }
@@ -658,7 +668,10 @@ private fun AddRemoteDialog(container: StoredContainer, onDismiss: () -> Unit, o
                     onSave(null)
                     return@TextButton
                 }
-                runCatching { io.openorcha.mobile.data.OrchaServerAddress.normalize(trimmed) }
+                runCatching {
+                    if (container.pairing != null) io.openorcha.mobile.data.PairedAddress.parse(trimmed)
+                    else io.openorcha.mobile.data.OrchaServerAddress.normalize(trimmed)
+                }
                     .onSuccess { onSave(it) }
                     .onFailure { error = it.message ?: "That doesn't look like an address." }
             }) { Text("Save", color = p.accent, fontWeight = FontWeight.SemiBold) }

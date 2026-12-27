@@ -401,7 +401,8 @@ internal fun DeliverableSheet(
                         LButton("Preview", { compareFrom = null }, size = LSize.Small)
                     }
                 }
-                current?.let { v ->
+                // A browser has no key for a project that was paired with a code.
+                current?.takeIf { container.pairing == null }?.let { v ->
                     LButton(
                         "Open in browser",
                         { runCatching { uri.openUri(container.baseUrl.endpoint() + v.rawUrl) } },

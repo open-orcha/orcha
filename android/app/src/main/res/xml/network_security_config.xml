@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Plain http is permitted here only for projects that were never paired with a one-time code: their
+    addresses are typed by the person, so no fixed list of hosts is possible. A project that was paired
+    with a code never uses it: its network client refuses http and ws itself (ComputerCertificate.client,
+    ProjectEngine), and its saved addresses have no other form than https (ContainerStore).
+-->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>
-
