@@ -88,7 +88,7 @@ internal object PairedLinks {
     fun of(id: String): PairedLink? {
         val project = store?.pairedProject(id) ?: return null.also { links.remove(id) }
         return links.compute(id) { _, old ->
-            old?.takeIf { it.project == project } ?: PairedLink(project).also { old?.client?.connectionPool?.evictAll() }
+            old?.takeIf { it.project == project } ?: PairedLink(project).also { old?.client?.closeConnections() }
         }
     }
 
