@@ -76,8 +76,7 @@ def phone_access(cfg: dict) -> bool:
 
 
 def migrate_bind(project_root: pathlib.Path, cfg: dict) -> dict:
-    """Change-over from ``"bind": "lan"`` (the portal itself on the network, without a sign-in)
-    to ``"phone_access": true`` (the phone door, paired phones only).
+    """Change-over from the older setting ``"bind": "lan"`` to ``"phone_access": true``.
 
     ``bind`` becomes ``loopback``, so that an older version of Orcha that reads this file
     later keeps the network closed."""
