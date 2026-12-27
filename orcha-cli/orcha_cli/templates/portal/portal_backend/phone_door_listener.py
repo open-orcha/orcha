@@ -8,7 +8,10 @@ counts requests, not connections, so the accept loop is here:
   handshake counts, and the time between two requests also;
 - the number of waiting connections is limited, in total and for each address. When there are
   too many, the one that waited longest ends, so a phone still gets in during a flood;
-- a request of a paired phone may take as long as it needs (a live stream).
+- a request of a paired phone may take as long as it needs (a live stream). After it, only the
+  longer ``SEND_SECONDS`` ends the connection, because the end of the answer may still be on its
+  way. At most about 160 KB is: a large answer goes out in pieces. Written at once, all of it
+  would wait below TLS, where its size is not visible, and a slow phone would lose the rest.
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ WAIT_SECONDS = 10.0
 MAX_WAITING = 64
 MAX_WAITING_PER_ADDRESS = 24  # one iPhone opens up to 18 at once: 3 sessions with 6 each
 MAX_CONNECTIONS = 256
+SEND_SECONDS = 30.0  # a paired phone that takes nothing of its answer for this long is gone
+PIECE = 32 * 1024
 WANTED_FILES = 4096
 
 
@@ -47,14 +52,38 @@ class Connection:
         self.transport: Optional[asyncio.Transport] = None
         self.task: Optional[asyncio.Task] = None
         self.timer: Optional[asyncio.TimerHandle] = None
+        self.opening = False
         self.ended = False
+        self.paired = False  # carried a request of a paired phone
+        self._requests = 0  # of a paired phone; the next one may start before the last one ended
 
     def admitted(self) -> None:
+        self.paired = True
+        self._requests += 1
         self._listener.not_waiting(self)
 
     def answered(self) -> None:
-        if not self.ended:
+        self._requests -= 1
+        self.wait_again()
+
+    def wait_again(self) -> None:
+        """A new time limit, unless a request on it is still at work."""
+        if not self.ended and not self._requests:
             self._listener.waiting(self)
+
+    async def send(self, send, message) -> None:
+        """Send one ASGI message in pieces, each as soon as the phone took the ones before it."""
+        body = message.get("body", b"") if message["type"] == "http.response.body" else b""
+        more = message.get("more_body", False)
+        try:
+            for start in range(0, len(body), PIECE):
+                last = start + PIECE >= len(body)
+                piece = {**message, "body": body[start:start + PIECE], "more_body": more or not last}
+                await asyncio.wait_for(send(piece), SEND_SECONDS)
+            if not body:
+                await asyncio.wait_for(send(message), SEND_SECONDS)
+        except asyncio.TimeoutError:
+            self.end()
 
     def end(self) -> None:
         """Close it now, in whatever state it is."""
@@ -62,7 +91,7 @@ class Connection:
         self._listener.not_waiting(self)
         if self.transport is not None:
             self.transport.abort()
-        elif self.task is not None:
+        elif self.opening:
             self.task.cancel()  # still in the TLS handshake
 
     def lost(self) -> None:
@@ -81,11 +110,15 @@ def _with_connection(base):
             app = self.app
 
             async def with_connection(scope, receive, send):
-                await app({**scope, CONNECTION_SCOPE_KEY: connection}, receive, send)
+                async def in_pieces(message):
+                    await connection.send(send, message)
+
+                await app({**scope, CONNECTION_SCOPE_KEY: connection}, receive, in_pieces)
 
             self.app = with_connection
 
         def connection_made(self, transport):
+            transport.set_write_buffer_limits(high=PIECE)  # so send() waits for a slow phone
             super().connection_made(transport)
             self._phone_connection.transport = transport
             if self._phone_connection.ended:
@@ -125,14 +158,14 @@ class PhoneListener:
             connection = Connection(self, str(peer[0]))
             self.connections.add(connection)
             self.waiting(connection)
-            if not connection.ended:
-                connection.task = self._loop.create_task(self._open(connection, sock))
-            else:
-                sock.close()
-                connection.lost()
+            connection.task = self._loop.create_task(self._open(connection, sock))
 
     async def _open(self, connection: Connection, sock: socket.socket) -> None:
         config = self._server.config
+        if connection.ended:  # before this first step: end() leaves it to here, so nothing is lost
+            sock.close()
+            return connection.lost()
+        connection.opening = True
         try:
             await self._loop.connect_accepted_socket(
                 lambda: self._protocol(connection, config=config, server_state=self._server.server_state,
@@ -148,8 +181,10 @@ class PhoneListener:
 
     def waiting(self, connection: Connection) -> None:
         self.not_waiting(connection)
+        connection.timer = self._loop.call_later(SEND_SECONDS if connection.paired else WAIT_SECONDS, connection.end)
+        if connection.paired:
+            return  # a flood of others does not end it
         self._waiting[connection] = None
-        connection.timer = self._loop.call_later(WAIT_SECONDS, connection.end)
         same = [one for one in self._waiting if one.address == connection.address]
         if len(same) > MAX_WAITING_PER_ADDRESS:
             same[0].end()

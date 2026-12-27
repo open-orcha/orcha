@@ -9,6 +9,7 @@ second listener; the portal does not restart.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
 import json
 import os
@@ -68,6 +69,7 @@ class PhoneAccess:
         self._listener: Optional[PhoneListener] = None
         self._files = 256
         self._switch = threading.Lock()
+        self._starting = asyncio.Lock()
 
     @property
     def open(self) -> bool:
@@ -105,7 +107,10 @@ class PhoneAccess:
             self._door.disconnect(device_id)
 
     def _call(self, coroutine, timeout: float):
-        return asyncio.run_coroutine_threadsafe(coroutine, self._loop).result(timeout)
+        try:
+            return asyncio.run_coroutine_threadsafe(coroutine, self._loop).result(timeout)
+        except (TimeoutError, concurrent.futures.TimeoutError) as error:  # two classes in Python 3.10
+            raise PhoneAccessError(NOT_STARTED) from error
 
     # ---- on the event loop ----
 
@@ -116,8 +121,13 @@ class PhoneAccess:
             await self._start()
 
     async def _start(self) -> None:
-        if self._server is not None:
-            return
+        async with self._starting:
+            if self._server is None and self.enabled:
+                await self._open_door()
+            if not self.enabled:  # turned off during the start, when there was no door to close yet
+                await self._stop()
+
+    async def _open_door(self) -> None:
         import uvicorn
 
         self.reason = None

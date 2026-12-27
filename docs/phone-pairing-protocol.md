@@ -148,7 +148,7 @@ The body is `{"detail": {"reason": "…", "message": "…"}}`.
 - After 3 codes in a row end by wrong tries, the Mac makes no new code until the person confirms.
 - Only a request from the computer itself can create, show or cancel a code.
 - At most 16 open sessions, 4 for each network address, 60 `start` calls a minute, and 4 KB of body on `start` and `finish`.
-- A connection that waits for a request that the Mac lets through ends after 10 seconds. The TLS handshake and the time between two requests count too. At most 64 connections wait at the same time, 24 for each network address; when there are more, the one that waited longest ends. An app must open a new connection when an idle one was closed.
+- A connection that waits for a request that the Mac lets through ends after 10 seconds. The TLS handshake and the time between two requests count too. At most 64 connections wait at the same time, 24 for each network address; when there are more, the one that waited longest ends. After a request of a paired phone, the connection has 30 seconds for the rest of the answer and for the next request, and it does not count as one of the 64. A phone that takes nothing of an answer for 30 seconds loses the connection. An app must open a new connection when an idle one was closed.
 - A `finish` with an unknown or ended session counts no try and does no PBKDF2 work. A `finish` after the code expired is refused.
 - A try counts for every live code of the portal, so two projects with a code are not easier to guess than one.
 - Accepted: a person on the same Wi-Fi can block a pairing with wrong tries. That gives no data.

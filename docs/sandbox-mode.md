@@ -145,7 +145,9 @@ Each wake becomes one `docker run` instead of one host `Popen`:
   different: on Linux the container uses the host network, and on macOS and
   Windows it gets the host under a random name of the project (`sandbox_host` in
   `.claude/orcha.json`, written when the portal starts). The portal accepts that
-  name only from programs, never from a browser, and never to make a pairing code.
+  name only from programs, never from a browser. The name keeps websites and other
+  devices out. It does not limit the agent, which has the same local API as an agent
+  outside the sandbox.
 - **Agent session state persists across containers**: the container's
   `~/.claude` (the agent CLI's home — session transcripts, hook and
   cross-session state) is bind-mounted from `<workspace-root>/.orcha/agent-home`
