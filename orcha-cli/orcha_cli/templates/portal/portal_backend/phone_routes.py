@@ -1,8 +1,8 @@
 """The routes that a paired phone may call. Everything else is refused on the phone door.
 
 The list is what the iPhone and Android apps really use. A new route is closed for phones
-until somebody adds it here on purpose; tests/test_phone_door_coverage.py fails when a route
-is in neither this list nor the list of computer-only routes next to the test.
+until somebody adds it here on purpose; tests/test_phone_door.py fails when a route is in
+neither this list nor tests/data/computer_only_routes.txt.
 
 Never add: routes that act as an agent (work tokens, runs, inbox answers of agents), pairing
 and network settings, provider keys and tokens, project export, import and delete.

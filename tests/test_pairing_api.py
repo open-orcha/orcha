@@ -319,3 +319,14 @@ async def test_a_project_on_this_computer_uses_the_one_time_code(client, contain
     answer = await client.get(f"/api/containers/{container['id']}/pairing")
     assert answer.status_code == 409 and answer.json()["detail"]["reason"] == "use_pairing_code"
     assert "token" not in answer.json()["detail"]
+
+
+async def test_a_native_portal_behind_the_sign_in_proxy_pairs_through_the_proxy(
+    client, container, make_agent, monkeypatch, trust_proxy
+):
+    """No phone door there: the QR carries the public address, as on a hosted portal."""
+    monkeypatch.setenv("ORCHA_BIND", "loopback")
+    monkeypatch.setenv("ORCHA_PAIRING_HOST", "orcha.example.com")
+    await _bind_owner(client, container, make_agent)
+    answer = await client.get(f"/api/containers/{container['id']}/pairing", headers={**OCTO, "X-Forwarded-Proto": "https"})
+    assert answer.status_code == 200 and answer.json()["baseUrl"] == "https://orcha.example.com"

@@ -1,6 +1,9 @@
 """Relay terminal frames and normalize websocket transport compatibility."""
 
+import pathlib
 from urllib.parse import parse_qs, urlparse
+
+from .cli_env import _read_env_file_value
 
 
 async def relay(bridge, ws, master_fd, rec, run_id, api_base, aid):
@@ -102,6 +105,14 @@ def _header(ws, name):
         return ""
     values = headers.get_all(name)
     return values[0].strip().lower() if len(values) == 1 else ""
+
+
+def sign_in_settings(base_cwd, environ):
+    """The two sign-in settings. The portal container gets ``.orcha/.env`` from docker compose;
+    this service runs outside it, so it reads the file itself. A set variable wins."""
+    env_file = pathlib.Path(base_cwd) / ".orcha" / ".env"
+    return {name: environ.get(name) or _read_env_file_value(env_file, name)
+            for name in ("ORCHA_TRUST_PROXY_USER", EXTRA_ORIGINS_ENV)}
 
 
 def allowed_origins(api_base, environ):

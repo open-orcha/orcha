@@ -134,6 +134,10 @@ no longer read as the local fallback operator). `http://localhost:8000`
 (the raw portal port) should now refuse external connections — only
 loopback — confirming step 2 took effect.
 
+The in-browser terminal accepts pages from this sign-in address and from the raw
+portal. If you change the address (another port, or a name with HTTPS), list it in
+`.orcha/.env`, comma-separated: `ORCHA_TERMINAL_ORIGINS=https://orcha.example.com`.
+
 Set `ALLOWED_GITHUB_USERS` in `oauth2-proxy.env` (comma-separated GitHub
 usernames) to restrict who can sign in; empty means any GitHub account.
 

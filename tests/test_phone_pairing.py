@@ -237,6 +237,18 @@ async def test_the_qr_carries_the_address_the_person_picked(container, person, d
     assert seen["baseUrl"] == "https://100.90.1.2:9004" and seen["fp"] == codes.b64u(FINGERPRINT) and seen["v"] == 2
 
 
+async def test_long_names_are_cut_in_the_qr_only(container, person, door, db, monkeypatch):
+    seen = {}
+    monkeypatch.setattr("portal_backend.pairing_routes.qr_svg", lambda payload: (seen.update(payload), "<svg/>"))
+    name = "A garden planner with a very long project name that goes on and on"
+    db.execute("UPDATE containers SET name=%s WHERE id=%s", (name, container["id"]))
+    code = await make_code(container["id"])
+    assert seen["containerName"] == name[:40]
+    async with network() as phone:
+        answer, _, _ = await try_code(phone, code)
+    assert answer.json()["container_name"] == name
+
+
 async def test_no_code_while_phone_access_is_off(container, person, door, monkeypatch):
     monkeypatch.setattr(door, "enabled", False)
     monkeypatch.setattr(door, "_server", None)
@@ -251,6 +263,20 @@ async def test_closing_the_screen_ends_the_code(container, person, door):
         await mac.delete(f"/api/containers/{container['id']}/pairing/code")
         answer, _, _ = await try_code(phone, code)
     assert answer.status_code == 409
+
+
+async def test_a_screen_ends_only_its_own_code(container, person, door):
+    """Two windows: closing the one with the older code leaves the newer code alone."""
+    url = f"/api/containers/{container['id']}/pairing"
+    async with computer() as mac, network() as phone:
+        older, newer = [(await mac.post(url + "/code", json={})).json() for _ in range(2)]
+        state = (await mac.get(url + "/phones")).json()["code"]
+        assert state["live"] and state["number"] == newer["number"] > older["number"]
+        assert (await mac.delete(f"{url}/code?number={older['number']}")).json() == {"cancelled": False}
+        answer, _, _ = await try_code(phone, codes.normalize_code(newer["code"]))
+        assert answer.status_code == 200
+        third = (await mac.post(url + "/code", json={})).json()
+        assert (await mac.delete(f"{url}/code?number={third['number']}")).json() == {"cancelled": True}
 
 
 def test_pairing_routes_are_in_openapi():

@@ -19,6 +19,7 @@ import time
 
 from orcha_cli import (
     cli_http,
+    cli_portal,
     cli_project_setup,
     cli_runtime_mode,
     cli_serve,
@@ -223,6 +224,7 @@ def status(root: pathlib.Path, cfg: dict) -> None:
     db = cli_runtime_mode.db_path(root, cfg)
     print("runtime:              native")
     print(f"bind:                 {cfg.get('bind') or state.get('bind') or 'loopback'}")
+    print(f"phone access:         {'on' if cli_portal.phone_access(cfg) else 'off'} (`orcha pair` shows the phones)")
     print(f"bridge port:          {cfg.get('bridge_port', '?')}")
     print(f"orcha serve:          {f'running (pid {pid})' if pid else 'stopped'}")
     for name, child in (state.get("children") or {}).items() if pid else ():

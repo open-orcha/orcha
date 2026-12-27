@@ -4,7 +4,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PairingPanel } from "./PairingModal";
+import { PairingModal, PairingPanel } from "./PairingModal";
 import { PhoneAccessPanel, POLL_MS, type PhoneAccess } from "./PhoneAccessPanel";
 
 const BASE = "/api/containers/c1/pairing";
@@ -16,6 +16,7 @@ interface Sent { method: string; url: string; body: Record<string, unknown> | un
 let state: PhoneAccess;
 let sent: Sent[];
 let refuseCode: { status: number; detail: unknown } | null;
+let refuseAccess: { status: number; detail: unknown } | null;
 let down: boolean;
 let made: number;
 
@@ -24,10 +25,10 @@ const of = (method: string, end: string) => sent.filter((c) => c.method === meth
 beforeEach(() => {
   state = {
     enabled: true, open: true, available: true, reason: null, port: 9004,
-    addresses: [{ address: "192.168.1.20", kind: "wifi" }, { address: "10.8.0.2", kind: "private" }],
-    code: { live: false, wrong_tries: 0, ended: null, needs_confirmation: false }, phones: [],
+    addresses: [{ address: "192.168.1.20", kind: "network" }, { address: "10.8.0.2", kind: "private" }],
+    code: { live: false, number: null, wrong_tries: 0, ended: null, needs_confirmation: false }, phones: [],
   };
-  sent = []; refuseCode = null; down = false; made = 0;
+  sent = []; refuseCode = null; refuseAccess = null; down = false; made = 0;
   vi.useFakeTimers({ shouldAdvanceTime: true });
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input), method = init?.method ?? "GET";
@@ -37,20 +38,22 @@ beforeEach(() => {
     const json = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data }) as unknown as Response;
     if (url === BASE + "/phones") return json(structuredClone(state));
     if (url === BASE + "/access") {
+      if (refuseAccess) return json({ detail: refuseAccess.detail }, refuseAccess.status);
       state = { ...state, enabled: body!.enabled === true, open: body!.enabled === true };
       return json(structuredClone(state));
     }
-    if (url === BASE + "/code" && method === "DELETE") {
+    if (url.startsWith(BASE + "/code") && method === "DELETE") {
+      if (!url.endsWith("?number=" + state.code.number)) return json({ cancelled: false });
       state.code = { ...state.code, live: false, ended: "cancelled" };
       return json({ cancelled: true });
     }
     if (url === BASE + "/code") {
       if (refuseCode && !body!.confirmed && !body!.human_agent_id) return json({ detail: refuseCode.detail }, refuseCode.status);
       made += 1;
-      state.code = { live: true, wrong_tries: 0, ended: null, needs_confirmation: false };
+      state.code = { live: true, number: made, wrong_tries: 0, ended: null, needs_confirmation: false };
       const address = (body!.address as string | null) ?? "192.168.1.20";
       return json({
-        code: "ABCD-EFG" + made, address: address + ":9004", addresses: state.addresses,
+        code: "ABCD-EFG" + made, number: made, address: address + ":9004", addresses: state.addresses,
         human: { id: (body!.human_agent_id as string | null) ?? "h1", alias: "kedar" },
         expires_at: new Date(Date.now() + 300e3).toISOString() + made, expires_in_seconds: 300, qr_svg: "<svg data-qr></svg>",
       }, 201);
@@ -74,7 +77,7 @@ describe("PhoneAccessPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Turn off phone access" }));
     expect(await screen.findByText("Phone access is off")).toBeInTheDocument();
     expect(of("PUT", "/access")[0].body).toEqual({ enabled: false });
-    expect(screen.getByText("No device on the network can reach this project.")).toBeInTheDocument();
+    expect(screen.getByText(/No device on the network can reach this project\. Paired phones stay in the list/)).toBeInTheDocument();
     expect(screen.getByText("Kedar's iPhone")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Pair/ })).toBeNull(); // no pairing while it is off
     fireEvent.click(screen.getByRole("button", { name: "Turn on phone access" }));
@@ -91,7 +94,7 @@ describe("PhoneAccessPanel", () => {
     expect(await screen.findByText("ABCD-EFG1")).toBeInTheDocument();
     expect(document.getElementById("phoneAddress")!.textContent).toBe("192.168.1.20:9004");
     expect(document.querySelector(".pair-qr svg")).not.toBeNull();
-    expect(screen.getByText(/Works once, for (5:00|4:5\d)/)).toBeInTheDocument();
+    expect(screen.getByText(/Works once\. Ends in (5:00|4:5\d)/)).toBeInTheDocument();
   });
 
   it("another address makes a new code for that address and the same person", async () => {
@@ -108,7 +111,7 @@ describe("PhoneAccessPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Pair a phone" }));
     await screen.findByText("ABCD-EFG1");
     state.phones = [phone("d9", "New phone")];
-    state.code = { live: false, wrong_tries: 0, ended: "used", needs_confirmation: false };
+    state.code = { live: false, number: 1, wrong_tries: 0, ended: "used", needs_confirmation: false };
     await poll();
     expect(within(await screen.findByRole("status")).getByText("New phone")).toBeInTheDocument();
     expect(screen.queryByText("ABCD-EFG1")).toBeNull();
@@ -122,7 +125,7 @@ describe("PhoneAccessPanel", () => {
     state.code = { ...state.code, wrong_tries: 2 };
     await poll();
     expect(await screen.findByText("Wrong tries: 2 of 5")).toBeInTheDocument();
-    state.code = { live: false, wrong_tries: 5, ended: "tries", needs_confirmation: false };
+    state.code = { live: false, number: 1, wrong_tries: 5, ended: "tries", needs_confirmation: false };
     await poll();
     expect(await screen.findByText("The code ended after 5 wrong tries.")).toBeInTheDocument();
     expect(screen.queryByText("ABCD-EFG1")).toBeNull();
@@ -146,8 +149,8 @@ describe("PhoneAccessPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Pair a phone" }));
     await screen.findByText("ABCD-EFG1");
     unmount();
-    expect(of("DELETE", "/code")).toHaveLength(1);
-    expect(of("DELETE", "/code")[0].keepalive).toBe(true);
+    expect(of("DELETE", "/code?number=1")).toHaveLength(1);
+    expect(of("DELETE", "/code?number=1")[0].keepalive).toBe(true);
   });
 
   it("asks before it makes a code after many wrong codes", async () => {
@@ -169,6 +172,102 @@ describe("PhoneAccessPanel", () => {
     expect(of("POST", "/code")[1].body).toMatchObject({ human_agent_id: "h2" });
   });
 
+  it("a choice of person can be left again", async () => {
+    refuseCode = { status: 400, detail: { reason: "choose_human", humans: [{ id: "h1", alias: "kedar" }, { id: "h2", alias: "sam" }] } };
+    render(<PhoneAccessPanel cid="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pair a phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Pair as")).toBeNull();
+    expect(screen.getByRole("button", { name: "Pair a phone" })).toHaveFocus();
+  });
+
+  it("keyboard focus follows the steps: the code block, then the Pair button again", async () => {
+    state = { ...state, enabled: false, open: false };
+    render(<PhoneAccessPanel cid="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on phone access" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pair a phone" })).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Pair a phone" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "One-time code to pair a phone" })).toHaveFocus());
+    fireEvent.change(screen.getByLabelText("Address of this computer"), { target: { value: "10.8.0.2" } });
+    await screen.findByText("ABCD-EFG2");
+    await waitFor(() => expect(screen.getByLabelText("Address of this computer")).toHaveFocus());
+    expect(screen.getByText("The phone must use the same VPN or private network.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop pairing" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pair a phone" })).toHaveFocus());
+  });
+
+  it("when phone access does not start, focus stays on Try again and never goes to Turn off", async () => {
+    const reason = "Another program on this computer uses port 9004. Close it, then try again.";
+    state = { ...state, enabled: false, open: false };
+    refuseAccess = { status: 409, detail: { reason: "phone_door_closed", message: reason } };
+    render(<PhoneAccessPanel cid="c1" />);
+    const on = await screen.findByRole("button", { name: "Turn on phone access" });
+    state = { ...state, enabled: true, reason }; // the server keeps the wish, the door stays closed
+    fireEvent.click(on);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    fireEvent.click(document.activeElement!); // a second Enter
+    await waitFor(() => expect(of("PUT", "/access")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    expect(of("PUT", "/access").map((c) => c.body!.enabled)).toEqual([true, true]);
+  });
+
+  it("after a Remove, focus goes to the list title: with a code on the screen, and with access off", async () => {
+    state.phones = [phone("d1", "Old phone"), phone("d2", "Kept phone")];
+    render(<PhoneAccessPanel cid="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pair another phone" }));
+    await screen.findByText("ABCD-EFG1");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Old phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove phone" }));
+    await waitFor(() => expect(screen.getByText("Paired phones")).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Turn off phone access" }));
+    await screen.findByText("Phone access is off");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Kept phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove phone" }));
+    await waitFor(() => expect(screen.getByText("Paired phones")).toHaveFocus());
+  });
+
+  it("a code from another window replaces this one, and closing this screen leaves the newer code alone", async () => {
+    const { unmount } = render(<PhoneAccessPanel cid="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pair a phone" }));
+    await screen.findByText("ABCD-EFG1");
+    state.code = { live: true, number: 7, wrong_tries: 0, ended: null, needs_confirmation: false };
+    await poll();
+    expect(await screen.findByText("A newer code was made in another window.")).toBeInTheDocument();
+    expect(screen.queryByText("ABCD-EFG1")).toBeNull();
+    unmount();
+    expect(state.code.live).toBe(true);
+  });
+
+  it("the green line goes when that phone is removed", async () => {
+    render(<PhoneAccessPanel cid="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pair a phone" }));
+    await screen.findByText("ABCD-EFG1");
+    state.phones = [phone("d9", "New phone")];
+    state.code = { live: false, number: 1, wrong_tries: 0, ended: "used", needs_confirmation: false };
+    await poll();
+    await screen.findByText(/is paired as kedar/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove New phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove phone" }));
+    expect(await screen.findByText("No phone is paired.")).toBeInTheDocument();
+    expect(screen.queryByText(/is paired as/)).toBeNull();
+  });
+
+  it("in the dialog, the Remove question keeps its own Tab and Escape", async () => {
+    state.phones = [phone("d1", "Old phone")];
+    const onClose = vi.fn();
+    render(<PairingModal cid="c1" name="Garden" identity={null} onClose={onClose} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Old phone" }));
+    const remove = await screen.findByRole("button", { name: "Remove phone" });
+    remove.focus();
+    fireEvent.keyDown(remove, { key: "Tab" });
+    expect(screen.getByRole("dialog", { name: "Remove Old phone?" }).contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Remove Old phone?" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("removes a phone after a confirmation", async () => {
     state.phones = [phone("d1", "Old phone"), phone("d2", "Kept phone")];
     render(<PhoneAccessPanel cid="c1" />);
@@ -181,10 +280,17 @@ describe("PhoneAccessPanel", () => {
   });
 
   it("says why phone access is on but closed, and can still be turned off", async () => {
-    state = { ...state, open: false, reason: "Port 9004 is used by another program." };
+    const reason = "Another program on this computer uses port 9004. Close it, then try again.";
+    state = { ...state, open: false, reason };
     render(<PhoneAccessPanel cid="c1" />);
-    expect(await screen.findByText("Phone access is on, but closed")).toBeInTheDocument();
-    expect(screen.getByText("Port 9004 is used by another program.")).toBeInTheDocument();
+    expect(await screen.findByText("Phone access did not start")).toBeInTheDocument();
+    expect(screen.getByText("Phones cannot connect. " + reason)).toBeInTheDocument();
+    refuseAccess = { status: 409, detail: { reason: "phone_door_closed", message: reason } };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(of("PUT", "/access")).toHaveLength(1));
+    await poll();
+    expect(screen.queryByRole("alert")).toBeNull(); // the same reason is not said twice
+    refuseAccess = null;
     expect(screen.queryByRole("button", { name: "Pair a phone" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Turn off phone access" }));
