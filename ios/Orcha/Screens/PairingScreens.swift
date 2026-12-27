@@ -401,12 +401,7 @@ struct ManualConnectSheet: View {
                             .pairingField(p, focused: focus == .address)
                             .accessibilityLabel("Address")
                             .submitLabel(.next)
-                            // A field of more lines writes the return key into its text.
-                            .onChange(of: address) {
-                                guard address.hasSuffix("\n") else { return }
-                                address.removeLast()
-                                focus = .code
-                            }
+                            .onSubmit { focus = .code }
                         TextField("Pairing code", text: Bindable(model).pairingCode, prompt: Text("Pairing code, like ABCD-2345"))
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
