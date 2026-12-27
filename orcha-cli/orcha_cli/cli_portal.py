@@ -18,6 +18,7 @@ import importlib.resources
 import json
 import os
 import pathlib
+import secrets
 import shutil
 import sys
 
@@ -88,6 +89,16 @@ def migrate_bind(project_root: pathlib.Path, cfg: dict) -> dict:
     write_project_config(project_root, cfg)
     print("[orcha] phones now pair with a one-time code. Pair each phone again in the project's "
           "settings.")
+    return cfg
+
+
+def ensure_sandbox_host(project_root: pathlib.Path, cfg: dict) -> dict:
+    """The name under which an agent in the Docker sandbox reaches this portal. It is random,
+    because a network could answer for a name that everybody knows (host.docker.internal)."""
+    if cfg.get("sandbox_host"):
+        return cfg
+    cfg = {**cfg, "sandbox_host": f"orcha-{secrets.token_hex(10)}.internal"}
+    write_project_config(project_root, cfg)
     return cfg
 
 
@@ -183,10 +194,10 @@ def cmd_portal(args: argparse.Namespace) -> None:
         return
     if args.host and args.host not in LOOPBACK_HOSTS:
         sys.exit(OPEN_HOST_ERROR)
-    cfg = migrate_bind(project_root, cfg)
+    cfg = ensure_sandbox_host(project_root, migrate_bind(project_root, cfg))
     print(f"[orcha] portal for {project_root.name} on http://localhost:{port} (Ctrl-C to stop)")
     import main  # noqa: PLC0415 - the packaged portal, importable since the path insert above
     from portal_backend import phone_door_server
 
     phone_door_server.serve(main.app, port=port, phone_port=cfg.get("phone_port"),
-                            phone_access=phone_access(cfg))
+                            phone_access=phone_access(cfg), sandbox_host=cfg["sandbox_host"])

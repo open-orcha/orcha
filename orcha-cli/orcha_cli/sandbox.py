@@ -116,9 +116,13 @@ class SandboxConfig:
 
 # GH #258 X2 (plan X-D3): under the native runtime the portal is a HOST process, not the
 # compose service `portal:8000`. Linux runs the sandbox on the host network; Docker Desktop
-# (macOS/Windows) reaches the host through host.docker.internal, which Docker Desktop forwards to
-# 127.0.0.1 on the host (tested with Docker 29.4), so the portal can stay on loopback.
-HOST_GATEWAY = "host.docker.internal:host-gateway"
+# (macOS/Windows) forwards its host gateway address to 127.0.0.1 on the host (tested with Docker
+# 29.4), so the portal can stay on loopback. The sandbox gets that address under the project's own
+# random name: the portal accepts no name that a network could answer (local_door.py).
+def sandbox_host(project_dir: str | pathlib.Path) -> str:
+    """The name of the host inside the sandbox; the portal writes it to orcha.json at its start."""
+    name = cli_runtime_mode.read_config(workspace_root_for(project_dir)).get("sandbox_host")
+    return str(name or "host.docker.internal")
 
 
 def _native(project_dir: str | pathlib.Path) -> bool:
@@ -139,7 +143,7 @@ def network_for(project_dir: str | pathlib.Path, cfg: SandboxConfig,
         return cfg.network or compose_network(project_dir), ()
     if _linux(platform):
         return cfg.network or "host", ()
-    return cfg.network, (HOST_GATEWAY,)
+    return cfg.network, (f"{sandbox_host(project_dir)}:host-gateway",)
 
 
 def sandbox_api_base(project_dir: str | pathlib.Path, cfg: dict,
@@ -150,7 +154,7 @@ def sandbox_api_base(project_dir: str | pathlib.Path, cfg: dict,
     if _linux(platform):
         # --network host: the host's own address works unchanged.
         return cfg.get("api_base_url") or f"http://127.0.0.1:{cfg.get('api_port')}"
-    return f"http://host.docker.internal:{cfg.get('api_port')}"
+    return f"http://{sandbox_host(project_dir)}:{cfg.get('api_port')}"
 
 
 def compose_network(project_dir: str | pathlib.Path) -> Optional[str]:
