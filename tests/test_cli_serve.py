@@ -177,7 +177,7 @@ def test_state_file_shape(tmp_path):
         sup.tick()
         state = support.read_state(tmp_path)
         assert set(state) == {"runtime", "status", "serve_pid", "children", "api_port", "bridge_port",
-                              "bind", "started_at", "updated_at", "cli_version", "db_path"}
+                              "bind", "phone_access", "phone_port", "started_at", "updated_at", "cli_version", "db_path"}
         assert state["runtime"] == "native" and state["status"] == "running"
         assert state["serve_pid"] == os.getpid()
         assert state["children"]["portal"] == {"pid": sup.children["portal"].proc.pid, "status": "running",
