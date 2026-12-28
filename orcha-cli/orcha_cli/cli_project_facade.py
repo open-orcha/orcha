@@ -10,6 +10,7 @@ import sys
 from . import (
     cli_connect,
     cli_init,
+    cli_portal_build,
     cli_project_commands,
     cli_project_setup,
     cli_stacks,
@@ -50,6 +51,7 @@ __all__ = [
     "_PORTAL_SHARED_MODULES",
     "_brew_keg",
     "_brew_upgrade",
+    "_build_portal",
     "_by_project",
     "_cli_source_root",
     "_compose",
@@ -236,6 +238,7 @@ _brew_keg = cli_update.brew_keg
 _reinstall_cli = cli_update.reinstall_cli
 _brew_upgrade = cli_update.upgrade_brew
 _frozen_checkout = cli_update.frozen_checkout
+_build_portal = cli_portal_build.build_for_update
 
 
 def cmd_update(args) -> None:
@@ -248,6 +251,7 @@ def cmd_update(args) -> None:
         upgrade=_services().cmd_upgrade,
         ensure_notifier=_services().ensure_daemon,
         frozen_checkout=_services()._frozen_checkout,
+        build_portal=_services()._build_portal,
     )
 
 

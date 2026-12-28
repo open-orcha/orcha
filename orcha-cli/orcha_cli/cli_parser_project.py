@@ -182,6 +182,8 @@ def register_project_commands(
         "update",
         help="ONE command to apply a code change to a running project (idempotent; safe to "
         "re-run when nothing changed): reinstall the host CLI from source if editable, "
+        "rebuild the portal screens from source when they changed (source installs only; "
+        "needs Node.js), "
         "re-copy portal/migrations/skills + rebuild the portal with NO data wipe, apply "
         "pending migrations on startup, re-register hooks, and restart the notifier daemon "
         "+ terminal bridge so new host code takes effect — no manual kill/respawn.",
@@ -195,6 +197,12 @@ def register_project_commands(
         "--no-bridge",
         action="store_true",
         help="don't restart the live-terminal bridge (headless host with no terminal panel)",
+    )
+    update.add_argument(
+        "--no-build",
+        action="store_true",
+        help="don't rebuild the portal screens from source (source installs only; packaged, "
+        "Homebrew and desktop-app installs never build). ORCHA_UPDATE_NO_BUILD=1 does the same",
     )
     update.set_defaults(func=handlers["update"])
 
